@@ -158,7 +158,7 @@
     (sealed #t))
 
   ;; A name site as the engine draws it: the position of the token it stands
-  ;; on, and the piece its kind draws (see add-token-pieces! in (code-explorer
+  ;; on, and the piece its kind draws (see add-site-pieces! in (code-explorer
   ;; markup) for the text that piece is given).
   (define (site->markup-site site context)
     (make-markup-site (cr:site-line site) (cr:site-col site)
@@ -181,7 +181,7 @@
   |#
 
   ;; The piece one name site draws (Note [A name is a link, a guess, or
-  ;; nothing]). text is what the engine hands the piece (see add-token-pieces!
+  ;; nothing]). text is what the engine hands the piece (see add-site-pieces!
   ;; in (code-explorer markup)): the token's own text for the first site at a
   ;; position and none for the rest, which is how an unlabelled field's anchor
   ;; sits on its constructor's token (§6.4, D35).

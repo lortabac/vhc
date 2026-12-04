@@ -505,6 +505,29 @@
                                  record-pieces))
                     (some? (memp empty-def-link? record-pieces))))
 
+;;; A Note's run (spec §7)
+
+;; A Note is a comment whose start the page draws as a `def` run: the pieces
+;; either side of the run are the comment's own class, and the run takes the
+;; link a definition's name takes (§4.4, §7).
+(check-equal! "scheme-markup: a Note's run is a def span inside its comment"
+              (list (list 'marked "comment" "#| ")
+                    (list 'def_link "def" "../refs/x/fixture.ss.html#def:X"
+                          "def:X" "Note [X]")
+                    (list 'marked "comment" " |#"))
+              (line-of (import-env-of '()) "x/fixture.ss" "#| Note [X] |#\n" 1 1))
+
+;; The link is this file's own references page, at the page's own depth, and
+;; its fragment is the entry's anchor: the title, percent-encoded (§4.4, §7).
+(check-equal! "scheme-markup: a Note's link opens its own entry"
+              (list (list 'marked "comment" "#| ")
+                    (list 'def_link "def"
+                          "../../refs/x/fixture.ss.html#def:A%20title"
+                          "def:A%20title" "Note [A title]")
+                    (list 'marked "comment" " |#"))
+              (line-of (import-env-of '()) "x/fixture.ss"
+                       "#| Note [A title] |#\n" 2 1))
+
 ;;; The page's info: its library name and its outline (spec §4.6, D32)
 
 ;; A header that exports two of its three names marks both and the third not,
@@ -524,6 +547,21 @@
                       (list (list "three" 2 #t #t)
                             (list "one" 5 #f #f)
                             (list "two" 6 #t #f)))
+                (list (cx:page_info-library info)
+                      (map (lambda (entry)
+                             (list (cx:outline_entry-name entry)
+                                   (cx:outline_entry-line entry)
+                                   (cx:outline_entry-exported entry)
+                                   (cx:outline_entry-export_only entry)))
+                           (cx:page_info-outline info)))))
+
+;; A Note is a definition, so the outline lists it: its title, at the line its
+;; comment starts on, marked as exported only if the header claims it (§4.6,
+;; §7).
+(check-equal! "scheme-markup: the outline lists a Note at its line"
+              (list none (list (list "X" 1 #f #f) (list "f" 2 #f #f)))
+              (let* ([text "#| Note [X] |#\n(define (f) 1)\n"]
+                     [info (scheme-info (facts-of (import-env-of '()) "x/p.ss" text))])
                 (list (cx:page_info-library info)
                       (map (lambda (entry)
                              (list (cx:outline_entry-name entry)

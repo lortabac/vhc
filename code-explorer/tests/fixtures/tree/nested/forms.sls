@@ -76,3 +76,17 @@
     (list (box-value-of b) (count-down 3) (kind 2) (classify b) (pair-up 4)
           (label)))
   )
+
+#| Note [Forms the page pins]
+
+The forms above are what the golden page reads: a body record, a condition
+type, and one body holding every shape the resolver places. This Note is a
+definition of its own (§7), and its title is the run the page draws.
+|#
+
+#| Note [A second title
+   over two lines]
+
+A title that runs on is one name: the run is the part of `Note [` on the
+comment's first line, and the title joins the rest of it.
+|#

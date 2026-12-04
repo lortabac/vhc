@@ -92,15 +92,16 @@
   (list (cs:definition-anchor def) (kind-view (cs:definition-kind def))))
 
 ;; A definition's kind as a word: a value or a procedure, a name a library
-;; exports and does not define, and the three a record, a condition and a
-;; syntax mint their names as (spec §5.3).
+;; exports and does not define, the three a record, a condition and a syntax
+;; mint their names as (spec §5.3), and a Note's title (§7).
 (define (kind-view kind)
   (match kind
     [(cs:def_value) 'value]
     [(cs:def_export) 'export]
     [(cs:def_record) 'record]
     [(cs:def_condition) 'condition]
-    [(cs:def_syntax) 'syntax]))
+    [(cs:def_syntax) 'syntax]
+    [(cs:def_note _) 'note]))
 
 ;; The definition sites of a text, in file order: the name the token spells,
 ;; its line, and the anchor of the definition the site is the name of. Two of
@@ -781,9 +782,11 @@
                          "  (lambda (stx) (syntax-case stx () [(_ e) #'(+ e e)])))\n"
                          "(define (f e) (twice e))\n")))
 
-;; The real one: vhc/match.sls mints `match` and nothing else (spec §5.3).
-(check-equal! "scheme-resolve: match.sls mints one definition"
-              (list (list "def:match" 'syntax))
+;; The real one: vhc/match.sls mints `match`, and its Note comes first in the
+;; file (spec §5.3, §7).
+(check-equal! "scheme-resolve: match.sls mints match, and its Note comes first"
+              (list (list "def:match%20expansion" 'note)
+                    (list "def:match" 'syntax))
               (map definition-view
                    (cs:resolved-definitions (resolve-path "vhc/match.sls"))))
 
@@ -1554,6 +1557,128 @@
                      "sh:triangle")
                     (head-sites-of "(match xs [(list a b) a])\n" "list")))
 
+;;; The Notes (spec §7)
+
+;; The run each of a text's Notes is drawn on, in file order: the anchor its
+;; title mints, and the characters of its comment's first line the title is
+;; drawn on, 0-based within the comment's text.
+(define (note-runs-of text)
+  (let loop ([rest (cs:resolved-definitions (resolve-text text))] [found '()])
+    (cond
+      [(null? rest) (reverse found)]
+      [else
+       (let ([def (car rest)])
+         (loop (cdr rest)
+               (match (cs:definition-kind def)
+                 [(cs:def_note run)
+                  (cons (list (cs:definition-anchor def)
+                              (cs:note_run-from run) (cs:note_run-to run))
+                        found)]
+                 [else found])))])))
+
+;; A block comment that starts with `Note [` is a definition, of kind note.
+(check-equal! "scheme-resolve: a block comment starting Note [ is a definition"
+              (list (list "def:A%20title" 'note))
+              (definitions-in no-env "x/notes.sls" "#| Note [A title] |#\n"))
+
+;; Its name is the title, and its one name site is at the comment's own
+;; position: the comment is the token whose text the site stands for.
+(check-equal! "scheme-resolve: a Note's title is one site at its comment"
+              (list (list "#| Note [A title] |#" 1 "def:A%20title"))
+              (define-sites-of "#| Note [A title] |#\n"))
+
+;; The title joins across the comment's lines, one space between them.
+(check-equal! "scheme-resolve: a Note's title joins across its comment's lines"
+              (list (list "def:AST%20diags" 'note))
+              (definitions-in no-env "x/notes.sls"
+                              "#| Note [AST\n   diags] |#\n"))
+
+;; The run is the part of `Note [Title]` on the comment's first line: to the
+;; `]` when the first line holds it, and to that line's end when it does not.
+(check-equal! "scheme-resolve: a Note's run is the part on its first line"
+              (list (list "def:Title" 3 15)
+                    (list "def:A%20second%20title%20over%20two%20lines" 3 23))
+              (note-runs-of
+               (string-append "#| Note [Title] |#\n"
+                              "#| Note [A second title\n   over two lines] |#\n")))
+
+;; A title runs over two lines and no further: a `]` in the comment's third
+;; line closes no title, and the comment opens no Note (§7).
+(check-equal! "scheme-resolve: a ] in the third line opens no Note"
+              (list (list "def:f" 'value))
+              (definitions-in no-env "x/notes.sls"
+                              "#| Note [A\n   B\n   C] |#\n(define f 1)\n"))
+
+;; Only the start of a block comment defines one: a second `Note [` in it is a
+;; citation (§7, T06).
+(check-equal! "scheme-resolve: a second Note [ in one comment is no definition"
+              (list (list "def:First" 'note))
+              (definitions-in no-env "x/notes.sls"
+                              "#| Note [First] and Note [Second] |#\n"))
+
+;; A `;;` comment is no block comment and defines nothing.
+(check-equal! "scheme-resolve: a Note in a line comment is no definition"
+              (list (list "def:f" 'value))
+              (definitions-in no-env "x/notes.sls"
+                              ";; Note [In a line comment]\n(define f 1)\n"))
+
+;; A string holds text, not a comment: a `Note [` inside one is nothing.
+(check-equal! "scheme-resolve: a Note [ inside a string is no definition"
+              (list (list "def:s" 'value))
+              (definitions-in no-env "x/notes.sls" "(define s \"Note [X]\")\n"))
+
+;; The word is `Note [` and no prefix of it: `Notes [A]` opens no Note.
+(check-equal! "scheme-resolve: Notes [A] is no definition"
+              (list (list "def:f" 'value))
+              (definitions-in no-env "x/notes.sls"
+                              "#| Notes [A] and [B] are no Notes |#\n(define f 1)\n"))
+
+;; Two Notes of one title are two definitions, and the second's anchor takes
+;; the :2 a second definition of a name takes (G2).
+(check-equal! "scheme-resolve: a repeated Note title gets a :2"
+              (list (list "def:T" 'note) (list "def:T:2" 'note))
+              (definitions-in no-env "x/notes.sls"
+                              "#| Note [T] |#\n#| Note [T] |#\n"))
+
+;; A title's characters reach the anchor as (code-explorer anchor)'s: a space
+;; and a quote are %20 and %22.
+(check-equal! "scheme-resolve: a Note's title is percent-encoded in its anchor"
+              (list (list "def:a%20%22quote%22" 'note))
+              (definitions-in no-env "x/notes.sls" "#| Note [a \"quote\"] |#\n"))
+
+;; A Note and a define of one name share the page's count, in file order: the
+;; Note is the first declaration, so the define takes the :2 (§4.4, §7).
+(check-equal! "scheme-resolve: a Note and a define share the page's count"
+              (list (list "def:Foo" 'note) (list "def:Foo:2" 'value))
+              (definitions-in no-env "x/notes.sls"
+                              "#| Note [Foo] |#\n(define Foo 2)\n"))
+
+;; A Note is no definition for a use to land on: the define's own site and the
+;; use of Foo, which goes to the define at the anchor the count gave it.
+(check-equal! "scheme-resolve: a use never resolves to a Note"
+              (list (list "Foo" 2 (list 'define "Foo"))
+                    (list "Foo" 3 (list 'top "def:Foo:2")))
+              (filter (lambda (site) (string=? (car site) "Foo"))
+                      (sites-of "#| Note [Foo] |#\n(define Foo 2)\n(Foo)\n")))
+
+;; A Note is a declaration among the definitions, in file order, in both lists
+;; the resolution gives: the definitions and the name sites.
+(check-equal! "scheme-resolve: a Note stands in file order among the defines"
+              (list (list (list "def:A" 'value) (list "def:N" 'note)
+                          (list "def:B" 'value))
+                    (list (list "A" 1 "def:A")
+                          (list "#| Note [N] |#" 2 "def:N")
+                          (list "B" 3 "def:B")))
+              (let ([text "(define A 1)\n#| Note [N] |#\n(define B 2)\n"])
+                (list (definitions-in no-env "x/notes.sls" text)
+                      (define-sites-of text))))
+
+;; A file the reader gives up on has no Note either: no resolution is no
+;; definitions, and the comment's start is never reached.
+(check-equal! "scheme-resolve: a broken file's Note is nothing"
+              'no-file
+              (definitions-in no-env "x/notes.sls" "#| Note [X] |#\n(define"))
+
 ;;; The invariants, over every tracked Scheme file
 
 ;; Are the sites in (line, col) order, with no two at one position but two
@@ -1737,8 +1862,8 @@
 
 ;; A file that resolved to nothing would hold both invariants for free, so
 ;; the counts are pinned too.
-(check-equal! "scheme-resolve: lower.sls has 200 definitions and its sites"
-              (list 200 #t)
+(check-equal! "scheme-resolve: lower.sls has 215 definitions and its sites"
+              (list 215 #t)
               (let ([r (resolve-path "vhc/backend/lower.sls")])
                 (list (length (cs:resolved-definitions r))
                       (> (length (cs:resolved-occurrences r)) 1000))))
@@ -2129,3 +2254,10 @@
               (list "x/fixture.ss" '())
               (entries-in no-env "x/fixture.ss"
                           "(library (x fixture)\n  (export missing))\n"))
+
+;; A Note is an entry of the references page, of kind note, at the line its
+;; comment starts on (§7, §8).
+(check-equal! "scheme-resolve: a Note is an entry of kind note"
+              (list "x/notes.sls"
+                    (list (list "def:A%20title" "A title" cx:rk_note 1)))
+              (entries-in no-env "x/notes.sls" "#| Note [A title] |#\n"))

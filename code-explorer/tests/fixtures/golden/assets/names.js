@@ -4,6 +4,8 @@
 window.VHC_NAMES = [
 ["&base-error","condition","nested/forms.sls","def:&base-error"],
 ["&box-error","condition","nested/forms.sls","def:&box-error"],
+["A second title over two lines","note","nested/forms.sls","def:A%20second%20title%20over%20two%20lines"],
+["Forms the page pins","note","nested/forms.sls","def:Forms%20the%20page%20pins"],
 ["add-one","definition","nested/uses.sls","def:add-one"],
 ["base-error-what","condition","nested/forms.sls","def:base-error-what"],
 ["base-error?","condition","nested/forms.sls","def:base-error?"],

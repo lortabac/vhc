@@ -545,36 +545,38 @@
   (define (affix before name after)
     (string-append before name after))
 
-  ;; What pass 1 fills as it walks the body: the definitions so far, newest
-  ;; first, how many of each name it has seen, and the first of each name.
+  ;; What pass 1 fills as it walks the file's minted names: the declarations so
+  ;; far, newest first, the definitions among them, how many of each name it has
+  ;; seen, and the first of each name. Two lists and not one, because a Note is
+  ;; a declaration and no definition (Note [A Note is a declaration and no
+  ;; definition] in (ychr ground-types cx_scheme)).
   (define-record-type top-level
-    (fields (mutable reversed) counts firsts)
+    (fields (mutable declarations) (mutable definitions) counts firsts)
     (sealed #t))
 
-  ;; The top-level definitions of a body in file order (spec §5.3), and the
-  ;; two tables pass 2 needs. One fold, one scan of the body: a file with 190
-  ;; definitions costs 190 steps, and not one scan per definition.
-  (define (collect-top-level body)
-    (let ([top (make-top-level '()
+  ;; The top-level declarations of a file in file order (spec §5.3, §7), and the
+  ;; two tables pass 2 needs. One fold, one scan of the minted names: a file
+  ;; with 190 definitions costs 190 steps, and not one scan per definition.
+  (define (collect-top-level minted)
+    (let ([top (make-top-level '() '()
                                (make-hashtable string-hash string=?)
                                (make-hashtable string-hash string=?))])
-      (let loop ([rest body])
-        (unless (null? rest)
-          (for-each (lambda (m) (add-definition! top m)) (form-minted (car rest)))
-          (loop (cdr rest))))
+      (for-each (lambda (m) (add-definition! top m)) minted)
       top))
 
-  ;; One definition more: its anchor from the count of its name so far (G2),
-  ;; and the tables kept up to date. A name's first definition is the one a
-  ;; use goes to, and it stays the first (flag (f)).
+  ;; One declaration more: its anchor from the count of its name so far (G2),
+  ;; and the tables kept up to date. A name's first definition is the one a use
+  ;; goes to, and it stays the first (flag (f)).
   (define (add-definition! top m)
     (let* ([name (minted-name m)]
            [n (+ 1 (count-so-far top name))]
            [def (minted->definition m n)])
       (hashtable-set! (top-level-counts top) name n)
-      (unless (hashtable-contains? (top-level-firsts top) name)
-        (hashtable-set! (top-level-firsts top) name def))
-      (top-level-reversed-set! top (cons def (top-level-reversed top)))))
+      (unless (note-kind? (minted-kind m))
+        (unless (hashtable-contains? (top-level-firsts top) name)
+          (hashtable-set! (top-level-firsts top) name def))
+        (top-level-definitions-set! top (cons def (top-level-definitions top))))
+      (top-level-declarations-set! top (cons def (top-level-declarations top)))))
 
   ;; How many definitions of name pass 1 has seen so far.
   (define (count-so-far top name)
@@ -591,6 +593,186 @@
                         (def-anchor (minted-name m) n)
                         (minted-token m)
                         (minted-name m)))
+
+  ;;; The Notes (spec §7)
+  ;; See Note [A Note is a declaration and no definition] in (ychr ground-types
+  ;; cx_scheme).
+
+  ;; A Note as the scan of the tokens finds it: the title it names, and the run
+  ;; of its comment's first line the title is drawn on.
+  (define-record-type note
+    (fields title from to)
+    (sealed #t))
+
+  ;; What a Note opens with, after its comment's `#|` and any spaces.
+  (define note-prefix "Note [")
+
+  ;; Is ch a space or a tab?
+  (define (blank-char? ch)
+    (or (char=? ch #\space) (char=? ch #\tab)))
+
+  ;; str without its leading spaces and tabs.
+  (define (trim-open str)
+    (let ([len (string-length str)])
+      (let loop ([start 0])
+        (if (and (< start len) (blank-char? (string-ref str start)))
+            (loop (+ start 1))
+            (substring str start len)))))
+
+  ;; str without its leading and trailing spaces and tabs: a title's lines are
+  ;; trimmed of both, and so is the first line a run ends on.
+  (define (trim-space str)
+    (let ([started (trim-open str)])
+      (let loop ([end (string-length started)])
+        (if (and (> end 0) (blank-char? (string-ref started (- end 1))))
+            (loop (- end 1))
+            (substring started 0 end)))))
+
+  ;; The index in a block comment's first line of the `N` of the `Note [` it
+  ;; opens with, or none (§7). A comment opens a Note only at its start: the
+  ;; `#|`, then spaces, then the two words. `Notes [A]`, `#| See Note [A]` and a
+  ;; `Note [` later in the same comment are no definition.
+  (define (note-start first-line)
+    (if (starts-with? first-line "#|")
+        (let ([rest (trim-open (substring first-line 2 (string-length first-line)))])
+          (if (starts-with? rest note-prefix)
+              (some (- (string-length first-line)
+                       (string-length rest)))
+              none))
+        none))
+
+  ;; The text a Note's title may run over: the comment's first line, and its
+  ;; second when there is one. §7 lets a title across two lines and no further,
+  ;; so a `]` in the third line closes no title and the comment opens no Note.
+  (define (note-title-text lines)
+    (cond
+      [(null? (cdr lines)) (car lines)]
+      [else (string-append (car lines) "\n" (car (cdr lines)))]))
+
+  ;; The end of the run a Note's title is drawn on (§4.3): just past the `]`
+  ;; when the `]` is on the comment's first line, and the first line's end — its
+  ;; trailing spaces dropped — when the title runs on to the second.
+  (define (note-run-end closing first-line)
+    (if (< closing (string-length first-line))
+        (+ closing 1)
+        (string-length (trim-space first-line))))
+
+  ;; The title the characters between a Note's `Note [` and its `]` spell: each
+  ;; of its lines trimmed, one space between them (§7), so `AST` and `diags`
+  ;; name the one title `AST diags`.
+  (define (joined-title text)
+    (let loop ([rest (split-lines text)] [found '()])
+      (cond
+        [(null? rest) (joined-words (reverse found))]
+        [else
+         (let ([line (trim-space (car rest))])
+           (loop (cdr rest)
+                 (if (string=? line "") found (cons line found))))])))
+
+  ;; The words as one string, one space between them.
+  (define (joined-words words)
+    (if (null? words)
+        ""
+        (let loop ([rest (cdr words)] [joined (car words)])
+          (if (null? rest)
+              joined
+              (loop (cdr rest) (string-append joined " " (car rest)))))))
+
+  ;; The Note a token is, or none (§7): a block comment whose first line opens
+  ;; with `Note [`.
+  (define (note-of tok)
+    (match (cs:token-kind tok)
+      [(cs:block_comment) (note-of-comment (cs:token-text tok))]
+      [else none]))
+
+  ;; The Note the text of a block comment starts, or none (§7): its title, and
+  ;; the run of the first line the title is drawn on.
+  (define (note-of-comment text)
+    (let* ([lines (split-lines text)]
+           [first-line (car lines)]
+           [start (note-start first-line)]
+           [title-text (note-title-text lines)]
+           [closing (char-index #\] title-text)]
+           [title-start (if start (+ start (string-length note-prefix)) 0)])
+      (cond
+        ;; no `Note [` at the comment's start
+        [(not start) none]
+        ;; no `]` in the comment's first two lines
+        [(not closing) none]
+        ;; the `]` before the title: `Note []`
+        [(<= closing title-start) none]
+        [else
+         (let ([title (joined-title (substring title-text title-start closing))])
+           ;; a title of nothing but the spaces around it
+           (if (string=? title "")
+               none
+               (some (make-note title start
+                                (note-run-end closing first-line)))))])))
+
+  ;; The Notes of a file's tokens, as the names they define, in file order
+  ;; (§7). A Note is no form, so this reads the token list and not the body: a
+  ;; Note after the `library` form is found as well.
+  (define (note-minted tokens)
+    (let loop ([rest tokens] [found '()])
+      (cond
+        [(null? rest) (reverse found)]
+        [else
+         (let ([note (note-of (car rest))])
+           (loop (cdr rest)
+                 (if note
+                     (cons (make-minted (note-title note)
+                                        (cs:make-def_note
+                                         (cs:make-note_run (note-from note)
+                                                           (note-to note)))
+                                        (car rest))
+                           found)
+                     found)))])))
+
+  ;; The one name site of every Note of the file, at its block comment's own
+  ;; position, in file order (§7): a Note is no form, so pass 2 never walks it,
+  ;; and its title is the only name its comment spells.
+  (define (note-occurrences declarations)
+    (let loop ([rest declarations] [found '()])
+      (cond
+        [(null? rest) (reverse found)]
+        [else
+         (let ([def (car rest)])
+           (loop (cdr rest)
+                 (if (note-kind? (cs:definition-kind def))
+                     (cons (cs:make-occurrence (cs:make-definition_name def)
+                                               (cs:definition-token def))
+                           found)
+                     found)))])))
+
+  ;; The names a body's forms mint, in file order (spec §5.3).
+  (define (body-minted body)
+    (let loop ([rest body] [found '()])
+      (cond
+        [(null? rest) (reverse found)]
+        [else (loop (cdr rest) (onto (form-minted (car rest)) found))])))
+
+  ;; The names a body mints and the Notes the file's tokens hold as one list in
+  ;; file order (§7): a Note is no form, so the two lists — each already in that
+  ;; order — are merged, and a Note and a form's name never share a position.
+  (define (merge-by-position minted notes)
+    (cond
+      [(null? minted) notes]
+      [(null? notes) minted]
+      [(token-before? (minted-token (car notes)) (minted-token (car minted)))
+       (cons (car notes) (merge-by-position minted (cdr notes)))]
+      [else (cons (car minted) (merge-by-position (cdr minted) notes))]))
+
+  ;; Is token a's position before token b's, in (line, col) order?
+  (define (token-before? a b)
+    (or (< (cs:token-line a) (cs:token-line b))
+        (and (= (cs:token-line a) (cs:token-line b))
+             (< (cs:token-col a) (cs:token-col b)))))
+
+  ;; Is the kind one a Note's?
+  (define (note-kind? kind)
+    (match kind
+      [(cs:def_note _) #t]
+      [else #f]))
 
   ;;; The environment
 
@@ -1683,23 +1865,30 @@
   ;; env is what the file's imports are looked up in (§5.4) and path is
   ;; where the file stands in the repo, which is where its library lookup
   ;; starts (D17). The export list's def_exports come first: a header is
-  ;; before the body it heads.
+  ;; before the body it heads. The Notes stand among the definitions at their
+  ;; comments' positions (Note [A Note is a declaration and no definition] in
+  ;; (ychr ground-types cx_scheme)).
   (define (resolve-file env path result)
     (match result
-      [(cs:read_ok _ read-forms)
+      [(cs:read_ok read-tokens read-forms)
        (let* ([forms (without-datum-comments read-forms)]
               [body (body-of forms)]
-              [top (collect-top-level body)]
-              [body-definitions (reverse (top-level-reversed top))]
+              [top (collect-top-level
+                    (merge-by-position (body-minted body)
+                                       (note-minted read-tokens)))]
+              [declarations (reverse (top-level-declarations top))]
+              [definitions (reverse (top-level-definitions top))]
               [exports (export-definitions
                         (export-entries (header-exports (file-header forms))
-                                        (definition-names body-definitions)))]
+                                        (definition-names definitions)))]
               [w (walk-toplevel!
-                  (make-walk (top-level-firsts top) body-definitions '() env path
+                  (make-walk (top-level-firsts top) definitions '() env path
                              (no-imports) exports)
                   forms)])
-         (some (cs:make-resolved (append exports body-definitions)
-                                 (in-order (walk-occurrences w)))))]
+         (some (cs:make-resolved
+                (append exports declarations)
+                (in-order (append (walk-occurrences w)
+                                  (note-occurrences declarations))))))]
       [(cs:read_failed _) none]))
 
   ;; The names of a file's top-level definitions, in file order. The name,
@@ -1775,14 +1964,15 @@
                        done))))])))
 
   ;; The kind an entry marks a definition with, or none for a definition that has no
-  ;; entry (spec §8): the four kinds a page has, and none for the export list's own
-  ;; name (cx_page's Note [The kinds are one word each]).
+  ;; entry (spec §8): the kinds a page has, a Note's among them (§7), and none for
+  ;; the export list's own name (cx_page's Note [The kinds are one word each]).
   (define (entry-kind-of kind)
     (match kind
       [(cs:def_value) (some cx:rk_definition)]
       [(cs:def_record) (some cx:rk_record)]
       [(cs:def_condition) (some cx:rk_condition)]
       [(cs:def_syntax) (some cx:rk_syntax)]
+      [(cs:def_note _) (some cx:rk_note)]
       [(cs:def_export) none]))
 
   ;;; What one file says about itself
@@ -1798,8 +1988,8 @@
       [(cs:read_ok _ read-forms)
        (let* ([forms (without-datum-comments read-forms)]
               [body (body-of forms)]
-              [top (collect-top-level body)]
-              [definitions (definition-names (reverse (top-level-reversed top)))]
+              [top (collect-top-level (body-minted body))]
+              [definitions (definition-names (reverse (top-level-definitions top)))]
               [entries (export-entries
                         (header-exports (file-header forms)) definitions)])
          (some (cs:make-interface path

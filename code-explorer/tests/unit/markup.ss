@@ -68,6 +68,13 @@
   (make-markup-site line col
                     (lambda (text) (cx:make-anchored cx:hl_def anchor text))))
 
+;; A name site at (line, col) drawing the run of its token's text from from to
+;; to, both zero-based characters within that text, as an anchor named anchor
+;; (§7).
+(define (run-site line col from to anchor)
+  (make-markup-run line col from to
+                   (lambda (text) (cx:make-anchored cx:hl_def anchor text))))
+
 ;; The pieces of text's lines, the sites drawn where they stand: each line as
 ;; the checks compare it.
 (define (lines-with-sites text tokens sites)
@@ -193,6 +200,96 @@
                                       (anchored-site 1 3 "def:b")
                                       (anchored-site 2 1 "def:c"))))
 
+;;; A site that draws a run of its token
+
+;; A run inside a token sits between the token's own pieces: the class is
+;; written before it and after it.
+(check-equal! "markup: a run inside a token sits between its pieces"
+              (list (list (list 'marked "comment" "#| ")
+                          (list 'anchored "def" "def:note" "Note [X]")
+                          (list 'marked "comment" " |#")))
+              (lines-with-sites "#| Note [X] |#"
+                                (list (make-markup-token 1 1 "#| Note [X] |#"
+                                                         (some cx:hl_comment)))
+                                (list (run-site 1 1 3 11 "def:note"))))
+
+;; A run at the token's start leaves no piece before it: a piece of no text
+;; is no piece.
+(check-equal! "markup: a run at a token's start has no piece before it"
+              (list (list (list 'anchored "def" "def:note" "Note [X]")))
+              (lines-with-sites "Note [X]"
+                                (list (make-markup-token 1 1 "Note [X]"
+                                                         (some cx:hl_comment)))
+                                (list (run-site 1 1 0 8 "def:note"))))
+
+;; A run at the token's end leaves no piece after it.
+(check-equal! "markup: a run at a token's end has no piece after it"
+              (list (list (list 'marked "comment" "#| ")
+                          (list 'anchored "def" "def:note" "Note [X]")))
+              (lines-with-sites "#| Note [X]"
+                                (list (make-markup-token 1 1 "#| Note [X]"
+                                                         (some cx:hl_comment)))
+                                (list (run-site 1 1 3 11 "def:note"))))
+
+;; A run inside a token that crosses lines is drawn on the token's first line,
+;; and the token's other lines follow one piece per line.
+(define run-across-text "#| Note [X] ab\ncd |#")
+
+(check-equal! "markup: a run inside a token that crosses lines"
+              (list (list (list 'marked "comment" "#| ")
+                          (list 'anchored "def" "def:note" "Note [X]")
+                          (list 'marked "comment" " ab"))
+                    (list (list 'marked "comment" "cd |#")))
+              (lines-with-sites run-across-text
+                                (list (make-markup-token 1 1 run-across-text
+                                                         (some cx:hl_comment)))
+                                (list (run-site 1 1 3 11 "def:note"))))
+
+;; The same page still gives the source back.
+(check-equal! "markup: a run inside a token that crosses lines keeps the text"
+              (split-lines run-across-text)
+              (line-texts (markup-lines run-across-text
+                                        (list (make-markup-token 1 1 run-across-text
+                                                                 (some cx:hl_comment)))
+                                        (list (run-site 1 1 3 11 "def:note")))))
+
+;; A run past its token's first line is no run: a link and an anchor hold one
+;; text, and a token that crosses lines is drawn one piece per line (§4.3,
+;; D32).
+(check! "markup: a run past a token's first line stops the run"
+        (raises? (lambda ()
+                   (markup-lines "#| Note [X\nbody"
+                                 (list (make-markup-token 1 1 "#| Note [X\nbody"
+                                                          (some cx:hl_comment)))
+                                 (list (run-site 1 1 3 15 "def:note"))))))
+
+;; A second site at a run's position takes no text: the first site's run is
+;; the text, and an anchor holds one (§5.3, D35). The second has no run of its
+;; own — a run that is not the first stops the run, below.
+(check-equal! "markup: a second site at a run's position takes no text"
+              (list (list (list 'marked "comment" "#| ")
+                          (list 'anchored "def" "def:note" "Note [X]")
+                          (list 'anchored "def" "def:again" "")
+                          (list 'marked "comment" " |#")))
+              (lines-with-sites "#| Note [X] |#"
+                                (list (make-markup-token 1 1 "#| Note [X] |#"
+                                                         (some cx:hl_comment)))
+                                (list (run-site 1 1 3 11 "def:note")
+                                      (anchored-site 1 1 "def:again"))))
+
+;; A page draws both shapes: a token whose site has a run, and a token whose
+;; site has none, which is drawn whole as it was before a run existed.
+(check-equal! "markup: a site with no run still draws its token whole"
+              (list (list (list 'anchored "def" "def:note" "Note [X]")
+                          (list 'plain " ")
+                          (list 'anchored "def" "def:x" "a")))
+              (lines-with-sites "Note [X] a"
+                                (list (make-markup-token 1 1 "Note [X]"
+                                                         (some cx:hl_comment))
+                                      (plain-token 1 10 "a"))
+                                (list (run-site 1 1 0 8 "def:note")
+                                      (anchored-site 1 10 "def:x"))))
+
 ;;; A site no token meets stops the run (§5.1, G12)
 
 ;; A site past the last token is a name drawn nowhere: the run stops
@@ -217,6 +314,28 @@
                    (markup-lines "ab\ncd"
                                  (list (plain-token 1 1 "ab\ncd"))
                                  (list (anchored-site 1 1 "def:x"))))))
+
+;; A run is measured in split-lines' first line, so a comment whose lines end
+;; with a `\r` draws no `\r` and cuts nothing by a raw newline's index.
+(check-equal! "markup: a run in a comment with CRLF line ends"
+              (list (list (list 'marked "comment" "#| ")
+                          (list 'anchored "def" "def:note" "Note [X]"))
+                    (list (list 'marked "comment" "body |#")))
+              (let ([text "#| Note [X]\r\nbody |#"])
+                (lines-with-sites text
+                                  (list (make-markup-token 1 1 text
+                                                           (some cx:hl_comment)))
+                                  (list (run-site 1 1 3 11 "def:note")))))
+
+;; The first site at a position takes the text and the others take none, so a
+;; run further down the list would draw an anchor with no text: the run stops
+;; instead (§5.3, D35).
+(check! "markup: a run that is not the first site at its position stops the run"
+        (raises? (lambda ()
+                   (markup-lines "ab"
+                                 (list (plain-token 1 1 "ab"))
+                                 (list (anchored-site 1 1 "def:x")
+                                       (run-site 1 1 0 1 "def:y"))))))
 
 ;;; The banner (spec §3, D22, D33)
 

@@ -2,7 +2,9 @@
 ;;; tokens as pieces, and its name sites where they stand (spec §3). A
 ;;; language brings what a token's class is and what a name's piece is; the
 ;;; line cursor, the multi-line rule and the site cursor are the shared half
-;;; (§10).
+;;; (§10). A site stands for its token's whole text, or for one run of it —
+;;; see Note [A Note is a declaration and no definition] in (ychr ground-types
+;;; cx_scheme).
 ;;;
 ;;; A site meets its token by position, never by identity: the language's
 ;;; reader and its resolver hand this library two lists, and no record of one
@@ -12,10 +14,10 @@
     ;; The lines of a page, and its banner
     markup-lines banner-line
     ;; What a language hands over
-    make-markup-token make-markup-site
+    make-markup-token make-markup-site make-markup-run
     ;; A piece: the tests draw with it
     make-piece)
-  (import (chezscheme) (code-explorer text)
+  (import (chezscheme) (vhc std) (code-explorer text)
           (prefix (ychr ground-types cx_page) cx:))
 
   #| Note [A token crosses lines]
@@ -61,12 +63,25 @@
     (fields line col text mark)
     (sealed #t))
 
-  ;; One name site the engine has not reached yet: the position it is at,
-  ;; and the piece it draws, which takes the text it stands for (see
-  ;; add-token-pieces!).
-  (define-record-type markup-site
-    (fields line col piece-of)
+  ;; One name site the engine has not reached yet: the position it is at, the
+  ;; run of its token's text it stands for — from its start to its end, and
+  ;; (0, none) for the token's whole text — and the piece it draws, which
+  ;; takes the text the run holds (see add-site-pieces!).
+  (define-record-type site
+    (fields line col from end piece-of)
     (sealed #t))
+
+  ;; The site at a token's own position, drawing the token's whole text: what
+  ;; every page but the Notes' draws, and what a token of several lines is
+  ;; drawn by, one piece per line.
+  (define (make-markup-site line col piece-of)
+    (make-site line col 0 none piece-of))
+
+  ;; The site at a token's own position, drawing the run of its text from from
+  ;; to to, both zero-based characters within that text (§4.3, §7). The run
+  ;; lies within the token's first line (see mark-site!).
+  (define (make-markup-run line col from to piece-of)
+    (make-site line col from (some to) piece-of))
 
   ;;; The pieces and the banner
 
@@ -97,14 +112,14 @@
 
   ;; Is site at tok's position?
   (define (same-position? site tok)
-    (and (= (markup-site-line site) (markup-token-line tok))
-         (= (markup-site-col site) (markup-token-col tok))))
+    (and (= (site-line site) (markup-token-line tok))
+         (= (site-col site) (markup-token-col tok))))
 
   ;; Is site strictly before tok?
   (define (before? site tok)
-    (or (< (markup-site-line site) (markup-token-line tok))
-        (and (= (markup-site-line site) (markup-token-line tok))
-             (< (markup-site-col site) (markup-token-col tok)))))
+    (or (< (site-line site) (markup-token-line tok))
+        (and (= (site-line site) (markup-token-line tok))
+             (< (site-col site) (markup-token-col tok)))))
 
   ;; The sites at the token's own position, in order, the cursor moved past
   ;; them. The sites come in (line, col) order and each one is at the start of
@@ -121,8 +136,8 @@
            (cond
              [(and (pair? rest) (before? (car rest) tok))
               (error 'site-of "a site the markup passed: line "
-                     (markup-site-line (car rest)) " column "
-                     (markup-site-col (car rest)))]
+                     (site-line (car rest)) " column "
+                     (site-col (car rest)))]
              [else (reverse found)])]
           [else
            (markup-sites-set! m (cdr rest))
@@ -157,65 +172,111 @@
       (close-line! m)
       (advance! m number)))
 
-  ;; Adds text as one plain piece and moves the cursor past it.
-  (define (add-plain! m text)
+  ;; Adds text as one piece of class mark — none for plain source — and moves
+  ;; the cursor past it.
+  (define (add-text! m mark text)
     (unless (string=? text "")
-      (markup-open-set! m (cons (cx:make-plain text) (markup-open m)))
+      (markup-open-set! m (cons (make-piece mark text) (markup-open m)))
       (markup-col-set! m (+ (markup-col m) (string-length text)))))
 
-  ;; Adds the text of one token, a marked piece per line when it has an
-  ;; class, and leaves the cursor at its end. A segment with nothing in it
-  ;; (a blank line inside a block comment) is no piece, but its line is
-  ;; still there and still counted.
-  (define (mark-segments! m mark text)
-    (let loop ([segments (split-lines text)])
-      (let ([segment (car segments)])
-        (unless (string=? segment "")
-          (markup-open-set! m (cons (make-piece mark segment) (markup-open m)))
-          (markup-col-set! m (+ (markup-col m) (string-length segment))))
-        (when (pair? (cdr segments))
-          (close-line! m)
-          (loop (cdr segments))))))
+  ;; Adds the lines of one token, a marked piece per line when it has a class,
+  ;; and leaves the cursor at the end of the last of them. A line with nothing
+  ;; in it (a blank line inside a block comment) is no piece, but its line is
+  ;; still there and still counted. The lines are split-lines', the one rule for
+  ;; where a line ends (see Note [A token crosses lines]), so no `\r` reaches a
+  ;; piece and the last line is no empty string the caller has to guard.
+  (define (mark-lines! m mark lines)
+    (unless (null? lines)
+      (let ([line (car lines)])
+        (unless (string=? line "")
+          (markup-open-set! m (cons (make-piece mark line) (markup-open m)))
+          (markup-col-set! m (+ (markup-col m) (string-length line)))))
+      (when (pair? (cdr lines))
+        (close-line! m)
+        (mark-lines! m mark (cdr lines)))))
 
-  ;; Adds one piece per site and moves the cursor past the token. The first
-  ;; site's piece holds the token's text; any other holds none, an anchor whose
-  ;; name is written nowhere but here — a record's constructor and predicate
-  ;; sit on the record's own name, and its default accessors on their field
-  ;; (§5.3, D35). A link or an anchor holds one text, so the extra ones are
-  ;; drawn with none.
-  (define (add-token-pieces! m sites text)
+  ;; Adds one piece per site and moves the cursor past text. The first site's
+  ;; piece holds the text; any other holds none, an anchor whose name is
+  ;; written nowhere but here — a record's constructor and predicate sit on the
+  ;; record's own name, and its default accessors on their field (§5.3, D35).
+  ;; A link or an anchor holds one text, so the extra ones are drawn with none.
+  (define (add-site-pieces! m sites text)
     (let loop ([rest sites] [piece-text text])
       (when (pair? rest)
-        (markup-open-set! m (cons ((markup-site-piece-of (car rest)) piece-text)
+        (markup-open-set! m (cons ((site-piece-of (car rest)) piece-text)
                                   (markup-open m)))
         (loop (cdr rest) "")))
     (markup-col-set! m (+ (markup-col m) (string-length text))))
 
-  ;; Marks one token: the plain source up to it, then the piece its sites
-  ;; make, or the piece its own class makes. A token that meets no site is
-  ;; what T02 drew: a comment, a string, a literal, or plain source.
+  ;; Marks one token: the plain source up to it, then the pieces its sites
+  ;; make, or the piece its own class makes. A token that meets no site is what
+  ;; T02 drew: a comment, a string, a literal, or plain source.
   (define (mark-token! m tok)
     (advance! m (markup-token-line tok))
     (let ([line (car (markup-rest m))]
           [from (markup-col m)]
           [to (- (markup-token-col tok) 1)])
       (when (< from to)
-        (add-plain! m (substring line from to)))
-      (let* ([sites (site-of! m tok)]
-             [text (markup-token-text tok)])
-        (cond
-          [(null? sites) (mark-segments! m (markup-token-mark tok) text)]
-          [(null? (cdr (split-lines text)))
-           (add-token-pieces! m sites text)]
-          [else
-           ;; A link or an anchor holds one text, and a token that crosses
-           ;; lines is drawn one piece per line: the two can't both hold.
-           ;; No name site crosses lines — a comment, a string, a char and
-           ;; a verbatim symbol are no name — so this is a resolver bug,
-           ;; and it stops here rather than drawing the name plain with no
-           ;; link and no word (spec §4.4, D32).
-           (error 'mark-token! "a site on a token that crosses lines: line "
-                  (markup-token-line tok) " column " (markup-token-col tok))]))))
+        (add-text! m none (substring line from to)))
+      (let ([sites (site-of! m tok)])
+        (if (null? sites)
+            (mark-lines! m (markup-token-mark tok) (split-lines (markup-token-text tok)))
+            (mark-site! m tok sites (markup-token-text tok))))))
+
+  ;; Does one of the sites hold a run? Only the first site at a position is
+  ;; drawn with its token's text, so a run on any other would be drawn with
+  ;; none (see add-site-pieces!).
+  (define (any-run? sites)
+    (cond
+      [(null? sites) #f]
+      [(site-end (car sites)) #t]
+      [else (any-run? (cdr sites))]))
+
+  ;; Marks the text of the token tok as the sites at its position draw it. A
+  ;; site with no run stands for the token whole, and the first of them holds
+  ;; its text (§5.3, D35); a site with a run stands for the characters from its
+  ;; start to its end, the token's own class written before that run and after
+  ;; it, and the token's other lines coming after it one piece per line (§4.3,
+  ;; §7). Every cut is one of split-lines' lines, so a `\r` before a `\n` is in
+  ;; no piece and no piece is cut from an index into the raw text.
+  (define (mark-site! m tok sites text)
+    (let* ([lines (split-lines text)]
+           ;; A token's text is never empty — a token is characters of the
+           ;; source — but the cuts below read its first line, so the empty
+           ;; text reads as no line instead of stopping the run in the reader.
+           [first-line (if (null? lines) "" (car lines))]
+           [run (car sites)]
+           [end (site-end run)])
+      ;; The first site at a position takes the text and the others take none:
+      ;; a run on any but the first would be handed none, and an anchor with no
+      ;; text is a name drawn nowhere. A resolver bug, and it stops here (§5.3,
+      ;; D35).
+      (when (any-run? (cdr sites))
+        (error 'mark-site! "a run that is not the first site at its position: line "
+               (markup-token-line tok) " column " (markup-token-col tok)))
+      (cond
+        [(not end)
+         ;; A link and an anchor hold one text, and a token that crosses lines
+         ;; is drawn one piece per line: the two can't both hold. No name site
+         ;; crosses lines — a comment, a string, a char and a verbatim symbol
+         ;; are no name — so this is a resolver bug, and it stops here rather
+         ;; than drawing the name plain with no link and no word (§4.4, D32).
+         (if (null? (cdr lines))
+             (add-site-pieces! m sites text)
+             (error 'mark-site! "a site on a token that crosses lines: line "
+                    (markup-token-line tok) " column " (markup-token-col tok)))]
+        [else
+         (when (> end (string-length first-line))
+           (error 'mark-site! "a run past the first line of a token: line "
+                  (markup-token-line tok) " column " (markup-token-col tok)))
+         (let ([from (site-from run)])
+           (add-text! m (markup-token-mark tok) (substring first-line 0 from))
+           (add-site-pieces! m sites (substring first-line from end))
+           (add-text! m (markup-token-mark tok)
+                      (substring first-line end (string-length first-line))))
+         (when (pair? (cdr lines))
+           (close-line! m))
+         (mark-lines! m (markup-token-mark tok) (cdr lines))])))
 
   ;; The lines of text as pieces: one piece list per line, in order.
   ;; The tokens go left to right and none starts behind the cursor: a

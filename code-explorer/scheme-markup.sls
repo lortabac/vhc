@@ -75,15 +75,27 @@
     (map token->markup-token tokens))
 
   ;; A name site as the engine draws it: the position of the token it marks,
-  ;; and the piece its role draws (see add-token-pieces! in (code-explorer
-  ;; markup) for the text that piece is given). path is the file the page
-  ;; draws, which the link a definition's name is starts from (§8).
+  ;; and the piece its role draws (see add-site-pieces! and mark-site! in
+  ;; (code-explorer markup) for the text that piece is given). A Note's site
+  ;; stands for a run of its comment's first line and every other one for the
+  ;; token's whole text: see Note [A Note is a declaration and no definition] in
+  ;; (ychr ground-types cx_scheme). path is the file the page draws, which the
+  ;; link a definition's name is starts from (§8).
   (define (occurrence->markup-site occ path depth facts)
-    (let ([tok (cs:occurrence-token occ)])
-      (make-markup-site (cs:token-line tok) (cs:token-col tok)
-                        (lambda (text)
-                          (role-piece (cs:occurrence-role occ) text path depth
-                                      facts)))))
+    (let* ([tok (cs:occurrence-token occ)]
+           [piece-of (lambda (text)
+                       (role-piece (cs:occurrence-role occ) text path depth
+                                   facts))])
+      (match (cs:occurrence-role occ)
+        [(cs:definition_name def)
+         (match (cs:definition-kind def)
+           [(cs:def_note run)
+            (make-markup-run (cs:token-line tok) (cs:token-col tok)
+                             (cs:note_run-from run) (cs:note_run-to run) piece-of)]
+           [else (make-markup-site (cs:token-line tok) (cs:token-col tok)
+                                   piece-of)])]
+        [else (make-markup-site (cs:token-line tok) (cs:token-col tok)
+                                piece-of)])))
 
   ;;; The body of a Scheme page
 
@@ -186,7 +198,7 @@
   ;; tooltip says (spec §4.4, §4.6). A top-level definition's anchor is in
   ;; this page, a binder's is its line, and an imported name's is the other
   ;; page, reached the way the frame reaches anything outside this one.
-  ;; text is what the engine hands the piece (see add-token-pieces! in
+  ;; text is what the engine hands the piece (see add-site-pieces! in
   ;; (code-explorer markup)); path is the file the page draws, which the entry
   ;; a definition's name links to is found by (§8).
   (define (role-piece role text path depth facts)
