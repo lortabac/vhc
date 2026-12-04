@@ -16,8 +16,12 @@
 (library (vhc runtime)
   (export
     ;; (vhc runtime exception)
-    haskell-exception-payload haskell-exception? make-haskell-exception raise-div-zero
-    raise-haskell-exception raise-overflow raise-underflow
+    display-exception-name haskell-exception-payload haskell-exception?
+    haskell-panic-message haskell-panic? make-haskell-exception make-haskell-panic
+    raise-base-exception
+    raise-blocked-on-mvar raise-blocked-on-stm raise-div-zero raise-haskell-exception
+    raise-haskell-panic raise-nested-atomically raise-non-termination raise-overflow
+    raise-underflow runtime-roots some-exception-dict-name
     ;; (vhc runtime thunk)
     blackhole? force-thunk make-thunk1 make-thunk2 make-thunk3 make-thunk4 make-thunk5
     make-thunk6 make-thunk7 make-thunk8 make-thunkv set-update-list-head! the-blackhole
@@ -39,8 +43,8 @@
     data->tag force-car! force-cdr! force-field! make-con-rtd register-tag-table!
     value->number
     ;; (vhc runtime ffi)
-    foreign-call foreign-procedure-for make-string-literal rts:stg_absentErrorzh
-    rts:stg_paniczh string-literal-address
+    call-c-finalizer foreign-call foreign-procedure-for make-string-literal
+    rts:stg_absentErrorzh rts:stg_paniczh string-literal-address
     ;; (vhc runtime primops-int)
     prim:*^ prim:+^ prim:-^ prim:/=^ prim:<=^ prim:<^ prim:==^ prim:>=^ prim:>^
     prim:and64^ prim:andI^ prim:and^ prim:chr^ prim:eqChar^ prim:eqInt64^ prim:eqWord64^
@@ -99,41 +103,75 @@
     prim:addr2Int^ prim:eqAddr^ prim:geAddr^ prim:gtAddr^ prim:indexAddrOffAddr^
     prim:indexCharOffAddr^ prim:indexDoubleOffAddr^ prim:indexFloatOffAddr^
     prim:indexInt16OffAddr^ prim:indexInt32OffAddr^ prim:indexInt64OffAddr^
-    prim:indexInt8OffAddr^ prim:indexIntOffAddr^ prim:indexWideCharOffAddr^
+    prim:indexInt8OffAddr^ prim:indexIntOffAddr^ prim:indexStablePtrOffAddr^
+    prim:indexWideCharOffAddr^
     prim:indexWord16OffAddr^ prim:indexWord32OffAddr^ prim:indexWord64OffAddr^
     prim:indexWord8OffAddr^ prim:indexWordOffAddr^ prim:int2Addr^ prim:leAddr^
     prim:ltAddr^ prim:minusAddr^ prim:neAddr^ prim:plusAddr^ prim:readAddrOffAddr^
     prim:readCharOffAddr^ prim:readDoubleOffAddr^ prim:readFloatOffAddr^
     prim:readInt16OffAddr^ prim:readInt32OffAddr^ prim:readInt64OffAddr^
-    prim:readInt8OffAddr^ prim:readIntOffAddr^ prim:readWideCharOffAddr^
+    prim:readInt8OffAddr^ prim:readIntOffAddr^ prim:readStablePtrOffAddr^
+    prim:readWideCharOffAddr^
     prim:readWord16OffAddr^ prim:readWord32OffAddr^ prim:readWord64OffAddr^
     prim:readWord8OffAddr^ prim:readWordOffAddr^ prim:remAddr^ prim:writeAddrOffAddr^
     prim:writeCharOffAddr^ prim:writeDoubleOffAddr^ prim:writeFloatOffAddr^
     prim:writeInt16OffAddr^ prim:writeInt32OffAddr^ prim:writeInt64OffAddr^
-    prim:writeInt8OffAddr^ prim:writeIntOffAddr^ prim:writeWideCharOffAddr^
+    prim:writeInt8OffAddr^ prim:writeIntOffAddr^ prim:writeStablePtrOffAddr^
+    prim:writeWideCharOffAddr^
     prim:writeWord16OffAddr^ prim:writeWord32OffAddr^ prim:writeWord64OffAddr^
     prim:writeWord8OffAddr^ prim:writeWordOffAddr^
     ;; (vhc runtime primops-bytearray)
     prim:byteArrayContents^ prim:getSizeofMutableByteArray^ prim:indexAddrArray^
     prim:indexCharArray^ prim:indexDoubleArray^ prim:indexFloatArray^
     prim:indexInt16Array^ prim:indexInt32Array^ prim:indexInt64Array^
-    prim:indexInt8Array^ prim:indexIntArray^ prim:indexWideCharArray^
+    prim:indexInt8Array^ prim:indexIntArray^ prim:indexStablePtrArray^
+    prim:indexWideCharArray^
     prim:indexWord16Array^ prim:indexWord32Array^ prim:indexWord64Array^
     prim:indexWord8Array^ prim:indexWordArray^ prim:mutableByteArrayContents^
     prim:newByteArray^ prim:newPinnedByteArray^ prim:readAddrArray^ prim:readCharArray^
     prim:readDoubleArray^ prim:readFloatArray^ prim:readInt16Array^ prim:readInt32Array^
-    prim:readInt64Array^ prim:readInt8Array^ prim:readIntArray^ prim:readWideCharArray^
+    prim:readInt64Array^ prim:readInt8Array^ prim:readIntArray^
+    prim:readStablePtrArray^ prim:readWideCharArray^
     prim:readWord16Array^ prim:readWord32Array^ prim:readWord64Array^
     prim:readWord8Array^ prim:readWordArray^ prim:sizeofByteArray^
     prim:sizeofMutableByteArray^ prim:unsafeFreezeByteArray^ prim:unsafeThawByteArray^
     prim:writeAddrArray^ prim:writeCharArray^ prim:writeDoubleArray^
     prim:writeFloatArray^ prim:writeInt16Array^ prim:writeInt32Array^
     prim:writeInt64Array^ prim:writeInt8Array^ prim:writeIntArray^
+    prim:writeStablePtrArray^
     prim:writeWideCharArray^ prim:writeWord16Array^ prim:writeWord32Array^
     prim:writeWord64Array^ prim:writeWord8Array^ prim:writeWordArray^
     ;; (vhc runtime primops-misc)
     prim:dataToTagLarge^ prim:dataToTagSmall^ prim:raiseDivZero^ prim:raiseOverflow^
-    prim:raiseUnderflow^ prim:reallyUnsafePtrEquality^)
+    prim:raiseUnderflow^ prim:reallyUnsafePtrEquality^
+    ;; (vhc runtime thread)
+    current-thread handler-frame-escape handler-frame-handler handler-frame-head
+    handler-frame-mask handler-frame? haskell-thread? make-handler-frame make-thrown
+    new-thread! prim:isCurrentThreadBound^ prim:labelThread^ prim:listThreads^
+    prim:myThreadId^ prim:noDuplicate^ prim:threadLabel^ prim:threadStatus^ prim:yield^
+    rts:cmp_thread rts:eq_thread rts:rts_getThreadId set-current-thread! status-died
+    status-finished status-running thread-alloc-counter thread-alloc-counter-set!
+    thread-errno thread-errno-set! thread-handlers thread-handlers-set! thread-id
+    thread-label thread-label-set! thread-mask thread-mask-set! thread-saved-head
+    thread-saved-head-set! thread-status thread-status-set! thread-trec thread-trec-set!
+    thrown-frame thrown-message thrown-payload thrown?
+    ;; (vhc runtime control)
+    display-exception-text prim:catch^ prim:getMaskingState^ prim:maskAsyncExceptions^
+    prim:maskUninterruptible^ prim:raiseIO^ prim:raise^ prim:unmaskAsyncExceptions^
+    re-raise-update! reset-haskell-state! restore-mask!
+    ;; (vhc runtime mvar)
+    prim:isEmptyMVar^ prim:newMVar^ prim:putMVar^ prim:readMVar^ prim:takeMVar^
+    prim:tryPutMVar^ prim:tryReadMVar^ prim:tryTakeMVar^
+    ;; (vhc runtime stm)
+    prim:atomically^ prim:catchRetry^ prim:catchSTM^ prim:newTVar^ prim:readTVarIO^
+    prim:readTVar^ prim:retry^ prim:writeTVar^
+    ;; (vhc runtime weak)
+    haskell-weak? prim:addCFinalizerToWeak^ prim:deRefWeak^ prim:finalizeWeak^
+    prim:keepAlive^ prim:mkWeakNoFinalizer^ prim:mkWeak^ prim:touch^
+    take-dead-weaks!
+    ;; (vhc runtime stable)
+    prim:deRefStablePtr^ prim:eqStablePtr^ prim:makeStableName^ prim:makeStablePtr^
+    prim:stableNameToInt^ rts:hs_free_stable_ptr)
   (import (vhc runtime exception)
           (vhc runtime thunk)
           (vhc runtime apply)
@@ -144,4 +182,10 @@
           (vhc runtime primops-float)
           (vhc runtime primops-addr)
           (vhc runtime primops-bytearray)
-          (vhc runtime primops-misc)))
+          (vhc runtime primops-misc)
+          (vhc runtime thread)
+          (vhc runtime control)
+          (vhc runtime mvar)
+          (vhc runtime stm)
+          (vhc runtime weak)
+          (vhc runtime stable)))

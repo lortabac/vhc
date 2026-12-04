@@ -1,0 +1,11 @@
+putTake = Ok (N 5#)
+readKeeps = P (Ok (N 3#)) (Ok (N 3#))
+tryTakeEmpty = Dflt
+tryTakeFull = P (Ok (N 4#)) (Ok (N 1#))
+tryPutFull = P (Ok (N 0#)) (Ok (N 1#))
+tryPutEmpty = P (Ok (N 1#)) (Ok (N 2#))
+tryRead = P Dflt (Ok (N 6#))
+isEmpty = P (Ok (N 1#)) (Ok (N 0#))
+takeEmptyCaught = Dflt
+putFullCaught = Dflt
+takeEmpty = *** exception: thread blocked indefinitely in an MVar operation

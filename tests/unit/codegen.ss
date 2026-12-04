@@ -20,7 +20,8 @@
         (only (vhc runtime apply) apply1)
         (only (vhc runtime thunk) whnf thunk-state update-list-head
               set-update-list-head! make-thunk1 thunk?)
-        (only (vhc runtime exception) haskell-exception? haskell-exception-payload)
+        (only (vhc runtime exception) haskell-exception? haskell-exception-payload
+              haskell-panic? haskell-panic-message)
         (only (vhc runtime ffi) make-string-literal string-literal-address)
         (prefix (ychr ground-types core) core:)
         (prefix (ychr ground-types iface) iface:)
@@ -1444,6 +1445,14 @@
 (define (thunks-value occ)
   (top-level-value (string->symbol (string-append "main:Thunks." occ))))
 
+;; The message of the panic (not a Haskell exception) run raises, or
+;; #f.
+(define (panic-of run)
+  (guard (c [(and (haskell-panic? c) (not (haskell-exception? c)))
+             (haskell-panic-message c)])
+    (run)
+    #f))
+
 ;; The payload of the Haskell exception that (run) raises, or #f.
 ;; Then the update-list head goes back to what it was: a catch outside
 ;; every thunk leaves it at the raising thunk (docs/runtime.md).
@@ -1817,8 +1826,8 @@
                 "Exception in foreign-call: unresolved foreign symbol vhc_no_such_symbol"
                 (error-display (lambda () ((ccall-value "cmiss") 1 0))))
   (check-equal! (t "csin: the eta fun") (sin 0.5) (((ccall-value "csin") 0.5) 0))
-  (check-equal! (t "cpanic: a Haskell exception") "boom"
-                (payload-of (lambda () ((ccall-value "cpanic") 0))))
+  (check-equal! (t "cpanic: a panic, not a Haskell exception") "boom"
+                (panic-of (lambda () ((ccall-value "cpanic") 0))))
   (check-equal! (t "cprobe: the stub")
                 "Exception in vhc: unsupported primcall stg_vhcProbe"
                 (error-display (lambda () ((ccall-value "cprobe") 1))))
@@ -1838,8 +1847,8 @@
   (load path)
   (check-equal! (t "fsin") (sin 0.25) (((f "fsin") 0.25) 0))
   (check-equal! (t "fcos") (cos 0.25) ((f "fcos") 0.25 0))
-  (check-equal! (t "fpan") "oops"
-                (payload-of (lambda ()
+  (check-equal! (t "fpan: a panic") "oops"
+                (panic-of (lambda ()
                               ((f "fpan")
                                (string-literal-address
                                 (make-string-literal (string->utf8 "oops")))

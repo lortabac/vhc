@@ -9,8 +9,8 @@ The checker runs `--no-types` on them
 
 `vhc/runtime.sls` is the one library generated code imports: each
 module starts with `(import (vhc runtime))` (spec §9.1). It
-re-exports exception, thunk, apply, data, ffi and every primops-
-library. Not prims (Chez internals, for the runtime only) and not
+re-exports exception, thunk, apply, data, ffi, thread, control, mvar,
+stm, weak, stable and every primops- library. Not prims (Chez internals, for the runtime only) and not
 version. R6RS has no "export all", so its export list is written
 out: `tests/unit/rt-umbrella.ss` checks that it is exactly the union
 of the parts, and that every runtime file but prims and version is a
@@ -30,6 +30,9 @@ D218). Keep the table in step with the exports:
 | `force-field!` | `(a number) -> any` | the printer: reads a field |
 | `force-car!`, `force-cdr!` | `(a) -> any` | the printer: walks a list |
 | `value->number` | `(a) -> number` | the printer: a box's or an unlifted field's number |
+| `reset-haskell-state!` | `() -> void` | `vhc-run`'s catcher: the tool rule (see (vhc runtime control)) |
+| `re-raise-update!` | `(a b string) -> void` | `vhc-run`'s catcher, with stop `#f`: the thunks an uncaught exception left raise it again |
+| `display-exception-text` | `(a) -> (opt string)` | `vhc-run`'s catcher: `displayException`'s text, `#f` without `base` |
 
 A tool imports a name with `(only (vhc runtime) NAME)`. It takes
 exceptions from `(vhc runtime exception)`, which has its own table.
@@ -80,26 +83,58 @@ Contracts:
 
 ## (vhc runtime exception)
 
-`vhc/runtime/exception.sls` holds the condition type the runtime
-raises for Haskell exceptions. It is trusted like prims
-(`define-condition-type` is not in the checked subset): its types are
-in `checker/prims/vhc-runtime-exception.scm`. It uses nothing from
-prims, so it is the same in both variants.
+`vhc/runtime/exception.sls` holds the condition types the runtime
+raises, and the one funnel for Haskell exceptions. It is trusted like
+prims (`define-condition-type` is not in the checked subset): its
+types are in `checker/prims/vhc-runtime-exception.scm`. It imports
+thread (for the handler stack), so thread must never import it. It
+uses nothing from prims, so it is the same in both variants.
 
 | Export | What it does |
 |---|---|
 | `(make-haskell-exception payload)` | a `&haskell-exception` condition. Its parent is `&serious` |
 | `(haskell-exception? c)` | is `c` one? |
 | `(haskell-exception-payload c)` | its payload |
-| `(raise-haskell-exception payload message)` | raises a compound condition: `&haskell-exception` with payload, and `&message` with message. Never returns |
-| `(raise-div-zero)` | `(raise-haskell-exception 'divZero "divide by zero")`. The primops' quot and rem use it |
-| `(raise-overflow)` | `(raise-haskell-exception 'overflow "arithmetic overflow")`. `raiseOverflow#` uses it |
-| `(raise-underflow)` | `(raise-haskell-exception 'underflow "arithmetic underflow")`. `raiseUnderflow#` uses it |
+| `(raise-haskell-exception payload message)` | the funnel. With a `catch#` frame on the current thread: jumps to the innermost frame's escape with a `thrown` record (see (vhc runtime control)). With none: raises a compound condition, `&haskell-exception` with payload and `&message` with message. Never returns |
+| `(raise-base-exception name placeholder message)` | raises `base`'s value named `name` (a mangled symbol) when it is bound (`top-level-bound?`), else `placeholder`. Looked up at each raise |
+| `(raise-non-termination)` | `<<loop>>`: `nonTermination`, placeholder `NonTermination`. thunk's `force-thunk` uses it |
+| `(raise-div-zero)` | `divZeroException`, placeholder `divZero`, message "divide by zero". The primops' quot and rem use it |
+| `(raise-overflow)` | `overflowException`, placeholder `overflow`, message "arithmetic overflow". `raiseOverflow#` uses it |
+| `(raise-underflow)` | `underflowException`, placeholder `underflow`, message "arithmetic underflow". `raiseUnderflow#` uses it |
+| `(raise-blocked-on-mvar)` | `blockedIndefinitelyOnMVar`, placeholder `BlockedIndefinitelyOnMVar`, message "thread blocked indefinitely in an MVar operation". The MVar primops use it where GHC would block |
+| `(raise-blocked-on-stm)` | `blockedIndefinitelyOnSTM`, placeholder `BlockedIndefinitelyOnSTM`, message "thread blocked indefinitely in an STM transaction". For a `retry#` that reaches `atomically#` |
+| `(raise-nested-atomically)` | `nestedAtomically`, placeholder `NestedAtomically`, message "Control.Concurrent.STM.atomically was nested". For `atomically#` inside a transaction |
+| `display-exception-name`, `some-exception-dict-name` | values: the mangled names of the class op `displayException` (its selector) and of the `Exception SomeException` dictionary. control's `display-exception-text` calls them |
+| `runtime-roots` | a value: the sorted list of the mangled names above, for the roots (D99, S05.T06) |
+| `(make-haskell-panic message)`, `(haskell-panic? c)`, `(haskell-panic-message c)` | `&haskell-panic`: parent `&serious`, a message string. Not a `&haskell-exception` |
+| `(raise-haskell-panic message)` | raises `&haskell-panic` and `&message`. A plain Scheme `raise`: never looks at the frames, so `catch#` never catches it. Never returns |
 
-In M2 the payload is a placeholder: `NonTermination` for `<<loop>>`,
-`divZero`, `overflow`, `underflow` for arithmetic, a string for a
-panic. M3 replaces them by `base`'s exception values. The message is
-what `display-condition` prints, e.g. `Exception: <<loop>>`.
+The names `base` gives (Note [Mangled names] in `(vhc backend
+names)`):
+
+- `ghc-internal:GHC.Internal.Control.Exception.Base.nestedAtomically`,
+  `…nonTermination`;
+- `ghc-internal:GHC.Internal.Exception.Type.divZeroException`,
+  `…overflowException`, `…underflowException`, and
+  `…displayException`, `…$fExceptionSomeException`;
+- `ghc-internal:GHC.Internal.IO.Exception.blockedIndefinitelyOnMVar`,
+  `…blockedIndefinitelyOnSTM`.
+
+The messages are GHC's `Show` texts for these values.
+
+They are literals here (the runtime can't import the backend);
+`tests/unit/names.ss` checks them against `top-symbol`. The payload is
+never forced: GHC does not force `raise#`'s argument either. With no
+`base` loaded (the run fixtures), the placeholder symbols stay, so the
+M2 fixtures print as before. The message is what `display-condition`
+prints, e.g. `Exception: <<loop>>`, and what `vhc-run` prints after
+`*** exception: ` when `base` is not loaded (with `base`, it prints
+`displayException`'s text: see (vhc runtime control)).
+
+A panic is not a Haskell exception. GHC's `barf` aborts the process
+(Note [Compiler error functions] in GHC.Prim.Panic). Ours is a
+Scheme condition one can `guard` from Scheme, but `catch#` lets it
+through.
 
 ## (vhc runtime thunk)
 
@@ -241,18 +276,26 @@ the timer.
 
 The head is a top-level variable of the library: one capability (D38).
 Chez can't export a variable that is `set!`, so it is read and written
-with `update-list-head` and `set-update-list-head!`. `catch#` (M3) and
+with `update-list-head` and `set-update-list-head!`. `catch#` and
 the tests use them.
 
-A Scheme raise out of a thunk leaves it blackholed, with its link,
-and forcing it again says `<<loop>>`. M3 fixes this with the re-raise
-update. The pop is by link (`head := t.s1`), so:
+A Haskell exception caught by `catch#` gets the re-raise update
+(see (vhc runtime control)): each thunk it escaped from raises it
+again when forced, and the head goes back to the frame's.
+
+A Scheme-level raise (a Chez error, a panic, or a Haskell exception
+with no `catch#` frame) leaves the thunks it crosses blackholed, with
+their links, and forcing one again says `<<loop>>` (unless a tool
+does the re-raise update, as `vhc-run` does for a Haskell
+exception). The pop is by
+link (`head := t.s1`), so:
 
 - a raise caught inside an enclosing thunk is healed when that thunk
   updates: the head goes back to the right value. The inner thunk stays
   blackholed, with a dangling link;
 - a raise caught outside every thunk leaves the head at the thunk
-  that raised. Code that catches there must restore the head itself.
+  that raised. Code that catches there must restore the head itself
+  (the tool rule, in (vhc runtime control): `reset-haskell-state!`).
 
 ## (vhc runtime apply)
 
@@ -757,39 +800,836 @@ A safe and an unsafe call share one (M2 runs all calls unsafe).
   returns. C must not keep the pointer. M4's `__collect_safe` calls
   need GHC's rule (pinned arrays only).
 - `errno` is not virtualized in M2 (§8.7, D115).
+- `(call-c-finalizer fptr ptr flag eptr)` calls the C function at
+  address `fptr` as GHC's `runCFinalizers`: flag 0 is `fptr(ptr)`,
+  else `fptr(eptr, ptr)`, all args `uptr`, result `void`. Two makers
+  `(lambda (f) (foreign-procedure f …))` are built by `eval` at the
+  first call. Used by (vhc runtime weak).
 
 ## (vhc runtime ffi): RTS entries
 
 A primcall (`foreign import prim`) of RTS label L calls `rts:L`.
 `(rts-symbol label)` in `(vhc backend names)` makes the name (Note
-[RTS names]). M2 has the two panic entries:
+[RTS names]). ffi has the two panic entries; thread has the three
+thread entries (see (vhc runtime thread)); stable has
+`hs_free_stable_ptr` (see (vhc runtime stable)). A `ccall` (not a primcall)
+reaches an `rts:` entry only from S05.T01, which adds the `rts:`
+dispatch to `foreign-call`. Until then the tests call them directly.
 
 | Export | What it does |
 |---|---|
-| `(rts:stg_paniczh addr)` | raises a `&haskell-exception` whose payload and message are the NUL-terminated UTF-8 string at `addr`. A bad byte becomes U+FFFD (GHC prints the raw bytes) |
+| `(rts:stg_paniczh addr)` | raises a `&haskell-panic` whose message is the NUL-terminated UTF-8 string at `addr`. A bad byte becomes U+FFFD (GHC prints the raw bytes) |
 | `(rts:stg_absentErrorzh addr)` | the same with `"Oops!  Entered absent arg "` in front (GHC's rts/Exception.cmm) |
 
 The reader reads until a NUL, with no bound. Only literals reach it:
 a bad address kills the process, as for `Addr#`.
 
 GHC's `barf` aborts the process and can't be caught (Note [Compiler
-error functions] in GHC.Prim.Panic). Ours can: M3's `catch#` must let
-them through.
+error functions] in GHC.Prim.Panic). Neither can ours by `catch#`: a
+`&haskell-panic` is a plain Scheme raise. Scheme code can `guard` it.
 
 ### Tests
 
 `tests/unit/rt-ffi.ss`: libc calls (`strlen` on a literal and on a
 bytevector, `abs`, `labs`, `atof`, `strtoul` with a NULL end pointer,
 a 5-arg `select` with a zero timeout, a `void` result), a missing symbol and `debugLn` that fail only when
-called, bad reps, arities 0 to 9, the cache, both panic entries, and
+called, bad reps, arities 0 to 9, the cache, `call-c-finalizer` with
+both flags (two locked `foreign-callable`s), both panic entries, and
 primops-misc. Only good addresses are passed: literals, or NULL where
 C allows it.
+
+## (vhc runtime thread)
+
+`vhc/runtime/thread.sls` holds the thread record (the value of
+`ThreadId#`), the main thread, 8 thread primops, 3 RTS entries and
+the handler stack's two records. It imports only `(chezscheme)`, so
+any runtime library may import it.
+The source is the same in both variants.
+
+M3 has one thread: the main thread, made at load. Nothing forks,
+blocks or switches.
+
+### The record
+
+`thread` is a sealed record (GHC's TSO). The fields:
+
+| Field | Value | Written in M3 by | GHC |
+|---|---|---|---|
+| `id` | fixnum from 1, never reused. Main is 1 | `new-thread!` | `id` |
+| `label` | `#f` or a bytevector | `labelThread#` | `label` |
+| `status` | `threadStatus#`'s first result, GHC's code | nobody (M4) | `what_next`, `why_blocked` |
+| `mask` | 0 unmasked, 1 uninterruptible, 2 interruptible (`getMaskingState#`) | the mask primops, `catch#`'s landing, `catchSTM#`'s landing, a retry landing in `catchRetry#` or `atomically#`, `reset-haskell-state!` | `flags` (BLOCKEX, INTERRUPTIBLE) |
+| `handlers` | handler frames (`catch#`, `atomically#`, `catchSTM#`), innermost first; `'()` for none | `catch#`, `atomically#`, `catchSTM#` (push and pop), `catchRetry#` (pops the frames a retry crossed), `reset-haskell-state!` | the stack frames |
+| `saved-head` | the update-list head while the thread is not running; `#f` | nobody (M4) | - |
+| `errno` | the thread's errno (D115) while it is not running; 0 at start | nobody (M4) | `saved_errno` |
+| `alloc-counter` | an exact integer, the bytes left; 0 at start | S03.T06 | `alloc_limit` |
+| `trec` | `#f` outside a transaction; stm's `trec` record while `atomically#` runs | `atomically#`, `reset-haskell-state!` | `trec` |
+
+- `status` holds GHC's number, not a symbol: it is what `base`
+  decodes. Constants: `status-running` (0, NotBlocked),
+  `status-finished` (16, ThreadComplete), `status-died` (17,
+  ThreadKilled). M4 adds the block reasons (1-6, 12, 14).
+- `saved-head`: while a thread runs, thunk's `update-list-head` is
+  the live one (the capability's cache, §8.2). M3 never switches, so
+  the field stays `#f`. M4's context switch saves the head there.
+- `errno` works the same way: while a thread runs, the live errno is
+  a per-capability cache (§8.7, D115), which S05.T03 reads and writes
+  around foreign calls. The field holds the saved value while the
+  thread is not running. M3 never switches, so it stays 0.
+- `alloc-counter` counts down, as GHC's. While the thread is not
+  running it holds the raw bytes left (what
+  `setOtherThreadAllocationCounter#` stores). While it runs, it is an
+  offset: `setThreadAllocationCounter# c` stores `c` plus the bytes
+  allocated so far, and `getThreadAllocationCounter#` gives the
+  stored value minus them. M4 re-bases it on each switch. S03.T06
+  follows this.
+- `handlers` holds `handler-frame` records (below).
+- `trec` is a thread field, not a variable in stm, so that
+  `reset-haskell-state!` (control) can clear it. M4 changes what it
+  holds (a redo log), not the field.
+
+What M4 adds to the same record: the continuation of a thread that is
+not running, blocked-on (GHC's `block_info`), the async exception
+queue, the thread's own blackhole (§8.2), the metacontinuation (D57),
+and a bound flag (M12). thunk's `the-blackhole` keeps the
+owner `'main` until then.
+
+The main thread is not exported. Only the running-thread variable
+holds it, so M4 can let a blocked, unreachable main thread be
+collected (§8.6, D103).
+
+### Exports
+
+| Export | What it is |
+|---|---|
+| `haskell-thread?`, `thread-id`, `thread-FIELD`, `thread-FIELD-set!` | the record. The predicate is not `thread?`: `(chezscheme)` has that name. No `make-thread` |
+| `(new-thread!)` | a fresh thread: next id, no label, running, unmasked, no handlers, errno 0, counter 0, no transaction. For M4's `fork#` and the tests |
+| `status-running`, `status-finished`, `status-died` | the status codes |
+| `make-handler-frame`, `handler-frame?`, `handler-frame-handler`, `-head`, `-mask`, `-escape` | a `catch#` frame: the handler, the update-list head and the mask at the push, the `call/1cc` escape. The handler is `#f` in `atomically#`'s frame, which only passes exceptions on. Sealed, uid `vhc:handler-frame`. M4 adds the metacontinuation depth (D57) |
+| `make-thrown`, `thrown?`, `thrown-frame`, `-payload`, `-message` | what an escape gets: the frame it aims at, the Haskell exception value, the message. Sealed, uid `vhc:thrown` |
+| `(current-thread)`, `(set-current-thread! t)` | read and write the running thread. A top-level variable, like the update-list head (D38). At load it is the main thread. The setter is for M4's scheduler and the tests |
+
+### Primops and RTS entries
+
+The contract is primops-int's: `State#` args are dropped, a tuple is
+the `values` of its non-zero parts, no non-zero part is one
+unspecified value.
+
+| Primop | Procedure | Returns |
+|---|---|---|
+| `myThreadId#` | `(prim:myThreadId^)` | the current thread |
+| `threadStatus#` | `(prim:threadStatus^ t)` | `(values status 0 0)`: status, capability 0, not locked (GHC's non-threaded RTS) |
+| `labelThread#` | `(prim:labelThread^ t bv)` | stores `bv` itself, no copy (GHC's `labelThread`) |
+| `threadLabel#` | `(prim:threadLabel^ t)` | `(values 1 bv)`, or `(values 0 0)` with no label (GHC gives a NULL; `base` never reads it) |
+| `listThreads#` | `(prim:listThreads^)` | `(vector (current-thread))`, a fresh vector each call. `Array#` is a vector (§8.3) |
+| `isCurrentThreadBound#` | `(prim:isCurrentThreadBound^)` | 0 (GHC's non-threaded RTS) |
+| `yield#`, `noDuplicate#` | `(prim:yield^)`, `(prim:noDuplicate^)` | no-ops: one thread |
+
+| RTS entry | C type | Returns |
+|---|---|---|
+| `(rts:rts_getThreadId t)` | `StgThreadID (StgPtr)` | the id |
+| `(rts:eq_thread a b)` | `bool (StgPtr, StgPtr)` | 1 if `eq?`, else 0 |
+| `(rts:cmp_thread a b)` | `int (StgPtr, StgPtr)` | 0 if `eq?`, else -1 or 1 by id (`rts/Threads.c`) |
+
+`base` calls the three by `ccall unsafe` (GHC.Internal.Conc.Sync).
+Compiled code reaches them only from S05.T01, which must dispatch
+`rts:` names before it builds a `foreign-procedure`, and pass the
+`ThreadId#` args as Scheme objects.
+
+Differences from GHC, all from "one thread":
+
+- `listThreads#` gives only the current thread. M4 replaces the body with
+  its registry (weak, D103: a strong list would defeat deadlock
+  detection).
+- `threadStatus#`'s capability is always 0, locked always 0.
+
+Not here: `fork#`, `forkOn#`, `killThread#`, and `prompt#`,
+`control0#`, `newPromptTag#`. They have no export, so codegen emits
+its stub for a primop with no runtime procedure (D215): a Chez error
+"unsupported primop", not a `&haskell-exception`, so `catch#` never
+catches it. M4 adds them.
+
+### Tests
+
+`tests/unit/rt-thread.ss`: the export list, the main thread's fields,
+`new-thread!` ids, `set-current-thread!` and `myThreadId#`, the two
+handler-stack records, each
+primop's values, labels kept by reference, `listThreads#` fresh each
+call, the three RTS entries, and the mutable slots round-trip (a
+bignum alloc counter). `tests/unit/primops-contract.ss` checks the
+arity and result count of the 8 primops against the table: its
+`special-args` gives them a thread where they need one.
+`tests/run/core/control/` runs `myThreadId#` and `threadStatus#` as
+compiled Core.
+
+## (vhc runtime control)
+
+`vhc/runtime/control.sls` holds `catch#`, `raise#`, `raiseIO#` and
+the mask primops (spec §8.2, §8.6). It imports exception, thunk, thread, apply
+and data (for `display-exception-text`). The
+source is the same in both variants. The checker checks it
+(`--no-types`).
+
+| Primop | Procedure | Returns |
+|---|---|---|
+| `catch#` | `(prim:catch^ io handler)` | `io`'s result, or the handler's. One value |
+| `raise#` | `(prim:raise^ e)` | never |
+| `raiseIO#` | `(prim:raiseIO^ e)` | never. The same as `raise#` (GHC's `stg_raiseIOzh` jumps to `stg_raisezh`) |
+| `maskAsyncExceptions#` | `(prim:maskAsyncExceptions^ io)` | `io`'s result, run with mask 2. One value |
+| `maskUninterruptible#` | `(prim:maskUninterruptible^ io)` | `io`'s result, run with mask 1. One value |
+| `unmaskAsyncExceptions#` | `(prim:unmaskAsyncExceptions^ io)` | `io`'s result, run with mask 0. One value |
+| `getMaskingState#` | `(prim:getMaskingState^)` | the thread's mask: 0, 1 or 2. One value |
+
+It also exports `(reset-haskell-state!)`: no frame, the head `#f`,
+unmasked, no transaction. See the tool rule below. And two helpers
+for stm's landings, which are not primops: `(re-raise-update! stop
+payload message)` (below) and `(restore-mask! t m)` (M4's one
+delivery point, so every writer that restores the mask uses it).
+`vhc-run` uses `re-raise-update!` too (the tool rule, below). And
+one for tools, `(display-exception-text payload)` (below).
+
+One mechanism for every Haskell exception: the thread's handler stack
+(`thread-handlers`, innermost first) and a `call/1cc` escape per
+frame. No `guard`, no `with-exception-handler`: Chez builds them on
+`dynamic-wind`, which the runtime keeps out (D46), and M4's switches
+would have to wind.
+
+### The frame and the landing
+
+`catch#` pushes a `handler-frame` (the handler, `(update-list-head)`,
+the thread's mask, the escape `k`) inside `call/1cc`, then runs
+`(apply1 (whnf io) 0)`. `io` and `handler` may be thunks: lowering
+never forces a primop's lifted args. `io` is forced after the push,
+as GHC does, so a raise while forcing it is caught by this frame.
+
+Every raise goes through `raise-haskell-exception`, which calls the
+innermost frame's `k` with a `thrown` record. The code after
+`call/1cc` is the one landing for a normal return and an escape:
+
+1. pop the frame (restore the list seen at entry);
+2. normal return: return the value. The mask is not touched;
+3. a `thrown`: the re-raise update (below), the head back to the
+   frame's, the mask, then the handler: `(apply2 (whnf handler) e 0)`.
+   The handler is forced after the mask is set, so it is forced
+   masked, as GHC enters it.
+
+`thrown` is a sealed record no Haskell value can be, so the test
+can't confuse the two.
+
+### The re-raise update
+
+Every thunk on the update list from the head down to the frame's
+recorded head was under evaluation when the exception escaped. Each
+gets one shared code procedure that raises the same payload and
+message again (GHC's `raiseExceptionHelper` and `stg_raise`), and a 0
+in `s1`. `thunk-state` then says `unevaluated`. Forced again, it
+raises the same exception (`eq?` payload), never `<<loop>>`. The
+procedure is made only when a thunk needs it. The frame's own head is
+not touched: it is the thunk whose code runs the `catch#`, or `#f`.
+A `#f` before the frame's head, or a thunk on the walk that is not
+blackholed (M4's frozen states), is a Chez error. See Note [The
+re-raise update] in the source.
+
+### The mask
+
+As GHC's `stg_raisezh`: the handler runs masked. Interruptible (2),
+unless the saved mask was uninterruptible (1 stays 1). If the saved
+mask was 0, it is set back to 0 after the handler returns, so then
+the handler call is not in tail position (GHC pushes an unmask frame
+too). If the saved mask was not 0, the handler call is a tail call. A
+raise out of a handler lands at an outer frame, which sets its own
+mask. Observable in M3 only through `getMaskingState#` inside a
+handler.
+
+### One value
+
+`catch#` returns one value. GHC says the result of `catch#` must fit
+one machine word (primops.txt, "RuntimeRep polymorphism in
+continuation-style primops"). Several values returned to the landing
+is an error or undefined. Code must not
+route an unboxed tuple through `catch#`. The mask primops and
+`keepAlive#` (in (vhc runtime weak)) follow the same rule.
+
+### The mask primops
+
+`maskAsyncExceptions#` sets the thread's mask to 2,
+`maskUninterruptible#` to 1, `unmaskAsyncExceptions#` to 0, whatever
+it was before (as GHC: a raw `maskAsyncExceptions#` from 1 gives 2;
+`base`'s `mask` reads the state first and never does that). The
+values are `getMaskingState#`'s: 0 unmasked, 1 uninterruptible, 2
+interruptible.
+
+Each one (the helper `with-mask`):
+
+1. sets the new mask;
+2. forces `io`, so a thunk `io` is evaluated under the new mask, as
+   GHC applies it;
+3. runs `(apply1 io 0)`;
+4. on normal return, puts the old mask back (`restore-mask!`) and
+   returns the one value. This is GHC's return frame (`stg_*_ret`).
+
+If the old mask already equals the new one, step 3 is a tail call and
+there is no step 4. So a loop through a mask primop in tail position
+runs in constant stack.
+
+An exception passing through needs nothing here: the `catch#` frame
+saved the mask at the push, and its landing restores it. This gives
+GHC's state (GHC replays the mask frames it crosses) because of one
+invariant: **every IO action returns normally with the mask it was
+entered with**. The mask primops restore it, the `catch#` landing ends
+at the saved state, and `reset-haskell-state!` is for tools only. It
+is also why the old = new tail call is safe: `io` returns at new,
+which is old. Every new writer of the mask (STM's `catchSTM#`, M4's
+resumption) must save and restore it the same way. stm does.
+
+M4 delivers pending async exceptions at two points: when
+`unmaskAsyncExceptions#` is called while masked, and in
+`restore-mask!` when it restores 0 (after a mask primop called from
+unmasked code, and after a handler whose saved mask was 0). The
+landing itself delivers nothing: the handler runs masked. Mask writes
+and the check need D109's interrupt guard: write 0 first, then look at
+the queue. `fork#` copies the parent's mask.
+
+### The tool rule
+
+A Chez error or a panic is a plain Scheme `raise`: it never looks at
+the frames, so it passes every `catch#`. So does a Haskell raise in a
+handler with no frame left. Such an escape leaves the frames it
+crossed on `thread-handlers`, the head where it was, and the mask as
+it was.
+
+A crossed frame's escape is still live. So the next Haskell raise
+resumes the dead `catch#`'s continuation: its handler runs and
+whatever followed that `catch#` runs again, silently. No error says
+so. A landing restores the list seen at entry, so frames left inside
+a live `catch#` go when it lands: only frames above the outermost
+Scheme catcher stay stale.
+
+The rule: code that catches at the Scheme level must call
+`(reset-haskell-state!)` before it runs more Haskell code. It clears
+the handlers, the head, the mask and the transaction (`thread-trec`):
+a Chez error inside `atomically#` leaves the thread in the
+transaction, and every later `atomically#` would raise
+`NestedAtomically`. It drops the transaction without a rollback:
+its writes stay in the TVars (control can't import stm). GHC would
+abort the process there, so only tools see it. Tools call `prim:catch^` with Scheme lambdas,
+`(lambda (s) …)` and `(lambda (e s) …)`: there is no second entry
+point.
+
+`vhc-run` catches each NAME's raise at the Scheme level. For a
+Haskell exception, it first calls `(re-raise-update! #f payload
+message)`: each thunk left under evaluation raises the same exception
+again, as a `catch#` around the NAME would do. So a later NAME that
+shares one prints the exception again, not `<<loop>>`. It does not
+wrap the NAME in `prim:catch^`: the handler gets only the payload,
+and without `base` the message is all there is to print. Then it
+calls `(reset-haskell-state!)`. A Chez error or a panic gets the
+reset only. `tests/run.ss` resets after each test file.
+
+### Printing an uncaught exception
+
+`(display-exception-text payload)` is `displayException payload` as a
+Scheme string when `base` is loaded, else `#f`. It looks up two
+names (exception's `display-exception-name` and
+`some-exception-dict-name`), applies the selector to the
+`Exception SomeException` dictionary, then the method to the payload.
+A symbol payload gives `#f` too: it is a placeholder. A runtime raise
+whose `base` name is not loaded gives one even when these two names
+are (`base` loaded in part). Any other payload must be a
+`SomeException`, as `base`'s `throw` gives: compiled code does not
+check it. The `String` is forced char by char: a
+Char is its code point, one that is no Scheme char (a surrogate) is
+U+FFFD, and past 10000 chars `...` ends the text (an infinite
+`String` must not hang the tool). It runs Haskell code, so it can
+raise: the caller does the tool rule first and catches around it.
+`vhc-run` falls back to the message then.
+
+M4: in `vhc-run`, `re-raise-update!` runs inside the catcher. If it
+raises (a frozen or resumed thunk), nothing catches that, and
+`vhc-run` stops with an internal error.
+
+### Differences from GHC
+
+- The handler stack is a list in the thread record, not stack frames.
+  A frame records the head and the mask instead of GHC's walk over
+  mask frames: the final state is the same.
+- An uncaught exception with no frame (tools only: `runMainIO` always
+  has one) kills no thread: it is a Scheme `raise`. The thunks are
+  updated only if the tool asks (`re-raise-update!`, as `vhc-run`
+  does).
+- `catch#` returns one value by construction (GHC: by restriction).
+- The mask frames. GHC pushes a return frame even when the mask does
+  not change, so a raw mask-in-mask loop grows GHC's stack; ours is a
+  tail call. GHC pops the frame on top when it would set the state
+  being set now (mask from unmasked over a `mask_ret`, unmask over an
+  `unmask_ret`), so `mask`/`restore` alternation stays flat. That is
+  not ported: a Chez procedure can't see or pop its caller's frame
+  through documented Chez. So deep mask/unmask alternation in tail
+  position grows the Chez stack (heap memory, not a crash). Nothing
+  else is observable.
+- Panics are a Scheme condition, not a process abort.
+- An uncaught exception prints `displayException`'s text (in
+  `vhc-run`). GHC's default uncaught handler prints
+  `displayExceptionWithInfo`: the exception's type and its context
+  too.
+
+M4: the landing writes the handler stack and the thunks outside any
+interrupt guard. M3 has one thread and no delivery, so nothing can
+hurt it. D109's tier 2 needs a guard; `with-interrupts-disabled` is a
+`dynamic-wind`, so use `disable-interrupts` and `enable-interrupts`.
+Async delivery: freeze down to the frame's head, then call the frame's
+escape with a `thrown`; the landing is the same.
+
+### Tests
+
+`tests/unit/rt-control.ss`: the exports, a normal return (one value,
+`io` as a thunk), `raise#` and `raiseIO#` (payload `eq?`, an unlifted
+payload, the handler as a thunk), nested catches, a raise in a handler,
+a raise with no frame left, the re-raise of a shared thunk (both
+thunks `unevaluated`, one shared code, forced again gives the same
+payload, no `<<loop>>`), `divZero` and `<<loop>>` caught, `catch#`
+inside a thunk, a raise through `let-values`, a Chez error and a panic
+passing through, `reset-haskell-state!` dropping a stale frame and
+clearing the transaction, the tool's re-raise update after a raise
+with no frame, `display-exception-text` (no `base`, the text, thunks
+forced, U+FFFD, the 10000-char cap, a raise inside goes out), the
+mask rule (the handler forced masked too), and 10000 nested and 10000
+sequential catches. The mask primops: `getMaskingState#`, every old
+state with every primop (`io` sees the new mask, one value, the old
+mask after, a thunk `io` forced under the new mask), nesting as GHC
+(and `base`'s `mask` written in Scheme), the mask after a caught
+exception in eight nesting orders, a raise with no frame through a
+mask, constant depth for 10 and 100000 calls in tail position when
+old = new (`inspect/object`'s `depth`), 10000 mask/unmask
+alternations (the depth is printed, not checked), and a raise at the
+bottom of a deep tail loop. `tests/run/core/exceptions/` runs
+compiled Core. So does `tests/run/core/control/`: a mask around an
+`MVar#` take that raises, the value put back and the exception
+raised again, caught outside; and a retry under a mask. The contract test checks the seven primops' arity and
+result shape.
+
+## (vhc runtime mvar)
+
+`vhc/runtime/mvar.sls` holds the eight `MVar#` primops. It imports
+only exception. The source is the same in both variants.
+
+An `MVar#` is a sealed record with one mutable slot. A private marker
+in the slot means empty (GHC's `END_TSO_QUEUE`). The marker's type is
+private, so no Haskell value is `eq?` to it, and it never leaves the
+library. Payloads are stored as they are: never forced, unlifted ones
+too (`a_levpoly`). The record has identity, so `sameMVar#` works (in
+`base` it is `unsafePtrEquality#`, which wraps
+`reallyUnsafePtrEquality#`), and so will a `Weak#` keyed on an
+`MVar#`.
+
+| Primop | Procedure | Returns |
+|---|---|---|
+| `newMVar#` | `(prim:newMVar^)` | a new empty MVar |
+| `takeMVar#` | `(prim:takeMVar^ m)` | the value; the MVar is now empty |
+| `readMVar#` | `(prim:readMVar^ m)` | the value; the MVar stays full |
+| `putMVar#` | `(prim:putMVar^ m v)` | one unspecified value; the MVar now holds `v` |
+| `tryTakeMVar#` | `(prim:tryTakeMVar^ m)` | `(values 0 0)` if empty, else `(values 1 v)` and the MVar is now empty |
+| `tryPutMVar#` | `(prim:tryPutMVar^ m v)` | 0 if full (the old value stays), else 1 and stores `v` |
+| `tryReadMVar#` | `(prim:tryReadMVar^ m)` | `(values 0 0)` if empty, else `(values 1 v)` |
+| `isEmptyMVar#` | `(prim:isEmptyMVar^ m)` | 1 if empty, else 0 |
+
+- A take clears the slot, as GHC does: the MVar keeps no reference.
+- A failed try gives the fixnum 0 as the value (GHC gives a dummy
+  closure). A fixnum is a valid lifted value, so a stray `seq` on it
+  is fine.
+- **Where GHC would block, M3 raises** (D231): an empty `takeMVar#` or
+  `readMVar#`, or a full `putMVar#`, raises `BlockedIndefinitelyOnMVar`
+  (`raise-blocked-on-mvar`) at once. M3 has one thread, so nothing
+  could ever wake it. The raise comes before any write, so the MVar
+  is unchanged. In practice this is what a re-entrant use of a
+  `Handle` gives (`withHandle'` takes the handle's MVar).
+
+Differences from GHC:
+
+- GHC delivers `BlockedIndefinitely*` asynchronously, and `raiseAsync`
+  freezes the thunks under evaluation: forced again, such a thunk
+  re-runs the take. Ours is a synchronous raise, so the thunks are
+  updated to re-raise. Visible only with `unsafePerformIO (takeMVar
+  m)` in a shared thunk forced again after `m` was filled.
+- GHC's main thread waits when the MVar is reachable from another root
+  (a signal handler, a `StablePtr`, a finalizer: D107, D108). M3
+  raises.
+
+M4 replaces the raises with a queue of blocked threads under D109's
+interrupt guard, and the collector raises `BlockedIndefinitelyOnMVar`
+(D103). The record's fields change then, so its uid changes too.
+
+Tests: `tests/unit/rt-mvar.ss` (the exports, each primop's result and
+effect, eq? payloads, a thunk payload not forced, an unlifted
+payload, the three raises with and without a frame and the MVar
+unchanged after, and `withHandle'`'s shape: a re-entrant take under
+`mask`, caught outside). `tests/run/core/mvar/` runs compiled Core
+(checked against GHC 9.14.1 at `-O0`). The contract test checks the
+eight primops' arity and result count.
+
+## (vhc runtime stm)
+
+`vhc/runtime/stm.sls` holds the eight STM primops. It imports
+exception, thunk, thread, apply and control. The source is the same
+in both variants. M3 has one thread, so this is trivial STM: TVars are
+read and written in place, and a transaction keeps an undo log. M4
+replaces the whole file.
+
+A `TVar#` is a sealed record with one mutable slot (uid `vhc:tvar`).
+Payloads are stored as they are. The running transaction is a `trec`
+record in the thread's `trec` field (`#f` outside): its undo log and
+its retry list (the escapes of the running `catchRetry#` and
+`atomically#` calls, innermost first).
+
+| Primop | Procedure | Returns |
+|---|---|---|
+| `atomically#` | `(prim:atomically^ stm)` | `stm`'s result. One value |
+| `retry#` | `(prim:retry^)` | never: see below |
+| `catchRetry#` | `(prim:catchRetry^ first alt)` | `first`'s result, or `alt`'s if `first` retried. One value |
+| `catchSTM#` | `(prim:catchSTM^ code handler)` | `code`'s result, or the handler's. One value |
+| `newTVar#` | `(prim:newTVar^ v)` | a new TVar holding `v` |
+| `readTVar#` | `(prim:readTVar^ tv)` | the value |
+| `readTVarIO#` | `(prim:readTVarIO^ tv)` | the value |
+| `writeTVar#` | `(prim:writeTVar^ tv v)` | one unspecified value. Logs the old value inside a transaction |
+
+### The landings
+
+**Retry is not an exception** (GHC's `findRetryFrameHelper`). `retry#`
+calls the innermost escape on the retry list. Exceptions take the one
+funnel, so `atomically#` and `catchSTM#` push a normal handler frame.
+
+- `atomically#`: a nested one raises `NestedAtomically` by name, as
+  `stg_atomicallyzh`. Else it makes a trec and pushes a frame whose
+  handler is `#f`. Its one `call/1cc` escape is both the frame's
+  escape and the bottom of the retry list. The landing pops the frame
+  and clears the trec. Then:
+  - a normal return commits: the writes are already in place;
+  - an exception: roll back all writes and raise it again, with the
+    same message, to the next frame out (GHC's "abort and go on"). The
+    head and the mask are left to the outer frame's landing;
+  - a retry: roll back, then raise `BlockedIndefinitelyOnSTM` from
+    `atomically#`'s caller (D231). Nothing could ever wake it. Only
+    IO-level frames can catch it, as GHC's deadlock detection
+    delivers it.
+- `catchRetry#` (`orElse`) pushes its escape on the retry list, no
+  handler frame. On a retry it rolls back to its mark, drops the
+  `catchSTM#` frames the retry crossed, and calls `alt` in tail
+  position, so a retry in `alt` goes to the next escape out (GHC
+  keeps the frame with `running_alt_code` for that). An exception
+  passes through it.
+- `catchSTM#` lands like `catch#` (the re-raise update, the head),
+  then rolls back to its mark and restores the retry list it saw: the
+  `catchRetry#` calls inside are dead, and a dead one-shot
+  continuation is undefined. **The handler is not masked**: GHC's
+  CATCH_STM_FRAME branch leaves the mask alone. The mask is put back
+  to the one at the push only if it differs (a mask primop inside
+  `unsafeIOToSTM` raised), as the mask invariant asks. The handler
+  call is a tail call.
+- A retry never runs a `catchSTM#` handler.
+- A retry landing checks that the update-list head is the one at the
+  push. A retry from inside a thunk under evaluation is a Chez error
+  (unsupported; GHC doesn't expect it either).
+
+See Note [STM frames] in the source.
+
+### The undo log
+
+`writeTVar#` inside a transaction conses `(tvar . old value)` on the
+log, then writes in place. An abort (`catchSTM#` on an exception,
+`catchRetry#` on a retry, `atomically#` on either) puts the old values
+back, newest first, down to the log it saw at entry. A normal return
+keeps the entries, so an outer abort undoes them too. For one thread
+this gives GHC's results: `orElse` and a `catchSTM` handler see the
+old values, and an exception or a retry out of `atomically` leaves no
+writes. See Note [The undo log].
+
+### Differences from GHC
+
+- **Where GHC would block, M3 raises** (D231): a `retry#` that reaches
+  `atomically#` raises `BlockedIndefinitelyOnSTM` at once, even when a
+  TVar is reachable from another root.
+- The raise is synchronous, so thunks under evaluation are updated to
+  re-raise, not frozen (as for MVars).
+- Writes are in place: `readTVarIO#` inside a transaction (only
+  through `unsafeIOToSTM`) sees the writes not yet committed. Effects
+  of `unsafeIOToSTM` are not undone (nor are they in GHC).
+- `catchRetry#` and `catchSTM#` outside a transaction are a Chez
+  error, and `retry#` outside raises `BlockedIndefinitelyOnSTM`.
+  `readTVar#`, `writeTVar#` outside just read and write. Types forbid
+  all of them.
+- Not handled: an IO `catch#` (through `unsafeIOToSTM`) inside a
+  transaction that catches an exception from inside a nested
+  `catchRetry#` leaves that `catchRetry#`'s escape on the retry list.
+  A later `retry#` calls a dead continuation: undefined. It runs
+  `alt`, then resumes silently or raises a Chez error. GHC asserts
+  there is no catch frame on the retry path.
+- The mask after a retry is the one at the `catchRetry#` or
+  `atomically#` push, as the mask invariant asks. GHC's
+  `findRetryFrameHelper` skips the mask frames without applying them,
+  so a retry from inside `mask_` (through `unsafeIOToSTM`) leaves
+  GHC's thread masked, even after `atomically` returns. Ours is
+  unmasked again. Only reachable through `unsafeIOToSTM`.
+- A Chez error or a panic inside `atomically#` leaves the trec set:
+  the tool rule (`reset-haskell-state!`) clears it. No landing runs,
+  so nothing is rolled back: the transaction's writes stay in the
+  TVars. Only tools see this. GHC would abort the process.
+
+M4 replaces the file: a redo log with versions and validation, commit
+under the global lock (§8.6), a retry that waits on the TVars' queues,
+D109's guard around the landings, and async exceptions that pass
+through `catchSTM#` after its rollback. D57's capture check is
+"`thread-trec` is not `#f`". An idea for M4: put the retry escapes on
+the handler stack as a second kind of frame (as GHC's
+CATCH_RETRY_FRAME sits on the one stack), and let `retry#` walk to
+the innermost one. Then every landing that restores the handlers
+(`catch#`'s too) drops dead retry escapes, `catchSTM#` needs no
+separate retry list, and the "not handled" hole above closes.
+
+Tests: `tests/unit/rt-stm.ss` (the exports, TVars, the three
+landings of `atomically#`, nested `atomically#` caught by `catch#`
+and by `catchSTM#`, a retry to `atomically#` with and without a
+frame and under a mask, `orElse` with rollback, a retry in `alt`,
+10000 nested `orElse`, `catchSTM#` with rollback, its handler's mask,
+a re-raised shared thunk, the retry list after `catchSTM#`, an
+exception escaping `atomically#` with its message, a Chez error and
+the tool rule, 10000 transactions). `tests/run/core/stm/` runs
+compiled Core (checked against GHC 9.14.1 at `-O0`). The contract
+test checks the eight primops' arity and result count; it runs
+`catchRetry#`, `catchSTM#`, `retry#`, `readTVar#` and `writeTVar#`
+inside `atomically#`.
+
+## (vhc runtime weak)
+
+`vhc/runtime/weak.sls` holds the `Weak#` primops, `touch#` and
+`keepAlive#`: 7 primops. It imports thunk, apply and ffi
+(`call-c-finalizer`). The source is the same in both variants. Only
+documented Chez is used: `ephemeron-cons`, `bwp-object?`,
+`make-guardian`, `make-ephemeron-eq-hashtable`, `keep-live`.
+`sameWeak#` is not in the table (`base` defines it): `eq?` on the
+record does it.
+
+| Record | Fields |
+|---|---|
+| `weak` (uid `vhc:weak`, predicate `haskell-weak?`) | `entry`: ephemeron `(key . value)`, `#f` once dead (`finalizeWeak#` or the poll); `finalizers`: `#f`, or ephemeron `(key . cell)` |
+| `weak-cell` (`vhc:weak-cell`) | `weak`: its weak, `#f` once the cell is dead; `finalizer`: the Haskell IO action (not forced) or `#f`; `c-finalizers`: newest first; `keep`: the value while there are C finalizers, else `#f`; `dead?` |
+| `c-finalizer` (`vhc:c-finalizer`) | `fptr ptr flag eptr` (GHC's `StgCFinalizerList`) |
+
+The runtime holds every live weak in `key-table`, an ephemeron eq
+hashtable from each key to its weaks. The cell is the key's
+representative in one guardian, `the-guardian` (unordered, as GHC:
+D108). As GHC's MarkWeak, the key keeps the value and the finalizer
+alive, even when the program dropped the weak, and neither keeps the
+key alive:
+
+- the table holds the weaks only through the key, so a dropped weak's
+  value and finalizer are traced in the main sweep while the key
+  lives. A key reachable only from them is not found dead;
+- the value is only in the ephemeron, whose cdr Chez keeps only while
+  the key is kept from somewhere else;
+- Chez traces the representative of a live object only after it has
+  sorted the guardian's entries into live and dead (`gc.c`,
+  `pend_hold_ls`). So a finalizer that refers to the key doesn't hide
+  the key's death;
+- the weak doesn't hold the cell strongly: the program may hold the
+  weak, and a finalizer that refers to the key would then keep it;
+- the cell holds its weak until the cell is killed, so the poll can
+  kill the weak. A dead cell stays in the guardian until its key dies
+  (Chez can't unregister one object), so killing it drops the weak;
+- the value goes into the cell only while there are C finalizers
+  (GHC #10904). Otherwise a handed-back cell would bring the key back
+  through a value that refers to it, as `mkWeakIORef`'s does.
+
+See Note [Weak liveness].
+
+| Primop | Procedure | Returns |
+|---|---|---|
+| `mkWeak#` | `(prim:mkWeak^ k v f)` | a weak with a cell holding `f`; the key goes to the guardian and the table |
+| `mkWeakNoFinalizer#` | `(prim:mkWeakNoFinalizer^ k v)` | a weak with no cell; the key goes to the table only |
+| `addCFinalizerToWeak#` | `(prim:addCFinalizerToWeak^ fptr ptr flag eptr w)` | 0 if `w` is dead. Else 1: conses the C finalizer, keeps the value in the cell, and makes and registers a cell if there was none (`ForeignPtr`'s `mkWeakNoFinalizer#` then `addCFinalizerToWeak#`) |
+| `deRefWeak#` | `(prim:deRefWeak^ w)` | `(values 1 v)`, or `(values 0 0)` when dead |
+| `finalizeWeak#` | `(prim:finalizeWeak^ w)` | `(values 0 0)` when dead. Else kills `w`, runs its C finalizers now (newest first), and gives `(values 1 f)`, or `(values 0 0)` with no Haskell finalizer. The caller runs `f` |
+| `touch#` | `(prim:touch^ x)` | `(keep-live x)`, one unspecified value |
+| `keepAlive#` | `(prim:keepAlive^ x k)` | runs `(k 0)` (`k` forced first), then `(keep-live x)`, and gives `k`'s result: one value, as GHC (control's "One value") |
+
+A weak is dead when `finalizeWeak#` ran, its key was collected, or
+its cell is dead. Killing a weak takes it out of the table.
+`finalizeWeak#` kills the cell first, then runs the C finalizers, as
+GHC's `stg_finalizzeWeakzh`.
+
+### The poll
+
+`(take-dead-weaks!)` drains the guardian. For each cell not already
+dead it kills it, runs its C finalizers, and collects its Haskell
+finalizer. It returns the list. A cell that `finalizeWeak#` killed is
+skipped, so a finalizer is handed out once. This is GHC's
+`scheduleFinalizers`.
+
+**In M3 nothing calls it** (D231). Dead keys with finalizers stay in
+the guardian queue with what they hold, and nothing runs at exit.
+Only the tests poll, by hand. M4's `collect-request-handler` calls
+`(collect)`, then `take-dead-weaks!`, then forks one thread that runs
+`runFinalizerBatch` over the list (§8.6, D103). M4 also puts an
+interrupt guard around `finalizeWeak#`, `addCFinalizerToWeak#` and the
+poll (GHC's `LOCK_CLOSURE`). Two more M4 points:
+
+- a C finalizer that raises (a bad address, a callback that raises)
+  leaves the rest of its cell and of the queue. GHC's C finalizers
+  can't raise. M4's handler guards each cell;
+- `call-c-finalizer` builds a new foreign procedure per call. Fine
+  while finalizers are rare; cache by `fptr` when they run in bulk.
+
+### Differences from GHC
+
+- **A finalizer that refers to its key** (M3 only): the handed-back
+  cell keeps the key alive, so `deRefWeak#` still gives 1 after the
+  key died, until a poll marks the cell dead. M3 never polls, so it
+  keeps giving 1. GHC gives 0 after the collection. The same when the
+  value kept for C finalizers refers to the key. Without such a
+  reference the answer is right in M3 too.
+- Several weaks on one key, one with a finalizer that reaches the
+  key: the others die one collection after the poll, later than in
+  GHC. M4 too.
+- Keys that never die (D122): a fixnum, char or nullary constructor
+  key (`Int`, `Char`, `()` …) is never collected, so its finalizer
+  never runs, and its weaks stay in the table for good. A CAF key
+  never dies either (CAFs are retained, §8.2). A thunk key may die
+  early after write-back.
+- `deRefWeak#` and `finalizeWeak#` give the filler 0 where GHC gives
+  `w` or `NO_FINALIZER`. Not observable.
+- No C finalizers run at exit (GHC's `runAllCFinalizers`; D231).
+- M4: a weak `ThreadId` to a thread the thread guardian handed back
+  still dereferences; GHC decides weak pointers before threads, so
+  it is dead there. M4 must decide this.
+
+### Tests
+
+`tests/unit/rt-weak.ss` (the exports; a live key; a dead key with no
+finalizer, with a value that refers to it, and with a finalizer
+handed out once; a finalizer that refers to the key, with the weak
+held; a dropped weak on a live key; a dropped weak whose finalizer,
+or value, is the only path to another weak's key (that key stays
+alive, as GHC); `finalizeWeak#` and its repeats,
+then the key's death; C finalizers newest first, with both flags, run
+once, from `finalizeWeak#` and from the poll; the value kept for C
+finalizers; a fixnum key; `touch#`; `keepAlive#`'s result, a thunk
+`k`, the liveness of `x` with a negative control, and an exception
+through it). All unit files share one process and one guardian: keys
+that must die are fresh heap objects made in a helper, two full
+collections, `memq` of the test's own finalizers (never counts), and
+the only C finalizers recorded are two locked `foreign-callable`s.
+The contract test checks the 7 primops' arity and result count; its
+`mkWeak#` uses a fixnum key and its `addCFinalizerToWeak#` a dead weak,
+so no garbage C finalizer is ever recorded.
+`tests/run/core/control/` runs `mkWeak#`, `deRefWeak#`,
+`finalizeWeak#` and `keepAlive#` (at an unboxed tuple) as compiled
+Core.
+
+## (vhc runtime stable)
+
+`vhc/runtime/stable.sls` holds the `StablePtr#` and `StableName#`
+primops (5) and the RTS entry `hs_free_stable_ptr`. It imports
+thunk (`thunk?`, `thunk-code`, `thunk-s1`). The source is the same in
+both variants. The six `StablePtr` element ops (index, read, write on
+arrays and on `Addr#`) are not here: they are aliases of the `Addr`
+ones, in primops-addr and primops-bytearray.
+
+| Type | Value |
+|---|---|
+| `StablePtr# a` | a fixnum index from 1 into the table. It has the addr rep, so it is an exact integer like an `Addr#`, and `castStablePtrToPtr` is the identity |
+| `StableName# a` | a sealed record `stable-name` (uid `vhc:stable-name`) with a `number` |
+
+| Primop or entry | Procedure | Returns |
+|---|---|---|
+| `makeStablePtr#` | `(prim:makeStablePtr^ x)` | the index of a slot holding `x`. `x` is never forced; unlifted objects work |
+| `deRefStablePtr#` | `(prim:deRefStablePtr^ sp)` | the object, unforced |
+| `eqStablePtr#` | `(prim:eqStablePtr^ a b)` | 1 or 0 (`=`, not `fx=`: a cast `Ptr` can be a bignum) |
+| `makeStableName#` | `(prim:makeStableName^ x)` | the name of `x`: the same record every time |
+| `stableNameToInt#` | `(prim:stableNameToInt^ sn)` | its number, from 1 |
+| `hs_free_stable_ptr` | `(rts:hs_free_stable_ptr sp)` | frees the slot; 0 is a no-op; one unspecified value |
+
+### The table
+
+A vector of slots, 64 at first. A slot holds the object, or a
+`free-slot` that gives the next free index (0 ends the list). Slot 0
+is never used, so a `StablePtr#` is never 0 (NULL, as in GHC's
+`rts/StablePtr.c`). The free slots form a LIFO list: free then make
+gives the same number back. When the list is empty the vector
+doubles and the new slots are chained in ascending order.
+
+The vector is a top-level variable, so an object behind a stable
+pointer is a root until freed. A weak pointer on it never dies.
+
+`Ptr (unsafeCoerceAddr sp)` gives the same integer back, so a
+pointer written to raw memory (a C slot, `writeStablePtrOffAddr#`)
+and read back still derefs. The value is not a valid address, but
+neither is GHC's, and base only compares it (`sharedCAF`).
+
+### Misuse
+
+Deref or free of 0 (deref only; free of 0 is a no-op), of an index
+out of range, or of a freed slot is a Chez error. `catch#` does not
+catch it. GHC leaves it undefined. It is detected only until the slot
+is reused: after `free p`, `make q` gives `q = p`, and `deref p`
+gives `q`'s object, as in GHC.
+
+### Stable names
+
+A weak eq hashtable maps each object to its record, so one object has
+one name. `eqStableName#` is not a primop: ghc-internal defines it as
+`unsafePtrEquality#`, our `eq?`, so two names of one object are the
+same record. The key is weak and the record holds only a number, so a
+name does not keep its object alive. Numbers come from a counter
+from 1 and are never reused.
+
+An evaluated thunk (`code` is `#f`) is named as its value, as GHC's
+`removeIndirections`. Any other thunk is named as itself. So naming a
+thunk before and after it is forced gives two names. GHC does the
+same, and `System.Mem.StableName` allows it.
+
+Fixnums (`Int`, `Char`, nullary constructors) are keys that never
+die. Equal ones share a name, and each one named stays in the table
+for good (spec §11). GHC shares nullary constructors too (static
+closures), and small `Int`s and `Char`s after a GC. The difference
+is equal `Int`s or `Char`s built separately. A `Double` is a heap
+object: a reboxed one may get a new name.
+
+### Differences from GHC
+
+- Misuse is a Chez error (above).
+- Numbers of stable names come from a counter and are never reused.
+  GHC reuses table indices. `hashStableName` promises only a hash, so
+  no visible effect.
+- Equal `Int`s and `Char`s built separately share a name, as above.
+- A name keeps its table entry while the object lives. GHC frees the
+  entry when the name dies. Only memory.
+- M4: make, free, growth and the lookup-then-insert of names need
+  `disable-interrupts` (GHC's `stablePtrLock`, `stableNameLock`). M8:
+  the C `hs_free_stable_ptr` forwards to `rts:hs_free_stable_ptr`.
+  M12: a mutex on the free list and on the names table.
+
+### Tests
+
+`tests/unit/rt-stable.ss`: the exports; make and deref (one value, a
+thunk back unforced, an unlifted object, two pointers to one object);
+free and reuse (LIFO); the errors (deref after free, double free,
+0, past the end, a bignum), each also through `catch#`; growth
+(300 pointers, the numbers reused); the table keeps its values alive
+(with a negative control); the round trip through `Addr#` and
+bytevectors, with `2^64-1`; names of one object, of two, and of
+thunks (unevaluated, forced, evaluated, blackholed); a name does not
+keep its object alive; fixnum keys. All unit files share one
+process and one table: numbers are compared to the test's own
+pointers. The contract test checks the 5 primops; its
+`deRefStablePtr#` and `stableNameToInt#` use a fresh pointer and
+name. The oracle has a `StablePtr` element type.
+`tests/run/core/control/` runs `makeStablePtr#` and
+`deRefStablePtr#` as compiled Core.
 
 ## (vhc runtime primops-addr)
 
 `vhc/runtime/primops-addr.sls` holds the `Addr#` primops: 11
-arithmetic and comparison ops, and index, read and write of 15
-element types, 56 in all. Names and the contract are as for
+arithmetic and comparison ops, and index, read and write of 16
+element types, 59 in all. Names and the contract are as for
 primops-int. It imports only exception, and the source is the same
 in both variants.
 
@@ -815,6 +1655,7 @@ in both variants.
 | `Int`, `Int64` | `integer-64` | 8 |
 | `Word`, `Word64` | `unsigned-64` | 8 |
 | `Addr` | `uptr` | 8 |
+| `StablePtr` | as `Addr` (aliases) | 8 |
 | `Float` | `float` | 4 |
 | `Double` | `double` | 8 |
 | `IntN` | `integer-N` | N/8 |
@@ -835,7 +1676,7 @@ in both variants.
 `vhc/runtime/primops-bytearray.sls` holds the `ByteArray#` and
 `MutableByteArray#` primops: new, newPinned, the two contents ops,
 freeze, thaw, the three sizeof ops, and index, read and write of the
-same 15 element types, 54 in all. It imports prims (the pinned
+same 16 element types, 57 in all. It imports prims (the pinned
 procedures, the same in both variants).
 
 | Type | Value |
@@ -887,11 +1728,12 @@ procedures, the same in both variants).
   two contents ops, freeze and thaw. Their results are fresh objects
   or addresses.
 
-Left for M3: the StablePtr element ops, the `Word8As*` ops,
+Left for M3: the `Word8As*` ops,
 `newAlignedPinnedByteArray#` (immobile data is 8-byte aligned only),
 `is*Pinned#`, shrink and resize, `compareByteArrays#`, the `copy*`
-ops, `setByteArray#`, the atomic, CAS and fetch ops, `touch#`,
-`keepAlive#`, `anyToAddr#`/`addrToAny#`.
+ops, `setByteArray#`, the atomic, CAS and fetch ops,
+`anyToAddr#`/`addrToAny#`. `touch#` and `keepAlive#` are in (vhc
+runtime weak).
 
 ## (vhc runtime primops-misc)
 
@@ -915,7 +1757,7 @@ variants.
   raises and the aliases stay calls.
 - Not in the oracle. `tests/unit/rt-ffi.ss` tests them.
 
-Left for M3: `raise#`, `raiseIO#`, `catch#` (D191 (7) 5).
+`raise#`, `raiseIO#` and `catch#` are in (vhc runtime control).
 `tagToEnum#` has no procedure: lowering drops it.
 
 ## Variants
@@ -961,6 +1803,13 @@ Both passes always run, and `make test` fails if either fails.
 `VHC_RTS_VARIANT` tells a test which variant it runs against. With
 `TESTS=…`, the second pass runs the `rt-` files among them only. Name a
 test `rt-…` only if it should run under both variants.
+
+An rt- test may import `(tests harness)`, `(tests unit-util)` and
+`(tests rt-util)`: the portable pass builds those three. `(tests
+rt-util)` holds the helpers the runtime tests share: `raised`,
+`catch`, `vals`, `gc!`, `sort-symbols`, and the handler stack's
+`check-clean!` (no frame, the head back, unmasked, no transaction),
+`reset!` (the tool rule, then the head back) and `through-catch?`.
 
 `tests/unit/rt-names.ss` checks that no `(vhc runtime …)` export has a
 `%`, or a `:` followed later by a `.` (Note [Mangled names] in

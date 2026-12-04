@@ -4,8 +4,8 @@ Programs for tests/unit/run-core.ss (S05.T03). Each DIR has lib.vcore
 and main.vcore (the root, main:Main), `order` (one `vhc-backend
 compile` run per line, files in that order) and `expected` (vhc-run's
 stdout; the NAMEs are the text before " = ", and must be all of
-Main's top-level binders; status 1 if a line has an exception, else
-0). The test compiles each at --level 3 and 2,
+Main's top-level binders; status 1 if a line has an exception or a
+panic, else 0). The test compiles each at --level 3 and 2,
 against ghc-internal/ (compiled once: small GHC.Internal.Types and
 GHC.Internal.Tuple, so List, Char, Bool, Int and tuples work end to
 end; compiled at level 3 only), and runs it with --obj DIR --obj
@@ -37,4 +37,16 @@ concrete type: a `forall a. a` top prints <?> and is not forced.
 | unboxed tuples | calls swapped, qr, qrNeg |
 | negative numbers | arith neg; lists negs; calls qrNeg, boxNeg |
 | cross-module call and con | every program (Main uses Lib) |
+| exceptions: catch#, raise#, raiseIO# | exceptions plain, caught, rethrown (raiseIO# in a handler), inHandler |
+| re-raise of a shared thunk, <<loop>> and divZero caught | exceptions shared, loopCaught, divCaught; afterCatch (the frame is gone: uncaught) |
+| an uncaught CAF forced again (vhc-run's re-raise update), a panic | exceptions boomCaf, boomAgain, panicked |
+| mask primops, getMaskingState# | exceptions maskIn, maskOut, unmaskIn, uninterIn; handlerMask (the handler runs masked), maskAfterCatch |
+| MVar# primops, a three-part unboxed tuple result | mvar putTake, readKeeps, tryTakeEmpty, tryTakeFull, tryPutFull, tryPutEmpty, tryRead, isEmpty; newFull in Lib returns an MVar# |
+| BlockedIndefinitelyOnMVar | mvar takeEmptyCaught, putFullCaught; takeEmpty (uncaught) |
+| TVar#, atomically#, catchRetry#, catchSTM#, the undo log | stm tvar, orElseAlt, orElseRollback, catchSTMRollback, escapeRollback; newT in Lib returns a TVar# |
+| BlockedIndefinitelyOnSTM, NestedAtomically | stm retryCaught, nestedCaught; retry, nested (uncaught) |
+| mask with MVar# and STM: a masked take that raises, put back and re-raised, caught outside; a retry under a mask | control maskTake, maskRetry |
+| myThreadId#, threadStatus#, a four-part unboxed tuple result | control thread |
+| mkWeak#, deRefWeak#, finalizeWeak#, keepAlive# (at an unboxed tuple) | control weak, keepAlive; key in Lib is the weak's key |
+| makeStablePtr#, deRefStablePtr# | control stable |
 | unresolved external | fail/unresolved |

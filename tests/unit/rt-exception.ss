@@ -1,13 +1,10 @@
 ;;; Tests for (vhc runtime exception). An rt- test: make test runs it
 ;;; against both variants (it uses nothing from prims).
-(import (chezscheme) (tests harness) (only (tests unit-util) contains?)
-        (vhc runtime exception))
+(import (chezscheme) (tests harness) (tests rt-util) (only (tests unit-util) contains?)
+        (vhc runtime exception)
+        (only (vhc runtime thread) thread-handlers current-thread))
 
 ;;; Exports
-
-(define (sort-symbols xs)
-  (list-sort (lambda (a b) (string<? (symbol->string a) (symbol->string b)))
-             xs))
 
 (define exports (environment-symbols (environment '(vhc runtime exception))))
 
@@ -16,7 +13,12 @@
 (check-equal! "exports"
               (sort-symbols
                '(make-haskell-exception haskell-exception? haskell-exception-payload
-                 raise-haskell-exception raise-div-zero raise-overflow raise-underflow))
+                 raise-haskell-exception raise-base-exception raise-non-termination
+                 raise-div-zero raise-overflow raise-underflow
+                 raise-blocked-on-mvar raise-blocked-on-stm raise-nested-atomically
+                 runtime-roots display-exception-name some-exception-dict-name
+                 make-haskell-panic haskell-panic? haskell-panic-message
+                 raise-haskell-panic))
               (sort-symbols exports))
 
 (check-equal! "no export is a (chezscheme) name" '()
@@ -31,14 +33,10 @@
                       exports))
 
 ;;; raise-haskell-exception
+;;; With no catch# frame (the case here), it is a Scheme raise.
+;;; rt-control.ss tests it with frames.
 
-;; The condition that thunk raises, or #f if it returns.
-(define (raised thunk)
-  (call/cc
-   (lambda (k)
-     (with-exception-handler
-      (lambda (c) (k c))
-      (lambda () (thunk) #f)))))
+(check-equal! "no catch# frame here" '() (thread-handlers (current-thread)))
 
 (define nonterm (raised (lambda () (raise-haskell-exception 'NonTermination "<<loop>>"))))
 
@@ -98,3 +96,84 @@
   (check! "underflow: haskell-exception?" (haskell-exception? c))
   (check-equal! "underflow: payload" 'underflow (haskell-exception-payload c))
   (check-equal! "underflow: message" "arithmetic underflow" (condition-message c)))
+
+;;; raise-non-termination
+
+(let ([c (raised raise-non-termination)])
+  (check! "non-termination: haskell-exception?" (haskell-exception? c))
+  (check-equal! "non-termination: payload" 'NonTermination (haskell-exception-payload c))
+  (check-equal! "non-termination: message" "<<loop>>" (condition-message c)))
+
+;;; raise-blocked-on-mvar, raise-blocked-on-stm, raise-nested-atomically
+
+(let ([c (raised raise-blocked-on-mvar)])
+  (check! "blocked-on-mvar: haskell-exception?" (haskell-exception? c))
+  (check-equal! "blocked-on-mvar: payload" 'BlockedIndefinitelyOnMVar
+                (haskell-exception-payload c))
+  (check-equal! "blocked-on-mvar: message"
+                "thread blocked indefinitely in an MVar operation" (condition-message c)))
+
+(let ([c (raised raise-blocked-on-stm)])
+  (check! "blocked-on-stm: haskell-exception?" (haskell-exception? c))
+  (check-equal! "blocked-on-stm: payload" 'BlockedIndefinitelyOnSTM
+                (haskell-exception-payload c))
+  (check-equal! "blocked-on-stm: message"
+                "thread blocked indefinitely in an STM transaction"
+                (condition-message c)))
+
+(let ([c (raised raise-nested-atomically)])
+  (check! "nested-atomically: haskell-exception?" (haskell-exception? c))
+  (check-equal! "nested-atomically: payload" 'NestedAtomically
+                (haskell-exception-payload c))
+  (check-equal! "nested-atomically: message"
+                "Control.Concurrent.STM.atomically was nested" (condition-message c)))
+
+;;; raise-base-exception
+;;; A made-up name, so no other test sees it bound.
+
+(define fake 'ghc-internal:Tests.Fake.x)
+
+(let ([c (raised (lambda () (raise-base-exception fake 'placeholder "fake")))])
+  (check-equal! "base: unbound gives the placeholder" 'placeholder
+                (haskell-exception-payload c))
+  (check-equal! "base: message" "fake" (condition-message c)))
+
+(define fake-value (list 'the 'value))
+(define-top-level-value fake fake-value)
+
+(let ([c (raised (lambda () (raise-base-exception fake 'placeholder "fake")))])
+  (check! "base: bound gives the value (eq?)"
+          (eq? fake-value (haskell-exception-payload c))))
+
+;;; runtime-roots
+
+(check-equal! "runtime-roots: the nine names, sorted"
+              '(ghc-internal:GHC.Internal.Control.Exception.Base.nestedAtomically
+                ghc-internal:GHC.Internal.Control.Exception.Base.nonTermination
+                ghc-internal:GHC.Internal.Exception.Type.$fExceptionSomeException
+                ghc-internal:GHC.Internal.Exception.Type.displayException
+                ghc-internal:GHC.Internal.Exception.Type.divZeroException
+                ghc-internal:GHC.Internal.Exception.Type.overflowException
+                ghc-internal:GHC.Internal.Exception.Type.underflowException
+                ghc-internal:GHC.Internal.IO.Exception.blockedIndefinitelyOnMVar
+                ghc-internal:GHC.Internal.IO.Exception.blockedIndefinitelyOnSTM)
+              runtime-roots)
+
+(check-equal! "runtime-roots: sorted" (sort-symbols runtime-roots) runtime-roots)
+
+;;; &haskell-panic
+
+(let ([c (raised (lambda () (raise-haskell-panic "boom")))])
+  (check! "panic: haskell-panic?" (haskell-panic? c))
+  (check! "panic: not haskell-exception?" (not (haskell-exception? c)))
+  (check! "panic: serious-condition?" (serious-condition? c))
+  (check! "panic: not an error?" (not (error? c)))
+  (check-equal! "panic: haskell-panic-message" "boom" (haskell-panic-message c))
+  (check-equal! "panic: message" "boom" (condition-message c)))
+
+(let ([c (make-haskell-panic "p")])
+  (check! "make panic: haskell-panic?" (haskell-panic? c))
+  (check! "make panic: no message condition" (not (message-condition? c))))
+
+(check! "a haskell exception: not haskell-panic?"
+        (not (haskell-panic? (make-haskell-exception 'x))))

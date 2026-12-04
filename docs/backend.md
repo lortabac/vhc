@@ -200,11 +200,27 @@ line is the text so far, then `*** exception: MSG`, as in GHCi: `r =
 [1,2*** exception: divide by zero` when the tail does. The next NAME
 still runs.
 
+- A Haskell exception: MSG is `displayException`'s text when `base`
+  is loaded, else the exception's message (`divide by zero`, `<<loop>>`,
+  `Haskell exception` for a `raise#`). A placeholder payload (a
+  symbol: a runtime raise whose `base` name is not loaded) gives the
+  message too. A newline in MSG prints as `\n`, so each NAME stays one
+  line. If displaying raises anything (a Haskell exception, a panic,
+  a Chez error), MSG is the message: that raise is not shown.
+- A Chez error: MSG is Chez's text.
+- A panic (`stg_paniczh`, `stg_absentErrorzh`): `*** panic: MSG`.
+
+After a raise vhc-run resets the Haskell state (the tool rule,
+docs/runtime.md). Before that, for a Haskell exception, the thunks
+the raise left under evaluation get the re-raise update: a later NAME
+that shares one raises the same exception again, not `<<loop>>`.
+After a Chez error or a panic it gets `<<loop>>`.
+
 Limits, for cyclic and infinite values: a list prints 100 elements at
 most, then `,...]` (a string: `"abc"...`); a NAME prints 10000 values
 at most, then `...` ends the line.
 
-Exit status: 0 ok. 1 printing some NAME raised. 2 anything else, before
+Exit status: 0 ok. 1 printing some NAME raised (a panic too). 2 anything else, before
 any NAME is forced: bad usage, a missing file or dir, a .vcore that
 doesn't read or has no externals section, a NAME with no binder in the
 root module, a module with no .vbi or a bad one, a .vbi with no .so,

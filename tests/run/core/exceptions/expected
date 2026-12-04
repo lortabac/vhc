@@ -1,0 +1,17 @@
+plain = Ok (N 1#)
+caught = Caught (N 7#)
+rethrown = Caught (N 7#)
+shared = P (Caught (N 3#)) (Caught (N 3#))
+divCaught = Dflt
+loopCaught = P Dflt Dflt
+inHandler = Caught (N 9#)
+afterCatch = *** exception: divide by zero
+maskIn = Ok (N 2#)
+maskOut = Ok (N 0#)
+unmaskIn = Ok (N 0#)
+uninterIn = Ok (N 1#)
+handlerMask = Ok (N 2#)
+maskAfterCatch = Ok (N 0#)
+boomCaf = *** exception: divide by zero
+panicked = *** panic: boom
+boomAgain = *** exception: divide by zero

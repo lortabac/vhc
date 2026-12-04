@@ -320,7 +320,8 @@
   (check-equal! "loop: its link is the old head" saved (thunk-s1 t))
   (set-update-list-head! saved))
 
-;;; A Scheme raise out of a thunk (M2: left blackholed)
+;;; A Chez error out of a thunk leaves it blackholed. A Haskell
+;;; exception caught by catch# re-raises instead (rt-control.ss).
 
 (let* ([saved (update-list-head)]
        [t (make-thunk1 (lambda (t fv1) (error 'boom "x")) 0)]
@@ -329,7 +330,8 @@
   (check! "raise: not a haskell exception" (not (haskell-exception? c)))
   (check-equal! "raise: left evaluating" 'evaluating (thunk-state t))
   (check! "raise: head is the thunk" (eq? t (update-list-head)))
-  ;; M2: forcing it again says <<loop>>. M3's re-raise update fixes it.
+  ;; Forcing it again says <<loop>>: catch# never sees a Chez error,
+  ;; so nothing updates the thunk.
   (let ([c2 (raised (lambda () (force-thunk t)))])
     (check! "raise: second force is <<loop>>" (haskell-exception? c2))
     (check-equal! "raise: second force message" "<<loop>>"

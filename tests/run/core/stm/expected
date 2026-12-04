@@ -1,0 +1,9 @@
+tvar = P (Ok (N 2#)) (Ok (N 2#))
+orElseAlt = Ok (N 9#)
+orElseRollback = Ok (N 0#)
+catchSTMRollback = P (Caught (N 5#)) (Ok (N 0#))
+escapeRollback = Ok (N 0#)
+retryCaught = Dflt
+nestedCaught = Dflt
+retry = *** exception: thread blocked indefinitely in an STM transaction
+nested = *** exception: Control.Concurrent.STM.atomically was nested

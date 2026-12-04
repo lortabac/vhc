@@ -44,6 +44,7 @@ import GHC.IO (IO (..))
 import GHC.Int (Int16 (..), Int32 (..), Int64 (..), Int8 (..))
 import GHC.Word (Word16 (..), Word32 (..), Word64 (..), Word8 (..))
 import Numeric (showHex)
+import Unsafe.Coerce (unsafeCoerceAddr)
 
 -- One output line.
 row :: String -> [String] -> [String] -> String
@@ -935,6 +936,8 @@ data MBA = MBA (MutableByteArray# RealWorld)
 
 data A = A Addr#
 
+data SP = SP (StablePtr# ())
+
 -- Runs k on the address of a fresh pinned copy of pat. Gives k's
 -- tokens and x:HEX, the buffer after. k must evaluate what it reads
 -- before it returns: the buffer is freed after.
@@ -1010,6 +1013,15 @@ elems =
       (\b i -> A (indexAddrArray# b i))
       (\b i -> IO (\s -> case readAddrArray# b i s of (# s1, x #) -> (# s1, A x #)))
       (\b i (A x) -> IO (\s -> (# writeAddrArray# b i x s, () #)))
+  , Elem "StablePtr" 8 showSP showSP
+      [ SP (unsafeCoerceAddr nullAddr#), SP (unsafeCoerceAddr (int2Addr# 1#))
+      , SP (unsafeCoerceAddr (int2Addr# -1#)) ]
+      (\a i -> SP (indexStablePtrOffAddr# a i))
+      (\a i -> IO (\s -> case readStablePtrOffAddr# a i s of (# s1, x #) -> (# s1, SP x #)))
+      (\a i (SP x) -> IO (\s -> (# writeStablePtrOffAddr# a i x s, () #)))
+      (\b i -> SP (indexStablePtrArray# b i))
+      (\b i -> IO (\s -> case readStablePtrArray# b i s of (# s1, x #) -> (# s1, SP x #)))
+      (\b i (SP x) -> IO (\s -> (# writeStablePtrArray# b i x s, () #)))
   , Elem "Float" 4 argF (\(F# x) -> showF x)
       [0, negate 0, 1.5, negate infF, 1.4e-45, 3.4028235e38]
       (\a i -> F# (indexFloatOffAddr# a i))
@@ -1086,6 +1098,7 @@ elems =
   where
     showC c = show (ord c)
     showAB (A x) = showA x
+    showSP (SP x) = showA (unsafeCoerceAddr x)
 
 -- The lines of one element type T: index on L (and the NUL at 32 for
 -- 1-byte types), index, read and write on A, the same on B. Every

@@ -6,8 +6,8 @@ the 11 primitive modules of ghc-internal and GHC.Internal.Prim. Line 1
 is `-- vhc-run: NAME...`, the top-level binders to print (default
 `result`). No `-- vhc:` line: the tool sets the levels. P.expected is
 what vhc-run prints (D219), one `NAME = TEXT` line per NAME, in order.
-The status is 1 when a line has `*** exception: `, else 0; stderr is
-empty.
+The status is 1 when a line has `*** exception: ` or `*** panic: `,
+else 0; stderr is empty.
 
 `make test` exports each program at -O0 and at -O1
 -fno-enable-rewrite-rules, and checks that it needs nothing outside
@@ -27,10 +27,11 @@ NAME. Two lines differ from GHC on purpose:
 - Classy pap: `<function>`; GHC has no Show for functions.
 
 Rules:
-- Each raising NAME has its own raising expression, and no other NAME
-  uses a raising CAF: two NAMEs forcing one raising CAF can print
-  `<<loop>>`. A raising top needs a concrete type (`forall a. a`
-  prints `<?>`).
+- Each raising NAME has its own raising expression. Two NAMEs may
+  force one raising CAF: vhc-run gives it the re-raise update, so both
+  print the exception. Not after a Chez error or a panic: the second
+  prints `<<loop>>`. A raising top needs a concrete type (`forall a.
+  a` prints `<?>`).
 - Inputs go in NOINLINE tops. The plugin exports desugared Core,
   before the simplifier, so -O0 and -O1 give almost the same Core in
   M2 and nothing folds; the tops keep the primops in if that changes.

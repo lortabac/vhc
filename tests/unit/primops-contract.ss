@@ -1,8 +1,12 @@
 ;;; The primop libraries against the primop table (docs/runtime.md):
 ;;; each export is a table primop by Note [Primop names] in (vhc
 ;;; backend names), with the table's arity (State# args dropped) and
-;;; result count. Not an rt- test: it needs the backend, which the
-;;; portable pass can't load.
+;;; result count. (vhc runtime thread) also exports the records and
+;;; rts: entries, (vhc runtime control) reset-haskell-state! and three
+;;; helpers, (vhc runtime weak) haskell-weak? and take-dead-weaks!, and
+;;; (vhc runtime stable) rts:hs_free_stable_ptr:
+;;; only their prim: exports are checked. Not an rt- test:
+;;; it needs the backend, which the portable pass can't load.
 (import (chezscheme) (tests harness)
         (vhc std)
         (vhc match)
@@ -10,19 +14,40 @@
         (vhc backend primops)
         (vhc runtime prims)
         (vhc runtime exception)
+        (only (vhc runtime mvar) prim:newMVar^ prim:putMVar^)
+        (only (vhc runtime stm) prim:atomically^ prim:newTVar^)
+        (only (vhc runtime weak) prim:mkWeakNoFinalizer^ prim:finalizeWeak^)
+        (only (vhc runtime stable) prim:makeStablePtr^ prim:makeStableName^)
+        (only (vhc runtime thread) current-thread thread-label-set!)
+        (only (tests unit-util) starts-with?)
         (prefix (ychr ground-types core) core:)
+        (prefix (ychr ground-types ir) ir:)
         (prefix (ychr ground-types primops) p:))
 
 ;; The libraries under test. A new primop library goes here.
 (define libraries
   '((vhc runtime primops-int) (vhc runtime primops-narrow) (vhc runtime primops-float)
     (vhc runtime primops-addr) (vhc runtime primops-bytearray)
-    (vhc runtime primops-misc)))
+    (vhc runtime primops-misc) (vhc runtime thread) (vhc runtime control)
+    (vhc runtime mvar) (vhc runtime stm) (vhc runtime weak)
+    (vhc runtime stable)))
 
 (define env (apply environment libraries))
 
+(define (exports-of lib) (environment-symbols (environment lib)))
+
+;; The exports checked here: all of the primops- libraries, and the
+;; prim: ones of thread, control, weak and stable (they have other names
+;; too).
 (define exports
-  (apply append (map (lambda (lib) (environment-symbols (environment lib))) libraries)))
+  (apply append
+         (map (lambda (lib)
+                (if (member lib '((vhc runtime thread) (vhc runtime control)
+                                  (vhc runtime weak) (vhc runtime stable)))
+                    (filter (lambda (s) (starts-with? (symbol->string s) "prim:"))
+                            (exports-of lib))
+                    (exports-of lib)))
+              libraries)))
 
 (define (sort-strings xs) (list-sort string<? xs))
 
@@ -49,6 +74,74 @@
 
 ;; A 64-byte buffer the GC never moves: addr args point into it.
 (define buffer (make-pinned-bytevector 64 0))
+
+;; A new MVar# holding 0.
+(define (full-mvar)
+  (let ([m (prim:newMVar^)])
+    (prim:putMVar^ m 0)
+    m))
+
+;; A weak that finalizeWeak# has killed.
+(define (dead-weak)
+  (let ([w (prim:mkWeakNoFinalizer^ 0 0)])
+    (prim:finalizeWeak^ w)
+    w))
+
+;; Sample args by occ, for primops whose unlifted args must be a
+;; given kind of object. Else sample-arg below.
+(define special-args
+  (list (cons "threadStatus#" (list (current-thread)))
+        (cons "labelThread#" (list (current-thread) (make-bytevector 0)))
+        (cons "threadLabel#" (list (current-thread)))
+        ;; io returns 1, the handler is never run.
+        (cons "catch#" (list (lambda (s) 1) (lambda (e s) 0)))
+        ;; io returns 1; the mask is restored after.
+        (cons "maskAsyncExceptions#" (list (lambda (s) 1)))
+        (cons "maskUninterruptible#" (list (lambda (s) 1)))
+        (cons "unmaskAsyncExceptions#" (list (lambda (s) 1)))
+        ;; A fresh MVar for each: full, but empty for putMVar#, so
+        ;; none of them blocks (raises).
+        (cons "takeMVar#" (list (full-mvar)))
+        (cons "readMVar#" (list (full-mvar)))
+        (cons "putMVar#" (list (prim:newMVar^) 0))
+        (cons "tryTakeMVar#" (list (full-mvar)))
+        (cons "tryReadMVar#" (list (full-mvar)))
+        (cons "tryPutMVar#" (list (full-mvar) 0))
+        (cons "isEmptyMVar#" (list (full-mvar)))
+        ;; The actions return 1, the handlers are never run.
+        (cons "atomically#" (list (lambda (s) 1)))
+        (cons "catchRetry#" (list (lambda (s) 1) (lambda (s) 1)))
+        (cons "catchSTM#" (list (lambda (s) 1) (lambda (e s) 0)))
+        (cons "readTVar#" (list (prim:newTVar^ 0)))
+        (cons "readTVarIO#" (list (prim:newTVar^ 0)))
+        (cons "writeTVar#" (list (prim:newTVar^ 0) 0))
+        ;; A fixnum key never dies, so the guardian never hands the
+        ;; finalizer back.
+        (cons "mkWeak#" (list 0 0 (lambda (s) 0)))
+        (cons "deRefWeak#" (list (prim:mkWeakNoFinalizer^ 0 0)))
+        (cons "finalizeWeak#" (list (prim:mkWeakNoFinalizer^ 0 0)))
+        ;; A dead weak: it gives 0 and records nothing. A garbage C
+        ;; function must never be recorded: a later poll in this
+        ;; process would call it.
+        (cons "addCFinalizerToWeak#"
+              (let ([a (pinned-bytevector-address buffer)])
+                (list a a 0 a (dead-weak))))
+        (cons "keepAlive#" (list 0 (lambda (s) 1)))
+        ;; The sample Addr# is the buffer address: not an index. A
+        ;; fresh pointer and name. Making a pointer leaks one slot.
+        (cons "deRefStablePtr#" (list (prim:makeStablePtr^ 0)))
+        (cons "stableNameToInt#" (list (prim:makeStableName^ (box 0))))))
+
+;; The STM primops that only run inside a transaction: the test calls
+;; them inside atomically#.
+(define transactional
+  '("catchRetry#" "catchSTM#" "retry#" "readTVar#" "writeTVar#"))
+
+;; Calls f on args, inside atomically# if occ is transactional.
+(define (call occ f args)
+  (if (memp (lambda (x) (string=? x occ)) transactional)
+      (prim:atomically^ (lambda (s) (apply f args)))
+      (apply f args)))
 
 ;; A sample argument of prep p: 1 for the integer reps, 1.0 for
 ;; Double# and Float#, a fresh 64-byte bytevector for unlifted, the
@@ -79,35 +172,56 @@
      (if (core:tuple? r)
          (max 1 (length (filter (lambda (x) (not (core:zero? x))) (core:tuple-reps r))))
          1)]
+    ;; A reppoly part counts as one value: the special-args actions
+    ;; (catch#'s io, ...) return one.
+    [(p:utup parts)
+     (max 1 (length (filter (lambda (p) (not (zero-prep? p))) parts)))]
     [else 1]))
 
-;; Does the primop never return? A rep-polymorphic result (raise#,
-;; raiseDivZero#, ...) has no value to give: it must raise.
+;; Does the primop never return? One with effect throws_exception
+;; and a result that is not mono must raise: raise#, raiseDivZero#
+;; (rep-polymorphic), raiseIO# (an unboxed tuple with a
+;; rep-polymorphic part). dataToTag# has that effect too, but a mono
+;; result: it returns. keepAlive# has a rep-polymorphic result, but
+;; read_write: it returns k's result. retry# raises in M3 only:
+;; nothing can wake it (D231).
 (define (raises? op)
-  (match (p:primop-res op)
-    [(p:reppoly _) #t]
-    [else #f]))
+  (or (string=? (p:primop-occ op) "retry#")
+      (match (p:primop-res op)
+        [(p:mono _) #f]
+        [else (ir:throws_exception? (p:primop-effect op))])))
 
 (for-each
  (lambda (sym)
    (when (decode-primop sym)
      (let* ([op (entry sym)]
             [f (eval sym env)]
-            [args (map sample-arg (filter (lambda (p) (not (zero-prep? p)))
-                                          (p:primop-args op)))])
-       (check-equal! (format "~a: arity" sym) (expt 2 (length args))
+            [preps (filter (lambda (p) (not (zero-prep? p))) (p:primop-args op))]
+            [special (assp (lambda (o) (string=? o (decode-primop sym))) special-args)]
+            [args (if special (cdr special) (map sample-arg preps))])
+       ;; The arity comes from the table, never from special-args.
+       (check-equal! (format "~a: arity" sym) (expt 2 (length preps))
                      (procedure-arity-mask f))
+       (when special
+         (check-equal! (format "~a: special-args arity" sym) (length preps)
+                       (length args)))
        (if (raises? op)
            (check! (format "~a: raises" sym)
                    (guard (c [(haskell-exception? c) #t] [else #f])
-                     (apply f args)
+                     (call (decode-primop sym) f args)
                      #f))
            (check-equal! (format "~a: result count" sym) (result-count op)
-                         (length (call-with-values (lambda () (apply f args)) list)))))))
+                         (length (call-with-values
+                                  (lambda () (call (decode-primop sym) f args))
+                                  list)))))))
  exports)
 
 ;; Addr# sample args point into buffer: keep it alive until here.
 (keep-live buffer)
+
+;; labelThread# above labelled the main thread. Tests share one
+;; process: clear it.
+(thread-label-set! (current-thread) #f)
 
 ;;; The exports
 
@@ -183,7 +297,7 @@
 ;; The element types of the index, read and write families.
 (define elem-types
   '("Char" "WideChar" "Int" "Word" "Addr" "Float" "Double" "Int8" "Word8"
-    "Int16" "Word16" "Int32" "Word32" "Int64" "Word64"))
+    "Int16" "Word16" "Int32" "Word32" "Int64" "Word64" "StablePtr"))
 
 ;; The index, read and write occs of each element type: format f
 ;; with the op and the type gives the occ.
@@ -208,15 +322,40 @@
   '("raiseDivZero#" "raiseOverflow#" "raiseUnderflow#" "reallyUnsafePtrEquality#"
     "dataToTagSmall#" "dataToTagLarge#"))
 
-(check-equal! "56 Addr# primops" 56 (length addr-occs))
-(check-equal! "54 ByteArray# primops" 54 (length bytearray-occs))
+(define thread-occs
+  '("myThreadId#" "threadStatus#" "labelThread#" "threadLabel#" "listThreads#"
+    "isCurrentThreadBound#" "yield#" "noDuplicate#"))
+
+(define control-occs
+  '("catch#" "raise#" "raiseIO#" "maskAsyncExceptions#" "maskUninterruptible#"
+    "unmaskAsyncExceptions#" "getMaskingState#"))
+
+(define mvar-occs
+  '("newMVar#" "takeMVar#" "readMVar#" "putMVar#" "tryTakeMVar#" "tryPutMVar#"
+    "tryReadMVar#" "isEmptyMVar#"))
+
+(define stm-occs
+  '("atomically#" "retry#" "catchRetry#" "catchSTM#" "newTVar#" "readTVar#"
+    "readTVarIO#" "writeTVar#"))
+
+(define weak-occs
+  '("mkWeak#" "mkWeakNoFinalizer#" "addCFinalizerToWeak#" "deRefWeak#"
+    "finalizeWeak#" "touch#" "keepAlive#"))
+
+(define stable-occs
+  '("makeStablePtr#" "deRefStablePtr#" "eqStablePtr#" "makeStableName#"
+    "stableNameToInt#"))
+
+(check-equal! "59 Addr# primops" 59 (length addr-occs))
+(check-equal! "57 ByteArray# primops" 57 (length bytearray-occs))
 
 (define expected
   (append int-occs word-occs char-occs narrow-occs int64-occs word64-occs
           sized-occs double-occs float-occs conversion-occs addr-occs bytearray-occs
-          misc-occs))
+          misc-occs thread-occs control-occs mvar-occs stm-occs weak-occs
+          stable-occs))
 
-(check-equal! "362 expected primops" 362 (length expected))
+(check-equal! "411 expected primops" 411 (length expected))
 
 (check-equal! "exports are the expected primops" (sort-strings expected)
               (sort-strings

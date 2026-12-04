@@ -1,0 +1,314 @@
+;;; catch#, raise#, raiseIO#, the mask primops: the handler stack and
+;;; the mask state (spec §8.2, §8.6, docs/runtime.md).
+;;;
+;;; One mechanism for every Haskell exception: the current thread's
+;;; handler stack (thread-handlers, a list of handler-frame records,
+;;; innermost first) and a call/1cc escape per frame. No guard, no
+;;; with-exception-handler: Chez builds them on dynamic-wind, which
+;;; the runtime keeps out (D46), and M4's switches would have to wind.
+;;;
+;;; catch# pushes a frame and runs io inside call/1cc. Every raise
+;;; goes through raise-haskell-exception (exception.sls): it jumps to
+;;; the innermost frame's escape with a thrown record. The code after
+;;; call/1cc is the one landing for a normal return and an escape:
+;;; pop the frame; on a thrown, update each thunk under evaluation
+;;; above the frame to raise again (GHC's raiseExceptionHelper), cut
+;;; the update list back, set the mask, run the handler.
+;;;
+;;; catch# returns one value. GHC says the result of catch# fits one
+;;; word (primops.txt, "RuntimeRep polymorphism in continuation-style
+;;; primops"). Several values back to the landing is an error or
+;;; undefined.
+;;;
+;;; The mask primops return one value too, for the same reason (GHC
+;;; #21868). See Note [Mask frames].
+;;;
+;;; A Chez error or a &haskell-panic is a plain Scheme raise: it never
+;;; looks at the frames, so catch# lets it through. So is a Haskell
+;;; raise with no frame left. It leaves the frames it crossed on
+;;; thread-handlers, the head where it was, and the mask. A crossed
+;;; frame's escape is still live: the next Haskell raise resumes the
+;;; dead catch#'s continuation. Its handler runs and whatever followed
+;;; that catch# runs again, silently. A landing restores the list seen
+;;; at entry, so frames left inside a live catch# go when it lands:
+;;; only frames above the outermost Scheme catcher stay stale.
+;;;
+;;; The tool rule: code that catches at the Scheme level must call
+;;; (reset-haskell-state!) before it runs more Haskell code. It clears
+;;; the handlers, the head, the mask and the transaction (thread-trec).
+;;; It drops the transaction without a rollback: its writes stay in
+;;; the TVars.
+;;;
+;;; stm.sls uses re-raise-update! and restore-mask! for its own
+;;; landings, so they are exported. They are not primops. vhc-run uses
+;;; re-raise-update! too, for an exception no catch# caught.
+;;;
+;;; display-exception-text is for tools: the text of an uncaught
+;;; exception, through base's displayException.
+;;;
+;;; M4: the landing writes the handler stack and thunks outside any
+;;; interrupt guard. M3 has one thread and no delivery, so nothing can
+;;; hurt it. M4's tier 2 (D109) needs a guard there. But
+;;; with-interrupts-disabled is a dynamic-wind, so use
+;;; disable-interrupts and enable-interrupts, or decide then.
+;;;
+;;; The runtime is checked --no-types. So this library can break some
+;;; STYLE rules, and does:
+;;; - a value that is a thrown record or any Haskell value (r in
+;;;   catch#): the record test tells them apart;
+;;; - a test on a value that is a thunk or #f (x in re-raise-update!);
+;;; - names with `:` and `^` (Note [Primop names] in (vhc backend
+;;;   names)).
+;;; The source is the same in both variants.
+(library (vhc runtime control)
+  (export prim:catch^ prim:raise^ prim:raiseIO^ reset-haskell-state!
+          re-raise-update! restore-mask! display-exception-text
+          prim:maskAsyncExceptions^ prim:maskUninterruptible^
+          prim:unmaskAsyncExceptions^ prim:getMaskingState^)
+  (import (chezscheme)
+          (vhc runtime exception)
+          (vhc runtime thunk)
+          (vhc runtime thread)
+          (vhc runtime apply)
+          (only (vhc runtime data) data->tag force-car! force-cdr!))
+
+  ;;; catch#
+
+  ;; catch# io handler s: runs (io s) with a handler frame pushed.
+  ;; State# is erased. io and handler may be thunks: lowering never
+  ;; forces a primop's lifted args. io is forced after the push, as
+  ;; GHC does, so a raise while forcing it is caught here. Tools call
+  ;; it too, with Scheme lambdas: (lambda (s) ...) and
+  ;; (lambda (e s) ...).
+  (define (prim:catch^ io handler)
+    (let* ([t (current-thread)]
+           [outer (thread-handlers t)]
+           [r (call/1cc
+               (lambda (k)
+                 (thread-handlers-set!
+                  t
+                  (cons (make-handler-frame handler (update-list-head) (thread-mask t) k)
+                        outer))
+                 (apply1 (whnf io) 0)))])
+      ;; The landing. Pop first: in M4 an async exception during the
+      ;; rest must not aim at this frame again (its escape is shot).
+      (thread-handlers-set! t outer)
+      (if (thrown? r) (handle t r) r)))
+
+  ;; An escape landed in catch#: the frame is popped. Order: the
+  ;; re-raise update, the head, the mask, the handler (forced masked,
+  ;; as GHC enters it).
+  ;;
+  ;; The mask, as GHC's stg_raisezh: the handler runs masked,
+  ;; interruptible unless the saved state is uninterruptible (1 stays
+  ;; 1, else 2). If the saved state was unmasked, it is unmasked again
+  ;; after the handler returns: then the handler call is not in tail
+  ;; position (GHC pushes a return frame too). A raise out of the
+  ;; handler lands at an outer frame, which sets its own mask.
+  (define (handle t th)
+    (let* ([frame (thrown-frame th)]
+           [payload (thrown-payload th)]
+           [stop (handler-frame-head frame)])
+      (re-raise-update! stop payload (thrown-message th))
+      (set-update-list-head! stop)
+      (let ([saved (handler-frame-mask frame)])
+        (thread-mask-set! t (if (= saved 1) 1 2))
+        (let ([h (whnf (handler-frame-handler frame))])
+          (if (= saved 0)
+              (let ([v (apply2 h payload 0)])
+                (restore-mask! t 0)
+                v)
+              (apply2 h payload 0))))))
+
+  #| Note [The re-raise update]
+
+  When an exception escapes to a catch# frame, every thunk on the
+  update list above the frame's recorded head (stop) was under
+  evaluation. GHC updates each to a thunk that raises the same
+  exception again (raiseExceptionHelper, the stg_raise closure). So
+  does this: each gets one shared code procedure that calls
+  raise-haskell-exception with the same payload and message, and a 0
+  in s1 (the code contract passes fv1; the code ignores it). Slots
+  2...K were cleared by the thunk's own code at entry, before any
+  call, so before any raise. thunk-state then says unevaluated. A
+  later force claims, links and raises again: the same payload (eq?),
+  never <<loop>>.
+
+  - The procedure is made only when the walk meets a thunk, and is
+    shared by all of them.
+  - stop itself is not touched: it is a thunk still under evaluation
+    whose code holds the catch# (the handler's result becomes its
+    value), or #f for a catch# outside every thunk.
+  - A #f before stop means the list and the frame disagree: an
+    invariant break, a Chez error. With proper nesting it can't
+    happen: every thunk linked after the push sits above stop.
+  - A code that is not the blackhole (frozen or resumed, M4) is a
+    Chez error for now, like force-slow.
+  - The message rides along: a re-raised divZero that ends uncaught
+    still prints "divide by zero".
+  |#
+
+  ;; See Note [The re-raise update]. stm.sls's catchSTM# landing uses
+  ;; it too. A tool passes stop #f for an exception no catch# caught:
+  ;; then every thunk on the update list raises again.
+  (define (re-raise-update! stop payload message)
+    (let ([head (update-list-head)])
+      (unless (eq? head stop)
+        (let ([code (lambda (t fv1) (raise-haskell-exception payload message))])
+          (let loop ([x head])
+            (unless (eq? x stop)
+              (unless x
+                (error 'prim:catch^ "update list does not reach the frame's head" stop))
+              (let ([state (thunk-code x)])
+                (unless (blackhole? state)
+                  (error 'prim:catch^ "unsupported thunk state at re-raise (M4)" state)))
+              (let ([link (thunk-s1 x)])
+                (thunk-code-set! x code)
+                (thunk-s1-set! x 0)
+                (loop link))))))))
+
+  ;;; The mask primops
+
+  #| Note [Mask frames]
+
+  The mask state is thread-mask: 0 unmasked, 1 masked
+  uninterruptible, 2 masked interruptible (getMaskingState#'s
+  numbers). maskAsyncExceptions# sets 2, maskUninterruptible# 1,
+  unmaskAsyncExceptions# 0, whatever the old state was (as GHC).
+
+  - Set the new state first, then force io and run it: GHC applies io
+    under the new state, so a thunk io is evaluated there too.
+  - Normal return: GHC pushes a return frame (stg_*_ret) that puts the
+    old state back. Ours is the let in with-mask.
+  - An exception passing through: nothing to do here. The catch#
+    frame saved the mask when it was pushed, and its landing restores
+    it. GHC 9.14 instead replays the mask frames it crosses
+    (raiseExceptionHelper; older GHCs saved the mask in the catch
+    frame, as we do). Both give the same state because of one
+    invariant: every IO action returns normally with the mask it was
+    entered with. So the mask at the raise, unwound through the
+    crossed frames, is the mask at the catch# push. Every writer of
+    the mask must keep this: the mask primops restore it, handle ends
+    at the saved state, reset-haskell-state! is for tools only. A new
+    writer (STM's catch, M4's resumption) must save and restore the
+    mask like catch# (stm.sls does).
+  - Old = new: io is called in tail position, with no frame. By the
+    invariant io returns at new, which is old, so there is nothing to
+    restore. A loop through a mask primop in tail position then runs
+    in constant stack. GHC pushes a frame here, so a raw mask-in-mask
+    loop grows GHC's stack.
+  - GHC does something else to avoid growing the stack: when the
+    frame on top is the return frame that would set the state being
+    set now (mask from unmasked with a mask_ret on top, unmask with an
+    unmask_ret on top), it pops it and pushes nothing. Not ported: a
+    Chez procedure can't see or pop its caller's frame through
+    documented Chez. So deep mask/unmask alternation in tail position
+    grows the Chez stack (heap memory, not a crash). No difference is
+    observable otherwise.
+  - Several values: the tail case happens to pass them, the restore
+    case does not. Both are outside the contract, as GHC.
+  - with-mask has no `!`: on a normal return it puts the old mask
+    back, so the call leaves no change. An exception leaves the new
+    mask, and the catch# landing restores it.
+  - M4 delivers pending async exceptions at two points: when
+    unmaskAsyncExceptions# is called while masked, and in
+    restore-mask! when it restores 0.
+  |#
+
+  ;; Writes the mask on a return to an older state. M4: when the new
+  ;; state is 0, deliver pending async exceptions here. stm.sls's
+  ;; landings use it too.
+  (define (restore-mask! t m)
+    (thread-mask-set! t m))
+
+  ;; See Note [Mask frames].
+  (define (with-mask new io)
+    (let* ([t (current-thread)]
+           [old (thread-mask t)])
+      (thread-mask-set! t new)
+      (let ([f (whnf io)])
+        (if (= old new)
+            (apply1 f 0)
+            (let ([v (apply1 f 0)])
+              (restore-mask! t old)
+              v)))))
+
+  ;; maskAsyncExceptions# io s. State# is erased.
+  (define (prim:maskAsyncExceptions^ io) (with-mask 2 io))
+
+  ;; maskUninterruptible# io s.
+  (define (prim:maskUninterruptible^ io) (with-mask 1 io))
+
+  ;; unmaskAsyncExceptions# io s.
+  (define (prim:unmaskAsyncExceptions^ io) (with-mask 0 io))
+
+  ;; getMaskingState# s: 0, 1 or 2, one value.
+  (define (prim:getMaskingState^) (thread-mask (current-thread)))
+
+  ;;; The tool rule
+
+  ;; No frame, the head #f, unmasked, no transaction: the state after
+  ;; a Scheme-level catch. A tool must call it before it runs more
+  ;; Haskell code (see the header).
+  (define (reset-haskell-state!)
+    (let ([t (current-thread)])
+      (thread-handlers-set! t '())
+      (set-update-list-head! #f)
+      (thread-mask-set! t 0)
+      (thread-trec-set! t #f)))
+
+  ;;; The text of an uncaught exception
+
+  ;; displayException payload, as a Scheme string, when base is loaded.
+  ;; Else #f. Also #f for a symbol payload: a runtime raise whose base
+  ;; name is not loaded gives its placeholder, a symbol, even when
+  ;; these two names are (base loaded in part). Else payload must be a
+  ;; SomeException, as base's throw gives: compiled code does not
+  ;; check it. Runs Haskell code, so it may raise or never return. A
+  ;; tool calls it with the tool rule done, under its own catcher.
+  (define (display-exception-text payload)
+    (if (and (not (symbol? payload))
+             (top-level-bound? display-exception-name)
+             (top-level-bound? some-exception-dict-name))
+        (let* ([sel (whnf (top-level-value display-exception-name))]
+               [method (whnf (apply1 sel (top-level-value some-exception-dict-name)))])
+          (haskell-string->string (apply1 method payload)))
+        #f))
+
+  ;; At most this many chars of a displayed exception: an infinite
+  ;; String must not hang the tool.
+  (define display-cap 10000)
+
+  ;; The text of the Haskell String s, forced char by char. Past
+  ;; display-cap chars, "..." ends it. A Char is its code point; one
+  ;; that is no Scheme char (a surrogate) becomes U+FFFD.
+  (define (haskell-string->string s)
+    (let-values ([(port text) (open-string-output-port)])
+      (let loop ([cell (whnf s)] [n 0])
+        (cond
+          [(= (data->tag cell) 0) (void)]
+          [(= n display-cap) (put-string port "...")]
+          [else
+           (put-char port (code->char (force-car! cell)))
+           (loop (force-cdr! cell) (+ n 1))]))
+      (text)))
+
+  ;; The char of code point c, or U+FFFD.
+  (define (code->char c)
+    (if (or (< c 0) (> c #x10FFFF) (<= #xD800 c #xDFFF))
+        #\xFFFD
+        (integer->char c)))
+
+  ;;; raise#, raiseIO#
+
+  ;; The text a Scheme-level catcher prints when nothing catches it
+  ;; and base is not loaded (with base, vhc-run prints
+  ;; displayException's text).
+  (define raise-message "Haskell exception")
+
+  ;; raise# e: never returns.
+  (define (prim:raise^ e) (raise-haskell-exception e raise-message))
+
+  ;; raiseIO# e s: as raise# (GHC's stg_raiseIOzh jumps to
+  ;; stg_raisezh). State# is erased.
+  (define (prim:raiseIO^ e) (raise-haskell-exception e raise-message)))

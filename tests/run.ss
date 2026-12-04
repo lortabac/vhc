@@ -1,7 +1,8 @@
 ;;; Test driver. Runs every tests/unit/*.ss, then counts the fixtures.
 ;;; Arguments: files to run instead of all of tests/unit.
 ;;; Exit status is 1 if any check failed or any file crashed.
-(import (chezscheme) (tests harness))
+(import (chezscheme) (tests harness)
+        (only (vhc runtime control) reset-haskell-state!))
 
 (define (ends-with? str suffix)
   (let ([n (string-length str)] [m (string-length suffix)])
@@ -21,16 +22,21 @@
      (if (condition? e) (display-condition e p) (write e p)))))
 
 ;; Runs one test file. Returns 1 if it crashed, else 0. A call to exit
-;; counts as a crash, so it can't end the whole run.
+;; counts as a crash, so it can't end the whole run. After each file,
+;; the Haskell state is reset (the tool rule, docs/runtime.md): a
+;; crash can leave a catch# frame, and the next file's first raise
+;; would resume it.
 (define (run-file path)
   (printf "-- ~a\n" path)
-  (guard (e [else
-             (printf "~a: ERROR ~a\n" path (crash->string e))
-             1])
-    (parameterize ([exit-handler
-                    (lambda args (raise 'exit-called))])
-      (load-program path))
-    0))
+  (let ([r (guard (e [else
+                      (printf "~a: ERROR ~a\n" path (crash->string e))
+                      1])
+             (parameterize ([exit-handler
+                             (lambda args (raise 'exit-called))])
+               (load-program path))
+             0)])
+    (reset-haskell-state!)
+    r))
 
 (define (fixture-count)
   (+ (length (files-in "tests/checker/pass" ".sls"))
