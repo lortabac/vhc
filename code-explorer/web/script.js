@@ -95,6 +95,81 @@ function occurrences(items) {
   return groups;
 }
 
+// The directory a crumb's href names (spec §9, D39): `../../../index.html#d:vhc`
+// and `index.html#d:vhc/backend` name one, and an href with no `#d:` fragment names
+// none — which is every other link on a page, and `null` is what keeps this away
+// from them.
+function dirOf(href) {
+  if (typeof href !== 'string') return null;
+  const at = href.indexOf('#d:');
+  if (at < 0) return null;
+  const dir = href.slice(at + 3);
+  return dir === '' ? null : dir;
+}
+
+// The ids of the directories above a path, outermost first (spec §9): a file in
+// `vhc/backend` opens `d:vhc` and then `d:vhc/backend`, and a directory's own id is
+// no ancestor of itself. A path with an empty component has no ids, since the tree
+// spells none.
+function ancestorIds(path) {
+  const parts = path.split('/');
+  const ids = [];
+  let at = '';
+  for (let i = 0; i < parts.length - 1; i += 1) {
+    if (parts[i] === '') return [];
+    at = at === '' ? parts[i] : at + '/' + parts[i];
+    ids.push('d:' + at);
+  }
+  return ids;
+}
+
+// The tree ids to open on the way to a directory, outermost first (spec §9):
+// `vhc/backend` opens `d:vhc` and then `d:vhc/backend`, the directory itself
+// included, since a reader who followed a crumb wants to see inside it.
+function openChain(dir) {
+  if (typeof dir !== 'string' || dir === '') return [];
+  const ids = [];
+  let at = '';
+  for (const part of dir.split('/')) {
+    if (part === '') return [];
+    at = at === '' ? part : at + '/' + part;
+    ids.push('d:' + at);
+  }
+  return ids;
+}
+
+// What a query keeps and opens in the tree (spec §9, D39). An item is one entry of
+// the tree — `{id, path, isDir}` — and a query keeps the entries whose path holds
+// it, case folded, plus every directory on the way to one; those are the directories
+// it opens too, so no match is ever inside a closed <details>. An empty query keeps
+// everything and opens nothing, and a query that matches nothing keeps nothing. It
+// asks `score` nothing: that ranks a name against a query, while a filter asks
+// whether a path holds the text, which is a different question with a different
+// answer ("vhc/std" is no name at all, and every file under `vhc` holds `vhc`).
+function filterTree(items, query) {
+  const want = typeof query === 'string' ? query.trim().toLowerCase() : '';
+  if (want === '') {
+    return { open: [], keep: items.map(function (item) { return item.id; }) };
+  }
+  const known = new Set();
+  for (const item of items) {
+    if (item && typeof item.id === 'string') known.add(item.id);
+  }
+  const kept = new Set();
+  const opened = new Set();
+  for (const item of items) {
+    if (!item || typeof item.path !== 'string') continue;
+    if (item.path.toLowerCase().indexOf(want) < 0) continue;
+    kept.add(item.id);
+    for (const id of ancestorIds(item.path)) {
+      if (!known.has(id)) continue;      // no such entry: nothing to keep or to open
+      kept.add(id);
+      opened.add(id);
+    }
+  }
+  return { open: Array.from(opened), keep: Array.from(kept) };
+}
+
 // The tree's state for the page it sits next to (spec §4.1), as data:
 // which link is the page's, and which directories to open. A directory's
 // id is "d:" plus its path, as (code-explorer link) writes it. Pure: no
@@ -107,13 +182,7 @@ function treeState(current) {
   for (const part of parts) {
     if (part === '' || part === '.' || part === '..') return null;
   }
-  let dir = '';
-  const open = [];
-  for (const part of parts.slice(0, -1)) {
-    dir = dir === '' ? part : dir + '/' + part;
-    open.push('d:' + dir);
-  }
-  return { href: current, open: open };
+  return { href: current, open: ancestorIds(parts.join('/')) };
 }
 
 // The page glue: opens the current file's directories, marks its link and
@@ -414,13 +483,221 @@ function startLinks() {
   window.addEventListener('pageshow', hideCard);
 }
 
-// What a page with scripts on runs: the tree marks the page beside it, a file's
-// page gains the box, and a link tells what it is. The prefix is read here, once,
-// while this script is still the document's currentScript.
+// The tree's entries as the filter wants them (spec §9, D39): a directory names
+// its own path, since its id is `d:<path>`, and a file's link names its path in the
+// `title` link writes beside it. `elements` is the way back from an id to the thing
+// to hide, kept here so the pure part never holds a node.
+function treeItems(tree) {
+  const items = [];
+  const elements = new Map();
+  for (const dir of tree.querySelectorAll('details[id]')) {
+    if (dir.id.slice(0, 2) !== 'd:') continue;
+    const item = { id: dir.id, path: dir.id.slice(2), isDir: true };
+    items.push(item);
+    elements.set(item.id, dir);
+  }
+  for (const link of tree.querySelectorAll('a[href]')) {
+    const item = {
+      id: link.getAttribute('href') || '',
+      path: link.getAttribute('title') || '',
+      isDir: false,
+    };
+    items.push(item);
+    elements.set(item.id, link);
+  }
+  return { items: items, elements: elements };
+}
+
+// The tree as one query leaves it (spec §9, D39): the entries the query keeps stay
+// visible and every other one is hidden, and the directories on the way to a match
+// open. Hiding a <details> hides what it holds, so one class on the element the
+// filter names is enough, and an id the tree no longer holds is skipped rather than
+// trusted: the markup and the model are two things.
+function applyFilter(items, elements, query) {
+  const answer = filterTree(items, query);
+  const kept = new Set(answer.keep);
+  for (const item of items) {
+    const element = elements.get(item.id);
+    if (element) element.classList.toggle('hidden', !kept.has(item.id));
+  }
+  for (const id of answer.open) {
+    const node = document.getElementById(id);
+    if (node) node.open = true;
+  }
+}
+
+// A directory the crumbs named (spec §9, D39): its chain opens, the directory takes
+// the mark and the frame scrolls to it, while the page the reader is on stays put.
+// One mark at a time, since the last directory a reader came to is the one worth
+// seeing. A name that spells no directory (`/`, `a//b`, a trailing slash) and an id
+// this tree does not hold are both no directory, and neither moves anything.
+function showDirectory(tree, dir) {
+  const chain = openChain(dir);
+  if (chain.length === 0) return;
+  const nodes = [];
+  for (const id of chain) {
+    const node = document.getElementById(id);
+    if (!node) return;
+    nodes.push(node);
+  }
+  for (const marked of tree.querySelectorAll('details.reached')) {
+    marked.classList.remove('reached');
+  }
+  for (const node of nodes) node.open = true;
+  const last = nodes[nodes.length - 1];
+  last.classList.add('reached');
+  last.scrollIntoView({ block: 'center' });
+}
+
+// The tree document's part (spec §9, D15, D39): a box at the top of the frame that
+// filters the paths as the reader types, Ctrl-K to reach it, Escape to clear it, and
+// the two things a page asks of it down the frame's one channel. The box is built
+// here rather than written in the page: with scripts off the tree is exactly the
+// markup link writes.
+//
+// The filter opens directories to show a match, so the box puts back the open set the
+// reader had before its first keystroke: taken once, restored on Escape and on a
+// cleared box, so a directory opened by hand survives a search.
+function startTree() {
+  const tree = document.querySelector('nav.tree');
+  if (!tree) return;
+  const page = treeItems(tree);
+  const head = document.querySelector('header.head');
+  if (!head) return;                    // the box lives in the frame's header
+  const box = document.createElement('div');
+  box.className = 'tree-box';
+  const input = document.createElement('input');
+  input.type = 'search';
+  input.placeholder = 'Filter paths';
+  input.setAttribute('aria-label', 'Filter paths');
+  box.appendChild(input);
+  head.appendChild(box);
+
+  let openBefore = null;
+
+  // The open set as the reader left it: taken before the first query, and taken
+  // again only after a restore, so a second search starts from the reader's own set
+  // and never from the last search's.
+  function rememberOpen() {
+    if (openBefore) return;
+    openBefore = new Set();
+    for (const node of tree.querySelectorAll('details[id]')) {
+      if (node.open) openBefore.add(node.id);
+    }
+  }
+
+  function restoreOpen() {
+    if (!openBefore) return;
+    for (const node of tree.querySelectorAll('details[id]')) {
+      node.open = openBefore.has(node.id);
+    }
+    openBefore = null;
+  }
+
+  function clearFilter() {
+    applyFilter(page.items, page.elements, '');
+    restoreOpen();
+  }
+
+  input.addEventListener('input', function () {
+    if (input.value.trim() === '') {
+      clearFilter();
+      return;
+    }
+    rememberOpen();
+    applyFilter(page.items, page.elements, input.value);
+  });
+
+  input.addEventListener('keydown', function (event) {
+    if (event.key !== 'Escape') return;
+    input.value = '';
+    clearFilter();
+  });
+
+  // Ctrl-K reaches the box from this document (spec §9, D39). From a page, the key
+  // arrives as a message instead, since one document cannot reach into another on
+  // file://; the page's copy of this handler sends it.
+  document.addEventListener('keydown', function (event) {
+    if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+    if (event.key !== 'k' && event.key !== 'K') return;
+    event.preventDefault();
+    input.focus();
+  });
+
+  // What a page asks the frame (spec §9, D39), as plain data and nothing else: open
+  // the directory a crumb names, or take the keyboard. Only the page that holds this
+  // frame may ask, and a message of any other shape is ignored rather than trusted.
+  window.addEventListener('message', function (event) {
+    if (event.source && event.source !== window.parent) return;
+    const data = event.data;
+    if (!data || typeof data !== 'object') return;
+    if (typeof data.dir === 'string' && data.dir !== '') {
+      // The box comes off before a directory opens (spec §9, D39): the filter would
+      // hide what the crumbs reveal, and the restore that a later Escape ran would shut
+      // the chain under the mark. Cleared first, the mark lands on an open directory.
+      input.value = '';
+      clearFilter();
+      showDirectory(tree, data.dir);
+    }
+    if (data.focus === true) input.focus();
+  });
+}
+
+// One message to the sidebar, and whether it went (spec §9, D39). A page opened over
+// file:// and its frame are two documents of opaque origin, so neither can read the
+// other and the message is the only road between them. false is a page with no frame
+// and a browser that refused the send: the caller then leaves the default alone, and
+// the crumb's own href — or the browser's own key — is the road a reader still has.
+function askFrame(data) {
+  const frame = document.querySelector('iframe.tree-frame');
+  const target = frame ? frame.contentWindow : null;
+  if (!target) return false;
+  try {
+    target.postMessage(data, '*');
+  } catch (error) {
+    return false;
+  }
+  return true;
+}
+
+// A crumb click, on a page (spec §9, D39): the crumb names a directory, so the click
+// asks the sidebar to open and mark it, and the page stays where it is. What asks for
+// the href instead is a click with a modifier, one that is no width-1 press — a
+// double click counts twice, so it is not one — or a press of Enter on a focused
+// crumb, which is a click of no width. The default goes only when the message went:
+// otherwise the href is what happens, as it does with scripts off.
+function startCrumbs() {
+  document.addEventListener('click', function (event) {
+    if (event.defaultPrevented) return;
+    if (event.button !== 0 || event.detail !== 1) return;
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const from = event.target;
+    const link = from && from.closest ? from.closest('.head .crumbs a[href]') : null;
+    if (!link) return;
+    const dir = dirOf(link.getAttribute('href') || '');
+    if (dir === null) return;
+    if (askFrame({ dir: dir })) event.preventDefault();
+  });
+
+  // Ctrl-K from a page (spec §9, D39) is the frame's key: one document cannot focus
+  // another's box, so the key travels as the message the box's own handler reads.
+  document.addEventListener('keydown', function (event) {
+    if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+    if (event.key !== 'k' && event.key !== 'K') return;
+    if (askFrame({ focus: true })) event.preventDefault();
+  });
+}
+
+// What a page with scripts on runs: the tree marks the page beside it and takes the
+// crumbs' messages, a file's page gains the box and its crumbs reach the tree, and a
+// link tells what it is. The prefix is read here, once, while this script is still
+// the document's currentScript.
 function start() {
   markCurrentPage();
   buildBox(scriptPrefix());
   startLinks();
+  startTree();
+  startCrumbs();
 }
 
 // node --test loads this file as a module and takes the pure part; a
@@ -429,6 +706,7 @@ if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     treeState: treeState, score: score, rank: rank, hrefOf: hrefOf,
     occurrences: occurrences, cardPlacement: cardPlacement,
+    dirOf: dirOf, openChain: openChain, filterTree: filterTree,
   };
 } else {
   start();

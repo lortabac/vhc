@@ -459,6 +459,40 @@ body.file-page {
   background: var(--bg);
 }
 
+/* The tree's filter, which the script builds at the top of the frame (spec §9,
+   D39): with scripts off there is no box at all (D15). It sits in the header
+   beside the home link and takes the room that link leaves, shrinking with it
+   rather than pushing it out of a 20em sidebar. */
+.tree-box {
+  flex: 1 1 6em;
+  min-width: 0;
+}
+
+.tree-box input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0.1em 0.35em;
+  color: inherit;
+  background: var(--bg);
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  font: inherit;
+}
+
+/* What the filter hides (spec §9, D39): an entry the query did not keep. A class
+   rather than the `hidden` attribute, since `.tree a` sets a display of its own and
+   an attribute rule is no party to that fight. */
+.tree .hidden {
+  display: none;
+}
+
+/* The directory a crumb opened (spec §9, D39), marked as the current file's link
+   is: a reader who came in through the crumbs can see where they landed. The
+   script writes it, and with scripts off no summary holds it. */
+.tree details.reached > summary {
+  background: var(--mark);
+}
+
 /* The current file's link: with scripts on, the tree marks it with this
    class (spec §4.1). With scripts off no link has it. */
 .tree a.current {

@@ -550,13 +550,18 @@
                                (string-append "main.refs h2:target {\n"
                                               "  background: var(--mark);\n}"))))
 
-;; D31 is about the classes a page writes; these four are the script's, and it
+;; D31 is about the classes a page writes; these seven are the script's, and it
 ;; writes them on a page whose markup holds none of them, so a reader gets an
-;; unstyled box, no occurrence mark and a bare tooltip if the sheet loses them
-;; (spec §9). They stand in the sheet's own order.
+;; unstyled box, no occurrence mark, a bare tooltip or a tree that cannot filter if
+;; the sheet loses them (spec §9, D39). They stand in the sheet's own order. The
+;; three of the tree are read here too: one script serves every document the run
+;; writes, and its marks are the sheet's wherever they are drawn.
 (check-equal! "page: the sheet rules the classes the script builds"
-              (list #t #t #t #t)
+              (list #t #t #t #t #t #t #t)
               (list (contains? style-sheet "a.occ {\n")
+                    (contains? style-sheet ".tree-box {\n")
+                    (contains? style-sheet ".tree .hidden {\n")
+                    (contains? style-sheet ".tree details.reached > summary {\n")
                     (contains? style-sheet ".head .box {\n")
                     (contains? style-sheet ".box .hits {\n")
                     (contains? style-sheet ".card {\n")))
