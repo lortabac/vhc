@@ -150,17 +150,20 @@
   ;; file's (list cx:refs_item), in the file's order, from refs-items. Three
   ;; values, as file-page gives them.
   ;;
-  ;; The style sheet and the frame's tree are the two hrefs page.sls writes for
-  ;; this page, so they are named here and go first; every other href — the
-  ;; header's and the body's — and every id is collected by the writer that
-  ;; writes it, so what the run records is what the markup holds.
+  ;; The style sheet, the frame's tree and the script are the three hrefs page.sls
+  ;; names for this page, so they are named here and go first; every other href —
+  ;; the header's and the body's — and every id is collected by the writer that
+  ;; writes it, so what the run records is what the markup holds. The script is
+  ;; written last, as on a file's page: a references page carries the same header,
+  ;; and the box belongs to the header (§4.1, §9).
   ;;
   ;; The page hangs off `refs/` where the file's page hangs off `src/`, two
   ;; siblings: it takes the same number of steps up (spec §3).
   (define (refs-page path items)
     (let* ([up (up-prefix (depth-of path))]
            [style-href (string-append up style-name)]
-           [tree (tree-href up (page-name path))])
+           [tree (tree-href up (page-name path))]
+           [script-href (string-append up script-name)])
       (let-values ([(port page-text) (open-string-output-port)])
         (put-page-head! port
                         (string-append path " - references - VHC code explorer")
@@ -170,9 +173,11 @@
                                        (string-append up names-name)
                                        (string-append up (page-name path))
                                        path items)])
+          (put-script! port script-href)
           (put-page-foot! port)
           (values (page-text)
-                  (append (list style-href tree) (reverse (fst written)))
+                  (append (list style-href tree) (reverse (fst written))
+                          (list script-href))
                   (cx:make-refs_page path (reverse (snd written))))))))
 
   ;; The body of a references page: the header, the entries, and the tags around

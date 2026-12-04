@@ -785,10 +785,16 @@
              [(string<=? previous (car rest)) (loop (car rest) (cdr rest))]
              [else #f]))]))
 
+    ;; The steps from a page to the output root, as "../" taken once per
+    ;; directory above it: a file's page and a references page both hang one
+    ;; directory under the root, so a page's own depth is the way up.
+    (define (steps-up rel)
+      (fold-left (lambda (steps segment) (string-append steps "../"))
+                 "" (segments-of (dir-of rel))))
+
     ;; The pages that link the index and do not, or do it twice (§8, D38): every
-    ;; file's page and every references page carries one link, at its own depth —
-    ;; both hang one directory under the output root, so the href is the page's
-    ;; own number of steps up. Nothing else is asked of them.
+    ;; file's page and every references page carries one link, at its own depth.
+    ;; Nothing else is asked of them.
     (define (index-link-problems page-paths)
       (let loop ([rest page-paths] [bad '()])
         (cond
@@ -797,15 +803,34 @@
            (let* ([path (car rest)]
                   [rel (substring path (+ (string-length out-dir) 1)
                                   (string-length path))]
-                  [up (fold-left (lambda (steps segment)
-                                   (string-append steps "../"))
-                                 "" (segments-of (dir-of rel)))]
+                  [up (steps-up rel)]
                   [href (string-append up "names.html")]
                   [link (string-append "<a class=\"index\" href=\"" href
                                        "\">names</a>")]
                   [seen (count-of (slurp path) link)])
              (loop (cdr rest)
                    (if (= 1 seen) bad (cons (list rel href seen) bad))))])))
+
+    ;; The pages that load the script and do not, or load it twice, each with the
+    ;; href its own depth gives; and the pages that hold the box's markup, which
+    ;; is the script's to build (spec §9, D15).
+    (define (script-problems page-paths)
+      (let loop ([rest page-paths] [bad '()])
+        (cond
+          [(null? rest) (reverse bad)]
+          [else
+           (let* ([path (car rest)]
+                  [rel (substring path (+ (string-length out-dir) 1)
+                                  (string-length path))]
+                  [text (slurp path)]
+                  [href (string-append (steps-up rel) "assets/script.js")]
+                  [link (string-append "<script src=\"" href "\"></script>")]
+                  [seen (count-of text link)]
+                  [boxed (some? (position-of text "class=\"box\"" 0))])
+             (loop (cdr rest)
+                   (if (and (= 1 seen) (not boxed))
+                       bad
+                       (cons (list rel href seen boxed) bad))))])))
 
     (define report-lines (split-lines (slurp out-capture)))
     (define unresolved (unresolved-count report-lines))
@@ -1332,6 +1357,17 @@
     ;; since a link to the page a reader is on is noise (§8).
     (check-equal! "smoke: every page links the name index once at its own depth" '()
                   (report (index-link-problems (append pages refs-pages))))
+    ;; The script is the header's (spec §4.1, §9): a file's page and a references
+    ;; page both load it once at their own depth, and neither holds the box's
+    ;; markup, since the script builds it (D15). The tree is the other document
+    ;; that loads it — link.ss is the check on that element (D39) — and the root
+    ;; pages load none.
+    (check-equal! "smoke: a page of a file or of references loads the one script" '()
+                  (report (script-problems (append pages refs-pages))))
+    (check-equal! "smoke: the root pages load no script" (list #f #f #f)
+                  (list (some? (position-of entry "<script" 0))
+                        (some? (position-of report-page "<script" 0))
+                        (some? (position-of names-page "<script" 0))))
     (check-equal! "smoke: the root pages link no name index" (list #f #f #f #f)
                   (list (some? (position-of entry "<a class=\"index\"" 0))
                         (some? (position-of tree "<a class=\"index\"" 0))

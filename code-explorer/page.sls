@@ -5,8 +5,9 @@
   (export
     ;; Escaping
     escape-text
-    ;; A page's head, its two head links, its sidebar's frame and its foot
-    put-page-head! put-head-links! put-frame! put-page-foot!
+    ;; A page's head, its two head links, its sidebar's frame, its script and
+    ;; its foot
+    put-page-head! put-head-links! put-frame! put-script! put-page-foot!
     ;; The way up from a page to the output root, and the sidebar's tree opened
     ;; at a page
     up-prefix tree-href
@@ -90,29 +91,44 @@
     (put-escaped! port href)
     (put-string port "\"></iframe>\n"))
 
+  ;; The page's script (spec §9): the search box and the tree's marking are its
+  ;; work. Last in the body, so nothing of it is drawn before the content, and a
+  ;; page with scripts off holds the element and runs none of it (D15: the box
+  ;; itself is the script's, so there is no dead control to hide). Three
+  ;; documents load it — a file's page, a references page and the sidebar's
+  ;; tree, whose writer is (code-explorer link)'s — since all three carry the
+  ;; header the box goes into.
+  (define (put-script! port href)
+    (put-string port "<script src=\"")
+    (put-escaped! port href)
+    (put-string port "\"></script>\n"))
+
   ;; The end of every page.
   (define (put-page-foot! port)
     (put-string port "</body>\n</html>\n"))
 
   ;;; The page of one file
 
-  ;; The hrefs one page writes (spec §4.1, §4.4, §4.6, §8): the style sheet, the
-  ;; sidebar's tree opened at this page, the entry page, the name index, one per
-  ;; ancestor directory pointing at that directory's node in the tree, and the
-  ;; links of its outline and its code, in that order. The name index sits
-  ;; between the entry page and the crumbs because the head writes it there:
-  ;; beside the home link, which is where a reader looks for another root page.
+  ;; The hrefs one page writes (spec §4.1, §4.4, §4.6, §8, §9): the style sheet,
+  ;; the sidebar's tree opened at this page, the entry page, the name index, one
+  ;; per ancestor directory pointing at that directory's node in the tree, the
+  ;; links of its outline and its code, and the script the page loads last, in
+  ;; that order. The name index sits between the entry page and the crumbs
+  ;; because the head writes it there: beside the home link, which is where a
+  ;; reader looks for another root page.
   (define-record-type hrefs
-    (fields style tree home names crumbs links)
+    (fields style tree home names crumbs links script)
     (sealed #t))
 
   ;; The hrefs of a page, in the order the page writes them: what the link
-  ;; step turns into the records the self-check reads.
+  ;; step turns into the records the self-check reads. The script is last,
+  ;; since the page writes it as the last thing in its body (spec §9).
   (define (hrefs-in-order hrefs)
     (append (list (hrefs-style hrefs) (hrefs-tree hrefs) (hrefs-home hrefs)
                   (hrefs-names hrefs))
             (hrefs-crumbs hrefs)
-            (hrefs-links hrefs)))
+            (hrefs-links hrefs)
+            (list (hrefs-script hrefs))))
 
   ;; depth copies of "../": the way up from a page to the output root.
   (define (up-prefix depth)
@@ -132,9 +148,10 @@
     (string-append up "tree.html?current=" name))
 
   ;; The hrefs file-page writes, in the order it writes them: the five of
-  ;; the frame and the links of the outline and the code. The root pages are
-  ;; spelled here as link names them, as index.html already is: link imports
-  ;; this library, so the words cannot come from there.
+  ;; the frame, the links of the outline and the code, and the script. The root
+  ;; pages and the assets are spelled here as link names them, as index.html
+  ;; already is: link imports this library, so the words cannot come from
+  ;; there.
   (define (page-hrefs path depth links)
     (let ([up (up-prefix depth)]
           [len (string-length path)])
@@ -146,7 +163,8 @@
                        (string-append up "index.html")
                        (string-append up "names.html")
                        (reverse crumbs)
-                       links)]
+                       links
+                       (string-append up "assets/script.js"))]
           [(char=? (string-ref path i) #\/)
            (let ([name (substring path start i)])
              (let ([next (if (string=? dir "") name (string-append dir "/" name))])
@@ -479,5 +497,6 @@
                       [(cx:stub_body reason size)
                        (put-stub! port path reason size)
                        (cx:make-page path cx:binary 0 '())])])
+          (put-script! port (hrefs-script hrefs))
           (put-page-foot! port)
           (values (page-text) hrefs page))))))

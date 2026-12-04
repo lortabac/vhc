@@ -280,7 +280,7 @@
 
       ;; What the self-check reads: every href the page wrote, in the order it
       ;; wrote them — the head's, the frame's, the header's, the using file's
-      ;; heading, and each row's (§8, §10).
+      ;; heading, each row's, and the script's last (§8, §9, §10).
       (check-equal! "refs: the page's hrefs are the ones it wrote, in order"
                     (list "../../assets/style.css"
                           "../../tree.html?current=src/x/base.sls.html"
@@ -289,7 +289,8 @@
                           "../../src/x/base.sls.html"
                           "../../src/x/a.sls.html"
                           "../../src/x/a.sls.html#L5"
-                          "../../src/x/a.sls.html#L6")
+                          "../../src/x/a.sls.html#L6"
+                          "../../assets/script.js")
                     hrefs)
 
       ;; The name index sits in the head beside the home link, at this page's
@@ -317,7 +318,19 @@
                    (contains? html
                               "<iframe class=\"tree-frame\" title=\"File tree\" src=")
                    (contains? html "<main class=\"refs\">\n")
-                   (contains? html "</main>\n</body>\n</html>\n"))))
+                   (contains? html
+                              (string-append "</main>\n<script src=\""
+                                             "../../assets/script.js\"></script>"
+                                             "\n</body>\n</html>\n"))))
+
+      ;; The box is the script's work and the header's, so the page a reader
+      ;; reaches one click from a definition holds none of it in its markup
+      ;; (§4.1, §9, D15) and loads the script once, at its own depth.
+      (check-equal! "refs: the page loads the script and holds no box"
+                    (list 1 0 0)
+                    (list (count-of html "<script")
+                          (count-of html "<input")
+                          (count-of html "class=\"box\""))))
 
   ;; An entry nothing uses keeps its heading and gets the report's sentence where
   ;; its rows would go (§8).

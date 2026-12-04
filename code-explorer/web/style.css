@@ -481,3 +481,59 @@ body.file-page {
 .stub .why {
   color: var(--muted);
 }
+
+/* The search box the script builds into the header (spec §9, D15): no rule
+   here hides it, because a page with scripts off never holds it. The box sits
+   where the script inserted it, after the name index's link and before the
+   crumbs, and it neither grows nor shrinks — a long path loses its own tail to
+   `.crumbs`, which already clips. Its list floats under the header rather than
+   growing it: the header sticks, so a list that grew it would move the code a
+   reader is reading. */
+.head .box {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.head .box input {
+  width: 14em;
+  padding: 0.1em 0.35em;
+  color: inherit;
+  background: var(--bg);
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  font: inherit;
+}
+
+/* The hits: the definition's name as a link and, after it, the kind and the
+   file in the muted colour the head's other second-hand words take. The border
+   and the shadow lift the list off the code it covers; an empty list is no list
+   at all, which is what the script leaves behind when nothing matches. */
+.box .hits {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  min-width: 22em;
+  max-height: 60vh;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0.2em 0;
+  list-style: none;
+  background: var(--bg);
+  border: 1px solid var(--rule);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 20%);
+}
+
+.box .hits:empty {
+  display: none;
+}
+
+.box .hits li {
+  padding: 0.1em 0.6em;
+  white-space: nowrap;
+}
+
+.box .hits .kind {
+  margin-left: 0.6em;
+  color: var(--muted);
+  font-size: 0.9em;
+}

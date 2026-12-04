@@ -235,8 +235,9 @@
               (list (list "../../../assets/style.css"
                           "../../../tree.html?current=src/vhc/backend/lower.sls.html"
                           "../../../index.html" "../../../names.html"
-                          "../../../index.html#d:vhc" "../../../index.html#d:vhc/backend")
-                    (list 1 1 1 1 1 1))
+                          "../../../index.html#d:vhc" "../../../index.html#d:vhc/backend"
+                          "../../../assets/script.js")
+                    (list 1 1 1 1 1 1 1))
               (list nested-written
                     (map (lambda (href)
                            (count-of nested-html (string-append "\"" href "\"")))
@@ -343,11 +344,29 @@
 (check! "page: a stub page carries the frame"
         (contains? stub-page "<iframe class=\"tree-frame\""))
 
-;; No page runs a script: tree.html is the only document that does
-;; (spec §9).
-(check! "page: no script"
-        (and (not (contains? code-page "<script"))
-             (not (contains? stub-page "<script"))))
+;; A file's page loads the one script, at its own depth, and nothing else: the
+;; search box is the script's work, and the page has no markup for it (spec §9,
+;; D15). A stub page loads it too, since a reader may search from any file.
+(check-equal! "page: a file's page loads the one script"
+              (list 1 1)
+              (list (count-of code-page "<script")
+                    (count-of stub-page "<script")))
+
+(check! "page: the script is the last thing in the body"
+        (contains? nested-html
+                   (string-append "</main>\n<script src=\"../../../assets/script.js\">"
+                                  "</script>\n</body>")))
+
+;; The box is the script's work, so a page written with scripts off holds none of
+;; it: no input and no class to find (spec §9, D15). A page that grew either
+;; would show a control that does nothing until the script runs, and nothing at
+;; all when scripts are off.
+(check-equal! "page: a page written with scripts off holds no box"
+              (list 0 0 0 0)
+              (list (count-of code-page "<input")
+                    (count-of code-page "class=\"box\"")
+                    (count-of stub-page "<input")
+                    (count-of stub-page "class=\"box\"")))
 
 ;;; The classes and the links (spec §4.3, §4.4)
 
@@ -531,6 +550,14 @@
                                (string-append "main.refs h2:target {\n"
                                               "  background: var(--mark);\n}"))))
 
+;; D31 is about the classes a page writes; these two are the script's, and it
+;; builds them into the header, so a reader sees an unstyled box if the sheet
+;; loses them (spec §9).
+(check-equal! "page: the sheet rules the box and the hits the script builds"
+              (list #t #t)
+              (list (contains? style-sheet ".head .box {\n")
+                    (contains? style-sheet ".box .hits {\n")))
+
 ;;; The header's library name (spec §4.1, D32)
 
 (check! "page: the header shows the library name after the last crumb"
@@ -614,19 +641,22 @@
 ;;; Every link a page wrote, in document order (spec §10)
 
 ;; The four of the frame come first, then the crumbs, then the links of the
-;; outline and of the code: hrefs-in-order is the order the page writes them.
-(check-equal! "page: the outline's links come last"
+;; outline and of the code, then the script: hrefs-in-order is the order the
+;; page writes them (spec §9).
+(check-equal! "page: the script's href comes last"
               (list "../../assets/style.css"
                     "../../tree.html?current=src/vhc/std.sls.html"
                     "../../index.html" "../../names.html" "../../index.html#d:vhc"
-                    "#L1" "#L2" "#L3")
+                    "#L1" "#L2" "#L3" "../../assets/script.js")
               (hrefs-in-order outline-hrefs))
 
-;; A page whose outline and code hold no link writes the frame's five alone.
-(check-equal! "page: a page with no link writes the frame's five"
+;; A page whose outline and code hold no link writes the frame's five and the
+;; script alone.
+(check-equal! "page: a page with no link writes the frame's five and the script"
               (list "../../assets/style.css"
                     "../../tree.html?current=src/vhc/std.sls.html"
-                    "../../index.html" "../../names.html" "../../index.html#d:vhc")
+                    "../../index.html" "../../names.html" "../../index.html#d:vhc"
+                    "../../assets/script.js")
               (hrefs-in-order code-page-hrefs))
 
 ;; A code body's links are its pieces' hrefs, alone and in order.
