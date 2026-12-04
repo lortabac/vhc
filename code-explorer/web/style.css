@@ -271,10 +271,11 @@ a.use.local:hover {
   font-size: 0.85em;
 }
 
-/* The unresolved report (spec §4.7, D29): the entry page's count line, the
-   page's own `total`, its two sections (each a file and its names as a
-   list) and the sentence over a section. No sidebar frame: the page is at
-   the output root, like the two trees (G9). */
+/* The unresolved report (spec §4.7, D29, §7): the entry page's count line, the
+   page's own `total`, its three sections (each a file and its names as a
+   list) and the sentence over a section. The third is the citations that
+   find no Note, which the total does not count. No sidebar frame: the page
+   is at the output root, like the two trees (G9). */
 .unresolved {
   margin: 0 0.75em;
 }
@@ -289,20 +290,23 @@ main {
 }
 
 .counted,
-.uncounted {
+.uncounted,
+.citations {
   margin: 0 0 1.5em;
   padding-top: 0.25em;
   border-top: 1px solid var(--rule);
 }
 
 .counted h2,
-.uncounted h2 {
+.uncounted h2,
+.citations h2 {
   margin: 0.75em 0 0.25em;
   font-size: 1.1em;
 }
 
 .counted h3,
-.uncounted h3 {
+.uncounted h3,
+.citations h3 {
   margin: 1em 0 0.2em;
   font-size: 1em;
 }

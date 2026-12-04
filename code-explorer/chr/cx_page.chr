@@ -172,9 +172,14 @@
 % report does not count it. It is a page pass's record because a page pass is
 % what resolved the names; the split is then one function of these records
 % and the index.
+% citations are the file's citations of a Note that found none (§7), apart from
+% names so that the split never sees them: Note [A citation is a use of a Note]
+% in code-explorer chr's cx_scheme is where the kinds and the third list are
+% argued. A `.chr` file passes none until T07 gives its pages the same lookup.
 :- chr_type file_gaps ---> file_gaps(path :: string,
                                      names :: list(unresolved_name),
-                                     leans :: bool).
+                                     leans :: bool,
+                                     citations :: list(unresolved_name)).
 
 % One href a page wrote, as written, and the page that wrote it: what
 % the self-check resolves (spec §10). A line's link to its own anchor is

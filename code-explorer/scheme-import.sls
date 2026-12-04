@@ -15,8 +15,9 @@
 ;;; next, once every interface exists, with no token kept in between (§13).
 (library (code-explorer scheme-import)
   (export
-    ;; The interfaces the resolver is given, and a library's own
-    import-env-of library-interface
+    ;; The interfaces the resolver is given, and a library's, a file's or a
+    ;; path's own
+    import-env-of library-interface interface-beside path-interface
     ;; The names a library brings in (a `.sls` export list, or a schema), the
     ;; file they are in, and the entry one of them goes by
     library-bindings library-source-file entry-named
@@ -131,32 +132,79 @@
                parts))
 
   ;; The environment of some interfaces, each under the path it is at: the
-  ;; table is what a lookup uses, and the list is not kept (§13). The schema
-  ;; table is empty here and the run's own pass fills it (scheme-index's
-  ;; index-add-schema-modules!): an env built by hand has no schema module, and
-  ;; its `(ychr ground-types M)` is the open library it was (§4.7).
+  ;; table is what a lookup uses, and the list is not kept (§13). The notes
+  ;; table is filled from the same walk, under the titles the interfaces'
+  ;; Notes define (§7): a title two files hold has two values, since a citation
+  ;; of one of them is no link and the guess needs the count (ychr
+  ;; ground-types cx_scheme's Note [A citation is a use of a Note]). The
+  ;; by-name table is the same walk keyed by each file's own name, which is what
+  ;; §6.3's third step asks when a citation's `in name.sls` names no file beside
+  ;; the citing one (§7). The schema table is empty here and the run's own pass
+  ;; fills it (scheme-index's index-add-schema-modules!): an env built by hand
+  ;; has no schema module, and its `(ychr ground-types M)` is the open library
+  ;; it was (§4.7).
   (define (import-env-of interfaces)
     (let ([by-path (make-hashtable string-hash string=?)]
-          [schemas (make-hashtable string-hash string=?)])
+          [schemas (make-hashtable string-hash string=?)]
+          [notes (make-hashtable string-hash string=?)]
+          [by-name (make-hashtable string-hash string=?)])
       (for-each (lambda (iface)
-                  (hashtable-set! by-path (cs:interface-path iface) iface))
+                  (hashtable-set! by-path (cs:interface-path iface) iface)
+                  (let* ([path (cs:interface-path iface)]
+                         [name (base-name path)]
+                         [old (hashtable-lookup by-name name)])
+                    (hashtable-set! by-name name (cons path (if old old '()))))
+                  (for-each (lambda (note)
+                              (let* ([title (cs:note_ref-title note)]
+                                     [old (hashtable-lookup notes title)])
+                                (hashtable-set! notes title
+                                                (cons note (if old old '())))))
+                            (cs:interface-notes iface)))
                 interfaces)
-      (cs:make-import_env by-path (empty-names) (empty-names) schemas)))
+      (cs:make-import_env by-path (empty-names) (empty-names) schemas notes
+                          by-name)))
 
-  ;; The interface of a library that env has (§5.4), looked up from the
-  ;; importing file's own directory up to the repo root, nearest first
-  ;; (D17): a fixture's library wins over the repo's. none when no
-  ;; directory on the way holds the file, and then the library has no file
-  ;; in the repo and its names are plain (§4.7).
+  ;; The interface of a library that env has (§5.4), found the way a file name
+  ;; is: none when no directory on the way holds its file, and then the library
+  ;; has no file in the repo and its names are plain (§4.7).
   (define (library-interface env path library)
-    (let ([file (library-file library)])
-      (let loop ([dirs (parent-dirs path)])
-        (cond
-          [(null? dirs) none]
-          [else
-           (let ([iface (hashtable-lookup (cs:import_env-by_path env)
-                                          (under (car dirs) file))])
-             (if (some? iface) iface (loop (cdr dirs))))]))))
+    (interface-at env path (library-file library)))
+
+  ;; The interface of the file named rel, looked up from path's directory up to
+  ;; the root, nearest first (D17): a fixture's file wins over the repo's, and a
+  ;; citation's `in name.sls` finds the file beside it before one further off
+  ;; (§7). none when no directory on the way holds it.
+  (define (interface-beside env path rel)
+    (interface-at env path rel))
+
+  ;; The interface of the file at path, or none when the index has no such
+  ;; file (§5.4). A path is a whole path from the repo root, so this is the one
+  ;; lookup that needs no parent-directory walk: a citation of a Note asks it of
+  ;; the file the Note is in (§7), since the Note's file is a fact the note
+  ;; carries and not a name to find.
+  (define (path-interface env path)
+    (hashtable-lookup (cs:import_env-by_path env) path))
+
+  ;; The interface of the file at rel, looked up from path's directory up to the
+  ;; repo root, nearest first (D17). none when no directory on the way holds
+  ;; it.
+  (define (interface-at env path rel)
+    (let loop ([dirs (parent-dirs path)])
+      (cond
+        [(null? dirs) none]
+        [else
+         (let ([iface (hashtable-lookup (cs:import_env-by_path env)
+                                        (under (car dirs) rel))])
+           (if (some? iface) iface (loop (cdr dirs))))])))
+
+  ;; The last component of path: a file's own name, the key §6.3's third step
+  ;; reads it by (§7).
+  (define (base-name path)
+    (let loop ([i (- (string-length path) 1)])
+      (cond
+        [(< i 0) path]
+        [(char=? (string-ref path i) #\/) (substring path (+ i 1) (string-length path))]
+        [else (loop (- i 1))])))
 
   ;; rel under dir: "vhc/std.sls" under "x" is "x/vhc/std.sls", and under
   ;; the repo root, which is "", it is what it is.

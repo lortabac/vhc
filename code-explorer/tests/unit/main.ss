@@ -102,11 +102,13 @@
                        (cons (list (attribute tag "href") (attribute tag "title"))
                              found)))))]))))
 
-;; Is title one of the four tooltips D32 gives a link?
+;; Is title one of the four tooltips D32 gives a name, or the one a citation of
+;; a Note carries (§4.6, §7)?
 (define (link-tooltip? title)
   (or (and title (string=? title "top-level: defined in this file"))
       (and title (= 0 (or (position-of title "local: bound at line " 0) -1)))
       (and title (= 0 (or (position-of title "library (" 0) -1)))
+      (and title (= 0 (or (position-of title "note: defined in " 0) -1)))
       (and title (= 0 (or (position-of title "(" 0) -1)))))
 
 ;; The problems one use anchor has (§4.4, D32), as a list of words: no href,

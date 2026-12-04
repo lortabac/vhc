@@ -1407,7 +1407,20 @@
                     (car (cdr totals))
                     (count-of (between report-page "<section class=\"counted\">"
                                        "</section>")
-                              "<li>")))
+                              "<li>"))
+      ;; The third section (spec §7, §8 item 3): its rows are the citations that
+      ;; found no Note, they are there, and the total leaves them out — a page
+      ;; whose total counted them would not hold more rows than it counts.
+      (check-equal! "smoke: the report's third section is outside its total" #t
+                    (let ([rows (count-of
+                                 (between report-page
+                                          "<section class=\"citations\">"
+                                          "</section>")
+                                 "<li>")])
+                      (and (> rows 0)
+                           (not (= (car totals)
+                                   (+ (car (cdr totals)) (car (cdr (cdr totals)))
+                                      rows)))))))
     (check! "smoke: the report's links are pages it wrote"
             (let ([written (map (lambda (path)
                                   (string-append "src/" path ".html"))

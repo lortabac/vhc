@@ -5,12 +5,19 @@
 ;;; and of the index — not of the resolutions themselves, which only the page
 ;;; pass holds (G11). The page is one HTML document at the output root,
 ;;; written by the link step beside the entry page and the tree.
+;;;
+;;; Its third section is the citations that find no Note, outside the total the
+;;; other two sections add up to (§7): see Note [A citation is a use of a Note]
+;;; in (ychr ground-types cx_scheme).
 (library (code-explorer unresolved)
   (export
     ;; A resolution's unresolved names, as the report's records
     unresolved-names
     ;; The split
     split-unresolved
+    ;; The third section's rows: a file's citations that find no Note, and the
+    ;; same for the run
+    citation-misses miss-files
     ;; Whether a file's resolution leans on a library without a source here
     leans-outside?
     ;; The page
@@ -83,23 +90,61 @@
                      [else #f]))
                  (cs:resolved-occurrences resolved))))
 
+  ;; One resolution's records, in line order: extract asks each name site for
+  ;; the list it adds to, and the walk is this and no caller's (§4.7, §7).
+  (define (records-of resolved extract)
+    (reverse
+     (fold-left (lambda (acc occ) (extract occ acc))
+                '()
+                (cs:resolved-occurrences resolved))))
+
   ;; The unresolved names of a resolution, in line order, as the report's
   ;; records: the page pass asks this of every file it resolved, and a test
   ;; asks it of a resolution it made itself, so it is here and not in the
   ;; pass.
   (define (unresolved-names resolved)
-    (reverse
-     (fold-left
-      (lambda (acc occ)
-        (match (cs:occurrence-role occ)
-          [(cs:unresolved)
-           (cons (cx:make-unresolved_name
-                  (cs:token-text (cs:occurrence-token occ))
-                  (cs:token-line (cs:occurrence-token occ)))
-                 acc)]
-          [else acc]))
-      '()
-      (cs:resolved-occurrences resolved))))
+    (records-of
+     resolved
+     (lambda (occ acc)
+       (match (cs:occurrence-role occ)
+         [(cs:unresolved)
+          (cons (cx:make-unresolved_name
+                 (cs:token-text (cs:occurrence-token occ))
+                 (cs:token-line (cs:occurrence-token occ)))
+                acc)]
+         [else acc]))))
+
+  ;;; The report's third section
+
+  ;; The citations of one resolution that found no Note (§7), in line order, as
+  ;; the report's records: the page pass asks this of every file it resolved, so
+  ;; that the row a citation gets and the class its page draws it with are one
+  ;; answer. Its name is the title the citation spells, and its line the line of
+  ;; the comment the word is on.
+  (define (citation-misses resolved)
+    (records-of
+     resolved
+     (lambda (occ acc)
+       (match (cs:occurrence-role occ)
+         [(cs:citation_miss title run)
+          (cons (cx:make-unresolved_name
+                 title (+ (cs:token-line (cs:occurrence-token occ))
+                          (cs:note_run-line run)))
+                acc)]
+         [else acc]))))
+
+  ;; The run's misses as the third section's files, in path order like the other
+  ;; two sections' (§4.7): a file with no miss is in no file of the list.
+  ;; gaps is the run's (list cx:file_gaps), which the run builds in path order
+  ;; by prepending, so the loop prepends too and the two agree without a sort.
+  (define (miss-files gaps)
+    (let loop ([rest gaps] [found '()])
+      (if (null? rest)
+          found
+          (let ([gap (car rest)])
+            (loop (cdr rest)
+                  (add-file (cx:file_gaps-path gap) (cx:file_gaps-citations gap)
+                            found))))))
 
   ;;; The page
 
@@ -109,8 +154,8 @@
   ;; trees' and it has no sidebar (G9). Second value: the hrefs it wrote, in
   ;; order: the style sheet's, the entry page's, then every file and line it
   ;; links.
-  (define (unresolved-page counted uncounted)
-    (let-values ([(body hrefs) (report-body counted uncounted)])
+  (define (unresolved-page counted uncounted misses)
+    (let-values ([(body hrefs) (report-body counted uncounted misses)])
       (values
        (call-with-string-output-port
         (lambda (port)
@@ -124,18 +169,24 @@
           (put-page-foot! port)))
        (cons style-name (cons index-name hrefs)))))
 
-  ;; The body of the report and the hrefs it holds.
-  (define (report-body counted uncounted)
-    (let-values ([(counted-html counted-hrefs) (section "counted" counted counted-words)])
+  ;; The body of the report and the hrefs it holds: the total, which is the two
+  ;; counted sections' and no third's, and the three sections (§4.7, §7).
+  (define (report-body counted uncounted misses)
+    (let-values ([(counted-html counted-hrefs)
+                  (section "counted" "Counted" counted-words counted-empty counted)])
       (let-values ([(uncounted-html uncounted-hrefs)
-                    (section "uncounted" uncounted uncounted-words)])
-        (values
-         (string-append
-          "<p class=\"total\">" (number->string (total-of counted uncounted))
-          " unresolved names: " (number->string (names-of counted)) " counted, "
-          (number->string (names-of uncounted)) " not counted.</p>\n"
-          counted-html uncounted-html)
-         (append counted-hrefs uncounted-hrefs)))))
+                    (section "uncounted" "Not counted" uncounted-words
+                             uncounted-empty uncounted)])
+        (let-values ([(miss-html miss-hrefs)
+                      (section "citations" "Citations that find no Note" miss-words
+                               miss-empty misses)])
+          (values
+           (string-append
+            "<p class=\"total\">" (number->string (total-of counted uncounted))
+            " unresolved names: " (number->string (names-of counted)) " counted, "
+            (number->string (names-of uncounted)) " not counted.</p>\n"
+            counted-html uncounted-html miss-html)
+           (append counted-hrefs uncounted-hrefs miss-hrefs))))))
 
   ;; The counted section's words, and the uncounted one's (spec §4.7, Q1).
   ;; A pattern head is the one gap that says no more than its own spelling
@@ -154,28 +205,31 @@
                    "so a name here may be one of theirs: a typo in such a file "
                    "is invisible."))
 
+  ;; The third section's sentence: most of its rows are no error, and saying so
+  ;; is what keeps a reader from reading the list as a bug (§7, §8 item 3).
+  (define miss-words
+    (string-append "A citation here names a Note the repo has not got: GHC's and "
+                   "the plugin's are cited too, and this is not an error."))
+
   ;; The sentence a section shows instead of an empty list.
   (define counted-empty "No counted name: every name of every file resolves.")
   (define uncounted-empty "No uncounted name: no file leans on a library the repo has no source for.")
+  (define miss-empty "No citation is missing its Note.")
 
-  ;; One section: its heading and count, its sentence, and its files. The
-  ;; hrefs are the file links and the line links, in order.
-  (define (section class files words)
+  ;; One section: its class, its heading and count, the sentence it shows, the
+  ;; sentence it shows instead when it has no file, and its files. The hrefs are
+  ;; the file links and the line links, in order.
+  (define (section class heading words empty files)
     (let ([n (names-of files)])
       (values
        (string-append
-        "<section class=\"" class "\">\n<h2>" (heading class) ": "
+        "<section class=\"" class "\">\n<h2>" heading ": "
         (number->string n) "</h2>\n<p class=\"gap\">"
-        (escape-text (if (= n 0) (if (string=? class "counted") counted-empty uncounted-empty)
-                         words))
+        (escape-text (if (= n 0) empty words))
         "</p>\n"
         (files-html files)
         "</section>\n")
        (files-hrefs files))))
-
-  ;; What a section is called, for its heading.
-  (define (heading class)
-    (if (string=? class "counted") "Counted" "Not counted"))
 
   ;; The files of a section: each a heading linking its page, and its names
   ;; as a list of links to their lines. A section with no file writes nothing.

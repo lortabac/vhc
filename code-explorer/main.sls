@@ -96,15 +96,16 @@
         [(cs:read_failed _)
          (cx:make-page_output (scheme-body text result) none none none none)])))
 
-  ;; What the report gets from this file (spec §4.7, G11): the names nothing
-  ;; placed, in line order, and whether the file leans on a library whose
-  ;; names nobody here has. Both are questions of the resolution this pass
-  ;; holds, and unresolved.sls answers them — unresolved-names and
-  ;; leans-outside? — so that the pass that draws a page and the test that
-  ;; reads a report ask one code path.
+  ;; What the report gets from this file (spec §4.7, §7, G11): the names nothing
+  ;; placed, in line order, whether the file leans on a library whose names
+  ;; nobody here has, and the citations that found no Note. All three are
+  ;; questions of the resolution this pass holds, and unresolved.sls answers
+  ;; them — unresolved-names, leans-outside? and citation-misses — so that the
+  ;; pass that draws a page and the test that reads a report ask one code path.
   (define (file-gaps index path resolved)
     (cx:make-file_gaps path (unresolved-names resolved)
-                       (leans-outside? index resolved)))
+                       (leans-outside? index resolved)
+                       (citation-misses resolved)))
 
   ;; What the index says about path, and what the page pass resolved, in one
   ;; record (spec §4.6): the library name of the file's header, the names it
@@ -250,10 +251,11 @@
     (sealed #t))
 
   ;; Writes unresolved.html into out-dir from what the run's pages found, and
-  ;; gives its total and its links.
+  ;; gives its total and its links. The total is the two counted sections'
+  ;; (§4.7): the third section's citations are outside it.
   (define (write-report! index out-dir gaps)
     (let-values ([(counted uncounted) (split-unresolved index gaps)])
-      (let-values ([(html hrefs) (unresolved-page counted uncounted)])
+      (let-values ([(html hrefs) (unresolved-page counted uncounted (miss-files gaps))])
         (write-utf8-file! (string-append out-dir "/" unresolved-name) html)
         (make-report (report-count counted uncounted)
                      (links-of unresolved-name hrefs)))))
@@ -315,9 +317,9 @@
                    (begin
                      (printf "explorer: ~a\n"
                              (string-append out-dir "/" index-name))
-                     ;; The count of the report's two sections (§4.7, Q1): a
-                     ;; name nothing places is no error, so the run says the
-                     ;; number and exits 0 (D14).
+                     ;; The count of the report's two counted sections (§4.7,
+                     ;; Q1): a name nothing places is no error, so the run says
+                     ;; the number and exits 0 (D14).
                      (printf "explorer: ~a unresolved names\n" total)
                      ;; The run's wall time, one decimal (§13's 10 s target,
                      ;; D36): the hand-off reads it, and the smoke test warns

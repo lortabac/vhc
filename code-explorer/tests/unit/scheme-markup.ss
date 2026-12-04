@@ -45,14 +45,16 @@
     [(cx:hl_operator) "operator"]))
 
 ;; An interface a test builds by hand: the file a library name says, its
-;; parts, and the names it exports, each with its own def: anchor.
-(define (interface-at path parts exports)
+;; parts, the names it exports, each with its own def: anchor, and the Notes its
+;; file defines, in file order (§7) — the last '() for a file with none.
+(define (interface-at path parts exports notes)
   (cs:make-interface path
                      (some (cs:make-library_name parts))
                      (map (lambda (name)
                             (cs:make-export name path (string-append "def:" name)))
                           exports)
-                     exports))
+                     exports
+                     notes))
 
 ;; The facts of a text resolved against env, with the library name and the
 ;; exports a header would give it (or '() and none).
@@ -317,7 +319,8 @@
 ;; An imported name is a link to the other page, through the same `../`×depth
 ;; the frame uses, and its tooltip says which library and which file (§4.6).
 (define std-env
-  (import-env-of (list (interface-at "vhc/std.sls" (list "vhc" "std") (list "pair")))))
+  (import-env-of (list (interface-at "vhc/std.sls" (list "vhc" "std")
+                                     (list "pair") '()))))
 
 (check-equal! "scheme-markup: an imported use is a link to the other page"
               (list (list 'plain "(")
@@ -340,6 +343,7 @@
                                           (some (cs:make-library_name (list "vhc" "exp")))
                                           (list (cs:make-export "ghost" "vhc/exp.sls"
                                                                 "exp:ghost"))
+                                          '()
                                           '()))))
 
 (check-equal! "scheme-markup: an imported exp: anchor is the library's own"
@@ -419,9 +423,9 @@
 ;; file is plain too (§4.4, §4.5, §4.7).
 (define header-env
   (import-env-of
-   (list (interface-at "vhc/std.sls" (list "vhc" "std") (list "pair"))
+   (list (interface-at "vhc/std.sls" (list "vhc" "std") (list "pair") '())
          (interface-at "checker/keywords.sls" (list "checker" "keywords")
-                       (list "keyword?")))))
+                       (list "keyword?") '()))))
 
 (define header-text
   (string-append "(library (vhc own)\n"
@@ -527,6 +531,57 @@
                     (list 'marked "comment" " |#"))
               (line-of (import-env-of '()) "x/fixture.ss"
                        "#| Note [A title] |#\n" 2 1))
+
+;;; A citation's run (spec §7)
+
+;; The env the citation checks read: one library with a Note of `Shared`, and one
+;; file with a Note no other has — the guess's answer (§7, D32).
+(define citation-env
+  (import-env-of
+   (list (interface-at "x/lib.sls" '("lib") '()
+                       (list (cs:make-note_ref "Shared" "x/lib.sls" "def:Shared")))
+         (interface-at "x/other.sls" '("other") '()
+                       (list (cs:make-note_ref "Lonely" "x/other.sls" "def:Lonely"))))))
+
+;; A citation is a run of its comment's text like a Note's, drawn as the
+;; comment's own class around it and a `use` link inside: the link opens the
+;; Note's entry, and the text either side stays the comment's (§4.3, §4.4, §7).
+(check-equal! "scheme-markup: a citation links inside its comment"
+              (list (list 'marked "comment" ";; See ")
+                    (list 'linked "use" "#def:Own" "note: defined in this file"
+                          "Note [Own]")
+                    (list 'marked "comment" " here."))
+              (line-of (import-env-of '()) "x/fixture.ss"
+                       "#| Note [Own] |#\n;; See Note [Own] here.\n" 1 2))
+
+;; Another page's Note: the href is the Note's page, at this page's own depth,
+;; and the tooltip names the library that page declares (§4.6, §7).
+(check-equal! "scheme-markup: a citation of another page's Note links across pages"
+              (list (list 'marked "comment" ";; See ")
+                    (list 'linked "use" "../src/x/lib.sls.html#def:Shared"
+                          "note: defined in (lib)" "Note [Shared]")
+                    (list 'marked "comment" " in (lib) of the library."))
+              (line-of citation-env "x/fixture.ss"
+                       ";; See Note [Shared] in (lib) of the library.\n" 1 1))
+
+;; A guess is dotted, like a name §6.3's third step settles, and its tooltip says
+;; why it is one (§4.4, §4.6, D32).
+(check-equal! "scheme-markup: a guessed citation is dotted and says why"
+              (list (list 'marked "comment" ";; ")
+                    (list 'linked "use guess" "../src/x/other.sls.html#def:Lonely"
+                          (string-append
+                           "note: defined in (other)"
+                           " (guess: no Note of that title in this file)")
+                          "Note [Lonely]"))
+              (line-of citation-env "x/fixture.ss" ";; Note [Lonely]\n" 1 1))
+
+;; A citation that finds no Note is still prose: its comment's own class, and no
+;; link at all (§7, §8 item 3).
+(check-equal! "scheme-markup: a citation that finds no Note stays the comment"
+              (list (list 'marked "comment" ";; ")
+                    (list 'marked "comment" "Note [No such note]"))
+              (line-of (import-env-of '()) "x/fixture.ss"
+                       ";; Note [No such note]\n" 1 1))
 
 ;;; The page's info: its library name and its outline (spec §4.6, D32)
 

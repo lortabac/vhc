@@ -8,7 +8,7 @@
 % them out of cx_page, whose types name no language.
 :- module(cx_scheme, [type(token_kind/0), type(token/0), type(form/0),
                       type(read_reason/0), type(read_error/0),
-                      type(read_result/0), type(note_run/0),
+                      type(read_result/0), type(note_run/0), type(note_ref/0),
                       type(definition_kind/0),
                       type(definition/0), type(binding/0), type(role/0),
                       type(occurrence/0), type(resolved/0),
@@ -90,16 +90,27 @@
 % Two lists rather than one filtered where the definitions are wanted: that
 % filter would run over every minted name of the file, a thousand or more,
 % where the second list is one cons per definition.
-% The run is the half only a Note has: the characters of its comment's first
-% line the title is drawn on, from the `N` of `Note [` to the `]` that closes
-% the title — §7 lets a title across two lines, so the first line's end
-% stands in when the `]` is on the second — and both are 0-based characters
-% within the comment's text. A link and an anchor hold one text, so the run
-% never leaves the first line (§4.3, D32).
+% The run is the half only a comment's names have: the characters the name is
+% drawn on, from the `N` of `Note [` to the `]` that closes the title — §7
+% lets a title across two lines, so the line's end stands in when the `]` is
+% on the next — and all of them 0-based within the comment's text. A link and
+% an anchor hold one text, so the run never leaves its line (§4.3, D32).
 
-% A Note's run (§7): the characters of its block comment's first line that
-% the name is drawn on — see Note [A Note is a declaration and no definition].
-:- chr_type note_run ---> note_run(from :: int, to :: int).
+% A run of a comment's text (§7): the line of that text it is on, 0-based, and
+% the characters of that line the name is drawn on — see Note [A Note is a
+% declaration and no definition]. A Note's title is always on its comment's
+% first line, since only a comment's start defines one, so its line is 0; a
+% citation's is on the line its word is (§7).
+:- chr_type note_run ---> note_run(line :: int, from :: int, to :: int).
+
+% What one of a file's Notes is to the index and to another file's citation
+% (§7): the title it defines, the file it is in, and the anchor that title is
+% written at. Strings only, like the rest of what the index keeps (§13, D12) —
+% the anchor is the page's, made by the walk that counted the title, so a
+% citation links to the entry the references page wrote rather than to an
+% anchor it worked out again.
+:- chr_type note_ref ---> note_ref(title :: string, path :: string,
+                                    anchor :: string).
 
 % What a top-level definition is (spec §5.3). def_value is a `define` of a
 % variable or of a procedure, or a name a `define-values` binds; def_export
@@ -152,6 +163,46 @@
 % ` in (ychr ground-types M)` is library and `(guess: …)` is guess, so one
 % module's names share one label string (Note [A schema in a Scheme page] in
 % code-explorer chr's cx_chr).
+% citation and citation_miss are a comment's mentions of a Note (§7): see
+% Note [A citation is a use of a Note] below, which is where the four lookups
+% and the report's third list are argued.
+
+% Note [A citation is a use of a Note]
+% A comment that says `Note [Title]` cites one (§7). The citation is an
+% ordinary occurrence with a role of its own, exactly as T05 made a Note an
+% ordinary definition, and that is what buys the references pages: a Note's
+% entry lists its uses, and a citation is a use of it — `role->use` gains one
+% arm and the pages need no edit (§8).
+% It is not `unresolved`, though a citation may find nothing: the report counts
+% unresolved names, and §4.7's total must not move for a citation that names a
+% Note the repo has not got. Those are a third list, outside the total, and the
+% names it holds come from the page pass's gap (`file_gaps`'s citations, D47),
+% as the second section's do.
+% The lookup is three rules, and an `in` is exclusive (§7). With no target:
+% this file's Note of the title, then the one Note of that title in the repo,
+% which is a link marked a guess (D32). With one: the target's file and no
+% other — the library's file, or a file by name found beside the citing file
+% first (D17) and, when no directory on the way holds it, as the one file of
+% the repo whose name it is (§6.3's third step), which is a guess too. None, or
+% two, is plain text in the comment's own class and one row in the third list
+% (§8 item 8: two citations of one title in one comment are two links, so the
+% miss is about the Note and not the citation).
+% Two candidates are no citation at all. A word a writer quotes in backticks is
+% prose about this rule: the `]` the scan would take for a title's closes
+% nothing. And a file name may carry the sentence's punctuation — `in
+% iface.chr:` names `iface.chr` — which is trimmed before the name is read.
+% A `.chr` target is a miss until T07: the lookup asks the Scheme index's
+% table, and that table has no `.chr` file in it. On this repo's tree at T06
+% that was 14 of the third list's 125 rows — `in ir.chr` and `in (ychr
+% ground-types cx_scheme)` among them — and T07 lands the lookup, so they go.
+% The run is the word and its title: from the `N` of `Note [` — or of
+% `Notes [`, the one plural spelling §7 asks for — to just past the `]`, and to
+% its line's end when the title runs on. Several sites at one position are
+% several runs, and the engine draws them in order, so `in-order` allows a pair
+% of run sites at one position and nothing else: two names at a token are what
+% a definition makes, and a run beside a plain site is the case the engine
+% stops the run on.
+
 :- chr_type role ---> keyword
                     ; definition_name(definition)
                     ; binder(binding)
@@ -165,7 +216,18 @@
                     ; external(library :: library_name)
                     ; library_ref(library :: library_name,
                                   path :: opt(string))
+                    ; citation(path :: string, anchor :: string,
+                               library :: opt(library_name),
+                               guess :: opt(note_guess), run :: note_run)
+                    ; citation_miss(title :: string, run :: note_run)
                     ; unresolved.
+
+% Why a citation's link is a guess (§7): the Note is not this file's, and a
+% lookup that had to leave the file found it — the one Note of that title in
+% the repo, or the one file of the repo with the name a target gives. One
+% reason and not two, since §4.6 gives both one tail: ` (guess: no Note of that
+% title in this file)`.
+:- chr_type note_guess ---> note_guess_elsewhere.
 
 % One name site: what it is, and its token.
 :- chr_type occurrence ---> occurrence(role :: role, token :: token).
@@ -200,10 +262,16 @@
 % header exports in header order, and the names of its top-level
 % definitions in file order. No token: the index keeps only strings
 % (§13, D12), and the pages read every file again.
+% notes are the file's Notes, in file order (§7): the third thing a citation
+% needs and the only one the whole repo answers. A Note is no definition, so
+% they are no part of definitions — an export list names definitions — and
+% they are here rather than in a table of their own because a citation looks
+% one up in a file it has already found (Note [A citation is a use of a Note]).
 :- chr_type interface ---> interface(path :: string,
                                     library :: opt(library_name),
                                     exports :: list(export),
-                                    definitions :: list(string)).
+                                    definitions :: list(string),
+                                    notes :: list(note_ref)).
 
 % What the resolver is given of the other files (spec §5.4, §4.7): the
 % interfaces of the files that have one, under the path each is at; the
@@ -227,10 +295,21 @@
 % (cx_chr's Note [A schema in a Scheme page]). The importing file decides
 % which of them it gets (§6.3), so the choice is the resolver's and not this
 % table's. A library that is in none of the three tables has no file here.
+% notes is the fourth table and the only one keyed by something that is no
+% library: every Note of the repo under its title, so that a citation with no
+% target is one lookup and not a walk of the repo (§7, Note [A citation is a
+% use of a Note]). Its value is a list because a title is no name: two files
+% may define one, and then the citation is no link and no guess (§8 item 8).
+% by_name is the fifth, keyed by a file's own name and holding the paths that
+% have it, which is what §6.3's third step asks when a citation's `in name.sls`
+% names no file beside the citing one (§7): two files of one name are no answer,
+% as two Notes of one title are none. Nothing walks it either (§13).
 :- chr_type import_env ---> import_env(by_path :: hashtable(string, interface),
                                        builtin :: hashtable(string, library_name),
                                        builtin_names :: hashtable(string, list(string)),
-                                       schemas :: hashtable(string, list(schema_module))).
+                                       schemas :: hashtable(string, list(schema_module)),
+                                       notes :: hashtable(string, list(note_ref)),
+                                       by_name :: hashtable(string, list(string))).
 
 % A name an `(import ...)` form brings in (spec §5.4): from a library the
 % index has, with the file and the anchor its definition is at; from a

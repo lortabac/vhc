@@ -73,11 +73,12 @@
                      (map (lambda (name) (cs:make-export name path
                                                         (string-append "def:" name)))
                           exports)
-                     exports))
+                     exports
+                     '()))
 
 ;; The interface of a program: no library name and no export list (spec §5.2).
 (define (program-interface path)
-  (cs:make-interface path none '() '()))
+  (cs:make-interface path none '() '() '()))
 
 ;; Two libraries the import specs below use.
 (define std (library-interface-of "vhc/std.sls" '("vhc" "std")
