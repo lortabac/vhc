@@ -1794,14 +1794,18 @@
                (eval-in (lt "w" 1) (use (lx "x" 0))
                         (list 'case (u (lt "w" 1))
                               (list (list 'alt 'default '() zero-lit))))))
-  (check-equal! "Prims: 24 tops" 24 (length prims-tops)))
+  ;; At a type var: the prim (Note [Primops]).
+  (let ([expect-prim (lambda (occ)
+                       (fun (list (lx "x" 2))
+                            (prim-ir occ (list (u (lx "x" 2))) 'throws_exception #f)))])
+    (check! 24 "dtv" (expect-prim "dataToTagSmall#"))
+    (check! 25 "dtw" (expect-prim "dataToTagLarge#")))
+  (check-equal! "Prims: 26 tops" 26 (length prims-tops)))
 
 ;; Errors of the primop builders, on prims.vcore with one more top.
 (let* ([pv (read-clean "tests/lower/prims.vcore")]
        [prim-var (lambda (occ) (ghc-var "GHC.Internal.Prim" occ))]
        [int-hash (core:make-tcon (ghc "GHC.Internal.Prim" "Int#") '())]
-       [lifted (core:make-tyarg
-                (core:make-tprom (ghc "GHC.Internal.Types" "Lifted") '()))]
        [msg (lambda (v body)
               (lower-message (cf:vcore-with-binds v (list (lam-top body core:int)))))])
   (check-equal! "tagToEnum# at Maybe Int" "tagToEnum# at a type that is no enumeration"
@@ -1811,11 +1815,11 @@
                                 (core:make-tcon (ghc "GHC.Internal.Maybe" "Maybe")
                                                 (list int-ty)))
                                x-var))))
-  ;; dataToTagSmall# @Lifted @a x, a a type var: no tycon.
-  (check-equal! "dataToTag at a type var" "type arg with no tycon head"
+  ;; tagToEnum# @a x, a is a type var: no tycon (GHC rejects it too).
+  (check-equal! "tagToEnum# at a type var" "type arg with no tycon head"
                 (msg pv (core:make-app
-                         (prim-var "dataToTagSmall#")
-                         (list lifted (core:make-tyarg (core:make-tv (core:make-l "a" 9)))
+                         (prim-var "tagToEnum#")
+                         (list (core:make-tyarg (core:make-tv (core:make-l "a" 9)))
                                x-var))))
   ;; A SIMD primop has no table entry (D162).
   (let* ([name (ghc "GHC.Internal.Prim" "plusInt8X16#")]

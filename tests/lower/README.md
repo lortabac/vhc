@@ -97,8 +97,9 @@ source again and compares it with the committed .vcore.
   eval), the ok-for-spec floats (I# (y +# 1#) and I# (quotInt# y 3#)
   are values, quotInt# y z and y 0# thunks), x = K negateInt# and
   f = negateInt# (CAFs), tagToEnum# @Bool (tail, partial), dataToTag
-  at Int and Double (box: 0), Bool, a 3-con type, Large, partial, and
-  on an evaluated arg.
+  at Int and Double (box: 0), Bool, a 3-con type, Large, partial, on
+  an evaluated arg, and at a type var (Small and Large: the prim, the
+  PrimopWrappers shape).
 - magic.vcore: magic ids: seq in tail, in a lazy arg (thunk),
   partial and bare (eta funs), with a non-trivial first arg,
   over-applied, at Int#; coerce (trivial, non-trivial, partial: the

@@ -177,6 +177,18 @@
     itself, with no tag: data->tag would give the field. So it is
     eval y = (atom x) in 0, no eval when x is no thunk (S02.T05). Else
     it is the prim, which forces x itself.
+    At a type variable T we can't tell if T is a box, so it is the
+    prim (D229). GHC gives 0 for a box. Here a box whose field is a
+    fixnum (Int, Char, a small Word or IntN) gives the field:
+    dataToTag# (I# 5) is 5. Any other box (Double, Float, an Int# or
+    Word# out of fixnum range, Addr#, an unlifted field) makes
+    data->tag raise. Only the two wrappers of
+    GHC.Internal.PrimopWrappers do this (\@a x -> dataToTagSmall#
+    @Lifted @a x, and Large). A type app headed by a variable (f Int)
+    still raises "type arg with no tycon head": GHC only solves
+    DataToTag at a concrete tycon, and the store has none. tagToEnum#
+    at a type variable stays an internal error: GHC's typechecker
+    rejects it.
   The op name is always the table's occ. A primop with no entry (a
   SIMD op) is unsupported in M2 (D162).
   |#
@@ -1218,11 +1230,15 @@
       [else #f]))
 
   ;; dataToTag*# @l @T x: 0 when T's one con is a box (eval x first
-  ;; when it may be a thunk), else the prim (Note [Primops]).
+  ;; when it may be a thunk), else the prim. At a type variable it is
+  ;; the prim too (Note [Primops]).
   (define (data-to-tag env op full x)
-    (let ([d (type-arg-decl env full 1 op)]
-          [zero (ir:make-atom (ir:make-lit (core:make-num core:int 0)))])
-      (if (box-decl? d)
+    (let* ([t (type-arg full 1 op)]
+           [box? (match t
+                   [(core:tv _) #f]
+                   [else (box-decl? (type-decl env t op))])]
+           [zero (ir:make-atom (ir:make-lit (core:make-num core:int 0)))])
+      (if box?
           (match x
             [(ir:use v)
              (if (unforced? v)
@@ -1242,7 +1258,12 @@
   ;; The decl of the tycon at the head of the k-th (from 0) type arg
   ;; of the primop op among full.
   (define (type-arg-decl env full k op)
-    (match (type-arg full k op)
+    (type-decl env (type-arg full k op) op))
+
+  ;; The decl of the tycon at the head of the type t, a type arg of the
+  ;; primop op.
+  (define (type-decl env t op)
+    (match t
       [(core:tcon name _)
        (or (tycon-decl env name) (error 'type-arg-decl "tycon with no decl" name))]
       [else (error 'type-arg-decl "type arg with no tycon head" (p:primop-occ op))]))

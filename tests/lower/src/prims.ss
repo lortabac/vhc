@@ -1723,4 +1723,66 @@
              (var (e "ghc-internal" "GHC.Internal.Prim" "dataToTagSmall#"))
              (tyarg (tprom (e "ghc-internal" "GHC.Internal.Types" "Lifted")))
              (tyarg (tcon (e "ghc-internal" "GHC.Internal.Types" "Int")))
-             (var (l "w" 1)))))))))
+             (var (l "w" 1))))))))
+  ;; dtv = \@a (x :: a) -> dataToTagSmall# @Lifted @a x: the wrapper shape of
+  ;; GHC.Internal.PrimopWrappers. At a type var: the prim.
+  (nonrec
+    (id
+      (e "main" "Prims" "dtv")
+      (forall
+        (tybndr
+          (l "a" 0)
+          (tcon
+            (e "ghc-internal" "GHC.Internal.Prim" "TYPE")
+            (tprom
+              (e "ghc-internal" "GHC.Internal.Types" "BoxedRep")
+              (tprom (e "ghc-internal" "GHC.Internal.Types" "Lifted")))))
+        specified
+        (arrow tt many (tv (l "a" 0)) (tcon (e "ghc-internal" "GHC.Internal.Prim" "Int#"))))
+      lifted
+      #f)
+    (lam
+      ((tybndr
+         (l "a" 1)
+         (tcon
+           (e "ghc-internal" "GHC.Internal.Prim" "TYPE")
+           (tprom
+             (e "ghc-internal" "GHC.Internal.Types" "BoxedRep")
+             (tprom (e "ghc-internal" "GHC.Internal.Types" "Lifted")))))
+       (id (l "x" 2) (tv (l "a" 1)) lifted #f))
+      (app
+        (var (e "ghc-internal" "GHC.Internal.Prim" "dataToTagSmall#"))
+        (tyarg (tprom (e "ghc-internal" "GHC.Internal.Types" "Lifted")))
+        (tyarg (tv (l "a" 1)))
+        (var (l "x" 2)))))
+  ;; dtw = \@a (x :: a) -> dataToTagLarge# @Lifted @a x: the wrapper shape of
+  ;; GHC.Internal.PrimopWrappers. At a type var: the prim.
+  (nonrec
+    (id
+      (e "main" "Prims" "dtw")
+      (forall
+        (tybndr
+          (l "a" 0)
+          (tcon
+            (e "ghc-internal" "GHC.Internal.Prim" "TYPE")
+            (tprom
+              (e "ghc-internal" "GHC.Internal.Types" "BoxedRep")
+              (tprom (e "ghc-internal" "GHC.Internal.Types" "Lifted")))))
+        specified
+        (arrow tt many (tv (l "a" 0)) (tcon (e "ghc-internal" "GHC.Internal.Prim" "Int#"))))
+      lifted
+      #f)
+    (lam
+      ((tybndr
+         (l "a" 1)
+         (tcon
+           (e "ghc-internal" "GHC.Internal.Prim" "TYPE")
+           (tprom
+             (e "ghc-internal" "GHC.Internal.Types" "BoxedRep")
+             (tprom (e "ghc-internal" "GHC.Internal.Types" "Lifted")))))
+       (id (l "x" 2) (tv (l "a" 1)) lifted #f))
+      (app
+        (var (e "ghc-internal" "GHC.Internal.Prim" "dataToTagLarge#"))
+        (tyarg (tprom (e "ghc-internal" "GHC.Internal.Types" "Lifted")))
+        (tyarg (tv (l "a" 1)))
+        (var (l "x" 2))))))

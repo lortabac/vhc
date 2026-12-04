@@ -7,7 +7,7 @@ binders. They are developer tools until `vhc` (M8). The file also
 has the object layout, the name mangling, the debug level, the
 portable runtime and a recipe for a Scheme REPL. Spec: §2.2,
 §9.1, §9.2, D191 (2), D195, D210, D216, D217, D218, D219, D220,
-D221 (6) and (7).
+D221 (6) and (7), D229.
 
 ## Commands
 
@@ -324,6 +324,26 @@ exported again.
    (wired in, no binder). A module that has only a `.error` file shows
    up as a bad reference too. Not in `make ci`. The store before the
    unfoldings were stripped has 52 bad references in 33 modules.
+
+## dataToTag# at a type variable
+
+`dataToTagSmall# @l @T x` and `dataToTagLarge#` give 0 when T's one
+con is a transparent box (`I#`, `D#`, ...), as GHC: the box is the
+field itself, so the tag can't be read from it. When T is a type
+variable lowering can't tell, so it is always the prim (`data->tag`
+on the forced value, D229). GHC gives 0 for any box. Here:
+
+- a box whose field is a fixnum (`Int`, `Char`, a small `Word` or
+  `IntN`) gives the field: `dataToTag# (I# 5)` is 5;
+- any other box (`Double`, `Float`, an `Int#` or `Word#` out of
+  fixnum range, `Addr#`, an unlifted field) makes `data->tag` raise.
+
+Only the two wrappers of `GHC.Internal.PrimopWrappers` do this. A
+type app headed by a variable (`f Int`) is still an internal error
+("type arg with no tycon head"): GHC solves `DataToTag` only at a
+concrete tycon, and the store has none. `tagToEnum#` at a type
+variable is an internal error too (GHC rejects it). Note [Primops]
+in `(vhc backend lower)`.
 
 ## Debug level
 
