@@ -15,6 +15,8 @@
     [(cx:plain str) (list 'plain str)]
     [(cx:marked mark str) (list 'marked (class-of mark) str)]
     [(cx:anchored mark anchor str) (list 'anchored (class-of mark) anchor str)]
+    [(cx:def_link mark href anchor str)
+     (list 'def_link (class-of mark) href anchor str)]
     [(cx:linked mark href title str) (list 'linked (class-of mark) href title str)]))
 
 ;; A class as the word the style sheet uses (spec §4.3).
@@ -43,6 +45,7 @@
     [(cx:plain str) str]
     [(cx:marked _ str) str]
     [(cx:anchored _ _ str) str]
+    [(cx:def_link _ _ _ str) str]
     [(cx:linked _ _ _ str) str]))
 
 ;; A line as the text its pieces add up to.

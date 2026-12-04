@@ -76,12 +76,14 @@
 
   ;; A name site as the engine draws it: the position of the token it marks,
   ;; and the piece its role draws (see add-token-pieces! in (code-explorer
-  ;; markup) for the text that piece is given).
-  (define (occurrence->markup-site occ depth facts)
+  ;; markup) for the text that piece is given). path is the file the page
+  ;; draws, which the link a definition's name is starts from (§8).
+  (define (occurrence->markup-site occ path depth facts)
     (let ([tok (cs:occurrence-token occ)])
       (make-markup-site (cs:token-line tok) (cs:token-col tok)
                         (lambda (text)
-                          (role-piece (cs:occurrence-role occ) text depth facts)))))
+                          (role-piece (cs:occurrence-role occ) text path depth
+                                      facts)))))
 
   ;;; The body of a Scheme page
 
@@ -173,13 +175,21 @@
           [(cr:guess_ambiguous) " (guess: another import provides it too)"])
         ""))
 
+  ;; Is def one the references pages list (spec §8)? A name the export list
+  ;; holds and the file does not define is the one definition they do not: it is
+  ;; an `exp:` anchor and takes no link (cx_page's Note [A definition's name
+  ;; keeps its anchor]).
+  (define (entry? def)
+    (not (cs:def_export? (cs:definition-kind def))))
+
   ;; The piece a name site is: the run the page writes for it, and what its
   ;; tooltip says (spec §4.4, §4.6). A top-level definition's anchor is in
   ;; this page, a binder's is its line, and an imported name's is the other
   ;; page, reached the way the frame reaches anything outside this one.
   ;; text is what the engine hands the piece (see add-token-pieces! in
-  ;; (code-explorer markup)).
-  (define (role-piece role text depth facts)
+  ;; (code-explorer markup)); path is the file the page draws, which the entry
+  ;; a definition's name links to is found by (§8).
+  (define (role-piece role text path depth facts)
     (let ([own (cs:page_facts-library facts)])
       (match role
         [(cs:keyword) (cx:make-marked cx:hl_keyword text)]
@@ -191,7 +201,13 @@
         [(cs:local binding) (local-piece binding text)]
         [(cs:binder binding) (local-piece binding text)]
         [(cs:definition_name def)
-         (cx:make-anchored cx:hl_def (cs:definition-anchor def) text)]
+         ;; The span inside the link to its entry (§4.4, §8); the two runs that
+         ;; stay bare are the Note's.
+         (let ([anchor (cs:definition-anchor def)])
+           (if (or (string=? text "") (not (entry? def)))
+               (cx:make-anchored cx:hl_def anchor text)
+               (cx:make-def_link cx:hl_def (refs-href path depth anchor) anchor
+                                 text)))]
         [(cs:imported library path anchor)
          (cx:make-linked cx:hl_use
                          (string-append (up-prefix depth) (page-name path)
@@ -210,14 +226,17 @@
 
   ;; The body of a Scheme page with its names linked and its definitions
   ;; anchored (spec §4.4): the same pieces T02 drew, plus a site per name.
-  ;; text and result are one read of the file (§5.1); depth is where the
-  ;; page stands in the output tree; facts is what the resolver made of it.
-  (define (scheme-linked-body text result depth facts)
+  ;; text and result are one read of the file (§5.1); path is the file the page
+  ;; draws, which the entry a definition's name links to is found by (§8); depth
+  ;; is where the page stands in the output tree; facts is what the resolver made
+  ;; of it.
+  (define (scheme-linked-body text result path depth facts)
     (match result
       [(cs:read_ok tokens _)
        (cx:make-code_body
         (markup-lines text (tokens->markup-tokens tokens)
-                      (map (lambda (occ) (occurrence->markup-site occ depth facts))
+                      (map (lambda (occ)
+                             (occurrence->markup-site occ path depth facts))
                            (cs:resolved-occurrences
                             (cs:page_facts-resolved facts)))))]
       [(cs:read_failed err)

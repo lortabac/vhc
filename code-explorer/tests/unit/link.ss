@@ -231,6 +231,30 @@
             (and (string=? index-name (cx:link-page link))
                  (string=? "src/a#b.txt.html" (cx:link-href link))))))
 
+;;; A definition's name is a link to its entry (spec §4.4, §8, §10)
+
+;; The file a definition lives in, and the one entry its references page holds.
+(define def-entry-pages (list (cx:make-refs_page "vhc/a.sls" (list "def:f"))))
+
+;; The dangling links of a definition's href, written by the file's own page.
+(define (dangling-def-href href)
+  (check-links (list "vhc/a.sls") '() def-entry-pages
+               (list (cx:make-link (page-name "vhc/a.sls") href))))
+
+;; A definition's name links to the entry its own file's references page writes:
+;; the href refs-href builds resolves against that page's record, and an anchor
+;; the page does not hold dangles like any other fragment (§4.4, §8).
+(check-equal! "link: a definition's name resolves through its refs entry"
+              (list "../../refs/vhc/a.sls.html#def:f"
+                    0
+                    1)
+              (list (refs-href "vhc/a.sls" (depth-of "vhc/a.sls") "def:f")
+                    (length (dangling-def-href
+                             (refs-href "vhc/a.sls" (depth-of "vhc/a.sls") "def:f")))
+                    (length (dangling-def-href
+                             (refs-href "vhc/a.sls" (depth-of "vhc/a.sls")
+                                        "def:f:2")))))
+
 ;;; The definition anchors (spec §4.4, §10)
 
 ;; A page's anchors are the ids it wrote, so a fragment must be one of them

@@ -11,7 +11,7 @@
   (export
     ;; The output layout
     index-name tree-name unresolved-name style-name script-name page-name
-    refs-name depth-of
+    refs-name refs-href depth-of
     ;; The trees
     entry-page tree-page write-entry-page! write-tree-page!
     ;; A page's hrefs as the records the self-check reads
@@ -58,6 +58,14 @@
   ;; own page's sibling, `refs/` where that one has `src/`, so the two sit at one
   ;; depth and take one number of steps up.
   (define (refs-name path) (string-append "refs/" path ".html"))
+
+  ;; The href a definition's name writes (spec §4.4, §8): the entry the name has
+  ;; on its own file's references page, from a page at depth. The references
+  ;; page and the file's page stand at one depth, so one number of steps up
+  ;; serves both, and the anchor is an id the file's page writes too (cx_page's
+  ;; Note [A definition's name keeps its anchor]).
+  (define (refs-href path depth anchor)
+    (string-append (up-prefix depth) (refs-name path) "#" anchor))
 
   ;; The number of components of path: the number of directories between
   ;; its page and the output root. "Makefile" gives 1.

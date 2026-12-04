@@ -27,6 +27,9 @@
     chr-index-names
     ;; What §6.3 places, what the report gets, and what the references pages get
     chr-place chr-file-gaps chr-file-uses chr-file-entries
+    ;; Which rows those entries are: the rule a page asks, so it links a name only
+    ;; to a row §8 lists
+    entry-kind-of
     ;; What a Scheme file's schema import gets (§5.5)
     chr-schema-modules chr-schema-file chr-placed-path chr-placed-guess)
   (import (chezscheme) (vhc std) (vhc match)
@@ -715,12 +718,15 @@
   ;; The kind an entry marks a declaration with, or none for a row that is no entry
   ;; (spec §8), read off the row this walk found: the five kinds a page has, and
   ;; none for a rule or an export-list name (cx_page's Note [The kinds are one word
-  ;; each]). Two other matches read the same seven rows: `defining-kind?` above asks
+  ;; each]). Two matches read the same seven rows: `defining-kind?` above asks
   ;; whether the row defines a name a Scheme file could use, which a field's does
   ;; not (§6.4 gives it a name inside its schema and no Scheme name), and
   ;; chr-markup's `def-mark` picks the class a name is drawn in. A field is no
   ;; Scheme name and is an entry all the same: §8 lists fields, and a use of one
   ;; lands on its anchor.
+  ;; This is the rule, so a reader asks it rather than reading the rows again:
+  ;; chr-markup's `def-piece` calls it to know whether a declaration's name is one
+  ;; the references pages list, which is whether the name is a link (§4.4).
   (define (entry-kind-of kind)
     (match kind
       [(cr:dk_type) (some cx:rk_type)]

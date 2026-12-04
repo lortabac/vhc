@@ -10,7 +10,7 @@
 ;;; row; here the page is drawn from that data.
 (import (chezscheme) (code-explorer chr-markup) (code-explorer chr-decl)
         (code-explorer chr-read) (code-explorer chr-words)
-        (code-explorer chr-index) (code-explorer text)
+        (code-explorer chr-index) (code-explorer page) (code-explorer text)
         (code-explorer tests harness)
         (vhc std) (vhc match) (prefix (ychr ground-types cx_page) cx:)
         (prefix (ychr ground-types cx_chr) cr:))
@@ -47,6 +47,8 @@
     [(cx:plain str) (list 'plain str)]
     [(cx:marked mark str) (list 'marked (class-of mark) str)]
     [(cx:anchored mark anchor str) (list 'anchored (class-of mark) anchor str)]
+    [(cx:def_link mark href anchor str)
+     (list 'def_link (class-of mark) href anchor str)]
     [(cx:linked mark href title str) (list 'linked (class-of mark) href title str)]))
 
 ;; The classes of a read result's positions, as the page marks them:
@@ -83,6 +85,12 @@
 
 ;; Where a page of probe-path stands in the output tree.
 (define probe-depth 3)
+
+;; The href a definition's name writes on a page of probe-path: its own file's
+;; references page, walked up from the depth the page is drawn at, and the
+;; entry's anchor (§4.4, §8).
+(define (entry-href anchor)
+  (string-append (up-prefix probe-depth) "refs/" probe-path ".html#" anchor))
 
 ;; A page's record (cx_page's page_output): the body, the header's record, the two
 ;; records it hands the references pages and the report's gap, drawn from a text at
@@ -213,24 +221,53 @@
               (list (list 'marked "rule" "paint"))
               (pieces-of-class "paint @ note(C, _) <=> C = red." "rule"))
 
-;;; The anchors and the links a page draws (spec §4.4, §6.2, G9)
+;;; The anchors and the links a page draws (spec §4.4, §6.2, G9, §8)
 
 ;; A type's own name is `def`; a constructor's and a labelled field's are
-;; `def schema`, the class a generated name hangs off (G9, D31).
+;; `def schema`, the class a generated name hangs off (G9, D31). Each is the
+;; span inside the link to its entry, and no run of the line is left bare.
 (check-equal! "chr-markup: a type is def, its constructor and field def schema"
-              (list (list 'anchored "def" "def:color" "color")
-                    (list 'anchored "def schema" "def:mix" "mix")
-                    (list 'anchored "def schema" "def:mix-of" "of"))
-              (pieces-marked ":- chr_type color ---> mix(of :: color)." 'anchored))
+              (list (list (list 'def_link "def" (entry-href "def:color")
+                                "def:color" "color")
+                          (list 'def_link "def schema" (entry-href "def:mix")
+                                "def:mix" "mix")
+                          (list 'def_link "def schema" (entry-href "def:mix-of")
+                                "def:mix-of" "of"))
+                    '())
+              (list (pieces-marked ":- chr_type color ---> mix(of :: color)."
+                                   'def_link)
+                    (pieces-marked ":- chr_type color ---> mix(of :: color)."
+                                   'anchored)))
+
+;; The href is the page's own file's references page, the page's depth up, and
+;; the entry's anchor: the same string a reader's browser resolves.
+(check-equal! "chr-markup: a declaration's name links to its entry"
+              (list 'def_link "def"
+                    "../../../refs/vhc/chr/probe.chr.html#def:color"
+                    "def:color" "color")
+              (car (pieces-marked ":- chr_type color ---> mix(of :: color)."
+                                  'def_link)))
 
 ;; A positional field is written nowhere: its anchor is an empty run on its
-;; constructor's token, after the constructor's own (§6.2, D35, G14).
+;; constructor's token, after the constructor's own (§6.2, D35, G14). An empty
+;; run is nothing to wrap, so it stays bare, and the runs with text are links.
 (check-equal! "chr-markup: an unlabelled field is an empty run on its constructor"
-              (list (list 'anchored "def" "def:pos" "pos")
-                    (list 'anchored "def schema" "def:pt" "pt")
-                    (list 'anchored "def schema" "def:pt-1" "")
-                    (list 'anchored "def schema" "def:pt-2" ""))
-              (pieces-marked ":- chr_type pos ---> pt(int, int)." 'anchored))
+              (list (list (list 'def_link "def" (entry-href "def:pos")
+                                "def:pos" "pos")
+                          (list 'def_link "def schema" (entry-href "def:pt")
+                                "def:pt" "pt"))
+                    (list (list 'anchored "def schema" "def:pt-1" "")
+                          (list 'anchored "def schema" "def:pt-2" "")))
+              (list (pieces-marked ":- chr_type pos ---> pt(int, int)." 'def_link)
+                    (pieces-marked ":- chr_type pos ---> pt(int, int)." 'anchored)))
+
+;; An export list's name is no link: the header holds it, the file declares
+;; nothing of the sort, so its anchor is an `exp:` one and no references page has
+;; an entry for it (§4.4, §8, D32).
+(check-equal! "chr-markup: an export list's name is no link"
+              (list (list (list 'anchored "def" "exp:loc" "loc")) '())
+              (list (pieces-marked ":- module(m, [type(loc/0)])." 'anchored)
+                    (pieces-marked ":- module(m, [type(loc/0)])." 'def_link)))
 
 ;; A type name the file declares is a use: the name itself is the link, and
 ;; the tooltip is G5's, verbatim (§4.6).

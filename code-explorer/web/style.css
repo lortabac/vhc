@@ -102,7 +102,7 @@ a:hover {
 /* The code's own font: the code itself, and the source line a references row
    shows, whose `.src` keeps the indentation (spec §4.2, §8). */
 .code,
-.refs .src {
+main.refs .src {
   font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
 }
 
@@ -184,6 +184,14 @@ a:hover {
 
 .tok.def:target {
   background: var(--mark);
+}
+
+/* A definition's name is a link to its entry (spec §4.4): the anchor stays on
+   the span, so the wrapper adds no mark of its own — the code's colour, no
+   rule at rest, and the underline on hover that every link gives. `refs` is the
+   references page's word too; `main.refs` below keeps the two apart. */
+a.refs {
+  color: inherit;
 }
 
 /* A name that resolves to nothing (spec §5): marked, not hidden, and no
@@ -311,17 +319,26 @@ main {
    guessed use carries. `.kind` is the page's own class and the markup's own
    space is the gap after the name; `.gap` is the report's sentence, reused for
    the same job; a row's source line takes the code's font (above). The three
-   rules are scoped by `.refs`, the class the page's `<main>` carries. */
-.refs .kind {
+   rules are scoped by `main.refs`, the class the references page's `<main>`
+   carries: `refs` on its own is a code page's link to an entry now (`a.refs`
+   above), so the element is named too. */
+main.refs .kind {
   color: var(--muted);
   font-size: 0.85em;
 }
 
+/* The entry a definition's name landed on (spec §4.4, §8): the entry's id is on
+   its h2, so :target is the one thing that can mark it, as `.tok.def:target`
+   marks the run a `#def:` jump lands on in a code page. */
+main.refs h2:target {
+  background: var(--mark);
+}
+
 /* A guessed row's link (spec §4.4, D22), dotted like the code pages' marks.
-   Scoped by `.refs` on purpose: a bare `a.guess` has the same specificity as
-   `a.use` and would start fighting `a.use.guess`'s decoration on every code
+   Scoped by `main.refs` on purpose: a bare `a.guess` has the same specificity
+   as `a.use` and would start fighting `a.use.guess`'s decoration on every code
    page. */
-.refs a.guess {
+main.refs a.guess {
   text-decoration: underline dotted var(--rule);
   text-decoration-thickness: 1px;
 }

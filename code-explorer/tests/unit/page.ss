@@ -393,6 +393,69 @@
 (check-equal! "page: text and broken pages have no anchor" (list '() '())
               (list (cx:page-anchors code-record) (cx:page-anchors broken-record)))
 
+;;; A definition's name is a link to its entry (spec §4.4, §8)
+
+;; The run of a definition's name: the span inside the link, so the id stays
+;; where a `#def:` jump lands and where every reader of `id="ANCHOR">NAME<`
+;; looks for it (cx_page's Note [A definition's name keeps its anchor]).
+(define named-body
+  (cx:make-code_body
+   (list (list (cx:make-def_link cx:hl_def "../refs/p.sls.html#def:f" "def:f"
+                                 "f")))))
+
+(define-values (named-page named-hrefs named-record)
+  (file-page "p.sls" named-body none 1))
+
+(check! "page: a definition's name is the span inside the link to its entry"
+        (contains? named-page
+                   (string-append
+                    "<a class=\"refs\" href=\"../refs/p.sls.html#def:f\">"
+                    "<span class=\"tok def\" id=\"def:f\">f</span></a>")))
+
+;; The id is still the run's, which is what keeps the record and a fragment
+;; that names it in step.
+(check-equal! "page: the link's id is still the run's, and the record holds it"
+              (list (list "def:f") (list "def:f"))
+              (list (body-anchors named-body) (cx:page-anchors named-record)))
+
+;; A definition's link is a link, so the href it writes is one the page records:
+;; the self-check resolves it against the references page's own record (§10).
+(check-equal! "page: the link's href is one the page records"
+              (list (list "../refs/p.sls.html#def:f") #t)
+              (list (body-hrefs named-body)
+                    (some? (memp (lambda (href)
+                                   (string=? href "../refs/p.sls.html#def:f"))
+                                 (hrefs-in-order named-hrefs)))))
+
+;; A run with no text takes no link: the anchor is there, and a link around it
+;; would be invisible and unclickable (spec §5.3, §6.2, D35).
+(check-equal! "page: a run with no text takes no link" 0
+              (let-values ([(html hrefs record)
+                            (file-page "u.sls"
+                                       (cx:make-code_body
+                                        (list (list (cx:make-anchored
+                                                     cx:hl_def_schema "def:pt-1" ""))))
+                                       none 1)])
+                (count-of html "<a class=\"refs\"")))
+
+;; An anchor can hold a `&` (`exp:a&b` today, and a `def:` one the day a source
+;; spells it), so the href and the id go through the escaper like every other
+;; value a page writes: a raw one would end the attribute and the self-check
+;; would compare a string no browser reads the same way (§10).
+(check! "page: a definition link escapes its anchor"
+        (let-values ([(html hrefs record)
+                      (file-page "v.sls"
+                                 (cx:make-code_body
+                                  (list (list (cx:make-def_link
+                                               cx:hl_def "../refs/v.sls.html#def:a&b"
+                                               "def:a&b" "a"))))
+                                 none 1)])
+          (and (contains? html
+                          (string-append
+                           "<a class=\"refs\" href=\"../refs/v.sls.html#def:a&amp;b\">"
+                           "<span class=\"tok def\" id=\"def:a&amp;b\">a</span></a>"))
+               (equal? (list "def:a&b") (cx:page-anchors record)))))
+
 ;; The href an anchor and a tooltip carry is escaped like every other value a
 ;; page writes.
 (let-values ([(html hrefs record)
@@ -440,6 +503,20 @@
                     (contains? style-sheet
                                (string-append "a.use.guess:hover {\n"
                                               "  text-decoration-style: dotted;\n}"))))
+
+;; A definition's name is a link, and `a` colours a link: the sheet gives the
+;; wrapper the code's own colour, so a name does not turn into a blue one. And
+;; the entry a name lands on is marked, the way a code page marks the run a
+;; `#def:` jump lands on — the id is on the entry's h2, so :target is all a rule
+;; can catch (spec §4.3, §4.4, §8).
+(check-equal! "page: the sheet colours the refs link and marks the entry it lands on"
+              (list #t #t)
+              (list (contains? style-sheet
+                               (string-append "a.refs {\n"
+                                              "  color: inherit;\n}"))
+                    (contains? style-sheet
+                               (string-append "main.refs h2:target {\n"
+                                              "  background: var(--mark);\n}"))))
 
 ;;; The header's library name (spec §4.1, D32)
 

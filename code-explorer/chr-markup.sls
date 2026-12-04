@@ -7,7 +7,10 @@
 ;;;
 ;;; A name is an anchor on every declaration that has one, and a link on every
 ;;; name the run places — this file's or another module's (§6.3) — with the
-;;; guess class on the links the lookup is not sure of (D32, §4.4, D22).
+;;; guess class on the links the lookup is not sure of (D32, §4.4, D22). A
+;;; declaration's own name is both: the anchor stays on the run, inside the link
+;;; to the entry the name has on its file's references page (§8), but for the two
+;;; runs cx_page's Note [A definition's name keeps its anchor] leaves bare.
 ;;;
 ;;; A YCHR token's class and a YCHR name's piece are here; the lines the tokens
 ;;; come out as are (code-explorer markup)'s (G10). See Note [The language
@@ -184,37 +187,69 @@
   ;; sits on its constructor's token (§6.4, D35).
   (define (site-piece site context text)
     (match (cr:site-kind site)
-      [(cr:def_site) (anchor-piece site (def-mark (cr:site-target site)) text)]
+      [(cr:def_site) (def-piece site context text)]
       [(cr:use_site) (use-piece site context text)]
       [(cr:unplaced_site) (unplaced-piece site context text)]
       [(cr:module_site) (module-piece site context text)]))
 
+  ;; The row a def site declares (spec §6.2): every def site has one — a name
+  ;; that lands on no declaration of its page is a module's, and its site is no
+  ;; def site. A `none` here is a bug, and it stops the run, here and nowhere
+  ;; else, rather than drawing a declaration with no row to mark and no entry to
+  ;; ask about. The seven arms are the rows, so a row the checker has never seen
+  ;; is an error too.
+  (define (def-row kind)
+    (if kind
+        (match kind
+          [(cr:dk_type) cr:dk_type]
+          [(cr:dk_constructor) cr:dk_constructor]
+          [(cr:dk_field) cr:dk_field]
+          [(cr:dk_constraint) cr:dk_constraint]
+          [(cr:dk_function) cr:dk_function]
+          [(cr:dk_rule) cr:dk_rule]
+          [(cr:dk_export) cr:dk_export])
+        (error 'def-row "a declaration's own name with no row")))
+
   ;; The mark a declaration's own name is drawn with (G9, D31): `def` for a
   ;; type, a constraint, a function and an export-list name, and `def schema`
   ;; for a constructor and a field label, whose generated names §6.4 hangs off
-  ;; them. A def site has a row by construction: a name that lands on no
-  ;; declaration of its page is a module's, and its site is no def site (§6.2).
-  ;; A `none` here is a bug, and it stops the run rather than drawing a
-  ;; declaration with no mark.
+  ;; them. Total on the seven rows, because def-row has already refused a name
+  ;; with no row.
   (define (def-mark kind)
-    (if kind
-        (match kind
-          [(cr:dk_type) cx:hl_def]
-          [(cr:dk_constructor) cx:hl_def_schema]
-          [(cr:dk_field) cx:hl_def_schema]
-          [(cr:dk_constraint) cx:hl_def]
-          [(cr:dk_function) cx:hl_def]
-          [(cr:dk_rule) cx:hl_def]
-          [(cr:dk_export) cx:hl_def])
-        (error 'def-mark "a declaration's own name with no row to mark")))
+    (match kind
+      [(cr:dk_type) cx:hl_def]
+      [(cr:dk_constructor) cx:hl_def_schema]
+      [(cr:dk_field) cx:hl_def_schema]
+      [(cr:dk_constraint) cx:hl_def]
+      [(cr:dk_function) cx:hl_def]
+      [(cr:dk_rule) cx:hl_def]
+      [(cr:dk_export) cx:hl_def]))
 
-  ;; A declaration's own name: the run the page anchors, or the marked run
-  ;; alone when the site carries no anchor — nothing to link to, so no id.
-  (define (anchor-piece site mark text)
-    (let ([anchor (cr:site-anchor site)])
-      (if anchor
-          (cx:make-anchored mark anchor text)
-          (cx:make-marked mark text))))
+  ;; Is the row this site declares one the references pages list (spec §8)? The
+  ;; rule is the index's (chr-index's entry-kind-of), so the page asks it instead
+  ;; of reading the seven rows a third time; a name that is no entry takes no
+  ;; link (cx_page's Note [A definition's name keeps its anchor]).
+  (define (entry? kind)
+    (some? (entry-kind-of kind)))
+
+  ;; A declaration's own name (spec §4.3, §4.4, §8): the run the page anchors,
+  ;; inside the link to the entry the name has on its file's references page, or
+  ;; the marked run alone when the site carries no anchor — nothing to link to,
+  ;; so no id. The two runs that stay bare are the Note's.
+  (define (def-piece site context text)
+    (let* ([anchor (cr:site-anchor site)]
+           [kind (def-row (cr:site-target site))])
+      (cond
+        [(not anchor) (cx:make-marked (def-mark kind) text)]
+        [(or (string=? text "") (not (entry? kind)))
+         (cx:make-anchored (def-mark kind) anchor text)]
+        [else
+         (cx:make-def_link (def-mark kind)
+                           (refs-href (piece-context-path context)
+                                      (piece-context-depth context)
+                                      anchor)
+                           anchor
+                           text)])))
 
   ;; A type name nothing placed (§4.7): `tok unresolved`, the mark of a name
   ;; that resolves to nothing, which is what the report counts (G11). An entry

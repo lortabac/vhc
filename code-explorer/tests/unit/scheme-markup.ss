@@ -19,6 +19,8 @@
     [(cx:plain str) (list 'plain str)]
     [(cx:marked mark str) (list 'marked (class-of mark) str)]
     [(cx:anchored mark anchor str) (list 'anchored (class-of mark) anchor str)]
+    [(cx:def_link mark href anchor str)
+     (list 'def_link (class-of mark) href anchor str)]
     [(cx:linked mark href title str) (list 'linked (class-of mark) href title str)]))
 
 ;; A highlight as its class name: the word a page writes, and three of them are
@@ -74,7 +76,7 @@
          [facts (cs:make-page_facts (library-of env path result)
                                     (exports-of env path result)
                                     (resolve-file env path result))])
-    (match (scheme-linked-body text result depth facts)
+    (match (scheme-linked-body text result path depth facts)
       [(cx:code_body lines) (map (lambda (pieces) (map piece-view pieces)) lines)]
       [(cx:broken_body banner lines) (list 'broken banner lines)])))
 
@@ -94,6 +96,7 @@
     [(cx:plain str) str]
     [(cx:marked mark str) str]
     [(cx:anchored mark anchor str) str]
+    [(cx:def_link mark href anchor str) str]
     [(cx:linked mark href title str) str]))
 
 ;; A line's pieces as the source line again.
@@ -264,7 +267,9 @@
 (check-equal! "scheme-markup: a binder and its use link to the binder's line"
               (list (list 'plain "(") (list 'marked "keyword" "define")
                     (list 'plain " ") (list 'plain "(")
-                    (list 'anchored "def" "def:f" "f") (list 'plain " ")
+                    (list 'def_link "def" "../refs/x/fixture.ss.html#def:f"
+                          "def:f" "f")
+                    (list 'plain " ")
                     (list 'linked "use local" "#L1" "local: bound at line 1" "x")
                     (list 'plain ")") (list 'plain " ")
                     (list 'linked "use local" "#L1" "local: bound at line 1" "x")
@@ -282,8 +287,10 @@
 ;; Two definitions of one name: the anchors differ, and a use goes to the
 ;; first (spec §4.4, G2).
 (check-equal! "scheme-markup: a second definition gets :2, the use goes to the first"
-              (list (list 'anchored "def" "def:f" "f")
-                    (list 'anchored "def" "def:f:2" "f")
+              (list (list 'def_link "def" "../refs/x/fixture.ss.html#def:f"
+                          "def:f" "f")
+                    (list 'def_link "def" "../refs/x/fixture.ss.html#def:f:2"
+                          "def:f:2" "f")
                     (list 'linked "use" "#def:f" "top-level: defined in this file" "f"))
               (let ([body (linked-lines "(define f 1)\n(define f 2)\n(f)\n")])
                 (list (piece-at body 1 3) (piece-at body 2 3) (piece-at body 3 1))))
@@ -444,10 +451,59 @@
               (line-of header-env "vhc/own.sls" header-text 2 1))
 
 ;; A name whose line is in the page's own text but which the outline shows
-;; too: the definition's name carries the anchor the use goes to (§4.4).
-(check-equal! "scheme-markup: a definition's name is the anchor, not a link"
-              (list 'anchored "def" "def:a" "a")
+;; too: the definition's name carries the anchor the use goes to, and the link
+;; to the entry it has on the file's references page (§4.4, §8).
+(check-equal! "scheme-markup: a definition's name links to its entry"
+              (list 'def_link "def" "../refs/x/fixture.ss.html#def:a"
+                    "def:a" "a")
               (piece-at (linked-lines "(define (a) 1)\n") 1 4))
+
+;; A name the header exports and the file does not define is an `exp:` anchor on
+;; the export list's own token, and §8 gives it no entry: the name stays bare,
+;; because a link to it would dangle (§4.4, §8, D32).
+(check-equal! "scheme-markup: an exported name is no link"
+              (list 'anchored "def" "exp:missing" "missing")
+              (piece-at (linked-lines
+                         (string-append "(library (x y)\n"
+                                        "  (export missing)\n"
+                                        "  (import (chezscheme)))\n"))
+                        2 4))
+
+;; A record mints six to eight names at its own token, and only the record's own
+;; name is written there: the constructor's and the predicate's run is empty, so
+;; they are anchors and nothing to wrap (§5.3, D35).
+(define record-text "(define-record-type box (fields v))\n")
+
+;; The pieces of that record's page, in document order.
+(define record-pieces
+  (match (scheme-linked-body record-text (read-scheme record-text) "x/fixture.ss"
+                             1
+                             (facts-of (import-env-of '()) "x/fixture.ss"
+                                       record-text))
+    [(cx:code_body lines) (apply append lines)]
+    [(cx:broken_body banner lines) '()]))
+
+;; Is piece an empty anchor at anchor: an anchored run the engine handed no text,
+;; which is how a name the source writes nowhere is drawn (§5.3, D35)?
+(define (empty-anchor? piece anchor)
+  (match piece
+    [(cx:anchored mark one str) (and (string=? one anchor) (string=? str ""))]
+    [else #f]))
+
+;; Is piece a definition's link whose run has no text? A def_link piece's run is
+;; never empty (cx_page's Note [A definition's name keeps its anchor]).
+(define (empty-def-link? piece)
+  (match piece
+    [(cx:def_link mark href anchor str) (string=? str "")]
+    [else #f]))
+
+(check-equal! "scheme-markup: a record's minted names are anchors, not links"
+              (list #t #t #f)
+              (list (some? (memp (lambda (piece) (empty-anchor? piece "def:make-box"))
+                                 record-pieces))
+                    (some? (memp (lambda (piece) (empty-anchor? piece "def:box?"))
+                                 record-pieces))
+                    (some? (memp empty-def-link? record-pieces))))
 
 ;;; The page's info: its library name and its outline (spec §4.6, D32)
 
@@ -495,6 +551,11 @@
     [(cx:linked mark href title str) #t]
     [else #f]))
 
+(define (def-link? piece)
+  (match piece
+    [(cx:def_link mark href anchor str) #t]
+    [else #f]))
+
 ;; Does a body hold a piece the test accepts?
 (define (some-piece? body test?)
   (match body
@@ -510,12 +571,19 @@
               (let ([body (scheme-body "(define x 1)" (read-scheme "(define x 1)"))])
                 (list (some-piece? body anchored?) (some-piece? body linked?))))
 
+;; Nor a third kind of piece: a `.scm` has no site at all, so no name is a link
+;; to an entry either (§3, G10).
+(check-equal! "scheme-markup: a .scm body carries no refs piece" #f
+              (some-piece? (scheme-body "(define x 1)"
+                                        (read-scheme "(define x 1)"))
+                           def-link?))
+
 ;;; The source comes back, with the links on (spec §3)
 
 ;; Does a linked body keep the text, as the unlinked one does?
 (define (linked-keeps-text? env path text depth)
   (let ([lines (split-lines text)])
-    (match (scheme-linked-body text (read-scheme text) depth
+    (match (scheme-linked-body text (read-scheme text) path depth
                                (facts-of env path text))
       [(cx:code_body pieces)
        (and (= (length pieces) (length lines))
@@ -527,9 +595,11 @@
         (linked-keeps-text? (import-env-of '()) "x/f.ss"
                             "(define (f x) (g x \"s\"))\n  (unknown 1)\n" 1))
 
+;; The depth is the file's own, three components: a made-up one would write the
+;; right text with the wrong number of `../` in every link (§8).
 (check! "scheme-markup: vhc/backend/lower.sls comes back linked"
         (linked-keeps-text? (import-env-of '()) "vhc/backend/lower.sls"
-                            (read-file->string "vhc/backend/lower.sls") 4))
+                            (read-file->string "vhc/backend/lower.sls") 3))
 
 (check! "scheme-markup: bin/vhc-check comes back linked"
         (linked-keeps-text? (import-env-of '()) "bin/vhc-check"
@@ -549,7 +619,7 @@
          [facts (cs:make-page_facts none '()
                                     (cs:make-resolved (cs:resolved-definitions resolved)
                                                       moved))])
-    (scheme-linked-body text result 1 facts)))
+    (scheme-linked-body text result "x/fixture.ss" 1 facts)))
 
 ;; A site one column behind its token is a site the markup has passed, and a
 ;; name that would come out wrong: the run stops instead of writing it.

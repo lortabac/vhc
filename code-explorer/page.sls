@@ -177,6 +177,12 @@
           [else (loop (+ i 1) start crumbs)])))
     (put-string port "</nav></header>\n"))
 
+  ;; The class of the link a definition's name is (spec §4.4): the one piece class
+  ;; a page writes that no mark spells, so it stands here beside highlight->class
+  ;; and not in it — that one takes a mark, and a link to an entry is no mark.
+  ;; The style sheet has a rule for it, as D31 asks of every class a page writes.
+  (define refs-class "refs")
+
   ;; The class a marked run gets (spec §4.3, §4.4, D32, D33): the words a page
   ;; writes and the style sheet matches. Five of them are more than one word: a
   ;; local is a use that goes to a binder, and the style sheet tells it from a
@@ -184,7 +190,9 @@
   ;; of, and the sheet draws it dotted (§4.4, D22); a schema constructor or a
   ;; field label is a definition, and `.def` weighs it while `schema` says which
   ;; kind of definition it is (G9, D31); and a name §6.4 generates is a use of a
-  ;; schema declaration, `use schema` or `use schema guess` (§5.5, G9).
+  ;; schema declaration, `use schema` or `use schema guess` (§5.5, G9). The
+  ;; class of the link a definition's name sits in is no mark's: refs-class
+  ;; above is where that one word is.
   (define (highlight->class mark)
     (match mark
       [(cx:hl_comment) "comment"]
@@ -223,16 +231,24 @@
       [(cx:rk_note) "note"]))
 
   ;; One piece of a line: plain source as it is, a marked run inside a span,
-  ;; the target of a link, or a link. The spans and the link have no padding
-  ;; and no separator of their own, so a copy of the page takes the code
-  ;; alone (spec §3, §4.2). The anchor and the href go through the escaper
-  ;; like every other value a page writes.
+  ;; the target of a link, a definition's name inside the link to its entry, or
+  ;; a link. The spans and the links have no padding and no separator of their
+  ;; own, so a copy of the page takes the code alone (spec §3, §4.2). The anchor
+  ;; and the href go through the escaper like every other value a page writes.
   (define (put-piece! port piece)
     (match piece
       [(cx:plain text) (put-escaped! port text)]
       [(cx:marked mark text) (put-span! port (highlight->class mark) none text)]
       [(cx:anchored mark anchor text)
        (put-span! port (highlight->class mark) (some anchor) text)]
+      [(cx:def_link mark href anchor text)
+       (put-string port "<a class=\"")
+       (put-string port refs-class)
+       (put-string port "\" href=\"")
+       (put-escaped! port href)
+       (put-string port "\">")
+       (put-span! port (highlight->class mark) (some anchor) text)
+       (put-string port "</a>")]
       [(cx:linked mark href title text)
        (put-string port "<a class=\"")
        (put-string port (highlight->class mark))
@@ -260,17 +276,20 @@
   (define (put-pieces! port pieces)
     (for-each (lambda (piece) (put-piece! port piece)) pieces))
 
-  ;; The hrefs of these pieces, consed onto acc: a linked run has one.
+  ;; The hrefs of these pieces, consed onto acc: a def_link run has one, and so
+  ;; has a linked one (§4.4, §8).
   (define (pieces-hrefs pieces acc)
     (let loop ([rest pieces] [acc acc])
       (cond
         [(null? rest) acc]
         [else
          (match (car rest)
+           [(cx:def_link mark href anchor text) (loop (cdr rest) (cons href acc))]
            [(cx:linked mark href title text) (loop (cdr rest) (cons href acc))]
            [else (loop (cdr rest) acc)])])))
 
-  ;; The ids these pieces carry, consed onto acc: an anchored run has one.
+  ;; The ids these pieces carry, consed onto acc: an anchored run has one, and so
+  ;; has a def_link, whose anchor stays on the run inside the link.
   (define (pieces-anchors pieces acc)
     (let loop ([rest pieces] [acc acc])
       (cond
@@ -278,18 +297,19 @@
         [else
          (match (car rest)
            [(cx:anchored mark anchor text) (loop (cdr rest) (cons anchor acc))]
+           [(cx:def_link mark href anchor text) (loop (cdr rest) (cons anchor acc))]
            [else (loop (cdr rest) acc)])])))
 
   ;; The hrefs a body's pieces carry, in the order the page writes them: the
-  ;; links of its code. Nothing else has one (§4.4).
+  ;; links of its code, a definition's name among them (§4.4, §8).
   (define (body-hrefs body)
     (match body
       [(cx:code_body lines) (fold-lines lines pieces-hrefs)]
       [else '()]))
 
   ;; The ids a body's pieces carry, in the order the page writes them: the
-  ;; definitions its code anchors. A line's own anchor is its row's, not a
-  ;; piece's (§4.2).
+  ;; definitions its code anchors, a definition's name inside its link as much
+  ;; as a bare run. A line's own anchor is its row's, not a piece's (§4.2).
   (define (body-anchors body)
     (match body
       [(cx:code_body lines) (fold-lines lines pieces-anchors)]

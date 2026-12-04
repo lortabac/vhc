@@ -26,6 +26,24 @@
         [(string=? (substring str i (+ i m)) sub) i]
         [else (loop (+ i 1))]))))
 
+;; Is any definition link on this one page empty — `<a class="refs" href="…"></a>`,
+;; a link around a run with no text (spec §4.4)? A link a reader can neither see
+;; nor click is worse than none. One page here, because the run writes two; the
+;; guarantee over the whole run is smoke.ss's (§12).
+(define (empty-refs-link? str)
+  (define open "<a class=\"refs\" href=\"")
+  (let loop ([from 0])
+    (let ([at (position-of str open from)])
+      (cond
+        [(not at) #f]
+        [else
+         (let ([end (position-of str ">" (+ at (string-length open)))])
+           (cond
+             [(not end) #f]
+             [(and (>= (string-length str) (+ end 5))
+                   (string=? (substring str (+ end 1) (+ end 5)) "</a>")) #t]
+             [else (loop (+ at 1))]))]))))
+
 ;; Is text one or more digits and nothing else?
 (define (digits? text)
   (let loop ([i 0])
@@ -253,6 +271,15 @@
 
 (check! "main: a definition's name is the anchor"
         (contains? src-page "<span class=\"tok def\" id=\"def:"))
+
+;; And the anchor sits inside the link to the name's entry, which is its own
+;; file's references page two directories up (§4.4, §8).
+(check! "main: a definition's name is the link to its entry"
+        (contains? src-page
+                   "<a class=\"refs\" href=\"../../refs/vhc/std.sls.html#def:"))
+
+;; A run with no text takes no link, so the page holds no empty one (§5.3, D35).
+(check! "main: no definition link is empty" (not (empty-refs-link? src-page)))
 
 ;; A use inside the file is a link: to the definition's anchor, or to the
 ;; line that binds it. Every use anchor the page holds is one — a fragment

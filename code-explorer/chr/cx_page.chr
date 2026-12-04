@@ -11,7 +11,9 @@
 % of a definition and the uses of one file — what a site is, in either language
 % — then the pages' own, all of them named refs_*: a definition's entry and one
 % file's entries, the kind an entry lists, the join's group and item, the page
-% they are drawn on, and the one record a page pass hands the run.
+% they are drawn on, and the one record a page pass hands the run. A definition's
+% name is a link to the entry it has there, so `piece` gains `def_link` beside
+% `anchored` (Note [A definition's name keeps its anchor]).
 :- module(cx_page, [type(page_kind/0), type(page/0), type(body/0),
                     type(stub_reason/0), type(link/0),
                     type(highlight/0), type(piece/0), type(file_kind/0),
@@ -73,17 +75,36 @@
                          ; hl_variable ; hl_directive ; hl_rule
                          ; hl_operator.
 
+% Note [A definition's name keeps its anchor]
+% A definition's name is a link to its entry on its file's references page
+% (§4.4, §8), and the anchor stays on the run inside the link: a `#def:` jump
+% lands on the name itself, and every reader that looks for `id="ANCHOR">NAME<`
+% still finds it where it was. def_link is that piece — the mark, the entry's
+% href, the anchor the page writes, and the name. Its name says what the run
+% has; `refs` is the references page's own word here (refs_entry, refs_page), and
+% the class the page writes is `refs` all the same, because the human settled it.
+% Two runs take no link and stay `anchored`. One with no text, because there is
+% nothing to wrap and nothing to read: a positional field's `def:pt-1` and a
+% record's minted `def:make-box` (§5.3, §6.2, D35). And a name no entry of the
+% references pages lists, which is an `exp:` one: a link to it would dangle into
+% a page that has no such id (§8). So a def_link piece's text is never empty, and
+% its anchor is always one the page writes: the invariants those two exceptions
+% leave standing.
+
 % One run of one line: source as it is, a run a page marks with a class, a
-% run that is the target of a link, or a run that is one. A line is a list
-% of pieces, and their texts are the line: the page shows the source in
-% full (spec §3, §4.3, §4.4). The anchor of an anchored run and the href of
-% a linked one are the page's own strings, unescaped: the page escapes them
-% as it writes them, like every other value, and the self-check compares
-% the record's strings with the hrefs it wrote (spec §10).
+% run that is the target of a link, a run that is one, or a definition's name
+% and the link to its entry (Note [A definition's name keeps its anchor]). A
+% line is a list of pieces, and their texts are the line: the page shows the
+% source in full (spec §3, §4.3, §4.4). The anchor of an anchored run and the
+% hrefs of a def_link and a linked one are the page's own strings, unescaped:
+% the page escapes them as it writes them, like every other value, and the
+% self-check compares the record's strings with the hrefs it wrote (spec §10).
 :- chr_type piece ---> plain(text :: string)
                      ; marked(mark :: highlight, text :: string)
                      ; anchored(mark :: highlight, anchor :: string,
                                 text :: string)
+                     ; def_link(mark :: highlight, href :: string,
+                                anchor :: string, text :: string)
                      ; linked(mark :: highlight, href :: string,
                               title :: string, text :: string).
 

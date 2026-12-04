@@ -86,7 +86,7 @@
            (if resolved
                (let ([facts (page-facts index path resolved)])
                  (cx:make-page_output
-                  (scheme-linked-body text result (depth-of path) facts)
+                  (scheme-linked-body text result path (depth-of path) facts)
                   (some (scheme-info facts))
                   (some (file-uses path (split-lines text) resolved))
                   (some (file-entries path resolved))

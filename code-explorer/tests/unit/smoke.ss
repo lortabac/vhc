@@ -7,9 +7,12 @@
 ;;; empty, and when a `match` pattern head is not the link its name has (D44).
 ;;; The references pages are checked the same way and by the same rule: one per
 ;;; file whose page holds a definition and no other, each opening the tree at
-;;; its file's page, each holding its file's definitions as its entries (§8). It
-;;; prints the page count, the file count, the run time and the unresolved count
-;;; on a run that passed, and the references pages' three numbers.
+;;; its file's page, each holding its file's definitions as its entries (§8).
+;;; A definition's name is checked there too: it must be the span inside the link
+;;; to its own file's entry, an entry the page itself wrote, and a link with text
+;;; in it (§4.4). It prints the page count, the file count, the run time and the
+;;; unresolved count on a run that passed, and the references pages' and the
+;;; definition links' numbers.
 ;;;
 ;;; It reads the file list itself (git ls-files), not the Makefile's list:
 ;;; a smoke test that trusted that list could not catch a wrong one.
@@ -545,6 +548,70 @@
     (define (definition-ids page-path)
       (let ([found (assp (lambda (path) (string=? page-path path)) defined)])
         (if found (list-sort string<? (cdr found)) '())))
+
+    ;;; The definition links (spec §4.4, §8)
+
+    ;; The text of the token span a definition link wraps, or #f when the link
+    ;; wraps none: the run between the `<span class="tok def…">` tag and its
+    ;; `</span>`. An empty run is the empty string, which no link may wrap.
+    (define (span-text-of-link inner)
+      (let ([gt (position-of inner ">" 0)])
+        (and gt
+             (starts-with? (substring inner 0 gt) "<span class=\"tok def")
+             (let ([close (position-of inner "</span>" gt)])
+               (and close (substring inner (+ gt 1) close))))))
+
+    ;; How many definition links one page has, and what is wrong with them: a
+    ;; link whose target is not this file's own references page, whose fragment
+    ;; is no id the page wrote, or whose span is missing or empty (§4.4, §8). Each
+    ;; is what the run's own self-check cannot see: it proves the href resolves,
+    ;; not that the page a name links to is the name's own.
+    (define (definition-links page-path text)
+      (let loop ([from 0] [bad '()] [n 0])
+        (let ([anchor (find-anchor text "refs" from)])
+          (cond
+            [(not anchor) (values n (reverse bad))]
+            [else
+             (let* ([tag (car anchor)]
+                    [inner (car (cdr anchor))]
+                    [at (car (cdr (cdr anchor)))]
+                    [href (attribute tag "href")]
+                    [target (and href (resolve-href (dir-of page-path)
+                                                    (href-path href)))]
+                    [fragment (and href (href-fragment href))]
+                    [id (and fragment
+                             (> (string-length fragment) 0)
+                             (substring fragment 1 (string-length fragment)))]
+                    [span (and href (span-text-of-link inner))])
+               (loop (+ at 1)
+                     (if (and target
+                              (string=? target (refs-path-of page-path))
+                              (some? (and id
+                                          (memp (lambda (one) (string=? one id))
+                                                (definition-ids page-path))))
+                              span
+                              (> (string-length span) 0))
+                         bad
+                         (cons (cons page-path (if href href "no href")) bad))
+                     (+ n 1)))]))))
+
+    ;; Every page's definition links, in one pass: the things wrong with them,
+    ;; how many there are, and how many pages hold one. A page whose name is a
+    ;; definition and whose run has no text holds none, so the count is the links
+    ;; the pages write and not the `def:` ids they carry.
+    (define-values (definition-link-problems definition-link-count
+                                             definition-link-pages)
+      (let loop ([rest defined] [bad '()] [total 0] [pages 0])
+        (cond
+          [(null? rest) (values (apply append (reverse bad)) total pages)]
+          [else
+           (let-values ([(count bad-here)
+                         (definition-links (car (car rest)) (slurp (car (car rest))))])
+             (loop (cdr rest)
+                   (cons bad-here bad)
+                   (+ total count)
+                   (if (= 0 count) pages (+ pages 1))))])))
+
     (define report-lines (split-lines (slurp out-capture)))
     (define unresolved (unresolved-count report-lines))
     (define entry (slurp (string-append out-dir "/index.html")))
@@ -955,6 +1022,8 @@
 
     (printf "smoke: the references pages: ~a pages, ~a rows, largest ~a bytes\n"
             (length refs-pages) refs-rows refs-largest)
+    (printf "smoke: the definition links: ~a links over ~a pages\n"
+            definition-link-count definition-link-pages)
 
     (check-equal! "smoke: the run reports the entry page"
                   (string-append "explorer: " out-dir "/index.html")
@@ -994,6 +1063,8 @@
                              (not (equal? (list-sort string<? (cdr pair))
                                           (definition-ids (src-path-of (car pair))))))
                            refs-entries)))
+    (check-equal! "smoke: every definition's name links to its own entry" '()
+                  (report definition-link-problems))
     (check! "smoke: the entry page counts the tracked files"
             (some? (position-of entry count-line 0)))
     (check! "smoke: the entry page links the report with the same count"
@@ -1014,6 +1085,17 @@
             (and (some? (position-of broken-scm-page "class=\"banner\"" 0))
                  (some? (position-of broken-scm-page "id=\"L1\"" 0))
                  (not (some? (position-of broken-scm-page "class=\"tok" 0)))))
+    ;; A definition's name is the span inside the link to its entry (spec §4.4,
+    ;; §8), spelled out on this repo's own page: `lower.sls` stands three
+    ;; directories down, and the entry's anchor is the name's.
+    (check! "smoke: a Scheme page's definition name is the link, the anchor on the span"
+            (some? (position-of
+                    scheme-page
+                    (string-append
+                     "<a class=\"refs\" href=\"../../../refs/vhc/backend/lower.sls.html"
+                     "#def:lower-vcore\"><span class=\"tok def\""
+                     " id=\"def:lower-vcore\">lower-vcore</span></a>")
+                    0)))
     ;; A .chr file is marked up like any other code page, and one broken on
     ;; purpose is the banner over plain lines, with G8's own sentence: a
     ;; `.chr` fixture is a tracked file like the rest (spec §3, §4.3, G8).
@@ -1045,6 +1127,24 @@
                          (string-append "<a class=\"use\" href=\"#def:format\""
                                         " title=\"type: defined in this file\">"
                                         "format</a>")
+                         0))))
+    ;; A declaration's name is that same link, and a constructor or a field
+    ;; label's is too: `def schema` rides in the span, the anchor stays on it
+    ;; (spec §4.4, §8, G9).
+    (check! "smoke: a .chr page's definition name is the link, def schema too"
+            (and (some? (position-of
+                         chr-page
+                         (string-append
+                          "<a class=\"refs\" href=\"../../../refs/vhc/chr/core.chr.html"
+                          "#def:format\"><span class=\"tok def\" id=\"def:format\">"
+                          "format</span></a>")
+                         0))
+                 (some? (position-of
+                         chr-page
+                         (string-append
+                          "<a class=\"refs\" href=\"../../../refs/vhc/chr/core.chr.html"
+                          "#def:vhc-core\"><span class=\"tok def schema\""
+                          " id=\"def:vhc-core\">'vhc-core'</span></a>")
                          0))))
     ;; A file the reader gave up on has neither: a guessed module name in its
     ;; header would be a lie (D22, G7), and an outline to open with nothing in
