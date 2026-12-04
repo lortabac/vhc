@@ -618,7 +618,22 @@
                   (with-mv (ir:make-let-values (list (lvar "s" 4 core:zero #t)) rmv vd)))
     (check-equal! "ir lint: a utup result in a let-values of 2" '()
                   (with-mv (ir:make-let-values (list (lvar "s" 4 core:zero #t) (lz "a" 5))
-                                               rmv vd)))))
+                                               rmv vd))))
+  ;; catch#: its width is hidden by a reppoly part, but one value, as
+  ;; GHC (IR-P7). raise#'s is hidden too, and it never returns.
+  (let* ([prim (lambda (occ as eff) (ir:make-prim (ir:make-primop occ) as eff #t))]
+         [catch (prim "catch#" (list (u ev) (u ev) ir:void) ir:read_write_effect)]
+         [raise-p (prim "raise#" (list (u ev)) ir:throws_exception)]
+         [s (lvar "s" 4 core:zero #t)])
+    (check-equal! "ir lint: catch# at one value" '()
+                  (in-fun (ir:make-let-values (list s (iv "r" 5)) catch vd)))
+    (check-equal! "ir lint: catch# at two values" '("more than one value")
+                  (in-fun (ir:make-let-values (list s (iv "r" 5) (iv "q" 6)) catch vd)))
+    (check-equal! "ir lint: catch# at two values, one zero" '()
+                  (in-fun (ir:make-let-values
+                           (list s (iv "r" 5) (lvar "z" 6 core:zero #t)) catch vd)))
+    (check-equal! "ir lint: raise# at two values" '()
+                  (in-fun (ir:make-let-values (list (iv "r" 5) (iv "q" 6)) raise-p vd)))))
 
 ;; let-values rhs shapes.
 (let ([d (lvar "d" 3 core:double #t)]

@@ -2299,6 +2299,67 @@
               (check-equal! (string-append "Unsupported: " (car e)) (cdr e) (cdr r)))
             expect res))
 
+;; reppoly.vcore: rep-polymorphic primop results, one value, as GHC
+;; (#21868). Each top lowered with the others stubbed: cTwo gives the
+;; diag.
+(let* ([res (lower-each (read-clean "tests/lower/reppoly.vcore"))]
+       [m "Reppoly"]
+       [z (lambda (occ n) (var-l occ n 'zero #t))]
+       [i (lambda (occ n) (var-l occ n 'int #t))]
+       [a (lambda (n) (var-l "a" n 'lifted #t))]
+       [u (lambda (x) (list 'use x))]
+       [int (lambda (k) (list 'lit (list 'num 'int k)))]
+       [fun (lambda (ps body) (list 'fun ps body #f))]
+       [vals (lambda (s x) (list 'values (list (u s) x)))]
+       [prim (lambda (occ as eff ool) (list 'prim (list 'primop occ) as eff ool))]
+       ;; let a = \s -> (# s, k #) in body
+       [io-let (lambda (an sn k body)
+                 (list 'let (a an)
+                       (fun (list (z "s" sn)) (vals (z "s" sn) (int k)))
+                       body))]
+       ;; let a = \e s -> (# s, k #) in body
+       [h-let (lambda (an en sn k body)
+                (list 'let (a an)
+                      (fun (list (var-l "e" en 'lifted #f) (z "s" sn))
+                           (vals (z "s" sn) (int k)))
+                      body))]
+       ;; catch# a1 a2 s0, after the two lets
+       [catch (lambda (a1 a2)
+                (io-let a1 1 1
+                        (h-let a2 2 3 2
+                               (prim "catch#" (list (u (a a1)) (u (a a2)) (u (z "s" 0)))
+                                     'read_write_effect #t))))]
+       [keep (lambda (an)
+               (io-let an 2 3
+                       (prim "keepAlive#"
+                             (list (u (var-l "x" 0 'lifted #f)) (u (z "s" 1)) (u (a an)))
+                             'read_write_effect #t)))]
+       ;; let-values (s1, i) = rhs in eval a = i +# 1# in (# s1, a #)
+       [bump (lambda (s1 i1 an rhs)
+               (list 'let-values (list (z "s1" s1) (i "i" i1)) rhs
+                     (list 'eval (i "a" an)
+                           (prim "+#" (list (u (i "i" i1)) (int 1)) 'no_effect #f)
+                           (vals (z "s1" s1) (u (i "a" an))))))]
+       [x-s (list (var-l "x" 0 'lifted #f) (z "s" 1))]
+       [expect
+        (list
+         (cons "cInt" (list 'top (top m "cInt" #t) (fun (list (z "s" 0)) (catch 4 5))))
+         (cons "cBound" (list 'top (top m "cBound" #t)
+                              (fun (list (z "s" 0)) (bump 5 6 9 (catch 7 8)))))
+         (cons "kTup" (list 'top (top m "kTup" #t) (fun x-s (keep 3))))
+         (cons "kBound" (list 'top (top m "kBound" #t) (fun x-s (bump 4 5 7 (keep 6)))))
+         ;; raise# at a rep variable, in tail: the prim, no tail force.
+         (cons "err" (list 'top (top m "err" #t)
+                           (fun (list (var-l "e" 4 'lifted #f))
+                                (prim "raise#" (list (u (var-l "e" 4 'lifted #f)))
+                                      'throws_exception #t))))
+         (cons "cTwo" (string-append "unsupported in M2: catch# with a result of more "
+                                     "than one value (#21868)")))])
+  (check-equal! "Reppoly: the tops" (map car expect) (map car res))
+  (for-each (lambda (e r)
+              (check-equal! (string-append "Reppoly: " (car e)) (cdr e) (cdr r)))
+            expect res))
+
 ;; FFI.vcore, real GHC output, binding by binding: the $wccall workers
 ;; and the probe primcall are prims (each safety kept); capi, labels,
 ;; the wrapper and dynamic are unsupported in M2; the rest lowers (the

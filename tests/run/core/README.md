@@ -40,6 +40,7 @@ concrete type: a `forall a. a` top prints <?> and is not forced.
 | exceptions: catch#, raise#, raiseIO# | exceptions plain, caught, rethrown (raiseIO# in a handler), inHandler |
 | re-raise of a shared thunk, <<loop>> and divZero caught | exceptions shared, loopCaught, divCaught; afterCatch (the frame is gone: uncaught) |
 | an uncaught CAF forced again (vhc-run's re-raise update), a panic | exceptions boomCaf, boomAgain, panicked |
+| catch# at Int# (not caught, caught); the error shape (raise# at a rep variable in a rep-polymorphic function) at Int# and at a lifted type | exceptions catchInt, catchIntRaise, errInt, errLifted; err |
 | mask primops, getMaskingState# | exceptions maskIn, maskOut, unmaskIn, uninterIn; handlerMask (the handler runs masked), maskAfterCatch |
 | MVar# primops, a three-part unboxed tuple result | mvar putTake, readKeeps, tryTakeEmpty, tryTakeFull, tryPutFull, tryPutEmpty, tryRead, isEmpty; newFull in Lib returns an MVar# |
 | BlockedIndefinitelyOnMVar | mvar takeEmptyCaught, putFullCaught; takeEmpty (uncaught) |

@@ -345,6 +345,27 @@ concrete tycon, and the store has none. `tagToEnum#` at a type
 variable is an internal error too (GHC rejects it). Note [Primops]
 in `(vhc backend lower)`.
 
+## Rep-polymorphic primop results
+
+The result of a continuation-style primop (`catch#`, the `mask*#`
+ops, `atomically#`, `catchRetry#`, `catchSTM#`, `keepAlive#`,
+`annotateStack#`, `control0#`) has a rep variable. It is one value,
+as GHC: GHC's return frames give back one word (primops.txt.pp,
+"RuntimeRep polymorphism in continuation-style primops", #21868).
+Zero-width parts don't count, so `(# State# s, Int# #)` is fine.
+
+Lowering reads the result rep from the primop's TYPE and the type
+args. Two non-zero values or more, like `catch#` at `(# Int#, Int#
+#)`, is a diag (exit 1): "unsupported in M2: catch# with a result of
+more than one value (#21868)". GHC calls this shape unsupported but
+compiles it (at `-O0` it even runs), so VHC is stricter here. A rep
+with a part it can't read yet (a rep variable) passes, and the IR
+lint checks the let-values that binds it (IR-P7). `raise#`,
+`raiseIO#`, `raiseDivZero#` and friends are not checked: they never return, so any result is fine, also a rep
+variable in the tail of a rep-polymorphic function (the shape of
+`GHC.Internal.Err.error`). Note [One-value results] in `(vhc backend
+primops)`.
+
 ## Debug level
 
 `--level 3` (default) is Chez's `optimize-level 3`: unchecked, fast.

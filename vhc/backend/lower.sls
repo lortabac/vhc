@@ -9,7 +9,8 @@
           (only (vhc backend join-points) join-points)
           (only (vhc backend rep) box-con? rep=? flat-reps rep-width leaf-slot sum-layout
                 peel value-bndr? bndr-rep)
-          (only (vhc backend primops) prep-rep primop-ok-for-speculation?)
+          (only (vhc backend primops) prep-rep primop-ok-for-speculation?
+                one-value-primop?)
           (only (vhc backend imports) prim-module?)
           (prefix (ychr ground-types core) core:)
           (prefix (ychr ground-types core_file) cf:)
@@ -168,6 +169,17 @@
   - An unboxed tuple result: in tail position the prim stays as it is
     (the runtime returns values). Bound, it is a let-values (Note
     [Unboxed tuples]).
+  - A continuation-style primop (catch#, keepAlive#, …: Note
+    [One-value results] in (vhc backend primops)) returns one value,
+    as GHC. Its result rep comes from the TYPE and the type args. If it
+    has more than one non-zero leaf, it is unsupported, a diag that
+    names the op and #21868. GHC doesn't support it either, but
+    compiles it; we are stricter. (# State# s, Int# #) is one value.
+    A rep with an unknown part (a rep variable, even inside a tuple
+    that already has two leaves) passes here; the IR lint checks the
+    let-values that binds it. raise# and friends never return, so any
+    result is fine, also at a rep variable in the tail of a
+    rep-polymorphic function (GHC.Internal.Err.error).
   - tagToEnum# @T x is eval r = (atom x) in (atom r), r lifted: the
     rep-changing eval of ir.chr Note [eval of an atom]. T must be an
     enumeration: a data decl whose cons have no REPARG and no
@@ -516,10 +528,12 @@
   What no M2 task lowers raises "unsupported in M2: …"
   (unsupported-m2 in (vhc backend lower-env)): a string alit, a SIMD
   primop, a con of a type whose kind gives no rep (a
-  levity-polymorphic data type), and the foreign calls and labels of
-  Note [Foreign calls]. Those are the user's code, so a diag (exit 1,
-  D191 (7) 6). Every other raise is an internal error (exit 2):
-  Lint-clean Core is the input, so it is a bug.
+  levity-polymorphic data type), a continuation-style primop with a
+  result of more than one value (Note [Primops]; GHC doesn't support
+  it, #21868), and the foreign calls and labels of Note [Foreign
+  calls]. Those are the user's code, so a diag (exit 1, D191 (7) 6).
+  Every other raise is an internal error (exit 2): Lint-clean Core is
+  the input, so it is a bug.
 
   These are raised, not returned as diags: they are found deep in the
   lowering of an expr, and passing a result back up every function
@@ -1125,6 +1139,8 @@
   ;; type args): the prim, an eta fun given to build, or the prim then
   ;; an apply of the rest.
   (define (lower-primop env op name full args build)
+    (when (one-value-primop? op)
+      (one-value! env op name full))
     (let* ([m (p:primop-arity op)]
            [n (length args)]
            [reps (prim-reps env op name full (max m n))]
@@ -1142,6 +1158,23 @@
                                    (lambda (rest)
                                      (apply-result env (prim-build env op full as)
                                                    rest)))))])))
+
+  ;; The result of the primop op (name its extid, full its args with
+  ;; the type args) must be one value: more than one non-zero leaf is
+  ;; unsupported. A rep with an unknown part passes: the IR lint
+  ;; checks it (Note [Primops]).
+  (define (one-value! env op name full)
+    (let* ([m (p:primop-arity op)]
+           [ty (or (type-of env name)
+                   (error 'one-value! "prim head with no TYPE" name))]
+           [r (list-ref (inst-reps env ty full m) m)])
+      (when r
+        (let ([n (length (filter (lambda (x) (not (core:zero? x))) (flat-reps r)))])
+          (when (> n 1)
+            (unsupported-m2
+             (string-append (p:primop-occ op)
+                            " with a result of more than one value (#21868)")
+             name))))))
 
   ;; The fun of an under-applied primop: a param per missing arg (reps,
   ;; which must be known), the prim of atoms and the params in its body.

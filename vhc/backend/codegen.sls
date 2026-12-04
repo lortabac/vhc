@@ -374,10 +374,16 @@
 
   Results are the runtime's (the primop contract): no non-zero part
   is one unspecified value, one is the plain value, more are values.
-  That fits eval and let-values (Note [Joins and values]). An eval of
-  a prim with a zero result is still a let: codegen never drops one,
-  and cp0 keeps the call. ANF puts one prim per eval, each in its own
-  nested let, so Chez runs them in order.
+  That fits eval and let-values (Note [Joins and values]). A
+  continuation-style primop (catch#, keepAlive#, …) returns one
+  value, as GHC, whatever its rep variable. Lowering and the IR lint
+  reject a let-values that wants more where they can see it (Note
+  [One-value results] in (vhc backend primops)). They can't see a
+  let-values of a call to a rep-polymorphic wrapper of catch# at two
+  values: undefined, as in GHC. An eval of a prim with a zero result
+  is still a let: codegen never drops one, and cp0 keeps the call.
+  ANF puts one prim per eval, each in its own nested let, so Chez
+  runs them in order.
 
   No open-coding: Chez inlines the small runtime procedures through
   the umbrella (probed at level 3: +# then ==# is one inline + and an

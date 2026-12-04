@@ -4,7 +4,8 @@ Hand-written Core for tests/unit/lower.ss. Each file reads and lints
 clean. The test lowers it, compares each top with a datum, checks
 that the module's decls are the file's, and runs the IR lint on the
 IR ((vhc backend ir-lint)). Every file lowers as a whole except
-unsupported.vcore: its entries are lowered one at a time. Entries
+unsupported.vcore and reppoly.vcore: their entries are lowered one
+at a time. Entries
 are one line each (the canonical text, D163).
 
 Each NAME.vcore is built from src/NAME.ss by `make
@@ -118,6 +119,12 @@ source again and compares it with the committed .vcore.
   wrapper label. Each is lowered with the others stubbed and gives
   its "unsupported in M2: …" message. Same header and extdecls as
   foreign.vcore (module Foreign).
+- reppoly.vcore: rep-polymorphic primop results, one value, as GHC
+  (#21868): catch# at Int# (in tail, and bound: a let-values of one
+  value), keepAlive# at (# State# s, Int# #) (in tail, and bound),
+  raise# at a rep variable in the tail of a rep-polymorphic function
+  (the shape of GHC.Internal.Err.error). Built with (tests core-src).
+  The last top, catch# at (# Int#, Int# #), gives the diag.
 - tuples.vcore: unboxed tuples: quotRemInt# bound (let-values) and
   in tail (the prim stays); IO-style ret (values, x lazy), bind (a
   let-values from an apply), a known call's lifted leaf forced; a
@@ -274,6 +281,7 @@ Other lowering topics (Notes in (vhc backend lower)):
 | `&sym` label | `label literal free` | unsupported.vcore:23; FFI:79 |
 | wrapper | `foreign import wrapper …` | unsupported.vcore:24; FFI:83 |
 | dynamic capi, dynamic primcall | `capi foreign call`, `dynamic primcall` | none |
+| a continuation-style primop with two values | `catch# with a result of more than one value (#21868)` | reppoly.vcore:39 |
 
 `FFI:N` is a line of tests/core/golden/main/FFI.vcore, lowered
 entry by entry in lower.ss. Also unsupported, built in lower.ss

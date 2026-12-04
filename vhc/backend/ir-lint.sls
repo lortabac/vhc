@@ -16,7 +16,7 @@
           (only (vhc backend names) top-symbol root-main?)
           (only (vhc backend rep) flat-reps rep-width box-con? erased-decl? rep=?
                 strict-leaves?)
-          (only (vhc backend primops) lookup-primop prep-rep)
+          (only (vhc backend primops) lookup-primop prep-rep one-value-primop?)
           (only (vhc backend imports) imports-fun-arity imports-evaluated?)
           (prefix (ychr ground-types core) core:)
           (prefix (ychr ground-types core_file) cf:)
@@ -125,6 +125,10 @@
     sum of the parts of a utup; unknown with a reppoly part.
   - IR-P6 "prim result width": in a tail of an eval rhs or a thunk
     body a prim returns one value at most (a zero is one).
+  - IR-P7 "more than one value": a continuation-style primop (Note
+    [One-value results] in (vhc backend primops)) whose width a
+    reppoly part hides, in a tail of a let-values rhs: at most one
+    binder is not zero. One value, as GHC.
 
   values (ir.chr Note [Multiple values]):
   - IR-V1 "values outside a fun or let-values tail".
@@ -1051,7 +1055,7 @@
                   (some 0)
                   ps)]))
 
-  ;; IR-P1, IR-P2, IR-P3, IR-R4, IR-P5, IR-P6.
+  ;; IR-P1, IR-P2, IR-P3, IR-R4, IR-P5, IR-P6, IR-P7.
   (define (primop! w ctx e name as effect out-of-line?)
     (let ([op (lookup-primop name)])
       (cond
@@ -1065,7 +1069,19 @@
                       (eq? out-of-line? (p:primop-out_of_line op)))
            (bad-expr! w "prim attributes" e))
          (let ([n (prep-width (p:primop-res op))])
-           (when n (prim-width! w ctx e n)))])))
+           (if n
+               (prim-width! w ctx e n)
+               (when (one-value-primop? op) (one-value-prim! w ctx e))))])))
+
+  ;; IR-P7 on a prim of a one-value primop whose width is hidden.
+  (define (one-value-prim! w ctx e)
+    (match ctx
+      [(il:in_lv reps)
+       (when (> (length (filter (lambda (r) (not (core:zero? r))) reps)) 1)
+         (bad-expr! w "more than one value" e))]
+      [(il:in_fun) (void)]
+      [(il:in_thunk) (void)]
+      [(il:in_eval) (void)]))
 
   ;; IR-P4, IR-P3, IR-R4, IR-P5, IR-P6.
   (define (foreign! w ctx e conv target args res as effect out-of-line?)
