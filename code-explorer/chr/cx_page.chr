@@ -7,13 +7,15 @@
 % §10). X2 adds YCHR's own classes — a variable, a directive, a rule name,
 % an operator, and the schema constructor's second word (§4.3) — and
 % file_kind names the languages the pages draw, so it gains chr_code beside
-% scheme_code and scm_code.
+% scheme_code and scm_code. X3 adds the two records the references pages are
+% built from (§8): one use of a definition, and the uses of one file.
 :- module(cx_page, [type(page_kind/0), type(page/0), type(body/0),
                     type(stub_reason/0), type(link/0),
                     type(highlight/0), type(piece/0), type(file_kind/0),
                     type(content/0), type(outline_entry/0),
                     type(page_info/0), type(unresolved_name/0),
-                    type(unresolved_file/0), type(file_gaps/0)]).
+                    type(unresolved_file/0), type(file_gaps/0),
+                    type(use/0), type(file_uses/0)]).
 :- use_module(scheme).
 
 % What a file's page shows: its text with line numbers, or a stub (spec
@@ -150,3 +152,33 @@
 % the self-check resolves (spec §10). A line's link to its own anchor is
 % not a link record: the page's lines field already covers it.
 :- chr_type link ---> link(page :: string, href :: string).
+
+% Note [A use is what the references pages need]
+% The references pages are built from the uses and from nothing else, so a use
+% carries what a row shows (§8): the file its definition is in, the anchor that
+% definition is written at, the line the use is on, and the text of that line —
+% which the page pass already has, so that a row is drawn without reading a file
+% again (D12, §10). The text is the line as the file has it, and a page trims it
+% if it wants.
+% A use's definition_path is the file its definition is in, which is the page a
+% row is grouped under; file_uses's path is the file the row's use is written in,
+% which is another file whenever the definition is not the file's own.
+% guess is a bool and not the reason, because the reason is cx_chr's guess_reason
+% and this module names no language (§10). A page that wants the reason has the
+% site it drew, which carries it (§4.4, D22).
+% An `exp:` anchor is a use like any other here: whether an anchor has a row of
+% its own is the references pages' question (§8).
+
+% One use of a definition, for the references pages (spec §8): the file its
+% definition is in, the anchor that definition is written at, the line the use is
+% on, the text of that line and whether the link is a guess (§4.4, D22). A local
+% binder has no entry (§8), so no use of one is here. Note [A use is what the
+% references pages need] is where the text and the two paths are argued.
+:- chr_type use ---> use(definition_path :: string, anchor :: string,
+                         line :: number, text :: string, guess :: bool).
+
+% What one file's page pass gives the references pages (spec §8): the path of
+% the file that holds the uses, and its uses of definitions in the order the pass
+% found them — line by line, and within a line the order the names stand in,
+% which is the order the language's own resolution holds them in.
+:- chr_type file_uses ---> file_uses(path :: string, uses :: list(use)).

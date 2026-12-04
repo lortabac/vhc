@@ -1,6 +1,7 @@
 ;;; Tests for (code-explorer scheme-resolve): a file's top-level
-;;; definitions, what every name site in it is (spec §5.3, §5.5), and what its
-;;; header says about its library, its exports and its imports (§5.2, §5.4).
+;;; definitions, what every name site in it is (spec §5.3, §5.5), what its
+;;; header says about its library, its exports and its imports (§5.2, §5.4),
+;;; and the uses of definitions it hands the references pages (§8).
 ;;; Data only: a site compares as (name line role) and a definition as
 ;;; (anchor kind), never as HTML and never as a token record.
 ;;;
@@ -13,7 +14,8 @@
         (code-explorer chr-index)
         (code-explorer text) (code-explorer tests harness)
         (vhc std) (vhc match) (prefix (ychr ground-types cx_scheme) cs:)
-        (prefix (ychr ground-types cx_chr) cr:))
+        (prefix (ychr ground-types cx_chr) cr:)
+        (prefix (ychr ground-types cx_page) cx:))
 
 ;; No interface: the fixture files' imports name libraries the test has
 ;; nothing of, so every name an import brings in is outside (§4.7). T04b's
@@ -1984,3 +1986,86 @@
                            (+ defs (list-ref split 1))
                            (+ exps (list-ref split 2))
                            (if (= (list-ref split 0) 0) files (+ files 1))))])))
+
+;;; What the references pages are built from (spec §8, §10 step 2)
+
+;; One use as the checks compare it: the file its definition is in, the anchor
+;; that definition is written at, the line the use is on, that line's text and
+;; whether the link is a guess.
+(define (use-view u)
+  (list (cx:use-definition_path u) (cx:use-anchor u) (cx:use-line u)
+        (cx:use-text u) (cx:use-guess u)))
+
+;; What one file's page pass gives the references pages: its own path, and its
+;; uses in site order.
+(define (uses-view fu)
+  (list (cx:file_uses-path fu) (map use-view (cx:file_uses-uses fu))))
+
+;; The record one text at path gives, resolved against env, or 'no-file for a
+;; text the reader gives up on.
+(define (uses-in env path text)
+  (let ([r (resolve-file env path (read-scheme text))])
+    (if r (uses-view (file-uses path (split-lines text) r)) 'no-file)))
+
+;; A text with four names a use could be: one of a definition of the file, one
+;; of an imported name, one a schema generates (§5.5), and one of a local
+;; binder — which is the one §8 leaves out.
+(define uses-text
+  (string-append "(import (vhc std))\n"
+                 "(import (prefix (ychr ground-types shapes) sh:))\n"
+                 "(define f 1)\n"
+                 "(f)\n"
+                 "(some? 1)\n"
+                 "(sh:make-point 1 2)\n"
+                 "(let ([y 1]) y)\n"))
+
+;; The four names above, for the check that they are sites at all.
+(define uses-names (list "f" "some?" "sh:make-point" "y"))
+
+;; The word a site's role goes by, without its line or its fields: `define` at
+;; the name's own token, `top`, `imported`, `generated`, `binder`, `local`.
+(define (role-word site)
+  (let ([view (car (cdr (cdr site)))])
+    (if (pair? view) (car view) view)))
+
+(check-equal! "scheme-resolve: what a use is, as the references pages' data"
+              (list "x/fixture.ss"
+                    (list (list "x/fixture.ss" "def:f" 4 "(f)" #f)
+                          (list "vhc/std.sls" "def:some?" 5 "(some? 1)" #f)
+                          (list "tests/unit/chr/shapes.chr" "def:point:2" 6
+                                "(sh:make-point 1 2)" #t)))
+              (uses-in schemas-env "x/fixture.ss" uses-text))
+
+;; The fourth name is a site all the same, so the check above cannot pass on a
+;; text that lost it.
+(check-equal! "scheme-resolve: the fixture's local is a site, and no use"
+              (list (list "f" 'define) (list "f" 'top) (list "some?" 'imported)
+                    (list "sh:make-point" 'generated) (list "y" 'binder)
+                    (list "y" 'local))
+              (map (lambda (site) (list (car site) (role-word site)))
+                   (filter (lambda (site)
+                             (some? (memp (lambda (name) (string=? name (car site)))
+                                          uses-names)))
+                           (sites-in schemas-env "x/fixture.ss" uses-text))))
+
+;; An env whose one interface exports a name it does not define: an `exp:`
+;; anchor is what a use of that name lands on (§4.4).
+(define exp-uses-env
+  (import-env-of
+   (list (cs:make-interface "x/lib.sls"
+                            (some (cs:make-library_name (list "lib")))
+                            (list (cs:make-export "g" "x/lib.sls" "exp:g"))
+                            '()))))
+
+;; The record does not depend on the kind of anchor it names.
+(check-equal! "scheme-resolve: an exp: anchor's use is kept"
+              (list "x/fixture.ss"
+                    (list (list "x/lib.sls" "exp:g" 2 "(g)" #f)))
+              (uses-in exp-uses-env "x/fixture.ss" "(import (lib))\n(g)\n"))
+
+;; Two uses on one line are two records carrying that line's text twice.
+(check-equal! "scheme-resolve: two uses on one line carry that line's text twice"
+              (list "x/fixture.ss"
+                    (list (list "x/fixture.ss" "def:f" 2 "(f (f))" #f)
+                          (list "x/fixture.ss" "def:f" 2 "(f (f))" #f)))
+              (uses-in no-env "x/fixture.ss" "(define (f) 1)\n(f (f))\n"))

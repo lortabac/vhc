@@ -1,8 +1,9 @@
 ;;; Tests for (code-explorer chr-index): §6.3's lookup over the run's `.chr`
 ;;; files — its three steps, the name a hit must declare, what an import's list
 ;;; admits and leaves out — the two records it hands the page pass and the
-;;; report (§4.7, G11), and the schema library it makes for each module with
-;;; the file a Scheme file's import of one lands in (§5.5).
+;;; report (§4.7, G11), the schema library it makes for each module with the
+;;; file a Scheme file's import of one lands in (§5.5), and the uses of
+;;; declarations it hands the references pages (§8).
 ;;;
 ;;; Every lookup is over a list the test builds, never over the filesystem: a
 ;;; `.chr` file on disk that the list does not name is no module's file, and
@@ -39,6 +40,31 @@
   ;; the cases whose file is a probe and not a fixture.
   (define (placed-text index path text)
     (chr-place path (info-at path text) index))
+
+  ;;; What the references pages are built from (spec §8, §10 step 2)
+
+  ;; One use as the checks compare it: the file its declaration is in, the
+  ;; anchor that declaration minted, the line the use is on, that line's text
+  ;; and whether the link is a guess.
+  (define (use-row u)
+    (list (cx:use-definition_path u) (cx:use-anchor u) (cx:use-line u)
+          (cx:use-text u) (cx:use-guess u)))
+
+  ;; What one file's page pass gives the references pages: its own path, and its
+  ;; uses in site order.
+  (define (uses-view fu)
+    (list (cx:file_uses-path fu) (map use-row (cx:file_uses-uses fu))))
+
+  ;; The record a probe text at path gives, its sites placed against index.
+  (define (uses-of-text index path text)
+    (uses-view (chr-file-uses path (split-lines text) (placed-text index path text))))
+
+  ;; The record a file of the fixture tree gives, at path relative to the tree's
+  ;; root, which is where §6.3's steps start.
+  (define (fixture-uses path)
+    (uses-of-text fixture-index path
+                  (read-file->string
+                   (string-append "code-explorer/tests/fixtures/tree/" path))))
 
   ;; Why a link is a guess, as the checks compare it: #f for one the lookup is
   ;; sure of, the third step's own candidate count, or the name two imports
@@ -782,4 +808,47 @@
   (check-equal! "chr-index: and every entry of every import places too"
                 (list #t #t)
                 (list (>= (counted 'entry 1) 19)
-                      (= 0 (+ (counted 'entry 2) (counted 'entry 3))))))
+                      (= 0 (+ (counted 'entry 2) (counted 'entry 3)))))
+  ;; The two modules the file imports contribute no use: their names are no
+  ;; declaration (§6.2).
+  (check-equal! "chr-index: what a use is, as the references pages' data"
+                (list "nested/deep/mod.chr"
+                      (list
+                       (list "nested/deep/mod.chr" "def:pt" 7
+                             ":- module(mod, [type(pt/0), type(loc/0), c/1, fun size/1])."
+                             #f)
+                       (list "nested/deep/mod.chr" "def:loc" 7
+                             ":- module(mod, [type(pt/0), type(loc/0), c/1, fun size/1])."
+                             #f)
+                       (list "nested/deep/mod.chr" "def:c/1" 7
+                             ":- module(mod, [type(pt/0), type(loc/0), c/1, fun size/1])."
+                             #f)
+                       (list "nested/deep/mod.chr" "def:size/1" 7
+                             ":- module(mod, [type(pt/0), type(loc/0), c/1, fun size/1])."
+                             #f)
+                       (list "nested/deep/deep.chr" "def:flag" 9
+                             ":- use_module(deep, [type(flag/0)])." #f)
+                       (list "nested/deep/mod.chr" "def:pt" 16
+                             ":- chr_type loc ---> loc(at :: pt, on :: flag) ; unset."
+                             #f)
+                       (list "nested/deep/deep.chr" "def:flag" 16
+                             ":- chr_type loc ---> loc(at :: pt, on :: flag) ; unset."
+                             #f)
+                       (list "nested/deep/mod.chr" "def:pt" 23
+                             ":- chr_constraint c(pt)." #f)
+                       (list "nested/deep/mod.chr" "def:pt" 24
+                             ":- chr_constraint note(pt, string)." #f)
+                       (list "nested/deep/mod.chr" "def:pt" 26
+                             ":- function (size(list(pt)) -> int)." #f)))
+                (fixture-uses "nested/deep/mod.chr"))
+
+  ;; A name §6.3's third step placed is a use of the file that step picked, and
+  ;; the record says the link is a guess (§4.4, D22).
+  (check-equal! "chr-index: a guessed use is marked"
+                (list "x/probe.chr"
+                      (list (list "tests/unit/data/chr-guess/other/hit.chr"
+                                  "def:flag" 3
+                                  ":- chr_type t ---> t(f :: flag)." #t)))
+                (uses-of-text guess-index "x/probe.chr"
+                              (string-append ":- use_module(hit).\n\n"
+                                             ":- chr_type t ---> t(f :: flag).\n"))))

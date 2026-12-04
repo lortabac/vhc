@@ -425,12 +425,16 @@
   ;; once for the run and not again here; a file the run's list does not name
   ;; (a test's own text) falls back to walking it.
   ;; Second value: what the header and outline say, none for a broken file.
-  ;; Third: what the unresolved report gets, none for a broken file — a file
+  ;; Third: the uses of declarations the file's sites hold, which the
+  ;; references pages are built from (§8) — one record for a file that reads,
+  ;; and none for a broken one, whose lines are plain text and hold no site.
+  ;; Fourth: what the unresolved report gets, none for a broken file — a file
   ;; nothing read has no name to report (§4.7, G11).
   (define (chr-page-body text result path depth index)
     (match result
       [(cr:read_ok tokens _)
        (let* ([info (chr-place path (indexed-info text result path index) index)]
+              [lines (split-lines text)]
               [context (make-piece-context
                         path depth index
                         (tooltips-of (cr:chr_info-declarations info))
@@ -443,9 +447,10 @@
                                 (sites->markup-sites
                                  (cr:chr_info-sites info) context)))
                  (some (page-info info))
+                 (some (chr-file-uses path lines info))
                  (some (chr-file-gaps path info index))))]
       [(cr:read_failed err)
-       (values (cx:make-broken_body (chr-banner err) (split-lines text)) none
+       (values (cx:make-broken_body (chr-banner err) (split-lines text)) none none
                none)]))
 
   ;; The record of this file's walk: the index's, when the run's list named the

@@ -16,10 +16,13 @@
 ;;; `none` is the difference between a broken file and a file with no
 ;;; definitions.
 (library (code-explorer scheme-resolve)
-  (export resolve-file toplevel-forms file-interface file-imports)
+  (export resolve-file toplevel-forms file-interface file-imports
+          ;; What the references pages are built from (§8)
+          file-uses)
   (import (chezscheme) (vhc std) (vhc match)
-          (code-explorer anchor)
+          (code-explorer anchor) (code-explorer text)
           (code-explorer scheme-import)
+          (prefix (ychr ground-types cx_page) cx:)
           (prefix (ychr ground-types cx_scheme) cs:))
 
   #| Note [What the top level is]
@@ -1704,6 +1707,46 @@
   ;; own name (§5.3, D35).
   (define (definition-names definitions)
     (map (lambda (def) (cs:definition-name def)) definitions))
+
+  ;;; What the references pages are built from
+
+  ;; The uses of definitions one file's resolution holds, as the records the
+  ;; references pages are built from (spec §8, §10 step 2): a use of a top-level
+  ;; definition of the file, of an imported one, or of a name a schema generates
+  ;; (§5.5) — in site order, each with the file its definition is in, the anchor
+  ;; of that definition, its line and the text of that line. A local binder has
+  ;; no entry (§8), so it is left out. An `exp:` anchor is kept, and the
+  ;; references pages decide what to do with it (cx_page's Note [A use is what
+  ;; the references pages need]). lines is the file's, and the sites are in
+  ;; (line, col) order, so one cursor over the lines serves them all.
+  (define (file-uses path lines resolved)
+    (let loop ([rest (cs:resolved-occurrences resolved)]
+               [cursor lines]
+               [cursor-line 1]
+               [done '()])
+      (cond
+        [(null? rest) (cx:make-file_uses path (reverse done))]
+        [else
+         (let ([line (cs:token-line (cs:occurrence-token (car rest)))])
+           (let-values ([(text from-here)
+                         (line-and-rest cursor (+ 1 (- line cursor-line)))])
+             (let ([use (role->use path (cs:occurrence-role (car rest)) line text)])
+               (loop (cdr rest) from-here line
+                     (if use (cons use done) done)))))])))
+
+  ;; The use one name site is, or none for a site that is no use (spec §5.5,
+  ;; §8): the anchor the definition it names is written at, and the file that
+  ;; definition is in — this file's, the one an import names, or a schema
+  ;; module's.
+  (define (role->use path role line text)
+    (match role
+      [(cs:top def) (some (cx:make-use path (cs:definition-anchor def) line text
+                                       #f))]
+      [(cs:imported _ target anchor)
+       (some (cx:make-use target anchor line text #f))]
+      [(cs:generated _ target anchor _ guess)
+       (some (cx:make-use target anchor line text (some? guess)))]
+      [else none]))
 
   ;;; What one file says about itself
 

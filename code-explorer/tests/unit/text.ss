@@ -1,5 +1,6 @@
-;;; Tests for (code-explorer text): lines, the content of a file, and the
-;;; UTF-8 write. Writes under build/explorer-test/ only.
+;;; Tests for (code-explorer text): the lines of a text (the split, and one line
+;;; with the lines from it on), the content of a file, and the UTF-8 write.
+;;; Writes under build/explorer-test/ only.
 (import (chezscheme) (code-explorer text) (code-explorer tests harness)
         (vhc std) (vhc match) (prefix (ychr ground-types cx_page) cx:))
 
@@ -32,6 +33,29 @@
 (check-equal! "split-lines: a return inside a line"
               (list "a\rb") (split-lines "a\rb"))
 (check-equal! "split-lines: a tab stays" (list "\ta") (split-lines "\ta\n"))
+
+;;; line-and-rest
+
+;; What line-and-rest answers, as the pair the checks compare: the line's text
+;; and the lines from it on.
+(define (line-and-rest-view lines n)
+  (let-values ([(text rest) (line-and-rest lines n)])
+    (list text rest)))
+
+(check-equal! "line-and-rest: a line in the middle"
+              (list "b" (list "b" "c")) (line-and-rest-view (list "a" "b" "c") 2))
+(check-equal! "line-and-rest: the first line"
+              (list "a" (list "a" "b" "c")) (line-and-rest-view (list "a" "b" "c") 1))
+(check-equal! "line-and-rest: the last line"
+              (list "c" (list "c")) (line-and-rest-view (list "a" "b" "c") 3))
+;; Past the last line the last line stands, and the rest is that line alone.
+(check-equal! "line-and-rest: a line past the last"
+              (list "c" (list "c")) (line-and-rest-view (list "a" "b" "c") 9))
+(check-equal! "line-and-rest: no lines at all"
+              (list "" '()) (line-and-rest-view '() 1))
+;; A blank line is a line: its text is empty, and the rest still starts at it.
+(check-equal! "line-and-rest: a blank line"
+              (list "" (list "" "c")) (line-and-rest-view (list "a" "" "c") 2))
 
 ;;; file->content
 

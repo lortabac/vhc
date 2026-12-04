@@ -25,8 +25,8 @@
     ;; Asking it
     chr-index-paths chr-index-info chr-index-module chr-index-modules-of
     chr-index-names
-    ;; What §6.3 places, and what the report gets
-    chr-place chr-file-gaps
+    ;; What §6.3 places, what the report gets, and what the references pages get
+    chr-place chr-file-gaps chr-file-uses
     ;; What a Scheme file's schema import gets (§5.5)
     chr-schema-modules chr-schema-file chr-placed-path chr-placed-guess)
   (import (chezscheme) (vhc std) (vhc match)
@@ -681,4 +681,45 @@
   ;; external form is spelled `library(L)` (§6.2), which is the one shape no
   ;; module name can take.
   (define (library-import? name)
-    (starts-with? name "library(")))
+    (starts-with? name "library("))
+
+  ;;; What the references pages are built from
+
+  ;; The uses of declarations a `.chr` file's sites hold, as the references
+  ;; pages' records (spec §8, §10 step 2): every `use_site` the walk placed, in
+  ;; site order, with the file its declaration is in — this file's path when the
+  ;; declaration is its own — the anchor that declaration minted, its line and
+  ;; the text of that line. A `module_site` names a module and no declaration
+  ;; (§6.2); a `def_site` is a declaration's own name; an `unplaced_site` has no
+  ;; anchor and links nowhere (§4.7). lines is the file's, and info the record
+  ;; chr-place left.
+  (define (chr-file-uses path lines info)
+    (let loop ([rest (cr:chr_info-sites info)]
+               [cursor lines]
+               [cursor-line 1]
+               [done '()])
+      (cond
+        [(null? rest) (cx:make-file_uses path (reverse done))]
+        [else
+         (let ([line (cr:site-line (car rest))])
+           (let-values ([(text from-here)
+                         (line-and-rest cursor (+ 1 (- line cursor-line)))])
+             (let ([use (site->use path (car rest) line text)])
+               (loop (cdr rest) from-here line
+                     (if use (cons use done) done)))))])))
+
+  ;; The use one site is, or none for a site that is no use (§6.2, §4.7): the
+  ;; declaration it names, in another file or this one, and whether the link is
+  ;; a guess (§6.3). A use site with no anchor is drawn as plain text, so it is
+  ;; no use either (§4.4).
+  (define (site->use path site line text)
+    (match (cr:site-kind site)
+      [(cr:def_site) none]
+      [(cr:use_site)
+       (let ([anchor (cr:site-anchor site)] [target (cr:site-path site)])
+         (if anchor
+             (some (cx:make-use (if target target path) anchor line text
+                                (some? (cr:site-guess site))))
+             none))]
+      [(cr:unplaced_site) none]
+      [(cr:module_site) none])))

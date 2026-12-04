@@ -508,8 +508,10 @@
                      (cons (string-append path ": " anchor) bad))))])))
 
   ;; The sites of a file that stand out of (line, col) order: the markup marks
-  ;; one token after another, so a site behind the one before it would be
-  ;; marked nowhere at all (§4.4).
+  ;; one token after another, so a site behind the one before it would be marked
+  ;; nowhere at all (§4.4), and a pass that reads the lines from the sites' own
+  ;; numbers would ask for one it has already gone past (code-explorer
+  ;; chr-index). The problem names the pair.
   (define (site-order-problems path sites)
     (let loop ([rest sites] [before #f] [bad '()])
       (cond
@@ -518,9 +520,20 @@
          (let ([site (car rest)])
            (loop (cdr rest) site
                  (if (and before (site-behind? site before))
-                     (cons (site-line-problem path site "out of (line, col) order")
-                           bad)
+                     (cons (order-problem path before site) bad)
                      bad)))])))
+
+  ;; The problem a site behind the one before it is, both positions named: line
+  ;; and column, as the site list holds them.
+  (define (order-problem path before site)
+    (string-append path ": " (position-words site) " comes after "
+                   (position-words before) ", out of (line, col) order"
+                   " (the site of " (cr:site-name site) ")"))
+
+  ;; Where a site stands, as line:column.
+  (define (position-words site)
+    (string-append (number->string (cr:site-line site)) ":"
+                   (number->string (cr:site-col site))))
 
   ;; Is site a behind site b in reading order?
   (define (site-behind? a b)
@@ -565,17 +578,18 @@
   ;; the counts it added, and everything it broke (D41: a raise is a value with
   ;; the path in it, not the end of the pass).
   (define-record-type file-result
-    (fields crashed? declarations anchors sites uses unplaced problems labels)
+    (fields crashed? declarations anchors sites uses unplaced problems labels
+            order)
     (sealed #t))
 
   (define (corpus-file path)
     (guard (c [else (make-file-result
                      #t 0 0 0 0 0
-                     (list (string-append path ": raised")) '())])
+                     (list (string-append path ": raised")) '() '())])
       (let ([text (read-file->string path)])
         (let ([result (read-chr text)])
           (match result
-            [(cr:read_failed err) (make-file-result #f 0 0 0 0 0 '() '())]
+            [(cr:read_failed err) (make-file-result #f 0 0 0 0 0 '() '() '())]
             [(cr:read_ok tokens sentences)
              (let* ([info (chr-info text result path)]
                     [decls (cr:chr_info-declarations info)]
@@ -594,9 +608,9 @@
                  (bad-anchors path decls)
                  (site-problems path text table info)
                  (site-field-problems path sites)
-                 (site-order-problems path sites)
                  (site-token-problems path table sites))
-                (label-problems path decls)))])))))
+                (label-problems path decls)
+                (site-order-problems path sites)))])))))
 
   ;; Where the pass is: the counts it printed, and what it found.
   (define corpus-files (filter chr-path? (tracked-paths!)))
@@ -617,6 +631,8 @@
 
   (define corpus-labels '())
 
+  (define corpus-order '())
+
   ;; The pass over every tracked .chr file, run here and nowhere else. It is
   ;; a definition and not a bare expression: a let body defines before it
   ;; checks, so everything the checks read has to be defined first.
@@ -633,6 +649,7 @@
            (set! corpus-unplaced (+ corpus-unplaced (file-result-unplaced file)))
            (when (file-result-crashed? file) (set! raises (cons path raises)))
            (set! corpus-labels (append (file-result-labels file) corpus-labels))
+           (set! corpus-order (append (file-result-order file) corpus-order))
            (unless (null? (file-result-problems file))
              (set! problems (append (file-result-problems file) problems)))))
        corpus-files)
@@ -1009,6 +1026,12 @@
 
   (check-equal! "chr-decl: only a field carries a label or a type text"
                 '() corpus-labels)
+
+  ;; The order the passes that walk the sites one line at a time rely on, as
+  ;; data: every file's sites in (line, col) order, the fixture tree's among
+  ;; them (code-explorer chr-index's `line-and-rest` cursor).
+  (check-equal! "chr-decl: every file's sites come in (line, col) order"
+                '() corpus-order)
   ;; The corpus is a floor and not an equality: a new .chr file must not turn
   ;; a green suite red.
   (check-equal! "chr-decl: the corpus is at least 41 files and 2,400 declarations"

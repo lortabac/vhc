@@ -28,10 +28,11 @@
           (prefix (ychr ground-types cx_page) cx:)
           (prefix (ychr ground-types cx_scheme) cs:))
 
-  ;;; What the run has written so far: the pages, the links, what each Scheme
-  ;;; file's names resolved to — which the link step and the self-check work
-  ;;; from (spec §10) — and what each file gives the unresolved report (§4.7,
-  ;;; G11).
+  ;;; What the run has written so far: the pages and the links, which the link
+  ;;; step and the self-check work from (spec §10); the uses of definitions each
+  ;;; file's page pass found, which the references pages are built from (§8,
+  ;;; §10 step 2); and what each file gives the unresolved report (§4.7, G11).
+  ;;; Every list is in reverse file-list order.
 
   (define-record-type written
     (fields pages links uses gaps)
@@ -48,14 +49,15 @@
   ;;; One page
 
   ;; The body of the page of path, from what the file holds (spec §3), what
-  ;; its header and outline say (§4.6, none for a file with neither), what
-  ;; its names resolved to when it has names (spec §5.3), and what it gives
-  ;; the unresolved report (§4.7, none for a file with no names at all). A
-  ;; stub stands for a file that isn't text; text is text; Scheme code is
-  ;; read, marked up and resolved against the index, a .scm is only marked up
-  ;; (G10), a .chr is read, drawn and placed against the chr index — its own
-  ;; declarations first, then §6.3's cross-file lookup — and a file the
-  ;; reader gives up on gets the banner.
+  ;; its header and outline say (§4.6, none for a file with neither), the uses
+  ;; of definitions its page pass found, which the references pages are built
+  ;; from (§8, none for a file with no uses), and what it gives the unresolved
+  ;; report (§4.7, none for a file with no names at all). A stub stands for a
+  ;; file that isn't text; text is text; Scheme code is read, marked up and
+  ;; resolved against the index, a .scm is only marked up (G10), a .chr is read,
+  ;; drawn and placed against the chr index — its own declarations first, then
+  ;; §6.3's cross-file lookup — and a file the reader gives up on gets the
+  ;; banner.
   (define (page-body index chr-index path content)
     (match content
       [(cx:stub_content reason size)
@@ -68,15 +70,16 @@
          [(cx:scm_code)
           (values (scheme-body text (read-scheme text)) none none none)]
          [(cx:chr_code)
-          (let-values ([(body info gaps)
+          (let-values ([(body info uses gaps)
                         (chr-page-body text (read-chr text) path (depth-of path)
                                        chr-index)])
-            (values body info none gaps))])]))
+            (values body info uses gaps))])]))
 
   ;; A Scheme file read once: the body of its page, its header's facts, its
-  ;; resolution for the link step, and what it gives the report. A file that
-  ;; reads and does not resolve is a bug in the resolver, not a broken file,
-  ;; so the run stops (the banner is for the reader's failures).
+  ;; uses of definitions for the references pages, and what it gives the
+  ;; report. A file that reads and does not resolve is a bug in the resolver,
+  ;; not a broken file, so the run stops (the banner is for the reader's
+  ;; failures).
   (define (resolved-body index path text)
     (let ([result (read-scheme text)])
       (match result
@@ -86,7 +89,7 @@
                (let ([facts (page-facts index path resolved)])
                  (values (scheme-linked-body text result (depth-of path) facts)
                          (some (scheme-info facts))
-                         (some (cs:make-file_uses path resolved))
+                         (some (file-uses path (split-lines text) resolved))
                          (some (file-gaps index path resolved))))
                (error 'resolved-body (string-append "no resolution: " path))))]
         [(cs:read_failed _) (values (scheme-body text result) none none none)])))
@@ -112,17 +115,17 @@
        resolved)))
 
   ;; Writes the page of path into out-dir: one read of the file, one write of
-  ;; the page, its resolution kept for the link step and its gap for the
+  ;; the page, its uses kept for the references pages and its gap for the
   ;; report. Gives the record of what it wrote.
   (define (write-page! index chr-index root out-dir path)
     (let* ([content (file->content (string-append root "/" path))]
            [name (page-name path)])
-      (let-values ([(body info resolved gaps)
+      (let-values ([(body info uses gaps)
                     (page-body index chr-index path content)])
         (let-values ([(html hrefs page) (file-page path body info (depth-of path))])
           (write-utf8-file! (string-append out-dir "/" name) html)
           (make-written (list page) (links-of name (hrefs-in-order hrefs))
-                        (if resolved (list resolved) '())
+                        (if uses (list uses) '())
                         (if gaps (list gaps) '()))))))
 
   ;;; The run

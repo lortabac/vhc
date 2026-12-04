@@ -2,8 +2,9 @@
 ;;; class of a `.chr` token, the positions a class depends on, the anchors a
 ;;; page's declarations carry and the links they draw — into this page, and
 ;;; through §6.3's lookup into another module's — the module in the header, the
-;;; outline, the banner's four sentences, and the word lists (spec §4.3, §4.4,
-;;; §4.6, §6.3, §3, §6.1, §6.2, D22, G8, D31).
+;;; outline, the banner's four sentences, the uses it hands the references pages,
+;;; and the word lists (spec §4.3, §4.4, §4.6, §6.3, §3, §6.1, §6.2, D22, G8,
+;;; D31, §8).
 ;;; Data only: a body is compared through the views below, never as HTML. What
 ;;; a file declares is (code-explorer chr-decl)'s, and its own tests pin every
 ;;; row; here the page is drawn from that data.
@@ -83,15 +84,16 @@
 ;; Where a page of probe-path stands in the output tree.
 (define probe-depth 3)
 
-;; A page's three values: the body, the header's record and the report's gap,
-;; drawn from a text at path, at depth, against index.
+;; A page's four values: the body, the header's record, the uses it hands the
+;; references pages and the report's gap, drawn from a text at path, at depth,
+;; against index.
 (define (page-of text path depth index)
   (chr-page-body text (read-chr text) path depth index))
 
 ;; The pieces of a text's lines, as the checks compare them, or its banner
 ;; and its plain lines when it does not read.
 (define (lines-of text)
-  (let-values ([(body info gaps) (page-of text probe-path probe-depth empty-index)])
+  (let-values ([(body info _ gaps) (page-of text probe-path probe-depth empty-index)])
     (match body
       [(cx:code_body lines) (map (lambda (pieces) (map piece-view pieces)) lines)]
       [(cx:broken_body banner lines) (list 'broken banner lines)]
@@ -121,7 +123,7 @@
 ;; What a text's page says about its header and outline, as (module, the
 ;; outline's rows), or 'none for a file the reader gave up on.
 (define (info-of text)
-  (let-values ([(body info gaps) (page-of text probe-path probe-depth empty-index)])
+  (let-values ([(body info _ gaps) (page-of text probe-path probe-depth empty-index)])
     (if info
         (list (cx:page_info-library info)
               (map (lambda (entry)
@@ -134,7 +136,7 @@
 
 ;; The sentence a broken text's page shows.
 (define (banner-of text)
-  (let-values ([(body info gaps) (page-of text probe-path probe-depth empty-index)])
+  (let-values ([(body info _ gaps) (page-of text probe-path probe-depth empty-index)])
     (match body
       [(cx:broken_body banner lines) banner]
       [(cx:code_body lines) 'read]
@@ -292,7 +294,7 @@
 ;; The pieces of a page drawn from text at path, at depth, against index, in
 ;; document order: the same view lines-of compares.
 (define (pieces-of-page text path depth index)
-  (let-values ([(body info gaps) (page-of text path depth index)])
+  (let-values ([(body info _ gaps) (page-of text path depth index)])
     (match body
       [(cx:code_body lines)
        (fold-right append '() (map (lambda (pieces) (map piece-view pieces)) lines))]
@@ -623,3 +625,54 @@
                              directive-spellings))
                     (filter declaring-directive-word?
                             (list "inline" "class" "macro" "macro_decls"))))
+
+;;; What a page hands the references pages (spec §8, §10 step 2)
+
+;; The `.chr` files the two checks below draw: the fixture tree's, read as the
+;; generator reads them.
+(define decl-chr-path "code-explorer/tests/fixtures/tree/nested/decl.chr")
+(define broken-chr-path "code-explorer/tests/fixtures/tree/nested/broken.chr")
+
+;; What a page's fourth value says, as the checks compare it: the file the
+;; record names and how many uses it holds, or 'none for a file the reader gave
+;; up on.
+(define (page-uses text path depth index)
+  (let-values ([(body info uses gaps) (page-of text path depth index)])
+    (if uses
+        (list (cx:file_uses-path uses) (length (cx:file_uses-uses uses)))
+        'none)))
+
+;; What the converter gives for the same text at path, out of the record the
+;; page drew from: the page's answer and this one must be the same rows.
+(define (file-uses-of text path index)
+  (let ([uses (chr-file-uses path (split-lines text)
+                             (chr-place path (chr-info text (read-chr text) path)
+                                        index))])
+    (list (cx:file_uses-path uses) (length (cx:file_uses-uses uses)))))
+
+;; Nine uses: five the export list's entries and four the types below it spell
+;; (`type(loc/0)` names no declaration, so it is no use at all). The record is
+;; the converter's, for the same record the page drew from.
+(check-equal! "chr-markup: a .chr page hands its uses to the references pages"
+              (list (list "nested/decl.chr" 9) (list "nested/decl.chr" 9))
+              (let ([text (read-file->string decl-chr-path)])
+                (list (page-uses text "nested/decl.chr" 2 empty-index)
+                      (file-uses-of text "nested/decl.chr" empty-index))))
+
+;; A file the reader gave up on contributes nothing: its lines are plain text
+;; and hold no site (§3, D22).
+(check-equal! "chr-markup: a file the reader gives up on has no uses"
+              'none
+              (page-uses (read-file->string broken-chr-path) "nested/broken.chr" 2
+                         empty-index))
+
+;; A file that reads gets a record even with no use in it: an empty list is not
+;; the same answer as no record.
+(check-equal! "chr-markup: a file with no use still gets a record"
+              (list "nested/plain.chr" '())
+              (let-values ([(body info uses gaps)
+                            (page-of ":- module(plain).\n\n:- chr_type t ---> a.\n"
+                                     "nested/plain.chr" 2 empty-index)])
+                (if uses
+                    (list (cx:file_uses-path uses) (cx:file_uses-uses uses))
+                    'none)))

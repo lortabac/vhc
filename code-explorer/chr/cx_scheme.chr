@@ -15,8 +15,7 @@
                       type(interface/0), type(import_env/0),
                       type(imported_name/0), type(open_library/0),
                       type(import_spec/0), type(rename_pair/0),
-                      type(imported_names/0),
-                      type(file_uses/0), type(page_facts/0)]).
+                      type(imported_names/0), type(page_facts/0)]).
 :- use_module(scheme).
 % A schema library is a name list too, and the two things an entry of one
 % needs are cx_chr's: the reason a `.chr` file is a guess, and the module
@@ -260,11 +259,6 @@
 :- chr_type imported_names ---> imported_names(names :: list(imported_name),
                                                open :: list(open_library),
                                                excluded :: list(string)).
-
-% One file as the page pass leaves it for the links (spec §10, T05): its
-% path and its resolution, or none for a file that did not resolve. The
-% page pass already has both, so the link pass reads no file again.
-:- chr_type file_uses ---> file_uses(path :: string, resolved :: resolved).
 
 % What a page shows about the file beyond its code (spec §4.1, §4.6): the
 % library name of its header, the names the header exports, and its
