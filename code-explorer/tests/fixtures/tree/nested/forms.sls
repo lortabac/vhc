@@ -76,3 +76,44 @@
     (list (box-value-of b) (count-down 3) (kind 2) (classify b) (pair-up 4)
           (label)))
   )
+
+#| Note [Forms the page pins]
+
+The forms above are what the golden page reads: a body record, a condition
+type, and one body holding every shape the resolver places. This Note is a
+definition of its own (§7), and its title is the run the page draws.
+|#
+
+#| Note [A second title
+   over two lines]
+
+A title that runs on is one name: the run is the part of `Note [` on the
+comment's first line, and the title joins the rest of it.
+|#
+
+;; The four lookups of §7, one each, with this one on a comment's third line:
+;; the run's line is the offset the page draws it at (spec §7).
+#| The first line of the comment, holding no word.
+   The second line, holding none either.
+   Note [Forms the page pins] is this file's own Note, and its run is here.
+|#
+
+;; This file's own Note, and no guess (§7).
+;; (Note [Forms the page pins])
+
+;; Another file's Note, named by its library (§7).
+;; (Note [The file's own Note] in (nested lib))
+
+;; The same title with no `in`: the one Note of it in the tree, a guess (D32).
+;; (Note [The file's own Note])
+
+;; A title over two `;;` lines, which are two tokens (§7).
+;; (Note [Forms the page
+;; pins])
+
+;; A title no Note of the tree defines: plain, and one row of the third list.
+;; Note [No such note here]
+
+;; Another language's Note, named by its file: a `.chr` file's, which §6.3's
+;; three steps look up as they look up a `.sls` name (§7).
+;; (Note [A `.chr` Note is a `%` line holding only the words] in decl.chr)

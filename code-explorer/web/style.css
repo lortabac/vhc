@@ -93,10 +93,23 @@ a:hover {
   font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
 }
 
+/* The link to the name index, beside the entry page's (spec §4.1, §8): a page
+   of the whole run, not of this file, so it is grey like the crumbs' last
+   segment and the bold home link keeps the head's one anchor. */
+.head .index {
+  color: var(--muted);
+}
+
 /* The code: one row per line, the number stuck to the left (spec §4.2). */
 .code {
   overflow-x: auto;
   padding-bottom: 1em;
+}
+
+/* The code's own font: the code itself, and the source line a references row
+   shows, whose `.src` keeps the indentation (spec §4.2, §8). */
+.code,
+main.refs .src {
   font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
 }
 
@@ -180,6 +193,14 @@ a:hover {
   background: var(--mark);
 }
 
+/* A definition's name is a link to its entry (spec §4.4): the anchor stays on
+   the span, so the wrapper adds no mark of its own — the code's colour, no
+   rule at rest, and the underline on hover that every link gives. `refs` is the
+   references page's word too; `main.refs` below keeps the two apart. */
+a.refs {
+  color: inherit;
+}
+
 /* A name that resolves to nothing (spec §5): marked, not hidden, and no
    link to follow. */
 .tok.unresolved {
@@ -227,6 +248,14 @@ a.use.local:hover {
   text-decoration: underline;
 }
 
+/* The group a reader is looking at (spec §9): a local's binder and every use of
+   that name in this file take one mark, so the reach of a name is one glance
+   rather than a search. The script writes `occ` on hover or click and takes it
+   off on leaving the link; with scripts off no link holds it. */
+a.occ {
+  background: var(--mark);
+}
+
 /* The outline (spec §4.6, D32): every definition of the file, in file
    order, above the code. */
 .outline {
@@ -250,10 +279,11 @@ a.use.local:hover {
   font-size: 0.85em;
 }
 
-/* The unresolved report (spec §4.7, D29): the entry page's count line, the
-   page's own `total`, its two sections (each a file and its names as a
-   list) and the sentence over a section. No sidebar frame: the page is at
-   the output root, like the two trees (G9). */
+/* The unresolved report (spec §4.7, D29, §7): the entry page's count line, the
+   page's own `total`, its three sections (each a file and its names as a
+   list) and the sentence over a section. The third is the citations that
+   find no Note, which the total does not count. No sidebar frame: the page
+   is at the output root, like the two trees (G9). */
 .unresolved {
   margin: 0 0.75em;
 }
@@ -268,20 +298,23 @@ main {
 }
 
 .counted,
-.uncounted {
+.uncounted,
+.citations {
   margin: 0 0 1.5em;
   padding-top: 0.25em;
   border-top: 1px solid var(--rule);
 }
 
 .counted h2,
-.uncounted h2 {
+.uncounted h2,
+.citations h2 {
   margin: 0.75em 0 0.25em;
   font-size: 1.1em;
 }
 
 .counted h3,
-.uncounted h3 {
+.uncounted h3,
+.citations h3 {
   margin: 1em 0 0.2em;
   font-size: 1em;
 }
@@ -299,6 +332,75 @@ main {
 
 .unresolved-list li {
   break-inside: avoid;
+}
+
+/* The references pages (spec §8): the word of an entry's kind, and the mark a
+   guessed use carries. `.kind` is the page's own class and the markup's own
+   space is the gap after the name; `.gap` is the report's sentence, reused for
+   the same job; a row's source line takes the code's font (above). The three
+   rules are scoped by `main.refs`, the class the references page's `<main>`
+   carries: `refs` on its own is a code page's link to an entry now (`a.refs`
+   above), so the element is named too. */
+main.refs .kind {
+  color: var(--muted);
+  font-size: 0.85em;
+}
+
+/* The entry a definition's name landed on (spec §4.4, §8): the entry's id is on
+   its h2, so :target is the one thing that can mark it, as `.tok.def:target`
+   marks the run a `#def:` jump lands on in a code page. */
+main.refs h2:target {
+  background: var(--mark);
+}
+
+/* A guessed row's link (spec §4.4, D22), dotted like the code pages' marks.
+   Scoped by `main.refs` on purpose: a bare `a.guess` has the same specificity
+   as `a.use` and would start fighting `a.use.guess`'s decoration on every code
+   page. */
+main.refs a.guess {
+  text-decoration: underline dotted var(--rule);
+  text-decoration-thickness: 1px;
+}
+
+/* The name index (spec §8, §9): the run's only table, and the only page whose
+   cost is its row count. `table-layout: fixed` makes the browser lay the three
+   columns out once from the widths below, instead of measuring every row to find
+   them, and `nowrap` keeps a name and a path on one line, so a reader scrolls
+   sideways rather than through three lines a row. The table is in the code's
+   font, which is what a name and a path are written in: it also makes `ch`, the
+   width of one character of that font, the natural measure for the two fixed
+   columns — a name and a kind word take the room they are wide, and the file
+   column takes the rest. The head sticks under the page's own sticky `.head`
+   rather than at the window's top, where the head would cover it: 2.4em is that
+   head's height (its 1.5 line and its 0.4em padding) and its rule. */
+.names {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+
+.names th,
+.names td {
+  padding: 0.1em 0.75em;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.names th {
+  position: sticky;
+  top: 2.4em;
+  color: var(--muted);
+  background: var(--bg);
+  border-bottom: 1px solid var(--rule);
+}
+
+.names th:nth-child(1) {
+  width: 40ch;
+}
+
+.names th:nth-child(2) {
+  width: 12ch;
 }
 
 /* The file tree (spec §4.1, D20): a directory opens and closes, and a
@@ -357,6 +459,40 @@ body.file-page {
   background: var(--bg);
 }
 
+/* The tree's filter, which the script builds at the top of the frame (spec §9,
+   D39): with scripts off there is no box at all (D15). It sits in the header
+   beside the home link and takes the room that link leaves, shrinking with it
+   rather than pushing it out of a 20em sidebar. */
+.tree-box {
+  flex: 1 1 6em;
+  min-width: 0;
+}
+
+.tree-box input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0.1em 0.35em;
+  color: inherit;
+  background: var(--bg);
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  font: inherit;
+}
+
+/* What the filter hides (spec §9, D39): an entry the query did not keep. A class
+   rather than the `hidden` attribute, since `.tree a` sets a display of its own and
+   an attribute rule is no party to that fight. */
+.tree .hidden {
+  display: none;
+}
+
+/* The directory a crumb opened (spec §9, D39), marked as the current file's link
+   is: a reader who came in through the crumbs can see where they landed. The
+   script writes it, and with scripts off no summary holds it. */
+.tree details.reached > summary {
+  background: var(--mark);
+}
+
 /* The current file's link: with scripts on, the tree marks it with this
    class (spec §4.1). With scripts off no link has it. */
 .tree a.current {
@@ -386,4 +522,80 @@ body.file-page {
 .stub .size,
 .stub .why {
   color: var(--muted);
+}
+
+/* The search box the script builds into the header (spec §9, D15): no rule
+   here hides it, because a page with scripts off never holds it. The box sits
+   where the script inserted it, after the name index's link and before the
+   crumbs, and it neither grows nor shrinks — a long path loses its own tail to
+   `.crumbs`, which already clips. Its list floats under the header rather than
+   growing it: the header sticks, so a list that grew it would move the code a
+   reader is reading. */
+.head .box {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.head .box input {
+  width: 14em;
+  padding: 0.1em 0.35em;
+  color: inherit;
+  background: var(--bg);
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  font: inherit;
+}
+
+/* The hits: the definition's name as a link and, after it, the kind and the
+   file in the muted colour the head's other second-hand words take. The border
+   and the shadow lift the list off the code it covers; an empty list is no list
+   at all, which is what the script leaves behind when nothing matches. */
+.box .hits {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  min-width: 22em;
+  max-height: 60vh;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0.2em 0;
+  list-style: none;
+  background: var(--bg);
+  border: 1px solid var(--rule);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 20%);
+}
+
+.box .hits:empty {
+  display: none;
+}
+
+.box .hits li {
+  padding: 0.1em 0.6em;
+  white-space: nowrap;
+}
+
+.box .hits .kind {
+  margin-left: 0.6em;
+  color: var(--muted);
+  font-size: 0.9em;
+}
+
+/* The hover card (spec §9): the words a link's tooltip holds, shown at once in
+   place of the browser's slow tooltip. The script places it and the rule says only
+   what a card is whatever it says: a floating line of text on the page's own
+   background, above the sticky header (z-index 1) and the box's list, taking no
+   pointer events so a click lands on the code underneath, and wrapping a path
+   that has no space to break at instead of running off the card. */
+.card {
+  position: fixed;
+  z-index: 3;
+  max-width: 40em;
+  padding: 0.25em 0.5em;
+  color: inherit;
+  background: var(--bg);
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 20%);
+  overflow-wrap: anywhere;
+  pointer-events: none;
 }

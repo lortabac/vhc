@@ -25,15 +25,21 @@
     ;; Asking it
     chr-index-paths chr-index-info chr-index-module chr-index-modules-of
     chr-index-names
-    ;; What §6.3 places, and what the report gets
-    chr-place chr-file-gaps
+    ;; What §6.3 places, what the report gets, and what the references pages get
+    chr-place chr-file-gaps chr-file-uses chr-file-entries
+    ;; The `.chr` half of §7's Notes, for the run's one table of them
+    chr-index-notes
+    ;; Which rows those entries are: the rule a page asks, so it links a name only
+    ;; to a row §8 lists
+    entry-kind-of
     ;; What a Scheme file's schema import gets (§5.5)
     chr-schema-modules chr-schema-file chr-placed-path chr-placed-guess)
   (import (chezscheme) (vhc std) (vhc match)
           (code-explorer text) (code-explorer chr-read) (code-explorer chr-decl)
-          (code-explorer chr-schema)
+          (code-explorer chr-schema) (code-explorer note-lookup)
           (prefix (ychr ground-types cx_page) cx:)
-          (prefix (ychr ground-types cx_chr) cr:))
+          (prefix (ychr ground-types cx_chr) cr:)
+          (prefix (ychr ground-types cx_scheme) cs:))
 
   #| Note [The index holds the run's list and nothing else]
 
@@ -53,7 +59,7 @@
   is read twice — here, and by the page pass that draws its lines, since a
   page is the file's own text. What a lookup needs is not the text but the
   declaration data (code-explorer chr-decl) made from the first read, and
-  `chr-page-body` takes that record from the index (`chr-index-info`) rather
+  `chr-page-output` takes that record from the index (`chr-index-info`) rather
   than walking the same text a second time. The names §6.4 generates for a
   file are made in the same step, where its declarations are already in hand,
   and so is the file's library, one per file (Note [A schema in a Scheme page]
@@ -166,6 +172,38 @@
       '()
       (chr-index-paths index))))
 
+  ;; Every Note the run's `.chr` files define, in path order and then file
+  ;; order (§7): the path of each file and the Notes it defines, as the records
+  ;; (code-explorer scheme-index)'s table holds — each with the module its file
+  ;; declares, which is what a `.chr` Note's tooltip names (§4.6, G5).
+  ;; (code-explorer main) is what joins the two halves' lists and hands them the
+  ;; page passes, since it is the one file that imports both (§10, Note [A
+  ;; citation is a use of a Note] in (ychr ground-types cx_scheme)). A file with
+  ;; no Note is in the list with
+  ;; none: its path is a file of the run all the same, and a citation's `in
+  ;; name.chr` may name it.
+  (define (chr-index-notes index)
+    (map (lambda (path)
+           (let ([info (chr-index-info index path)])
+             (pair path
+                   (if info
+                       (let loop ([rest (cr:chr_info-declarations info)]
+                                  [found '()])
+                         (cond
+                           [(null? rest) (reverse found)]
+                           [else
+                            (let ([decl (car rest)])
+                              (loop (cdr rest)
+                                    (if (cr:dk_note? (cr:declaration-kind decl))
+                                        (cons (cs:make-note_ref
+                                               (cr:declaration-name decl) path
+                                               (note-anchor decl)
+                                               (cr:chr_info-module info))
+                                              found)
+                                        found)))]))
+                       '()))))
+         (chr-index-paths index)))
+
   ;;; Building it
 
   ;; The `.chr` files among paths, read from root: one read per file, and the
@@ -260,14 +298,15 @@
       [(cr:dk_function) #t]
       [(cr:dk_field) #f]
       [(cr:dk_rule) #f]
-      [(cr:dk_export) #f]))
+      [(cr:dk_export) #f]
+      [(cr:dk_note) #f]))
 
   ;;; §6.3's lookup
 
   ;; The file a module's name names, and why it is a guess when it is one
   ;; (§6.3, Note [The three steps of §6.3]). A Scheme file's schema import
-  ;; gets one too (chr-schema-file), so its two readers are exported and §6.3
-  ;; is read by one shape.
+  ;; gets one too (chr-schema-file), so the two readers of §6.3 here share the
+  ;; record that carries its answer.
   (define-record-type chr-placed
     (fields path guess)
     (sealed #t))
@@ -299,7 +338,9 @@
   ;; shares the longest prefix with path's, and the first in path order when
   ;; two share as much. A guess, since the build's groups do not see that file
   ;; from here, and the reason carries how many files of that name the run had
-  ;; for the tooltip to say (Note [The three steps of §6.3]).
+  ;; for the tooltip to say (Note [The three steps of §6.3]). The step itself is
+  ;; (code-explorer note-lookup)'s `step-three`, since a citation asks it too,
+  ;; and the note writes the tie-break once.
   (define (guess-module path index name)
     (let ([found (step-three (dir-of path) (third-step-candidates name index))])
       (if found
@@ -318,37 +359,7 @@
                    (some? (find-in candidate name index))))
             (chr-index-paths index)))
 
-  ;; The third step itself, over the files a caller has already ruled in: the
-  ;; one whose directory shares the longest prefix with dir, the first in path
-  ;; order when two share as much, and none when there is none. Two callers
-  ;; ask — a module's name (above) and a Scheme file's schema import
-  ;; (chr-schema-file) — and §6.3's rule is written once here.
-  (define (step-three dir candidates)
-    (if (null? candidates)
-        none
-        (some (nearest dir (car candidates) (cdr candidates)))))
-
-  ;; The nearest of rest to dir, best so far being the one to beat (Note [The
-  ;; three steps of §6.3], which is where the tie-break is written).
-  (define (nearest dir best rest)
-    (cond
-      [(null? rest) best]
-      [else
-       (let ([candidate (car rest)])
-         (nearest dir (if (closer? dir candidate best) candidate best)
-                  (cdr rest)))]))
-
   ;;; Paths
-
-  ;; The last component of path: its name, which is what §6.3's third step
-  ;; looks a module's file up by.
-  (define (base-name path)
-    (let loop ([i (- (string-length path) 1)])
-      (cond
-        [(< i 0) (substring path 0 (string-length path))]
-        [(char=? (string-ref path i) #\/)
-         (substring path (+ i 1) (string-length path))]
-        [else (loop (- i 1))])))
 
   ;; The directory part of path: what stands before its last slash, "" for a
   ;; file at the root.
@@ -368,64 +379,15 @@
   (define (join dir name)
     (if (string=? dir "") name (string-append dir "/" name)))
 
-  ;; Is candidate's directory nearer to dir than best's is? The caller reads
-  ;; the paths in order, which is what decides a tie (Note [The three steps of
-  ;; §6.3]).
-  (define (closer? dir candidate best)
-    (> (shared-prefix dir (dir-of candidate)) (shared-prefix dir (dir-of best))))
-
-  ;; How many leading components two directories share: 2 for `a/b/c` and
-  ;; `a/b/d`, 0 for `checker` and `spikes/h5-unify`. It is what §6.3's third
-  ;; step compares.
-  (define (shared-prefix first second)
-    (let loop ([as (components first)] [bs (components second)] [n 0])
-      (cond
-        [(null? as) n]
-        [(null? bs) n]
-        [(string=? (car as) (car bs)) (loop (cdr as) (cdr bs) (+ n 1))]
-        [else n])))
-
-  ;; The components of a directory path, in order: none for "".
-  (define (components path)
-    (let loop ([i 0] [start 0] [done '()])
-      (cond
-        [(= i (string-length path))
-         (reverse (if (> i start) (cons (substring path start i) done) done))]
-        [(char=? (string-ref path i) #\/)
-         (loop (+ i 1) (+ i 1)
-               (if (> i start) (cons (substring path start i) done) done))]
-        [else (loop (+ i 1) start done)])))
-
   ;;; The file a Scheme file's schema import lands on
 
-  ;; §6.3's last paragraph, for a Scheme file (§5.5, §6.4): when exactly one of
-  ;; the module's candidate files is outside a test data directory, that one
-  ;; wins and no guess is attached. Every other case is the third step and a
-  ;; guess, with how many candidates the run had for the tooltip to say; none
-  ;; when the run has no candidate at all (Note [The three steps of §6.3]).
-  ;; A `.chr` group of the build sees its own directory and `chr/`, and a
-  ;; Scheme file is in neither, so its own directory is no rule to try first.
+  ;; §6.3's last paragraph, for a Scheme file (§5.5, §6.4), in the shape an
+  ;; import's entry takes: the rule is (code-explorer note-lookup)'s
+  ;; `schema-file-of`, since a citation of `(ychr ground-types M)`'s Note asks
+  ;; it too, and this adds only the record the resolver reads.
   (define (chr-schema-file importer candidates)
-    (let ([outside (filter (lambda (path) (not (test-data-path? path)))
-                           candidates)])
-      (cond
-        [(null? candidates) none]
-        [(= 1 (length outside))
-         (some (make-chr-placed (car outside) none))]
-        [else
-         (let ([found (step-three (dir-of importer) candidates)])
-           (if found
-               (some (make-chr-placed
-                      found
-                      (some (cr:make-guess_third_step (length candidates)))))
-               none))])))
-
-  ;; Is path test data (G12)? A path with a component exactly `tests`, so
-  ;; `code-explorer/tests/...` is one and `code-explorer/chr/` is not: a
-  ;; module's file under a test directory is a guess for every Scheme file
-  ;; that imports it, and the explorer's own schemas are none.
-  (define (test-data-path? path)
-    (some? (memp (lambda (part) (string=? part "tests")) (components path))))
+    (let-values ([(path guess) (schema-file-of importer candidates)])
+      (if path (some (make-chr-placed path guess)) none)))
 
   ;;; What §6.3 places
 
@@ -434,13 +396,42 @@
   ;; unplaced to a declaration of a module the file uses. The sites are walked
   ;; once, and each import is looked up once for the file (Note [One lookup per
   ;; import]).
-  (define (chr-place path info index)
+  (define (chr-place path info index env)
     (let* ([imports (cr:chr_info-imports info)]
-           [hits (import-hits path imports index)])
+           [hits (import-hits path imports index)]
+           [notes (own-notes path info)])
       (cr:chr_info-with-sites
        info
-       (map (lambda (site) (place-across-files site hits imports index))
+       (map (lambda (site)
+              (place-across-files path site hits imports index env notes))
             (cr:chr_info-sites info)))))
+
+  ;; The Notes this file defines, in file order, as §7's lookup wants them (§7,
+  ;; Note [A citation is a use of a Note] in (ychr ground-types cx_scheme)): the
+  ;; same records the index keeps, off the file's own declarations — path is the
+  ;; file's, and the module it declares is the one `chr-index-notes` gives.
+  (define (own-notes path info)
+    (let loop ([rest (cr:chr_info-declarations info)] [found '()])
+      (cond
+        [(null? rest) (reverse found)]
+        [else
+         (let ([decl (car rest)])
+           (loop (cdr rest)
+                 (if (cr:dk_note? (cr:declaration-kind decl))
+                     (cons (cs:make-note_ref (cr:declaration-name decl) path
+                                             (note-anchor decl)
+                                             (cr:chr_info-module info))
+                           found)
+                     found)))])))
+
+  ;; The anchor a Note's declaration minted: a Note is always anchored, since a
+  ;; title with no anchor is no definition (cx_chr's `definition`), so a none
+  ;; here is a bug and the run stops.
+  (define (note-anchor decl)
+    (let ([anchor (cr:declaration-anchor decl)])
+      (if anchor
+          anchor
+          (error 'note-anchor "a Note's declaration has no anchor" decl))))
 
   ;; One import of the file, and the file the lookup found for it (§6.3).
   (define-record-type import-hit
@@ -466,8 +457,11 @@
   ;; One site placed against the rest of the run, by what it is: a module's
   ;; name, a name the file's own declarations left, an import's entry (whose
   ;; own directive says where to look), or a site this file already settled
-  ;; (chr-decl's own place-site is the other half: the file's declarations).
-  (define (place-across-files site hits imports index)
+  ;; (chr-decl's own place-site is the other half: the file's declarations). A
+  ;; Note is this file's and settled too; a citation is §7's fourth lookup,
+  ;; which is the run's and not this file's (Note [A citation is a use of a
+  ;; Note] in (ychr ground-types cx_scheme)).
+  (define (place-across-files path site hits imports index env notes)
     (match (cr:site-kind site)
       [(cr:module_site) (place-module site hits)]
       [(cr:unplaced_site)
@@ -475,7 +469,9 @@
            (place-entry site hits index)
            (place-use site hits index))]
       [(cr:def_site) site]
-      [(cr:use_site) site]))
+      [(cr:use_site) site]
+      [(cr:note_site) site]
+      [(cr:citation_site) (place-citation path notes site env)]))
 
   ;; A `use_module`'s module name: the file its own import names, if the run
   ;; has one. A module with no file in the run stays plain text (§4.7).
@@ -488,6 +484,25 @@
                  (cr:site-with-path site (some (chr-placed-path module)))
                  (chr-placed-guess module))
                 site))
+          site)))
+
+  ;; A citation placed (§7): the Note it names, when the run has one Note of that
+  ;; title where the citation's words point — as a link, whose file, anchor and
+  ;; guess are the lookup's — and otherwise the site as it stands, which the
+  ;; page draws as plain text and the report's third list holds (D47). notes are
+  ;; this file's own Notes, which a citation that names no target asks first.
+  (define (place-citation path notes site env)
+    (let ([found (cite-note env path notes (cr:site-name site)
+                            (cr:site-target_text site))])
+      (if found
+          (let ([anchored (cr:site-with-anchor site
+                                               (some (cited_note-anchor found)))])
+            (cr:site-with-path
+             (cr:site-with-guess anchored
+                                 (if (cited_note-guess found)
+                                     (some cr:guess_note_elsewhere)
+                                     none))
+             (some (cited_note-path found))))
           site)))
 
   ;; The import whose module name this site spells.
@@ -635,11 +650,31 @@
   ;;; What the report gets
 
   ;; What this file gives the unresolved report (spec §4.7, G11): its path,
-  ;; the names its lookup placed nowhere, in line order, and whether it leans
-  ;; on something whose names nobody here has (chr-leans?). info is the file's
-  ;; record as chr-place left it.
+  ;; the names its lookup placed nowhere, in line order, whether it leans on
+  ;; something whose names nobody here has (chr-leans?), and the citations
+  ;; that found no Note, which the report lists apart from those names (§7).
+  ;; info is the file's record as chr-place left it.
   (define (chr-file-gaps path info index)
-    (cx:make-file_gaps path (gap-names info) (chr-leans? path info index)))
+    (cx:make-file_gaps path (gap-names info) (chr-leans? path info index)
+                       (citation-misses info)))
+
+  ;; The citations this file writes that found no Note, in line order (§7, D47):
+  ;; the report's third list, which the total does not count. A citation's site
+  ;; carries an anchor when §7's lookup found one, so a site of the kind with
+  ;; none is the miss. Its line is the comment's, like the use's.
+  (define (citation-misses info)
+    (let loop ([rest (cr:chr_info-sites info)] [found '()])
+      (cond
+        [(null? rest) (reverse found)]
+        [else
+         (let ([site (car rest)])
+           (loop (cdr rest)
+                 (if (and (cr:citation_site? (cr:site-kind site))
+                          (not (cr:site-anchor site)))
+                     (cons (cx:make-unresolved_name (cr:site-name site)
+                                                    (cr:site-line site))
+                           found)
+                     found)))])))
 
   ;; The names a `.chr` file leaves unresolved: its unplaced sites, but for
   ;; the entries of its imports. An entry names another module's declaration,
@@ -681,4 +716,103 @@
   ;; external form is spelled `library(L)` (§6.2), which is the one shape no
   ;; module name can take.
   (define (library-import? name)
-    (starts-with? name "library(")))
+    (starts-with? name "library("))
+
+  ;;; What the references pages are built from
+
+  ;; The entries of a `.chr` file's own declarations, as the references pages'
+  ;; records (spec §8, §10 step 2): one per declaration that is an entry, in file
+  ;; order, with the anchor it minted, its name, the kind it is and its line. A
+  ;; rule and an export-list name are no entry (cx_page's Note [The kinds are one
+  ;; word each]): a rule's line is no anchor, and an export's name is a declaration
+  ;; the file does not have (§4.4, D32). Every other row is anchored, and a field
+  ;; the source labels nowhere stands on its constructor's token, its line that
+  ;; token's (§6.4, D35). (code-explorer scheme-resolve)'s `file-entries` is this
+  ;; record for the other language, and neither can use the other's walk.
+  (define (chr-file-entries path info)
+    (let loop ([rest (cr:chr_info-declarations info)] [done '()])
+      (cond
+        [(null? rest) (cx:make-file_entries path (reverse done))]
+        [else
+         (let ([decl (car rest)])
+           (let ([kind (entry-kind-of (cr:declaration-kind decl))])
+             (loop (cdr rest)
+                   (if kind
+                       (let ([anchor (cr:declaration-anchor decl)])
+                         (assert anchor)
+                         (cons (cx:make-refs_entry anchor
+                                                   (cr:declaration-name decl)
+                                                   kind
+                                                   (cr:declaration-line decl))
+                               done))
+                       done))))])))
+
+  ;; The kind an entry marks a declaration with, or none for a row that is no entry
+  ;; (spec §8), read off the row this walk found: the five kinds a page has, and
+  ;; none for a rule or an export-list name (cx_page's Note [The kinds are one word
+  ;; each]). Two matches read the same seven rows: `defining-kind?` above asks
+  ;; whether the row defines a name a Scheme file could use, which a field's does
+  ;; not (§6.4 gives it a name inside its schema and no Scheme name), and
+  ;; chr-markup's `def-mark` picks the class a name is drawn in. A field is no
+  ;; Scheme name and is an entry all the same: §8 lists fields, and a use of one
+  ;; lands on its anchor.
+  ;; This is the rule, so a reader asks it rather than reading the rows again:
+  ;; chr-markup's `def-piece` calls it to know whether a declaration's name is one
+  ;; the references pages list, which is whether the name is a link (§4.4).
+  (define (entry-kind-of kind)
+    (match kind
+      [(cr:dk_type) (some cx:rk_type)]
+      [(cr:dk_constructor) (some cx:rk_constructor)]
+      [(cr:dk_field) (some cx:rk_field)]
+      [(cr:dk_constraint) (some cx:rk_constraint)]
+      [(cr:dk_function) (some cx:rk_function)]
+      [(cr:dk_rule) none]
+      [(cr:dk_export) none]
+      [(cr:dk_note) (some cx:rk_note)]))
+
+  ;; The uses of declarations a `.chr` file's sites hold, as the references
+  ;; pages' records (spec §8, §10 step 2): every `use_site` the walk placed, in
+  ;; site order, with the file its declaration is in — this file's path when the
+  ;; declaration is its own — the anchor that declaration minted, its line and
+  ;; the text of that line. A `module_site` names a module and no declaration
+  ;; (§6.2); a `def_site` is a declaration's own name; an `unplaced_site` has no
+  ;; anchor and links nowhere (§4.7). lines is the file's, and info the record
+  ;; chr-place left.
+  (define (chr-file-uses path lines info)
+    (let loop ([rest (cr:chr_info-sites info)]
+               [cursor lines]
+               [cursor-line 1]
+               [done '()])
+      (cond
+        [(null? rest) (cx:make-file_uses path (reverse done))]
+        [else
+         (let ([line (cr:site-line (car rest))])
+           (let-values ([(text from-here)
+                         (line-and-rest cursor (+ 1 (- line cursor-line)))])
+             (let ([use (site->use path (car rest) line text)])
+               (loop (cdr rest) from-here line
+                     (if use (cons use done) done)))))])))
+
+  ;; The use one site is, or none for a site that is no use (§6.2, §4.7): the
+  ;; declaration it names, in another file or this one, and whether the link is
+  ;; a guess (§6.3). A use site with no anchor is drawn as plain text, so it is
+  ;; no use either (§4.4).
+  (define (site->use path site line text)
+    (match (cr:site-kind site)
+      [(cr:def_site) none]
+      [(cr:use_site) (site-use path site line text)]
+      [(cr:citation_site) (site-use path site line text)]
+      [(cr:note_site) none]
+      [(cr:unplaced_site) none]
+      [(cr:module_site) none]))
+
+  ;; A site that links to a declaration of another file or of this one, as the
+  ;; references pages' record: a citation is a use of the Note it names (§7),
+  ;; and its line is the comment's (chr-file-uses gave it the words of that
+  ;; line).
+  (define (site-use path site line text)
+    (let ([anchor (cr:site-anchor site)] [target (cr:site-path site)])
+      (if anchor
+          (some (cx:make-use (if target target path) anchor line text
+                             (some? (cr:site-guess site))))
+          none))))

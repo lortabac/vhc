@@ -15,8 +15,8 @@
 ;;; next, once every interface exists, with no token kept in between (§13).
 (library (code-explorer scheme-import)
   (export
-    ;; The interfaces the resolver is given, and a library's own
-    import-env-of library-interface
+    ;; The one table the resolver is given, which every lookup is made in
+    import-env-of
     ;; The names a library brings in (a `.sls` export list, or a schema), the
     ;; file they are in, and the entry one of them goes by
     library-bindings library-source-file entry-named
@@ -26,8 +26,10 @@
     form->import-specs apply-imports import-bindings
     import-owner imported-name-of imported-definition builtin-library
     empty-names)
+
   (import (chezscheme) (vhc std) (vhc match)
-          (code-explorer text) (code-explorer chr-index)
+          (code-explorer text) (code-explorer note-text)
+          (code-explorer note-lookup) (code-explorer chr-index)
           (prefix (ychr ground-types cx_scheme) cs:)
           (prefix (ychr ground-types cx_chr) cr:))
 
@@ -117,62 +119,41 @@
     (let ([text (atom-text form)])
       (if text (string=? text str) #f)))
 
-  ;;; Finding a library's file
-
-  ;; The path a library's file is at (spec §5.4): `a/b/c.sls` for `(a b c)`.
-  (define (library-file library)
-    (string-append (join-parts (cs:library_name-parts library)) ".sls"))
-
-  ;; The parts of a path, joined with "/".
-  (define (join-parts parts)
-    (fold-left (lambda (acc part)
-                 (if (string=? acc "") part (string-append acc "/" part)))
-               ""
-               parts))
-
   ;; The environment of some interfaces, each under the path it is at: the
-  ;; table is what a lookup uses, and the list is not kept (§13). The schema
-  ;; table is empty here and the run's own pass fills it (scheme-index's
-  ;; index-add-schema-modules!): an env built by hand has no schema module, and
-  ;; its `(ychr ground-types M)` is the open library it was (§4.7).
+  ;; table is what a lookup uses, and the list is not kept (§13). The notes
+  ;; table is filled from the same walk, under the titles the interfaces'
+  ;; Notes define (§7): a title two files hold has two values, since a citation
+  ;; of one of them is no link and the guess needs the count (ychr
+  ;; ground-types cx_scheme's Note [A citation is a use of a Note]). The
+  ;; by-name table is the same walk keyed by each file's own name, which is what
+  ;; §6.3's third step asks when a citation's `in name.sls` names no file beside
+  ;; the citing one (§7). The schema table is empty here and the run's own pass
+  ;; fills it (scheme-index's index-add-schema-modules!): an env built by hand
+  ;; has no schema module, and its `(ychr ground-types M)` is the open library
+  ;; it was (§4.7).
   (define (import-env-of interfaces)
     (let ([by-path (make-hashtable string-hash string=?)]
-          [schemas (make-hashtable string-hash string=?)])
+          [schemas (make-hashtable string-hash string=?)]
+          [notes (make-hashtable string-hash string=?)]
+          [by-name (make-hashtable string-hash string=?)]
+          [file-notes (make-hashtable string-hash string=?)])
       (for-each (lambda (iface)
-                  (hashtable-set! by-path (cs:interface-path iface) iface))
+                  (hashtable-set! by-path (cs:interface-path iface) iface)
+                  (let* ([path (cs:interface-path iface)]
+                         [name (base-name path)]
+                         [old (hashtable-lookup by-name name)])
+                    (hashtable-set! by-name name (cons path (if old old '())))
+                    (when (pair? (cs:interface-notes iface))
+                      (hashtable-set! file-notes path (cs:interface-notes iface))))
+                  (for-each (lambda (note)
+                              (let* ([title (cs:note_ref-title note)]
+                                     [old (hashtable-lookup notes title)])
+                                (hashtable-set! notes title
+                                                (cons note (if old old '())))))
+                            (cs:interface-notes iface)))
                 interfaces)
-      (cs:make-import_env by-path (empty-names) (empty-names) schemas)))
-
-  ;; The interface of a library that env has (§5.4), looked up from the
-  ;; importing file's own directory up to the repo root, nearest first
-  ;; (D17): a fixture's library wins over the repo's. none when no
-  ;; directory on the way holds the file, and then the library has no file
-  ;; in the repo and its names are plain (§4.7).
-  (define (library-interface env path library)
-    (let ([file (library-file library)])
-      (let loop ([dirs (parent-dirs path)])
-        (cond
-          [(null? dirs) none]
-          [else
-           (let ([iface (hashtable-lookup (cs:import_env-by_path env)
-                                          (under (car dirs) file))])
-             (if (some? iface) iface (loop (cdr dirs))))]))))
-
-  ;; rel under dir: "vhc/std.sls" under "x" is "x/vhc/std.sls", and under
-  ;; the repo root, which is "", it is what it is.
-  (define (under dir rel)
-    (if (string=? dir "") rel (string-append dir "/" rel)))
-
-  ;; The directories of path, nearest first, the repo root last as "":
-  ;; "x/vhc/std.sls" gives ("x/vhc" "x" "").
-  (define (parent-dirs path)
-    (let ([len (string-length path)])
-      (let loop ([i len] [dirs '()])
-        (cond
-          [(= i 0) (reverse (cons "" dirs))]
-          [(char=? (string-ref path (- i 1)) #\/)
-           (loop (- i 1) (cons (substring path 0 (- i 1)) dirs))]
-          [else (loop (- i 1) dirs)]))))
+      (cs:make-import_env by-path (empty-names) (empty-names) schemas notes
+                          by-name file-notes)))
 
   ;;; Reading a form into spec data
 
@@ -558,17 +539,6 @@
   (define (schema-library-at libraries path)
     (find (lambda (module) (string=? (cr:schema_module-path module) path))
           libraries))
-
-  ;; The module a schema library is, if it is one: `(ychr ground-types M)` is
-  ;; the one shape §5.5 gives, and M is its last part. Any other name is no
-  ;; schema module — a library called `shapes` is not the module of that name.
-  (define (schema-module-name library)
-    (let ([parts (cs:library_name-parts library)])
-      (if (and (= 3 (length parts))
-               (string=? (car parts) "ychr")
-               (string=? (car (cdr parts)) "ground-types"))
-          (some (car (cdr (cdr parts))))
-          none)))
 
   ;;; What the imports make of one name
 

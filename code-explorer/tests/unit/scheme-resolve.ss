@@ -1,6 +1,7 @@
 ;;; Tests for (code-explorer scheme-resolve): a file's top-level
-;;; definitions, what every name site in it is (spec §5.3, §5.5), and what its
-;;; header says about its library, its exports and its imports (§5.2, §5.4).
+;;; definitions, what every name site in it is (spec §5.3, §5.5), what its
+;;; header says about its library, its exports and its imports (§5.2, §5.4),
+;;; and the uses of definitions it hands the references pages (§8).
 ;;; Data only: a site compares as (name line role) and a definition as
 ;;; (anchor kind), never as HTML and never as a token record.
 ;;;
@@ -10,10 +11,11 @@
 ;;; corpus invariants are counted over all of them.
 (import (chezscheme) (code-explorer scheme-resolve) (code-explorer scheme-read)
         (code-explorer scheme-import) (code-explorer scheme-index)
-        (code-explorer chr-index)
+        (code-explorer chr-index) (code-explorer note-lookup)
         (code-explorer text) (code-explorer tests harness)
         (vhc std) (vhc match) (prefix (ychr ground-types cx_scheme) cs:)
-        (prefix (ychr ground-types cx_chr) cr:))
+        (prefix (ychr ground-types cx_chr) cr:)
+        (prefix (ychr ground-types cx_page) cx:))
 
 ;; No interface: the fixture files' imports name libraries the test has
 ;; nothing of, so every name an import brings in is outside (§4.7). T04b's
@@ -40,7 +42,24 @@
            (guess-view guess))]
     [(cs:external library) (list 'external (cs:library_name-parts library))]
     [(cs:library_ref library path) (list 'library (cs:library_name-parts library) path)]
+    [(cs:citation path anchor library module guess run)
+     (list 'note-link path anchor (library-view library) module
+           (note-guess-view guess) (run-view run))]
+    [(cs:citation_miss title run) (list 'note-miss title (run-view run))]
     [(cs:unresolved) 'unresolved]))
+
+;; A citation's guess as the checks compare it: the one reason §7 has — the
+;; lookup had to leave the citing file — or #f for a link it is sure of.
+(define (note-guess-view guess)
+  (if guess
+      (match guess
+        [(cs:note_guess_elsewhere) 'elsewhere])
+      #f))
+
+;; A run of a comment's text as the checks compare it: the line it is on and
+;; the characters of that line, 0-based (§7).
+(define (run-view run)
+  (list (cs:note_run-line run) (cs:note_run-from run) (cs:note_run-to run)))
 
 ;; A guess reason as the checks compare it, #f for none (§6.3).
 (define (guess-view reason)
@@ -50,9 +69,9 @@
         [(cr:guess_ambiguous) 'ambiguous])
       #f))
 
-;; A library name as the checks compare it.
+;; A library name as the checks compare it, #f for none (§6.3).
 (define (library-view library)
-  (cs:library_name-parts library))
+  (if library (cs:library_name-parts library) #f))
 
 ;; A site as the checks compare it: the name, its line, and its role.
 (define (site-view occ)
@@ -90,15 +109,16 @@
   (list (cs:definition-anchor def) (kind-view (cs:definition-kind def))))
 
 ;; A definition's kind as a word: a value or a procedure, a name a library
-;; exports and does not define, and the three a record, a condition and a
-;; syntax mint their names as (spec §5.3).
+;; exports and does not define, the three a record, a condition and a syntax
+;; mint their names as (spec §5.3), and a Note's title (§7).
 (define (kind-view kind)
   (match kind
     [(cs:def_value) 'value]
     [(cs:def_export) 'export]
     [(cs:def_record) 'record]
     [(cs:def_condition) 'condition]
-    [(cs:def_syntax) 'syntax]))
+    [(cs:def_syntax) 'syntax]
+    [(cs:def_note _) 'note]))
 
 ;; The definition sites of a text, in file order: the name the token spells,
 ;; its line, and the anchor of the definition the site is the name of. Two of
@@ -779,9 +799,11 @@
                          "  (lambda (stx) (syntax-case stx () [(_ e) #'(+ e e)])))\n"
                          "(define (f e) (twice e))\n")))
 
-;; The real one: vhc/match.sls mints `match` and nothing else (spec §5.3).
-(check-equal! "scheme-resolve: match.sls mints one definition"
-              (list (list "def:match" 'syntax))
+;; The real one: vhc/match.sls mints `match`, and its Note comes first in the
+;; file (spec §5.3, §7).
+(check-equal! "scheme-resolve: match.sls mints match, and its Note comes first"
+              (list (list "def:match%20expansion" 'note)
+                    (list "def:match" 'syntax))
               (map definition-view
                    (cs:resolved-definitions (resolve-path "vhc/match.sls"))))
 
@@ -965,14 +987,16 @@
 ;;; The header: the library name, the exports and the imports
 
 ;; An interface a test builds by hand: the file a library name says, its
-;; parts, and the names it exports, each with its own anchor.
-(define (interface-at path parts exports)
+;; parts, the names it exports, each with its own anchor, and the Notes its file
+;; defines, in file order (§7) — the last '() for a file with none.
+(define (interface-at path parts exports notes)
   (cs:make-interface path
                      (some (cs:make-library_name parts))
                      (map (lambda (name) (cs:make-export name path
                                                          (string-append "def:" name)))
                           exports)
-                     exports))
+                     exports
+                     notes))
 
 ;; A library with one export of a name it defines, and one of a name it
 ;; does not.
@@ -987,7 +1011,7 @@
                     (list "define" 4 'keyword)
                     (list "f" 4 (list 'define "f")))
               (sites-in (import-env-of
-                         (list (interface-at "x/lib.sls" '("lib") '("f"))))
+                         (list (interface-at "x/lib.sls" '("lib") '("f") '())))
                         "x/lib.sls"
                         (string-append "(library (lib)\n"
                                        "  (export f g)\n"
@@ -1200,7 +1224,7 @@
                     (list "a" 3 'unresolved))
               (let ([env (import-env-of (list (interface-at "vhc/match.sls"
                                                                  '("vhc" "match")
-                                                                 '("match"))))])
+                                                                 '("match") '())))])
                 (filter (lambda (site) (= (car (cdr site)) 3))
                         (sites-in env "x/prog.ss"
                                   (string-append "(import (vhc match))\n"
@@ -1213,7 +1237,7 @@
               (list (list "match" 3 (list 'top "def:match")))
               (let ([env (import-env-of (list (interface-at "vhc/match.sls"
                                                                  '("vhc" "match")
-                                                                 '("match"))))])
+                                                                 '("match") '())))])
                 (filter (lambda (site) (= (car (cdr site)) 3))
                         (sites-in env "x/prog.ss"
                                   (string-append "(import (vhc match))\n"
@@ -1273,7 +1297,7 @@
                     (list "missing" 1 'unresolved))
               (let ([sites (sites-in (import-env-of
                                       (list (interface-at "vhc/std.sls" '("vhc" "std")
-                                                          '("pair"))))
+                                                          '("pair") '())))
                                      "x/prog.ss"
                                      "(import (only (vhc std) pair missing))\n")])
                 (filter (lambda (site) (member (car site) '("pair" "missing"))) sites)))
@@ -1292,7 +1316,7 @@
                                          "def:pair")))
               (let ([sites (sites-in (import-env-of
                                       (list (interface-at "vhc/std.sls" '("vhc" "std")
-                                                          '("pair"))))
+                                                          '("pair") '())))
                                      "x/prog.ss"
                                      "(import (rename (vhc std) (pair cons)))\n")])
                 (filter (lambda (site) (member (car site) '("pair" "cons"))) sites)))
@@ -1312,7 +1336,7 @@
                                          "def:pair")))
               (named-sites-in (import-env-of (list (interface-at "vhc/std.sls"
                                                                  '("vhc" "std")
-                                                                 '("pair"))))
+                                                                 '("pair") '())))
                               "x/prog.ss"
                               "(import (vhc std))\n(pair)\n"
                               "pair"))
@@ -1325,7 +1349,7 @@
                                          "def:pair")))
               (named-sites-in (import-env-of (list (interface-at "vhc/std.sls"
                                                                  '("vhc" "std")
-                                                                 '("pair"))))
+                                                                 '("pair") '())))
                               "x/prog.ss"
                               (string-append "(pair)\n(import (vhc std))\n(pair)\n")
                               "pair"))
@@ -1339,10 +1363,10 @@
                                              "checker/keywords.sls"
                                              "def:keyword?")))
               (let ([env (import-env-of
-                          (list (interface-at "vhc/std.sls" '("vhc" "std") '("pair"))
+                          (list (interface-at "vhc/std.sls" '("vhc" "std") '("pair") '())
                                 (interface-at "checker/keywords.sls"
                                               '("checker" "keywords")
-                                              '("keyword?"))))])
+                                              '("keyword?") '())))])
                 (append (named-sites-in env "x/prog.ss"
                                         (string-append "(import (vhc std))\n"
                                                        "(import (checker keywords))\n"
@@ -1361,7 +1385,7 @@
               (list (list "match" 2 'keyword) (list "x" 2 'unresolved))
               (let ([env (import-env-of (list (interface-at "vhc/match.sls"
                                                              '("vhc" "match")
-                                                             '("match"))))])
+                                                             '("match") '())))])
                 (filter (lambda (site) (and (= (car (cdr site)) 2)
                                             (member (car site) '("match" "x"))))
                         (sites-in env "x/prog.ss"
@@ -1552,6 +1576,128 @@
                      "sh:triangle")
                     (head-sites-of "(match xs [(list a b) a])\n" "list")))
 
+;;; The Notes (spec §7)
+
+;; The run each of a text's Notes is drawn on, in file order: the anchor its
+;; title mints, and the characters of its comment's first line the title is
+;; drawn on, 0-based within the comment's text.
+(define (note-runs-of text)
+  (let loop ([rest (cs:resolved-definitions (resolve-text text))] [found '()])
+    (cond
+      [(null? rest) (reverse found)]
+      [else
+       (let ([def (car rest)])
+         (loop (cdr rest)
+               (match (cs:definition-kind def)
+                 [(cs:def_note run)
+                  (cons (list (cs:definition-anchor def)
+                              (cs:note_run-from run) (cs:note_run-to run))
+                        found)]
+                 [else found])))])))
+
+;; A block comment that starts with `Note [` is a definition, of kind note.
+(check-equal! "scheme-resolve: a block comment starting Note [ is a definition"
+              (list (list "def:A%20title" 'note))
+              (definitions-in no-env "x/notes.sls" "#| Note [A title] |#\n"))
+
+;; Its name is the title, and its one name site is at the comment's own
+;; position: the comment is the token whose text the site stands for.
+(check-equal! "scheme-resolve: a Note's title is one site at its comment"
+              (list (list "#| Note [A title] |#" 1 "def:A%20title"))
+              (define-sites-of "#| Note [A title] |#\n"))
+
+;; The title joins across the comment's lines, one space between them.
+(check-equal! "scheme-resolve: a Note's title joins across its comment's lines"
+              (list (list "def:AST%20diags" 'note))
+              (definitions-in no-env "x/notes.sls"
+                              "#| Note [AST\n   diags] |#\n"))
+
+;; The run is the part of `Note [Title]` on the comment's first line: to the
+;; `]` when the first line holds it, and to that line's end when it does not.
+(check-equal! "scheme-resolve: a Note's run is the part on its first line"
+              (list (list "def:Title" 3 15)
+                    (list "def:A%20second%20title%20over%20two%20lines" 3 23))
+              (note-runs-of
+               (string-append "#| Note [Title] |#\n"
+                              "#| Note [A second title\n   over two lines] |#\n")))
+
+;; A title runs over two lines and no further: a `]` in the comment's third
+;; line closes no title, and the comment opens no Note (§7).
+(check-equal! "scheme-resolve: a ] in the third line opens no Note"
+              (list (list "def:f" 'value))
+              (definitions-in no-env "x/notes.sls"
+                              "#| Note [A\n   B\n   C] |#\n(define f 1)\n"))
+
+;; Only the start of a block comment defines one: a second `Note [` in it is a
+;; citation (§7, T06).
+(check-equal! "scheme-resolve: a second Note [ in one comment is no definition"
+              (list (list "def:First" 'note))
+              (definitions-in no-env "x/notes.sls"
+                              "#| Note [First] and Note [Second] |#\n"))
+
+;; A `;;` comment is no block comment and defines nothing.
+(check-equal! "scheme-resolve: a Note in a line comment is no definition"
+              (list (list "def:f" 'value))
+              (definitions-in no-env "x/notes.sls"
+                              ";; Note [In a line comment]\n(define f 1)\n"))
+
+;; A string holds text, not a comment: a `Note [` inside one is nothing.
+(check-equal! "scheme-resolve: a Note [ inside a string is no definition"
+              (list (list "def:s" 'value))
+              (definitions-in no-env "x/notes.sls" "(define s \"Note [X]\")\n"))
+
+;; The word is `Note [` and no prefix of it: `Notes [A]` opens no Note.
+(check-equal! "scheme-resolve: Notes [A] is no definition"
+              (list (list "def:f" 'value))
+              (definitions-in no-env "x/notes.sls"
+                              "#| Notes [A] and [B] are no Notes |#\n(define f 1)\n"))
+
+;; Two Notes of one title are two definitions, and the second's anchor takes
+;; the :2 a second definition of a name takes (G2).
+(check-equal! "scheme-resolve: a repeated Note title gets a :2"
+              (list (list "def:T" 'note) (list "def:T:2" 'note))
+              (definitions-in no-env "x/notes.sls"
+                              "#| Note [T] |#\n#| Note [T] |#\n"))
+
+;; A title's characters reach the anchor as (code-explorer anchor)'s: a space
+;; and a quote are %20 and %22.
+(check-equal! "scheme-resolve: a Note's title is percent-encoded in its anchor"
+              (list (list "def:a%20%22quote%22" 'note))
+              (definitions-in no-env "x/notes.sls" "#| Note [a \"quote\"] |#\n"))
+
+;; A Note and a define of one name share the page's count, in file order: the
+;; Note is the first declaration, so the define takes the :2 (§4.4, §7).
+(check-equal! "scheme-resolve: a Note and a define share the page's count"
+              (list (list "def:Foo" 'note) (list "def:Foo:2" 'value))
+              (definitions-in no-env "x/notes.sls"
+                              "#| Note [Foo] |#\n(define Foo 2)\n"))
+
+;; A Note is no definition for a use to land on: the define's own site and the
+;; use of Foo, which goes to the define at the anchor the count gave it.
+(check-equal! "scheme-resolve: a use never resolves to a Note"
+              (list (list "Foo" 2 (list 'define "Foo"))
+                    (list "Foo" 3 (list 'top "def:Foo:2")))
+              (filter (lambda (site) (string=? (car site) "Foo"))
+                      (sites-of "#| Note [Foo] |#\n(define Foo 2)\n(Foo)\n")))
+
+;; A Note is a declaration among the definitions, in file order, in both lists
+;; the resolution gives: the definitions and the name sites.
+(check-equal! "scheme-resolve: a Note stands in file order among the defines"
+              (list (list (list "def:A" 'value) (list "def:N" 'note)
+                          (list "def:B" 'value))
+                    (list (list "A" 1 "def:A")
+                          (list "#| Note [N] |#" 2 "def:N")
+                          (list "B" 3 "def:B")))
+              (let ([text "(define A 1)\n#| Note [N] |#\n(define B 2)\n"])
+                (list (definitions-in no-env "x/notes.sls" text)
+                      (define-sites-of text))))
+
+;; A file the reader gives up on has no Note either: no resolution is no
+;; definitions, and the comment's start is never reached.
+(check-equal! "scheme-resolve: a broken file's Note is nothing"
+              'no-file
+              (definitions-in no-env "x/notes.sls" "#| Note [X] |#\n(define"))
+
 ;;; The invariants, over every tracked Scheme file
 
 ;; Are the sites in (line, col) order, with no two at one position but two
@@ -1569,11 +1715,19 @@
          (and (or (< (cs:token-line ta) (cs:token-line tb))
                   (and (= (cs:token-line ta) (cs:token-line tb))
                        (or (< (cs:token-col ta) (cs:token-col tb))
+                           (and (run-site? (car rest))
+                                (run-site? (car (cdr rest))))
                            (and (name-site? (car rest))
                                 (name-site? (car (cdr rest)))
                                 (not (string=? (site-name (car rest))
                                                (site-name (car (cdr rest)))))))))
               (loop (cdr rest))))])))
+
+;; Does this site stand for a run of its token's text (§4.3, §7)? A Note's title
+;; and a citation's word do, and the engine draws several runs at one position
+;; in order, which is the one pair `in-order` allows there.
+(define (run-site? site)
+  (some? (role-run (cs:occurrence-role site))))
 
 ;; The name a site gives the token it stands on.
 (define (site-name site)
@@ -1735,8 +1889,8 @@
 
 ;; A file that resolved to nothing would hold both invariants for free, so
 ;; the counts are pinned too.
-(check-equal! "scheme-resolve: lower.sls has 200 definitions and its sites"
-              (list 200 #t)
+(check-equal! "scheme-resolve: lower.sls has 215 definitions and its sites"
+              (list 215 #t)
               (let ([r (resolve-path "vhc/backend/lower.sls")])
                 (list (length (cs:resolved-definitions r))
                       (> (length (cs:resolved-occurrences r)) 1000))))
@@ -1984,3 +2138,441 @@
                            (+ defs (list-ref split 1))
                            (+ exps (list-ref split 2))
                            (if (= (list-ref split 0) 0) files (+ files 1))))])))
+
+;;; What the references pages are built from (spec §8, §10 step 2)
+
+;; One use as the checks compare it: the file its definition is in, the anchor
+;; that definition is written at, the line the use is on, that line's text and
+;; whether the link is a guess.
+(define (use-view u)
+  (list (cx:use-definition_path u) (cx:use-anchor u) (cx:use-line u)
+        (cx:use-text u) (cx:use-guess u)))
+
+;; What one file's page pass gives the references pages: its own path, and its
+;; uses in site order.
+(define (uses-view fu)
+  (list (cx:file_uses-path fu) (map use-view (cx:file_uses-uses fu))))
+
+;; The record one text at path gives, resolved against env, or 'no-file for a
+;; text the reader gives up on.
+(define (uses-in env path text)
+  (let ([r (resolve-file env path (read-scheme text))])
+    (if r (uses-view (file-uses path (split-lines text) r)) 'no-file)))
+
+;; A text with four names a use could be: one of a definition of the file, one
+;; of an imported name, one a schema generates (§5.5), and one of a local
+;; binder — which is the one §8 leaves out.
+(define uses-text
+  (string-append "(import (vhc std))\n"
+                 "(import (prefix (ychr ground-types shapes) sh:))\n"
+                 "(define f 1)\n"
+                 "(f)\n"
+                 "(some? 1)\n"
+                 "(sh:make-point 1 2)\n"
+                 "(let ([y 1]) y)\n"))
+
+;; The four names above, for the check that they are sites at all.
+(define uses-names (list "f" "some?" "sh:make-point" "y"))
+
+;; The word a site's role goes by, without its line or its fields: `define` at
+;; the name's own token, `top`, `imported`, `generated`, `binder`, `local`.
+(define (role-word site)
+  (let ([view (car (cdr (cdr site)))])
+    (if (pair? view) (car view) view)))
+
+(check-equal! "scheme-resolve: what a use is, as the references pages' data"
+              (list "x/fixture.ss"
+                    (list (list "x/fixture.ss" "def:f" 4 "(f)" #f)
+                          (list "vhc/std.sls" "def:some?" 5 "(some? 1)" #f)
+                          (list "tests/unit/chr/shapes.chr" "def:point:2" 6
+                                "(sh:make-point 1 2)" #t)))
+              (uses-in schemas-env "x/fixture.ss" uses-text))
+
+;; The fourth name is a site all the same, so the check above cannot pass on a
+;; text that lost it.
+(check-equal! "scheme-resolve: the fixture's local is a site, and no use"
+              (list (list "f" 'define) (list "f" 'top) (list "some?" 'imported)
+                    (list "sh:make-point" 'generated) (list "y" 'binder)
+                    (list "y" 'local))
+              (map (lambda (site) (list (car site) (role-word site)))
+                   (filter (lambda (site)
+                             (some? (memp (lambda (name) (string=? name (car site)))
+                                          uses-names)))
+                           (sites-in schemas-env "x/fixture.ss" uses-text))))
+
+;; An env whose one interface exports a name it does not define: an `exp:`
+;; anchor is what a use of that name lands on (§4.4).
+(define exp-uses-env
+  (import-env-of
+   (list (cs:make-interface "x/lib.sls"
+                            (some (cs:make-library_name (list "lib")))
+                            (list (cs:make-export "g" "x/lib.sls" "exp:g"))
+                            '()
+                            '()))))
+
+;; The record does not depend on the kind of anchor it names.
+(check-equal! "scheme-resolve: an exp: anchor's use is kept"
+              (list "x/fixture.ss"
+                    (list (list "x/lib.sls" "exp:g" 2 "(g)" #f)))
+              (uses-in exp-uses-env "x/fixture.ss" "(import (lib))\n(g)\n"))
+
+;; Two uses on one line are two records carrying that line's text twice.
+(check-equal! "scheme-resolve: two uses on one line carry that line's text twice"
+              (list "x/fixture.ss"
+                    (list (list "x/fixture.ss" "def:f" 2 "(f (f))" #f)
+                          (list "x/fixture.ss" "def:f" 2 "(f (f))" #f)))
+              (uses-in no-env "x/fixture.ss" "(define (f) 1)\n(f (f))\n"))
+
+;; One entry as the checks compare it: the anchor its definition is written at,
+;; its name, the kind it is and the line its name is on.
+(define (entry-view entry)
+  (list (cx:refs_entry-anchor entry) (cx:refs_entry-name entry)
+        (cx:refs_entry-kind entry) (cx:refs_entry-line entry)))
+
+;; The entries a text at path gives, resolved against env: its own path, and one
+;; entry per definition, in file order.
+(define (entries-in env path text)
+  (let ([r (resolve-file env path (read-scheme text))])
+    (if r
+        (let ([fe (file-entries path r)])
+          (list (cx:file_entries-path fe)
+                (map entry-view (cx:file_entries-entries fe))))
+        'no-file)))
+
+;; A text with one definition of each of the four kinds a page names, and a header
+;; that exports `missing`, which the file does not define: `missing` is the one name
+;; with no entry (§8, D32). A record shows the other half of the rule — every
+;; definition its page writes an anchor for is an entry, so the names a
+;; define-record-type mints have entries of their own at its line (D35) — and a
+;; condition shows the last kind, which nothing else in this file reaches.
+(define entries-text
+  (string-append "(library (x fixture)\n"
+                 "  (export f g point missing)\n"
+                 "  (import (chezscheme))\n"
+                 "\n"
+                 "  ;; n\n"
+                 "  (define (f n) n)\n"
+                 "  (define-syntax g (syntax-rules () [(g) 1]))\n"
+                 "  (define-record-type point (fields x (mutable y)))\n"
+                 "  (define-condition-type cond1 &condition\n"
+                 "    make-cond1 cond1?\n"
+                 "    (field cond1-field)))\n"))
+
+(check-equal!
+ "scheme-resolve: a file's definitions have entries, an export-list name none"
+ (list "x/fixture.ss"
+       (list (list "def:f" "f" cx:rk_definition 6)
+             (list "def:g" "g" cx:rk_syntax 7)
+             (list "def:point" "point" cx:rk_record 8)
+             (list "def:make-point" "make-point" cx:rk_record 8)
+             (list "def:point?" "point?" cx:rk_record 8)
+             (list "def:point-x" "point-x" cx:rk_record 8)
+             (list "def:point-y" "point-y" cx:rk_record 8)
+             (list "def:point-y-set!" "point-y-set!" cx:rk_record 8)
+             (list "def:cond1" "cond1" cx:rk_condition 9)
+             (list "def:make-cond1" "make-cond1" cx:rk_condition 10)
+             (list "def:cond1?" "cond1?" cx:rk_condition 10)
+             (list "def:cond1-field" "cond1-field" cx:rk_condition 11)))
+ (entries-in no-env "x/fixture.ss" entries-text))
+
+;; A file whose one name is the export list's has no entry at all, and one
+;; definition that nothing names is still an entry: the page lists the file,
+;; not the uses (§8).
+(check-equal! "scheme-resolve: a file with no definition has no entry"
+              (list "x/fixture.ss" '())
+              (entries-in no-env "x/fixture.ss"
+                          "(library (x fixture)\n  (export missing))\n"))
+
+;; A Note is an entry of the references page, of kind note, at the line its
+;; comment starts on (§7, §8).
+(check-equal! "scheme-resolve: a Note is an entry of kind note"
+              (list "x/notes.sls"
+                    (list (list "def:A%20title" "A title" cx:rk_note 1)))
+              (entries-in no-env "x/notes.sls" "#| Note [A title] |#\n"))
+
+;;; The citations (spec §7)
+;; See Note [A citation is a use of a Note] in (ychr ground-types cx_scheme).
+
+;; One Note of a Scheme file, as the index keeps it (§7): the title it defines,
+;; the file it is in, the anchor the title is written at, and no module — a
+;; Scheme file declares a library, and a `.chr` file's module is what a tooltip
+;; names (§4.6, G5).
+(define (note-at title path)
+  (cs:make-note_ref title path (string-append "def:" title) none))
+
+;; The env the citation checks look their titles up in (§7): `x/lib.sls` declares
+;; `(lib)` and holds one Note of `Shared`; `x/twice.sls` declares `(twice)` and
+;; holds two of `Twice` and one of `Only`; `x/other.sls` holds a third `Twice`,
+;; so a title two files share is shared here too; and `deep/notes.sls` is a file
+;; whose name lies in no directory of the citing file, which is §6.3's third
+;; step's case.
+(define citations-env
+  (import-env-of
+   (list (interface-at "x/lib.sls" '("lib") '()
+                       (list (note-at "Shared" "x/lib.sls")))
+         (interface-at "x/twice.sls" '("twice") '()
+                       (list (note-at "Twice" "x/twice.sls")
+                             (note-at "Twice" "x/twice.sls")
+                             (note-at "Only" "x/twice.sls")))
+         (interface-at "x/other.sls" '("other") '()
+                       (list (note-at "Twice" "x/other.sls")))
+         (interface-at "deep/notes.sls" '("deep" "notes") '()
+                       (list (note-at "Far" "deep/notes.sls"))))))
+
+;; A comment's `Note [Title]` is one site at the comment, and with nothing to look
+;; the title up in it is a miss: the report's third list, and no link (§4.7, §7).
+(check-equal! "scheme-resolve: a citation with no env is a miss"
+              (list (list ";; Note [Nowhere]" 1
+                          (list 'note-miss "Nowhere" (list 0 3 17))))
+              (sites-of ";; Note [Nowhere]\n"))
+
+;; A title over two `;;` lines is one title, and its run is the first line's part
+;; of the word: a link holds one text (§7).
+(check-equal! "scheme-resolve: a citation's title joins across a ;; pair"
+              (list (list ";;  Note [A long" 1
+                          (list 'note-miss "A long title" (list 0 4 16))))
+              (sites-of ";;  Note [A long\n;; title]\n"))
+
+;; A Note's own word is no citation of itself: the comment's scan starts past the
+;; title it defines (§7).
+(check-equal! "scheme-resolve: a Note's own word is no citation"
+              (list (list "#| Note [Own] |#" 1 (list 'define "Own")))
+              (sites-of "#| Note [Own] |#\n"))
+
+;; A citation of the file's own Note links to the anchor the Note is written at,
+;; and its role names no library: the file is this one (§7).
+(check-equal! "scheme-resolve: a citation of the file's own Note is a link"
+              (list (list "#| Note [Own] |#" 1 (list 'define "Own"))
+                    (list ";; Note [Own]" 2
+                          (list 'note-link "x/fixture.ss" "def:Own" #f #f #f
+                                (list 0 3 13))))
+              (sites-of "#| Note [Own] |#\n;; Note [Own]\n"))
+
+;; An `in (lib)` names the file to look the title up in, and the role carries the
+;; library that file declares: the tooltip's words (§4.6, §7).
+(check-equal! "scheme-resolve: a citation of a Note in (lib) is a link"
+              (list (list ";; Note [Shared] in (lib)" 1
+                          (list 'note-link "x/lib.sls" "def:Shared" '("lib") #f #f
+                                (list 0 3 16))))
+              (sites-in citations-env "x/fixture.ss" ";; Note [Shared] in (lib)\n"))
+
+;; A file name after `in` names the file the same way, and the `in` and the name
+;; are outside the run: the link's text is `Note [Shared]` (§8 item 4).
+(check-equal! "scheme-resolve: a citation of a Note in a file name is a link"
+              (list (list ";; Note [Shared] in lib.sls" 1
+                          (list 'note-link "x/lib.sls" "def:Shared" '("lib") #f #f
+                                (list 0 3 16))))
+              (sites-in citations-env "x/fixture.ss"
+                        ";; Note [Shared] in lib.sls\n"))
+
+;; A title the named library's file has not got is no link: the citation is plain
+;; in its comment and one row of the report (§7, §8 item 5).
+(check-equal! "scheme-resolve: a title the named library has not got is a miss"
+              (list (list ";; Note [Nope] in (lib)" 1
+                          (list 'note-miss "Nope" (list 0 3 14))))
+              (sites-in citations-env "x/fixture.ss" ";; Note [Nope] in (lib)\n"))
+
+;; A target library the repo has no file for answers with nothing either (§4.7).
+(check-equal! "scheme-resolve: a target the repo has no file for is a miss"
+              (list (list ";; Note [Shared] in (nowhere)" 1
+                          (list 'note-miss "Shared" (list 0 3 16))))
+              (sites-in citations-env "x/fixture.ss"
+                        ";; Note [Shared] in (nowhere)\n"))
+
+;; With no `in`, the whole repo's table answers: one Note of that title is a
+;; guess — a link whose role says so — and the role names the library the Note's
+;; file declares (§7, D32).
+(check-equal! "scheme-resolve: a title elsewhere with no in is a guess"
+              (list (list ";; Note [Only]" 1
+                          (list 'note-link "x/twice.sls" "def:Only" '("twice")
+                                #f 'elsewhere (list 0 3 14))))
+              (sites-in citations-env "x/fixture.ss" ";; Note [Only]\n"))
+
+;; Two files of one title and no `in`: the resolver cannot say which the writer
+;; meant, so the citation is no link and a row (§8 item 8).
+(check-equal! "scheme-resolve: two files of one title make the guess a miss"
+              (list (list ";; Note [Twice]" 1
+                          (list 'note-miss "Twice" (list 0 3 15))))
+              (sites-in citations-env "x/fixture.ss" ";; Note [Twice]\n"))
+
+;; Two of one title inside the file an `in` names are no answer either: the file
+;; holds two entries and the citation cannot say which (§7).
+(check-equal! "scheme-resolve: two Notes in one file are no target"
+              (list (list ";; Note [Twice] in (twice)" 1
+                          (list 'note-miss "Twice" (list 0 3 15))))
+              (sites-in citations-env "x/fixture.ss"
+                        ";; Note [Twice] in (twice)\n"))
+
+;; A citation's row is its own line's, with that line's text (§8).
+(check-equal! "scheme-resolve: a citation's row carries its own line and text"
+              (list "x/fixture.ss"
+                    (list (list "x/fixture.ss" "def:Own" 2
+                                ";; Note [Own] and more" #f)))
+              (uses-in no-env "x/fixture.ss"
+                       "#| Note [Own] |#\n;; Note [Own] and more\n"))
+
+;; A citation is a use of its Note: the Note's entry lists the row (§7).
+(check-equal! "scheme-resolve: a citation is a use of its Note"
+              (list "x/fixture.ss"
+                    (list (list "x/twice.sls" "def:Only" 1 ";; Note [Only]" #t)))
+              (uses-in citations-env "x/fixture.ss" ";; Note [Only]\n"))
+
+;; A run's own line is the use's line too (§7).
+(check-equal! "scheme-resolve: a citation on a comment's third line"
+              (list "x/fixture.ss"
+                    (list (list "x/fixture.ss" "def:Own" 3 "  (Note [Own])." #f)))
+              (uses-in no-env "x/fixture.ss"
+                       "#| Note [Own]\n\n  (Note [Own]).\n|#\n"))
+
+;; A word a writer quotes in backticks is prose about the rule, not a citation:
+;; no site and no row, whichever side of it the backtick is (§7).
+(check-equal! "scheme-resolve: a Note [ quoted in backticks is no citation"
+              '()
+              (sites-of (string-append ";; A `Note [X]` is prose.\n"
+                                       ";; And `Note [` alone is prose too.\n")))
+
+;; A file name wears the sentence's punctuation without being part of it: `in
+;; lib.sls,` names x/lib.sls all the same (§7).
+(check-equal! "scheme-resolve: a file name's punctuation is no part of it"
+              (list (list ";; Note [Shared] in lib.sls, and more" 1
+                          (list 'note-link "x/lib.sls" "def:Shared" '("lib") #f #f
+                                (list 0 3 16))))
+              (sites-in citations-env "x/fixture.ss"
+                        ";; Note [Shared] in lib.sls, and more\n"))
+
+;; A file no directory on the way holds is §6.3's third step's — the one file of
+;; the repo with that name — and the link says it is a guess (D32, §7).
+(check-equal! "scheme-resolve: a file found only elsewhere is a guess"
+              (list (list ";; Note [Far] in notes.sls" 1
+                          (list 'note-link "deep/notes.sls" "def:Far"
+                                '("deep" "notes") #f 'elsewhere (list 0 3 13))))
+              (sites-in citations-env "x/fixture.ss"
+                        ";; Note [Far] in notes.sls\n"))
+
+;;; The other language's Notes (spec §7, T07's crossings)
+
+;; The env a `.chr` target is looked up in: `x/other.chr` holds one Note of
+;; `Far`, and the file declares a module and no library, so a link to it names no
+;; library and that module instead (§4.6, G5, §7).
+(define chr-notes-env
+  (let ([env (import-env-of '())])
+    (add-file-notes! env "x/other.chr"
+                     (list (cs:make-note_ref "Far" "x/other.chr" "def:Far"
+                                             (some "other"))))
+    env))
+
+;; A `.chr` file's Note, named by its file: §6.3's three steps find the file, and
+;; the run's table says which Notes it holds, so a Scheme page links another
+;; language's Note as it links one of its own (§7).
+(check-equal! "scheme-resolve: a citation of a .chr file's Note is a link"
+              (list (list ";; Note [Far] in other.chr" 1
+                          (list 'note-link "x/other.chr" "def:Far" #f "other" #f
+                                (list 0 3 13))))
+              (sites-in chr-notes-env "x/fixture.ss"
+                        ";; Note [Far] in other.chr\n"))
+
+;; The one Note of a title in the repo is a guess, `.chr` file or not: the
+;; writer named no file, and the resolver cannot say that this one is meant (§7,
+;; D32).
+(check-equal! "scheme-resolve: the repo's one Note is a guess, a .chr one too"
+              (list (list ";; Note [Far]" 1
+                          (list 'note-link "x/other.chr" "def:Far" #f "other"
+                                'elsewhere (list 0 3 13))))
+              (sites-in chr-notes-env "x/fixture.ss" ";; Note [Far]\n"))
+
+;; A `.chr` name may be qualified, and a file no step of §6.3 finds beside the
+;; citing one is the third step's: the table is keyed by a file's own name, so
+;; `in sub/other.chr` asks it by `other.chr` and finds the one file of that name
+;; where it is (§6.3, §7).
+(check-equal! "scheme-resolve: a qualified .chr name is looked up by its name"
+              (list (list ";; Note [Far] in sub/other.chr" 1
+                          (list 'note-link "x/other.chr" "def:Far" #f "other"
+                                'elsewhere (list 0 3 13))))
+              (sites-in chr-notes-env "x/fixture.ss"
+                        ";; Note [Far] in sub/other.chr\n"))
+
+;; A schema library is a library whose file is a `.chr`: `(ychr ground-types
+;; M)` is the fifth name of §5.5's one shape, and the run's table says which
+;; files declare M, so its Note links as a `.sls` library's does (§5.5, §7).
+(define (env-of-schema-module module path notes)
+  (let ([env chr-notes-env]
+        [entry (cr:make-schema_module module path '()
+                                      (make-hashtable string-hash string=?))])
+    (hashtable-set! (cs:import_env-schemas env) module (list entry))
+    (add-file-notes! env path notes)
+    env))
+
+;; The module's file is the one outside a test data directory, and then it is no
+;; guess: the import names a module, whose file is a fact of the build (§5.5).
+(check-equal! "scheme-resolve: a Note of a schema module's file is a link"
+              (list (list ";; Note [Far] in (ychr ground-types M)" 1
+                          (list 'note-link "vhc/chr/m.chr" "def:Far" #f "M" #f
+                                (list 0 3 13))))
+              (sites-in (env-of-schema-module "M" "vhc/chr/m.chr"
+                                              (list (cs:make-note_ref
+                                                     "Far" "vhc/chr/m.chr"
+                                                     "def:Far" (some "M"))))
+                        "x/fixture.ss"
+                        ";; Note [Far] in (ychr ground-types M)\n"))
+
+;; A module whose only file is under a test directory is a guess for the citing
+;; file, as every such `.chr` file is (§6.3's third step, §4.4).
+(check-equal! "scheme-resolve: a schema module's test file is a guess"
+              (list (list ";; Note [Far] in (ychr ground-types M)" 1
+                          (list 'note-link "tests/unit/chr/m.chr" "def:Far" #f "M"
+                                'elsewhere (list 0 3 13))))
+              (sites-in (env-of-schema-module
+                         "M" "tests/unit/chr/m.chr"
+                         (list (cs:make-note_ref "Far" "tests/unit/chr/m.chr"
+                                                 "def:Far" (some "M"))))
+                        "x/fixture.ss"
+                        ";; Note [Far] in (ychr ground-types M)\n"))
+
+;; An `in` is exclusive: a title this file defines too is the target's file's,
+;; since the `in` says where the Note is (§7).
+(check-equal! "scheme-resolve: an in is exclusive of this file's Note"
+              (list (list "#| Note [Shared] |#" 1 (list 'define "Shared"))
+                    (list ";; Note [Shared] in (lib)" 2
+                          (list 'note-link "x/lib.sls" "def:Shared" '("lib") #f #f
+                                (list 0 3 16))))
+              (sites-in citations-env "x/fixture.ss"
+                        (string-append "#| Note [Shared] |#\n"
+                                       ";; Note [Shared] in (lib)\n")))
+
+;; A `Note [` with no `]` in its title's two lines is nothing: no site and no row
+;; (§8 item 7).
+(check-equal! "scheme-resolve: a Note [ with no title is nothing"
+              '()
+              (sites-of ";; Note [\n"))
+
+;; Nor is a title whose `]` is on the third line: two lines is as far as a title
+;; reaches, for a citation as for a Note (§7).
+(check-equal! "scheme-resolve: a title closed on the third line is nothing"
+              '()
+              (sites-of "#| See\nNote [A\nB\nC] |#\n"))
+
+;; A `Note [` inside a string is text: no comment, so no citation (§5.1).
+(check-equal! "scheme-resolve: a Note [ in a string is no citation"
+              (list (list "define" 1 'keyword) (list "s" 1 (list 'define "s")))
+              (sites-of "(define s \"Note [X]\")\n"))
+
+;; The `in` target's group may span the window's two lines, as the title may
+;; (§7): the second line's `)` closes it.
+(check-equal! "scheme-resolve: an in (lib) may span the line break"
+              (list (list ";; Note [Shared] in (lib" 1
+                          (list 'note-link "x/lib.sls" "def:Shared" '("lib") #f #f
+                                (list 0 3 16))))
+              (sites-in citations-env "x/fixture.ss"
+                        ";; Note [Shared] in (lib\n;; )\n"))
+
+;; `Notes [A] and [B]` cites two Notes: two sites at the one comment, the first's
+;; run the word's and the second's the `[` of the second title (§8 item 9).
+(check-equal! "scheme-resolve: Notes [A] and [B] cites both"
+              (list (list "#| Note [Own] |#" 1 (list 'define "Own"))
+                    (list ";; Notes [Own] and [Also]" 2
+                          (list 'note-link "x/fixture.ss" "def:Own" #f #f #f
+                                (list 0 3 14)))
+                    (list ";; Notes [Own] and [Also]" 2
+                          (list 'note-miss "Also" (list 0 19 25))))
+              (sites-of (string-append "#| Note [Own] |#\n"
+                                       ";; Notes [Own] and [Also]\n")))

@@ -8,7 +8,7 @@
 </head>
 <body class="file-page">
 <iframe class="tree-frame" title="File tree" src="../../tree.html?current=src/nested/forms.sls.html"></iframe>
-<header class="head"><a class="home" href="../../index.html">VHC code explorer</a> <nav class="crumbs"><a href="../../index.html#d:nested">nested</a><span class="sep">/</span><span class="last">forms.sls</span> <span class="lib">(nested forms)</span></nav></header>
+<header class="head"><a class="home" href="../../index.html">VHC code explorer</a> <a class="index" href="../../names.html">names</a> <nav class="crumbs"><a href="../../index.html#d:nested">nested</a><span class="sep">/</span><span class="last">forms.sls</span> <span class="lib">(nested forms)</span></nav></header>
 <details class="outline"><summary>Outline</summary><ol>
 <li><a href="#L18" title="definition at line 18">box</a></li>
 <li><a href="#L18" title="definition at line 18">make-box</a></li>
@@ -33,6 +33,8 @@
 <li><a href="#L64" title="definition at line 64">classify</a></li>
 <li><a href="#L71" title="definition at line 71">pair-up</a></li>
 <li><a href="#L75" title="definition at line 75">everything</a><span class="exp">exported</span></li>
+<li><a href="#L80" title="definition at line 80">Forms the page pins</a></li>
+<li><a href="#L87" title="definition at line 87">A second title over two lines</a></li>
 </ol></details>
 <main class="code">
 <div class="line" id="L1"><a class="ln" href="#L1">1</a><span class="src"><span class="tok comment">;;; The T06 forms on one page (spec §5.3, D35, §12): a record with a mutable</span></span></div>
@@ -52,67 +54,109 @@
 <div class="line" id="L15"><a class="ln" href="#L15">15</a><span class="src">  <span class="tok comment">;; and the mutable field's accessor and mutator are definitions, and the</span></span></div>
 <div class="line" id="L16"><a class="ln" href="#L16">16</a><span class="src">  <span class="tok comment">;; constructor and the predicate are written at the record's own name</span></span></div>
 <div class="line" id="L17"><a class="ln" href="#L17">17</a><span class="src">  <span class="tok comment">;; (D35). The token is drawn once, with an anchor per name after it.</span></span></div>
-<div class="line" id="L18"><a class="ln" href="#L18">18</a><span class="src">  (<span class="tok keyword">define-record-type</span> <span class="tok def" id="def:box">box</span><span class="tok def" id="def:box?"></span><span class="tok def" id="def:make-box"></span></span></div>
-<div class="line" id="L19"><a class="ln" href="#L19">19</a><span class="src">    (<span class="tok keyword">fields</span> <span class="tok def" id="def:box-value">value</span> (<span class="tok keyword">mutable</span> <span class="tok def" id="def:box-count">count</span><span class="tok def" id="def:box-count-set!"></span>)))</span></div>
+<div class="line" id="L18"><a class="ln" href="#L18">18</a><span class="src">  (<span class="tok keyword">define-record-type</span> <a class="refs" href="../../refs/nested/forms.sls.html#def:box"><span class="tok def" id="def:box">box</span></a><span class="tok def" id="def:box?"></span><span class="tok def" id="def:make-box"></span></span></div>
+<div class="line" id="L19"><a class="ln" href="#L19">19</a><span class="src">    (<span class="tok keyword">fields</span> <a class="refs" href="../../refs/nested/forms.sls.html#def:box-value"><span class="tok def" id="def:box-value">value</span></a> (<span class="tok keyword">mutable</span> <a class="refs" href="../../refs/nested/forms.sls.html#def:box-count"><span class="tok def" id="def:box-count">count</span></a><span class="tok def" id="def:box-count-set!"></span>)))</span></div>
 <div class="line" id="L20"><a class="ln" href="#L20">20</a><span class="src"></span></div>
 <div class="line" id="L21"><a class="ln" href="#L21">21</a><span class="src">  <span class="tok comment">;; A condition in the shape Chez and (vhc runtime exception) have: its</span></span></div>
 <div class="line" id="L22"><a class="ln" href="#L22">22</a><span class="src">  <span class="tok comment">;; name, the constructor, the predicate and each field's accessor are four</span></span></div>
 <div class="line" id="L23"><a class="ln" href="#L23">23</a><span class="src">  <span class="tok comment">;; definitions written where they stand, and the parent is a use of the</span></span></div>
 <div class="line" id="L24"><a class="ln" href="#L24">24</a><span class="src">  <span class="tok comment">;; condition this one derives from.</span></span></div>
-<div class="line" id="L25"><a class="ln" href="#L25">25</a><span class="src">  (<span class="tok keyword">define-condition-type</span> <span class="tok def" id="def:&amp;base-error">&amp;base-error</span> &amp;serious</span></div>
-<div class="line" id="L26"><a class="ln" href="#L26">26</a><span class="src">    <span class="tok def" id="def:make-base-error">make-base-error</span> <span class="tok def" id="def:base-error?">base-error?</span> (what <span class="tok def" id="def:base-error-what">base-error-what</span>))</span></div>
-<div class="line" id="L27"><a class="ln" href="#L27">27</a><span class="src">  (<span class="tok keyword">define-condition-type</span> <span class="tok def" id="def:&amp;box-error">&amp;box-error</span> <a class="use" href="#def:&amp;base-error" title="top-level: defined in this file">&amp;base-error</a></span></div>
-<div class="line" id="L28"><a class="ln" href="#L28">28</a><span class="src">    <span class="tok def" id="def:make-box-error">make-box-error</span> <span class="tok def" id="def:box-error?">box-error?</span> (reason <span class="tok def" id="def:box-error-reason">box-error-reason</span>))</span></div>
+<div class="line" id="L25"><a class="ln" href="#L25">25</a><span class="src">  (<span class="tok keyword">define-condition-type</span> <a class="refs" href="../../refs/nested/forms.sls.html#def:&amp;base-error"><span class="tok def" id="def:&amp;base-error">&amp;base-error</span></a> &amp;serious</span></div>
+<div class="line" id="L26"><a class="ln" href="#L26">26</a><span class="src">    <a class="refs" href="../../refs/nested/forms.sls.html#def:make-base-error"><span class="tok def" id="def:make-base-error">make-base-error</span></a> <a class="refs" href="../../refs/nested/forms.sls.html#def:base-error?"><span class="tok def" id="def:base-error?">base-error?</span></a> (what <a class="refs" href="../../refs/nested/forms.sls.html#def:base-error-what"><span class="tok def" id="def:base-error-what">base-error-what</span></a>))</span></div>
+<div class="line" id="L27"><a class="ln" href="#L27">27</a><span class="src">  (<span class="tok keyword">define-condition-type</span> <a class="refs" href="../../refs/nested/forms.sls.html#def:&amp;box-error"><span class="tok def" id="def:&amp;box-error">&amp;box-error</span></a> <a class="use" href="#def:&amp;base-error" title="top-level: defined in this file">&amp;base-error</a></span></div>
+<div class="line" id="L28"><a class="ln" href="#L28">28</a><span class="src">    <a class="refs" href="../../refs/nested/forms.sls.html#def:make-box-error"><span class="tok def" id="def:make-box-error">make-box-error</span></a> <a class="refs" href="../../refs/nested/forms.sls.html#def:box-error?"><span class="tok def" id="def:box-error?">box-error?</span></a> (reason <a class="refs" href="../../refs/nested/forms.sls.html#def:box-error-reason"><span class="tok def" id="def:box-error-reason">box-error-reason</span></a>))</span></div>
 <div class="line" id="L29"><a class="ln" href="#L29">29</a><span class="src"></span></div>
 <div class="line" id="L30"><a class="ln" href="#L30">30</a><span class="src">  <span class="tok comment">;; A syntax: its name is a definition and its body no site at all, however</span></span></div>
 <div class="line" id="L31"><a class="ln" href="#L31">31</a><span class="src">  <span class="tok comment">;; many groups it spans. `t`, `a` and `b` below are text, not names.</span></span></div>
-<div class="line" id="L32"><a class="ln" href="#L32">32</a><span class="src">  (<span class="tok keyword">define-syntax</span> <span class="tok def" id="def:swap!">swap!</span></span></div>
+<div class="line" id="L32"><a class="ln" href="#L32">32</a><span class="src">  (<span class="tok keyword">define-syntax</span> <a class="refs" href="../../refs/nested/forms.sls.html#def:swap!"><span class="tok def" id="def:swap!">swap!</span></a></span></div>
 <div class="line" id="L33"><a class="ln" href="#L33">33</a><span class="src">    (syntax-rules ()</span></div>
 <div class="line" id="L34"><a class="ln" href="#L34">34</a><span class="src">      [(swap! a b)</span></div>
 <div class="line" id="L35"><a class="ln" href="#L35">35</a><span class="src">       (let ([t a]) (set! a b) (set! b t))]))</span></div>
 <div class="line" id="L36"><a class="ln" href="#L36">36</a><span class="src"></span></div>
 <div class="line" id="L37"><a class="ln" href="#L37">37</a><span class="src">  <span class="tok comment">;; Two values at one form: two definitions, and `values` is the library's.</span></span></div>
-<div class="line" id="L38"><a class="ln" href="#L38">38</a><span class="src">  (<span class="tok keyword">define-values</span> (<span class="tok def" id="def:low">low</span> <span class="tok def" id="def:high">high</span>)</span></div>
+<div class="line" id="L38"><a class="ln" href="#L38">38</a><span class="src">  (<span class="tok keyword">define-values</span> (<a class="refs" href="../../refs/nested/forms.sls.html#def:low"><span class="tok def" id="def:low">low</span></a> <a class="refs" href="../../refs/nested/forms.sls.html#def:high"><span class="tok def" id="def:high">high</span></a>)</span></div>
 <div class="line" id="L39"><a class="ln" href="#L39">39</a><span class="src">    (values <span class="tok literal">1</span> <span class="tok literal">2</span>))</span></div>
 <div class="line" id="L40"><a class="ln" href="#L40">40</a><span class="src"></span></div>
 <div class="line" id="L41"><a class="ln" href="#L41">41</a><span class="src">  <span class="tok comment">;; A match over the record: the pattern variable binds the clause's body,</span></span></div>
 <div class="line" id="L42"><a class="ln" href="#L42">42</a><span class="src">  <span class="tok comment">;; the second field is skipped, and the pattern's head is the record's own</span></span></div>
 <div class="line" id="L43"><a class="ln" href="#L43">43</a><span class="src">  <span class="tok comment">;; definition (§6.4, D44).</span></span></div>
-<div class="line" id="L44"><a class="ln" href="#L44">44</a><span class="src">  (<span class="tok keyword">define</span> (<span class="tok def" id="def:box-value-of">box-value-of</span> <a class="use local" href="#L44" title="local: bound at line 44">b</a>)</span></div>
+<div class="line" id="L44"><a class="ln" href="#L44">44</a><span class="src">  (<span class="tok keyword">define</span> (<a class="refs" href="../../refs/nested/forms.sls.html#def:box-value-of"><span class="tok def" id="def:box-value-of">box-value-of</span></a> <a class="use local" href="#L44" title="local: bound at line 44">b</a>)</span></div>
 <div class="line" id="L45"><a class="ln" href="#L45">45</a><span class="src">    (<span class="tok keyword">match</span> <a class="use local" href="#L44" title="local: bound at line 44">b</a></span></div>
 <div class="line" id="L46"><a class="ln" href="#L46">46</a><span class="src">      [(<a class="use" href="#def:box" title="top-level: defined in this file">box</a> <a class="use local" href="#L46" title="local: bound at line 46">x</a> _) <a class="use local" href="#L46" title="local: bound at line 46">x</a>]</span></div>
 <div class="line" id="L47"><a class="ln" href="#L47">47</a><span class="src">      [<span class="tok keyword">else</span> <span class="tok literal">0</span>]))</span></div>
 <div class="line" id="L48"><a class="ln" href="#L48">48</a><span class="src"></span></div>
 <div class="line" id="L49"><a class="ln" href="#L49">49</a><span class="src">  <span class="tok comment">;; A do: its variable binds the test, the results and the body; the init is</span></span></div>
 <div class="line" id="L50"><a class="ln" href="#L50">50</a><span class="src">  <span class="tok comment">;; outside it and the step inside, as `(label)` is the library's.</span></span></div>
-<div class="line" id="L51"><a class="ln" href="#L51">51</a><span class="src">  (<span class="tok keyword">define</span> (<span class="tok def" id="def:count-down">count-down</span> <a class="use local" href="#L51" title="local: bound at line 51">n</a>)</span></div>
+<div class="line" id="L51"><a class="ln" href="#L51">51</a><span class="src">  (<span class="tok keyword">define</span> (<a class="refs" href="../../refs/nested/forms.sls.html#def:count-down"><span class="tok def" id="def:count-down">count-down</span></a> <a class="use local" href="#L51" title="local: bound at line 51">n</a>)</span></div>
 <div class="line" id="L52"><a class="ln" href="#L52">52</a><span class="src">    (<span class="tok keyword">do</span> ([<a class="use local" href="#L52" title="local: bound at line 52">i</a> <a class="use local" href="#L51" title="local: bound at line 51">n</a> (- <a class="use local" href="#L52" title="local: bound at line 52">i</a> <span class="tok literal">1</span>)])</span></div>
 <div class="line" id="L53"><a class="ln" href="#L53">53</a><span class="src">        ((= <a class="use local" href="#L52" title="local: bound at line 52">i</a> <span class="tok literal">0</span>) <a class="use local" href="#L52" title="local: bound at line 52">i</a>)</span></div>
 <div class="line" id="L54"><a class="ln" href="#L54">54</a><span class="src">      (<a class="use" href="../../src/nested/lib.sls.html#def:label" title="(nested lib) nested/lib.sls">label</a>)))</span></div>
 <div class="line" id="L55"><a class="ln" href="#L55">55</a><span class="src"></span></div>
 <div class="line" id="L56"><a class="ln" href="#L56">56</a><span class="src">  <span class="tok comment">;; A case with else: the keys are data and hold no name, and else is the</span></span></div>
 <div class="line" id="L57"><a class="ln" href="#L57">57</a><span class="src">  <span class="tok comment">;; clause word.</span></span></div>
-<div class="line" id="L58"><a class="ln" href="#L58">58</a><span class="src">  (<span class="tok keyword">define</span> (<span class="tok def" id="def:kind">kind</span> <a class="use local" href="#L58" title="local: bound at line 58">n</a>)</span></div>
+<div class="line" id="L58"><a class="ln" href="#L58">58</a><span class="src">  (<span class="tok keyword">define</span> (<a class="refs" href="../../refs/nested/forms.sls.html#def:kind"><span class="tok def" id="def:kind">kind</span></a> <a class="use local" href="#L58" title="local: bound at line 58">n</a>)</span></div>
 <div class="line" id="L59"><a class="ln" href="#L59">59</a><span class="src">    (<span class="tok keyword">case</span> <a class="use local" href="#L58" title="local: bound at line 58">n</a></span></div>
 <div class="line" id="L60"><a class="ln" href="#L60">60</a><span class="src">      [(<span class="tok literal">1</span> <span class="tok literal">2</span>) 'low]</span></div>
 <div class="line" id="L61"><a class="ln" href="#L61">61</a><span class="src">      [<span class="tok keyword">else</span> 'high]))</span></div>
 <div class="line" id="L62"><a class="ln" href="#L62">62</a><span class="src"></span></div>
 <div class="line" id="L63"><a class="ln" href="#L63">63</a><span class="src">  <span class="tok comment">;; A cond with =&gt;: =&gt; is the clause word, and the receiver after it a use.</span></span></div>
-<div class="line" id="L64"><a class="ln" href="#L64">64</a><span class="src">  (<span class="tok keyword">define</span> (<span class="tok def" id="def:classify">classify</span> <a class="use local" href="#L64" title="local: bound at line 64">x</a>)</span></div>
+<div class="line" id="L64"><a class="ln" href="#L64">64</a><span class="src">  (<span class="tok keyword">define</span> (<a class="refs" href="../../refs/nested/forms.sls.html#def:classify"><span class="tok def" id="def:classify">classify</span></a> <a class="use local" href="#L64" title="local: bound at line 64">x</a>)</span></div>
 <div class="line" id="L65"><a class="ln" href="#L65">65</a><span class="src">    (<span class="tok keyword">cond</span></span></div>
 <div class="line" id="L66"><a class="ln" href="#L66">66</a><span class="src">      [(<a class="use" href="#def:box?" title="top-level: defined in this file">box?</a> <a class="use local" href="#L64" title="local: bound at line 64">x</a>) <span class="tok keyword">=&gt;</span> <a class="use" href="#def:box-value" title="top-level: defined in this file">box-value</a>]</span></div>
 <div class="line" id="L67"><a class="ln" href="#L67">67</a><span class="src">      [<span class="tok keyword">else</span> <a class="use" href="#def:low" title="top-level: defined in this file">low</a>]))</span></div>
 <div class="line" id="L68"><a class="ln" href="#L68">68</a><span class="src"></span></div>
 <div class="line" id="L69"><a class="ln" href="#L69">69</a><span class="src">  <span class="tok comment">;; A quasiquote with one unquote and one unquote-splicing: only what the</span></span></div>
 <div class="line" id="L70"><a class="ln" href="#L70">70</a><span class="src">  <span class="tok comment">;; unquotes hand back is a name.</span></span></div>
-<div class="line" id="L71"><a class="ln" href="#L71">71</a><span class="src">  (<span class="tok keyword">define</span> (<span class="tok def" id="def:pair-up">pair-up</span> <a class="use local" href="#L71" title="local: bound at line 71">x</a>)</span></div>
+<div class="line" id="L71"><a class="ln" href="#L71">71</a><span class="src">  (<span class="tok keyword">define</span> (<a class="refs" href="../../refs/nested/forms.sls.html#def:pair-up"><span class="tok def" id="def:pair-up">pair-up</span></a> <a class="use local" href="#L71" title="local: bound at line 71">x</a>)</span></div>
 <div class="line" id="L72"><a class="ln" href="#L72">72</a><span class="src">    `(<span class="tok literal">1</span> ,<a class="use local" href="#L71" title="local: bound at line 71">x</a> ,(<a class="use" href="../../src/nested/lib.sls.html#def:twice" title="(nested lib) nested/lib.sls">twice</a> <a class="use" href="#def:high" title="top-level: defined in this file">high</a>)))</span></div>
 <div class="line" id="L73"><a class="ln" href="#L73">73</a><span class="src"></span></div>
 <div class="line" id="L74"><a class="ln" href="#L74">74</a><span class="src">  <span class="tok comment">;; Everything the page pins, in one body.</span></span></div>
-<div class="line" id="L75"><a class="ln" href="#L75">75</a><span class="src">  (<span class="tok keyword">define</span> (<span class="tok def" id="def:everything">everything</span> <a class="use local" href="#L75" title="local: bound at line 75">b</a>)</span></div>
+<div class="line" id="L75"><a class="ln" href="#L75">75</a><span class="src">  (<span class="tok keyword">define</span> (<a class="refs" href="../../refs/nested/forms.sls.html#def:everything"><span class="tok def" id="def:everything">everything</span></a> <a class="use local" href="#L75" title="local: bound at line 75">b</a>)</span></div>
 <div class="line" id="L76"><a class="ln" href="#L76">76</a><span class="src">    (list (<a class="use" href="#def:box-value-of" title="top-level: defined in this file">box-value-of</a> <a class="use local" href="#L75" title="local: bound at line 75">b</a>) (<a class="use" href="#def:count-down" title="top-level: defined in this file">count-down</a> <span class="tok literal">3</span>) (<a class="use" href="#def:kind" title="top-level: defined in this file">kind</a> <span class="tok literal">2</span>) (<a class="use" href="#def:classify" title="top-level: defined in this file">classify</a> <a class="use local" href="#L75" title="local: bound at line 75">b</a>) (<a class="use" href="#def:pair-up" title="top-level: defined in this file">pair-up</a> <span class="tok literal">4</span>)</span></div>
 <div class="line" id="L77"><a class="ln" href="#L77">77</a><span class="src">          (<a class="use" href="../../src/nested/lib.sls.html#def:label" title="(nested lib) nested/lib.sls">label</a>)))</span></div>
 <div class="line" id="L78"><a class="ln" href="#L78">78</a><span class="src">  )</span></div>
+<div class="line" id="L79"><a class="ln" href="#L79">79</a><span class="src"></span></div>
+<div class="line" id="L80"><a class="ln" href="#L80">80</a><span class="src"><span class="tok comment">#| </span><a class="refs" href="../../refs/nested/forms.sls.html#def:Forms%20the%20page%20pins"><span class="tok def" id="def:Forms%20the%20page%20pins">Note [Forms the page pins]</span></a></span></div>
+<div class="line" id="L81"><a class="ln" href="#L81">81</a><span class="src"></span></div>
+<div class="line" id="L82"><a class="ln" href="#L82">82</a><span class="src"><span class="tok comment">The forms above are what the golden page reads: a body record, a condition</span></span></div>
+<div class="line" id="L83"><a class="ln" href="#L83">83</a><span class="src"><span class="tok comment">type, and one body holding every shape the resolver places. This Note is a</span></span></div>
+<div class="line" id="L84"><a class="ln" href="#L84">84</a><span class="src"><span class="tok comment">definition of its own (§7), and its title is the run the page draws.</span></span></div>
+<div class="line" id="L85"><a class="ln" href="#L85">85</a><span class="src"><span class="tok comment">|#</span></span></div>
+<div class="line" id="L86"><a class="ln" href="#L86">86</a><span class="src"></span></div>
+<div class="line" id="L87"><a class="ln" href="#L87">87</a><span class="src"><span class="tok comment">#| </span><a class="refs" href="../../refs/nested/forms.sls.html#def:A%20second%20title%20over%20two%20lines"><span class="tok def" id="def:A%20second%20title%20over%20two%20lines">Note [A second title</span></a></span></div>
+<div class="line" id="L88"><a class="ln" href="#L88">88</a><span class="src"><span class="tok comment">   over two lines]</span></span></div>
+<div class="line" id="L89"><a class="ln" href="#L89">89</a><span class="src"></span></div>
+<div class="line" id="L90"><a class="ln" href="#L90">90</a><span class="src"><span class="tok comment">A title that runs on is one name: the run is the part of `Note [` on the</span></span></div>
+<div class="line" id="L91"><a class="ln" href="#L91">91</a><span class="src"><span class="tok comment">comment's first line, and the title joins the rest of it.</span></span></div>
+<div class="line" id="L92"><a class="ln" href="#L92">92</a><span class="src"><span class="tok comment">|#</span></span></div>
+<div class="line" id="L93"><a class="ln" href="#L93">93</a><span class="src"></span></div>
+<div class="line" id="L94"><a class="ln" href="#L94">94</a><span class="src"><span class="tok comment">;; The four lookups of §7, one each, with this one on a comment's third line:</span></span></div>
+<div class="line" id="L95"><a class="ln" href="#L95">95</a><span class="src"><span class="tok comment">;; the run's line is the offset the page draws it at (spec §7).</span></span></div>
+<div class="line" id="L96"><a class="ln" href="#L96">96</a><span class="src"><span class="tok comment">#| The first line of the comment, holding no word.</span></span></div>
+<div class="line" id="L97"><a class="ln" href="#L97">97</a><span class="src"><span class="tok comment">   The second line, holding none either.</span></span></div>
+<div class="line" id="L98"><a class="ln" href="#L98">98</a><span class="src"><span class="tok comment">   </span><a class="use" href="#def:Forms%20the%20page%20pins" title="note: defined in this file">Note [Forms the page pins]</a><span class="tok comment"> is this file's own Note, and its run is here.</span></span></div>
+<div class="line" id="L99"><a class="ln" href="#L99">99</a><span class="src"><span class="tok comment">|#</span></span></div>
+<div class="line" id="L100"><a class="ln" href="#L100">100</a><span class="src"></span></div>
+<div class="line" id="L101"><a class="ln" href="#L101">101</a><span class="src"><span class="tok comment">;; This file's own Note, and no guess (§7).</span></span></div>
+<div class="line" id="L102"><a class="ln" href="#L102">102</a><span class="src"><span class="tok comment">;; (</span><a class="use" href="#def:Forms%20the%20page%20pins" title="note: defined in this file">Note [Forms the page pins]</a><span class="tok comment">)</span></span></div>
+<div class="line" id="L103"><a class="ln" href="#L103">103</a><span class="src"></span></div>
+<div class="line" id="L104"><a class="ln" href="#L104">104</a><span class="src"><span class="tok comment">;; Another file's Note, named by its library (§7).</span></span></div>
+<div class="line" id="L105"><a class="ln" href="#L105">105</a><span class="src"><span class="tok comment">;; (</span><a class="use" href="../../src/nested/lib.sls.html#def:The%20file%27s%20own%20Note" title="note: defined in (code-explorer tests fixtures tree nested lib)">Note [The file's own Note]</a><span class="tok comment"> in (nested lib))</span></span></div>
+<div class="line" id="L106"><a class="ln" href="#L106">106</a><span class="src"></span></div>
+<div class="line" id="L107"><a class="ln" href="#L107">107</a><span class="src"><span class="tok comment">;; The same title with no `in`: the one Note of it in the tree, a guess (D32).</span></span></div>
+<div class="line" id="L108"><a class="ln" href="#L108">108</a><span class="src"><span class="tok comment">;; (</span><a class="use guess" href="../../src/nested/lib.sls.html#def:The%20file%27s%20own%20Note" title="note: defined in (code-explorer tests fixtures tree nested lib) (guess: no Note of that title in this file)">Note [The file's own Note]</a><span class="tok comment">)</span></span></div>
+<div class="line" id="L109"><a class="ln" href="#L109">109</a><span class="src"></span></div>
+<div class="line" id="L110"><a class="ln" href="#L110">110</a><span class="src"><span class="tok comment">;; A title over two `;;` lines, which are two tokens (§7).</span></span></div>
+<div class="line" id="L111"><a class="ln" href="#L111">111</a><span class="src"><span class="tok comment">;; (</span><a class="use" href="#def:Forms%20the%20page%20pins" title="note: defined in this file">Note [Forms the page</a></span></div>
+<div class="line" id="L112"><a class="ln" href="#L112">112</a><span class="src"><span class="tok comment">;; pins])</span></span></div>
+<div class="line" id="L113"><a class="ln" href="#L113">113</a><span class="src"></span></div>
+<div class="line" id="L114"><a class="ln" href="#L114">114</a><span class="src"><span class="tok comment">;; A title no Note of the tree defines: plain, and one row of the third list.</span></span></div>
+<div class="line" id="L115"><a class="ln" href="#L115">115</a><span class="src"><span class="tok comment">;; </span><span class="tok comment">Note [No such note here]</span></span></div>
+<div class="line" id="L116"><a class="ln" href="#L116">116</a><span class="src"></span></div>
+<div class="line" id="L117"><a class="ln" href="#L117">117</a><span class="src"><span class="tok comment">;; Another language's Note, named by its file: a `.chr` file's, which §6.3's</span></span></div>
+<div class="line" id="L118"><a class="ln" href="#L118">118</a><span class="src"><span class="tok comment">;; three steps look up as they look up a `.sls` name (§7).</span></span></div>
+<div class="line" id="L119"><a class="ln" href="#L119">119</a><span class="src"><span class="tok comment">;; (</span><a class="use" href="../../src/nested/decl.chr.html#def:A%20%60.chr%60%20Note%20is%20a%20%60%25%60%20line%20holding%20only%20the%20words" title="note: defined in decl">Note [A `.chr` Note is a `%` line holding only the words]</a><span class="tok comment"> in decl.chr)</span></span></div>
 </main>
+<script src="../../assets/script.js"></script>
 </body>
 </html>

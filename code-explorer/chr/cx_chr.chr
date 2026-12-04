@@ -112,7 +112,7 @@
 % own to link to (§4.4, D32).
 :- chr_type declaration_kind ---> dk_type ; dk_constructor ; dk_field
                                 ; dk_constraint ; dk_function ; dk_rule
-                                ; dk_export.
+                                ; dk_export ; dk_note.
 
 % One declaration: which row it is, the name it defines, the anchor a link
 % to it goes to, and where it is written. name is the source name with a
@@ -245,6 +245,30 @@
 % Scheme file of the run imports `(ychr ground-types scheme)`, which is why the
 % case shows nowhere yet.
 
+% Note [A Note and a citation are a run of a comment]
+% §7's two names in a `.chr` file stand inside a comment, and a comment is a
+% token whose whole text a page draws: `%` to the end of its line. So neither is
+% a token of its own, and what a page anchors and links is the run of that
+% token's text the name is written on — the `N` of `Note [` to just past its
+% `]`, and the same for a citation's word. The shape is cx_scheme's
+% (`comment_run`), and this module's copy of it is not the same type: each
+% language's comments are its own, the engine takes three numbers and knows
+% neither type (code-explorer markup), and a record of one module is nothing
+% the other can name (§10). The run is always on one line — a title that runs
+% over two `%` lines is drawn to the end of its first (§4.3) — so line is
+% 0-based within the comment's text, and from and to are characters of that
+% line.
+% A Note is a declaration (§7, Note [A Note is a declaration and no
+% definition] in (ychr ground-types cx_scheme)): dk_note, with the anchor its
+% title mints, its entry on the references page and its row in the outline. A
+% citation is no declaration and is a use of the Note it names, which is
+% cx_scheme's argument and not this file's to make again.
+
+% A run of a comment's text (Note [A Note and a citation are a run of a
+% comment]): the line of that text the name is on, and the characters of that
+% line it is drawn on, all 0-based and end-exclusive.
+:- chr_type comment_run ---> comment_run(line :: int, from :: int, to :: int).
+
 % What a name site is (spec §4.4, §6.2). def_site: a token a declaration's
 % anchor is written on — a declaration's own name, or a field's, or the
 % export list's for an `exp:`. use_site: a type name in a field, in a
@@ -256,25 +280,36 @@
 % import list, which names a declaration of the module it comes from and not
 % one of this file's. module_site: the module name of a `:- use_module(M)`
 % row, which declares nothing and links to the file `M.chr` names (§6.2); no
-% anchor, since a module is nothing a page anchors. A site the file's own
+% anchor, since a module is nothing a page anchors. note_site: the words a
+% `%` line holds alone, which define a Note (§7) — anchored on the run the
+% title is drawn on, with dk_note as the row it declares. citation_site: a
+% `Note [T]` inside a comment's prose, which defines nothing and links to the
+% Note it names: the lookup's answer is its anchor and its path, and a
+% citation that finds none keeps those none and stays plain text, one row of
+% the report's third list (D47). A site the file's own
 % declarations do not settle is held, not solved, so that the pass that
 % resolves a declaration's names across modules (§6.3, code-explorer
 % chr-index) turns it into a link or a mark in one place; a page draws the
 % link the lookup placed, and plain text for the two shapes §4.7 leaves plain
 % — a module with no file, and an entry of an import whose declaration the run
 % has not.
-:- chr_type site_kind ---> def_site ; use_site ; unplaced_site ; module_site.
+:- chr_type site_kind ---> def_site ; use_site ; unplaced_site ; module_site
+                         ; note_site ; citation_site.
 
-% Why a link is a guess, and none when it is none (spec §6.3, §4.4, D22).
+% Why a link is a guess, and none when it is none (spec §6.3, §4.4, D22, §7).
 % guess_third_step: no `M.chr` in the using file's directory and none in
 % `chr/`, so the lookup fell through to its third step and took the nearest
 % other `M.chr` of the run; candidates is how many of that name the run has,
 % which the tooltip says when it is more than one. guess_ambiguous: two
-% imports of different files both provide the name, a file YCHR rejects. The
-% lookup is the only code that knows which, so it says so here and the page
-% does not work it out again from the paths (§6.3, code-explorer chr-index).
+% imports of different files both provide the name, a file YCHR rejects.
+% guess_note_elsewhere: a citation's Note is another file's, the one Note of
+% that title the run has — the class is `use guess` (§4.4) and the words are
+% the Note's own tail, not a module's (`note-guess-tail` in (code-explorer
+% note-text)). The lookup is the only code that knows which, so it says so
+% here and the page does not work it out again from the paths (§6.3, §7,
+% code-explorer chr-index).
 :- chr_type guess_reason ---> guess_third_step(candidates :: int)
-                            ; guess_ambiguous.
+                            ; guess_ambiguous ; guess_note_elsewhere.
 
 % One name site: what it is, where it stands, the name it spells, how many
 % arguments it is given (a type use's parameters, a constraint's or a
@@ -295,12 +330,20 @@
 % lookup is not sure of that file, none when it is sure — the two cases are
 % guess_reason's. A page links a guessed one with the class `use guess` (D32),
 % dotted in the sheet (§4.4, D22), and says the reason in the tooltip (§4.6).
+% run is the part of the token's text the site's name is (Note [A Note and a
+% citation are a run of a comment]), none for a site that is its token whole.
+% target_text is what a citation's words spell after their `]`, as the comment
+% writes it — `(vhc std)`, `ty.chr` — and none for a citation that names no
+% target and for every other site: §7's lookup parses it where it looks the
+% title up, so that a shape a page never reads stays out of the walk.
 :- chr_type site ---> site(kind :: site_kind, line :: int, col :: int,
                            name :: string, arity :: int,
                            target :: opt(declaration_kind),
                            anchor :: opt(string),
                            path :: opt(string),
-                           guess :: opt(guess_reason)).
+                           guess :: opt(guess_reason),
+                           run :: opt(comment_run),
+                           target_text :: opt(string)).
 
 % One entry of an import list (`:- use_module(M, [type(t/0), c/1])`, §6.2):
 % the row it names, its name, its arity and where it is written. It names a

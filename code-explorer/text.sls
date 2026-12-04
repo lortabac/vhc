@@ -12,7 +12,7 @@
     ;; Strings
     char-index starts-with? ends-with?
     ;; Lines
-    split-lines
+    split-lines line-and-rest
     ;; A file's content
     file->content
     ;; Writing
@@ -65,6 +65,15 @@
           [(char=? (string-ref str end) #\newline)
            (loop (+ end 1) (+ end 1) (cons (no-cr (substring str start end)) lines))]
           [else (loop start (+ end 1) lines)]))))
+
+  ;; The text of line n of lines, and the lines from n on. n counts from 1; a
+  ;; line past the last one answers the last line's text and an empty list, and
+  ;; an empty list answers "" and '().
+  (define (line-and-rest lines n)
+    (cond
+      [(null? lines) (values "" '())]
+      [(or (<= n 1) (null? (cdr lines))) (values (car lines) lines)]
+      [else (line-and-rest (cdr lines) (- n 1))]))
 
   ;;; A file's content
 

@@ -71,9 +71,14 @@
   ;; One name of the report: what the source spells and its line.
   (define (name-of text line) (cx:make-unresolved_name text line))
 
-  ;; One file's record, as a page pass gives it (G11): its path, its names and
-  ;; whether it leans on a library whose names nobody here has.
-  (define (file-gaps path names leans) (cx:make-file_gaps path names leans))
+  ;; One file's record, as a page pass gives it (G11): its path, its names,
+  ;; whether it leans on a library whose names nobody here has, and its
+  ;; citations that found no Note (§7).
+  (define (file-gaps path names leans)
+    (cx:make-file_gaps path names leans '()))
+  (define (cited-file-gaps path misses leans)
+    (cx:make-file_gaps path '() leans misses))
+  (define (miss-of title line) (cx:make-unresolved_name title line))
 
   ;; The report's records as the checks compare them: (path (name line) ...).
   (define (files-view files)
@@ -133,6 +138,17 @@
                 (split-unresolved fixture-index
                                   (list (file-gaps "x/ok.sls" '() #f)))])
     (check-equal! "unresolved: a file with no unresolved name is in no section"
+                  (list '() '())
+                  (list (files-view counted) (files-view uncounted))))
+
+  ;; A gap's citations are no names: the third section is the report's, and the
+  ;; split reads the two other fields alone (§4.7, D14).
+  (let-values ([(counted uncounted)
+                (split-unresolved fixture-index
+                                  (list (cited-file-gaps
+                                         "x/cites.sls"
+                                         (list (miss-of "No such note" 3)) #f)))])
+    (check-equal! "unresolved: the split leaves a gap's citations alone"
                   (list '() '())
                   (list (files-view counted) (files-view uncounted))))
 
@@ -266,6 +282,9 @@
                      [(cs:external library)
                       (list 'external (cs:library_name-parts library))]
                      [(cs:library_ref library path) 'library]
+                     [(cs:citation path anchor library module guess run)
+                      (list 'note-link path anchor)]
+                     [(cs:citation_miss title run) (list 'note-miss title)]
                      [(cs:unresolved) 'unresolved])))
            (cs:resolved-occurrences
             (resolve-file real-env "x/nothing.ss" (read-scheme text)))))
@@ -330,7 +349,7 @@
            [resolved (resolve-file real-env "x/no-import.ss" (read-scheme text))]
            [leans (leans-outside? real-index resolved)]
            [gaps (list (cx:make-file_gaps "x/no-import.ss"
-                                          (unresolved-names resolved) leans))])
+                                          (unresolved-names resolved) leans '()))])
       (check-equal! "unresolved: a builtin external is no sourceless library"
                     #f leans)
       (let-values ([(counted uncounted) (split-unresolved real-index gaps)])
@@ -359,7 +378,8 @@
                                     (read-scheme text))])
         (list (cx:make-file_gaps "tests/unit/match.ss"
                                  (unresolved-names resolved)
-                                 (leans-outside? schema-index resolved)))))
+                                 (leans-outside? schema-index resolved)
+                                 (citation-misses resolved)))))
 
     ;; One generated name and one name nothing places: the file leans on
     ;; nothing, so its gap is counted (§4.7, Q1(a)).
@@ -464,16 +484,51 @@
       (list (cx:make-unresolved_file
              "z/c.sls" (list (cx:make-unresolved_name "delta" 5)))))
 
+    ;; The third section's files: one a section of its own, and one the counted
+    ;; section holds too — a file's citations and its names are two lists.
+    (define miss-files
+      (list (cx:make-unresolved_file
+             "w/d.sls" (list (miss-of "GHC's Note" 7)))
+            (cx:make-unresolved_file
+             "x/a.sls" (list (miss-of "A title elsewhere" 4)))))
+
     (define-values (page page-hrefs)
-      (unresolved-page counted-files uncounted-files))
+      (unresolved-page counted-files uncounted-files miss-files))
 
     (check! "unresolved: the page's total"
             (contains? page (string-append "<p class=\"total\">4 unresolved names: "
                                            "3 counted, 1 not counted.</p>")))
 
-    (check! "unresolved: the page's two headings"
+    (check! "unresolved: the page's three headings"
             (and (contains? page "<h2>Counted: 3</h2>")
-                 (contains? page "<h2>Not counted: 1</h2>")))
+                 (contains? page "<h2>Not counted: 1</h2>")
+                 (contains? page "<h2>Citations that find no Note: 2</h2>")))
+
+    ;; The third section's rows are the misses' titles, linked to the line of the
+    ;; comment they are cited on, under the file's own heading (§7, §8 item 2).
+    (check! "unresolved: the third section lists the misses"
+            (let ([section (section-of page "citations")])
+              (and (contains? section
+                              (string-append "<h3><a class=\"file\" href=\""
+                                             "src/w/d.sls.html\">w/d.sls</a></h3>"))
+                   (contains? section
+                              "<li><a href=\"src/w/d.sls.html#L7\">GHC's Note</a></li>")
+                   (contains? section "GHC's and the plugin's are cited too"))))
+
+    ;; A miss is no name: the total counts the two counted sections alone, so the
+    ;; page holds four names and two more rows below them (§4.7, D14).
+    (check! "unresolved: a citation's miss is outside the total"
+            (and (contains? page (string-append
+                                  "<p class=\"total\">4 unresolved names: "
+                                  "3 counted, 1 not counted.</p>"))
+                 (= 2 (count-of (section-of page "citations") "<li>"))))
+
+    ;; The sections are per list: the file the counted section holds and the
+    ;; third does not is in the third nowhere (§8 item 3).
+    (check! "unresolved: a file with no miss is in no third section"
+            (and (contains? (section-of page "counted") "y/b.sls")
+                 (contains? (section-of page "citations") "x/a.sls")
+                 (not (contains? (section-of page "citations") "y/b.sls"))))
 
     (check! "unresolved: a counted name links its file and line"
             (and (contains? page
@@ -500,16 +555,24 @@
                   (list "assets/style.css" "index.html"
                         "src/x/a.sls.html" "src/x/a.sls.html#L3" "src/x/a.sls.html#L9"
                         "src/y/b.sls.html" "src/y/b.sls.html#L12"
-                        "src/z/c.sls.html" "src/z/c.sls.html#L5")
+                        "src/z/c.sls.html" "src/z/c.sls.html#L5"
+                        "src/w/d.sls.html" "src/w/d.sls.html#L7"
+                        "src/x/a.sls.html" "src/x/a.sls.html#L4")
                   page-hrefs))
 
   ;; An empty report is a sentence, not a page of nothing.
-  (let-values ([(page hrefs) (unresolved-page '() '())])
+  (let-values ([(page hrefs) (unresolved-page '() '() '())])
     (check! "unresolved: an empty report says so"
             (and (contains? page (string-append "<p class=\"total\">0 unresolved names: "
                                                 "0 counted, 0 not counted.</p>"))
                  (contains? page "every name of every file resolves")
                  (contains? page "No uncounted name")
                  (not (contains? page "<li>"))))
+    ;; The third section is written at 0 too, and the page is a page: a run with
+    ;; no miss still writes it (§8 item 3).
+    (check! "unresolved: an empty third section says so and the page is written"
+            (and (contains? page "<section class=\"citations\">")
+                 (contains? page "No citation is missing its Note.")
+                 (contains? page "</html>")))
     (check-equal! "unresolved: an empty report links the style sheet and home"
                   (list "assets/style.css" "index.html") hrefs)))

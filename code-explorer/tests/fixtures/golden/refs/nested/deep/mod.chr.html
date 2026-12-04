@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>nested/deep/mod.chr - references - VHC code explorer</title>
+<link rel="stylesheet" href="../../../assets/style.css">
+</head>
+<body class="file-page">
+<iframe class="tree-frame" title="File tree" src="../../../tree.html?current=src/nested/deep/mod.chr.html"></iframe>
+<header class="head"><a class="home" href="../../../index.html">VHC code explorer</a> <a class="index" href="../../../names.html">names</a> <h1>References: <a class="file" href="../../../src/nested/deep/mod.chr.html">nested/deep/mod.chr</a></h1></header>
+<main class="refs">
+<h2 id="def:pt">pt <span class="kind">type</span></h2>
+<h3><a class="file" href="../../../src/nested/deep/mod.chr.html">nested/deep/mod.chr</a></h3>
+<ul>
+<li><a href="../../../src/nested/deep/mod.chr.html#L7">L7</a> <span class="src">:- module(mod, [type(pt/0), type(loc/0), c/1, fun size/1]).</span></li>
+<li><a href="../../../src/nested/deep/mod.chr.html#L16">L16</a> <span class="src">:- chr_type loc ---&gt; loc(at :: pt, on :: flag) ; unset.</span></li>
+<li><a href="../../../src/nested/deep/mod.chr.html#L23">L23</a> <span class="src">:- chr_constraint c(pt).</span></li>
+<li><a href="../../../src/nested/deep/mod.chr.html#L24">L24</a> <span class="src">:- chr_constraint note(pt, string).</span></li>
+<li><a href="../../../src/nested/deep/mod.chr.html#L26">L26</a> <span class="src">:- function (size(list(pt)) -&gt; int).</span></li>
+</ul>
+<h3><a class="file" href="../../../src/nested/schema-use.sls.html">nested/schema-use.sls</a></h3>
+<ul>
+<li><a href="../../../src/nested/schema-use.sls.html#L25">L25</a> <span class="src">    (if (md:pt-type? p)</span></li>
+</ul>
+<h2 id="def:pt:2">pt <span class="kind">constructor</span></h2>
+<h3><a class="file" href="../../../src/nested/schema-use.sls.html">nested/schema-use.sls</a></h3>
+<ul>
+<li><a href="../../../src/nested/schema-use.sls.html#L20">L20</a> <span class="src">    (md:pt-x (md:make-pt 1 (md:pt-y p))))</span></li>
+</ul>
+<h2 id="def:pt-x">pt-x <span class="kind">field</span></h2>
+<h3><a class="file" href="../../../src/nested/schema-use.sls.html">nested/schema-use.sls</a></h3>
+<ul>
+<li><a href="../../../src/nested/schema-use.sls.html#L20">L20</a> <span class="src">    (md:pt-x (md:make-pt 1 (md:pt-y p))))</span></li>
+</ul>
+<h2 id="def:pt-y">pt-y <span class="kind">field</span></h2>
+<h3><a class="file" href="../../../src/nested/schema-use.sls.html">nested/schema-use.sls</a></h3>
+<ul>
+<li><a href="../../../src/nested/schema-use.sls.html#L20">L20</a> <span class="src">    (md:pt-x (md:make-pt 1 (md:pt-y p))))</span></li>
+<li><a href="../../../src/nested/schema-use.sls.html#L26">L26</a> <span class="src">        (md:pt-with-y p 2)</span></li>
+</ul>
+<h2 id="def:origin">origin <span class="kind">constructor</span></h2>
+<p class="gap">No use in the repo.</p>
+<h2 id="def:loc">loc <span class="kind">type</span></h2>
+<h3><a class="file" href="../../../src/nested/deep/mod.chr.html">nested/deep/mod.chr</a></h3>
+<ul>
+<li><a href="../../../src/nested/deep/mod.chr.html#L7">L7</a> <span class="src">:- module(mod, [type(pt/0), type(loc/0), c/1, fun size/1]).</span></li>
+</ul>
+<h2 id="def:loc:2">loc <span class="kind">constructor</span></h2>
+<p class="gap">No use in the repo.</p>
+<h2 id="def:loc-at">loc-at <span class="kind">field</span></h2>
+<p class="gap">No use in the repo.</p>
+<h2 id="def:loc-on">loc-on <span class="kind">field</span></h2>
+<p class="gap">No use in the repo.</p>
+<h2 id="def:unset">unset <span class="kind">constructor</span></h2>
+<p class="gap">No use in the repo.</p>
+<h2 id="def:opaque">opaque <span class="kind">type</span></h2>
+<p class="gap">No use in the repo.</p>
+<h2 id="def:hidden">hidden <span class="kind">type</span></h2>
+<h3><a class="file" href="../../../src/nested/schema-use.sls.html">nested/schema-use.sls</a></h3>
+<ul>
+<li><a href="../../../src/nested/schema-use.sls.html#L34">L34</a> <span class="src">      [(md:hidden s) (if (md:hidden-type? x) s 0)]</span></li>
+</ul>
+<h2 id="def:hidden:2">hidden <span class="kind">constructor</span></h2>
+<h3><a class="file" href="../../../src/nested/schema-use.sls.html">nested/schema-use.sls</a></h3>
+<ul>
+<li><a href="../../../src/nested/schema-use.sls.html#L34">L34</a> <span class="src">      [(md:hidden s) (if (md:hidden-type? x) s 0)]</span></li>
+</ul>
+<h2 id="def:hidden-secret">hidden-secret <span class="kind">field</span></h2>
+<p class="gap">No use in the repo.</p>
+<h2 id="def:c/1">c <span class="kind">constraint</span></h2>
+<h3><a class="file" href="../../../src/nested/deep/mod.chr.html">nested/deep/mod.chr</a></h3>
+<ul>
+<li><a href="../../../src/nested/deep/mod.chr.html#L7">L7</a> <span class="src">:- module(mod, [type(pt/0), type(loc/0), c/1, fun size/1]).</span></li>
+</ul>
+<h2 id="def:note/2">note <span class="kind">constraint</span></h2>
+<p class="gap">No use in the repo.</p>
+<h2 id="def:size/1">size <span class="kind">function</span></h2>
+<h3><a class="file" href="../../../src/nested/deep/mod.chr.html">nested/deep/mod.chr</a></h3>
+<ul>
+<li><a href="../../../src/nested/deep/mod.chr.html#L7">L7</a> <span class="src">:- module(mod, [type(pt/0), type(loc/0), c/1, fun size/1]).</span></li>
+</ul>
+<h2 id="def:shade/1">shade <span class="kind">function</span></h2>
+<p class="gap">No use in the repo.</p>
+</main>
+<script src="../../../assets/script.js"></script>
+</body>
+</html>

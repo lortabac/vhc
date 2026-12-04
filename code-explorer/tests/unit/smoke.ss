@@ -5,15 +5,26 @@
 ;;; a page's ?current= is not a link in tree.html, when the entry page's
 ;;; count is not the tracked files, when a tree or an asset is missing or
 ;;; empty, and when a `match` pattern head is not the link its name has (D44).
-;;; It prints the page count, the file count, the run time and the unresolved
-;;; count, on a run that passed.
+;;; The references pages are checked the same way and by the same rule: one per
+;;; file whose page holds a definition and no other, each opening the tree at
+;;; its file's page, each holding its file's definitions as its entries (§8).
+;;; A definition's name is checked there too: it must be the span inside the link
+;;; to its own file's entry, an entry the page itself wrote, and a link with text
+;;; in it (§4.4). The name index is checked against the run and against its own
+;;; search data: its rows are the entries the references pages hold, in name
+;;; order, each a definition and its entry, and every page of the run links it at
+;;; its own depth while the root pages link it not at all (§8, §9, D38). It
+;;; prints the page count, the file count, the run time and the unresolved count
+;;; on a run that passed, and the references pages', the definition links' and the
+;;; name index's numbers.
 ;;;
 ;;; It reads the file list itself (git ls-files), not the Makefile's list:
 ;;; a smoke test that trusted that list could not catch a wrong one.
 ;;;
 ;;; Everything is local to the let: run.ss loads every test file into one
 ;;; process, so a top-level define here would shadow another file's.
-(import (chezscheme) (code-explorer text) (code-explorer tests harness) (vhc std))
+(import (chezscheme) (code-explorer text) (code-explorer page)
+        (code-explorer tests harness) (vhc match) (vhc std))
 
 (let ()
 
@@ -77,12 +88,13 @@
   (define (written? name)
     (> (string-length (slurp (string-append out-dir "/" name))) 0))
 
-  ;; The trees, the report and the assets that are not there or are empty
-  ;; (spec §4.7: the report is at the output root, beside the two trees).
+  ;; The trees, the report, the name index and the assets that are not there or
+  ;; are empty (spec §4.7, §8: the report and the index are at the output root,
+  ;; beside the two trees, and the search data is an asset it generates).
   (define (absent-assets)
     (filter (lambda (name) (not (written? name)))
-            (list "index.html" "tree.html" "unresolved.html"
-                  "assets/style.css" "assets/script.js")))
+            (list "index.html" "tree.html" "unresolved.html" "names.html"
+                  "assets/style.css" "assets/script.js" "assets/names.js")))
 
   ;; The text of str between the first a and the next b, or "".
   (define (between str a b)
@@ -100,6 +112,25 @@
         (cond
           [(not at) n]
           [else (loop (+ at 1) (+ n 1))]))))
+
+  ;; The ids of a page that start with prefix, in page order: what the page
+  ;; anchors, a file's page its definitions and a references page its entries
+  ;; (spec §4.4, §8).
+  (define (ids-of text prefix)
+    (let loop ([from 0] [found '()])
+      (let ([at (position-of text "id=\"" from)])
+        (cond
+          [(not at) (reverse found)]
+          [else
+           (let* ([start (+ at 4)]
+                  [end (position-of text "\"" start)]
+                  [id (and end (substring text start end))])
+             (loop (if end end start)
+                   (if (and id (starts-with? id prefix)) (cons id found) found)))]))))
+
+  ;; How many bytes str is in UTF-8, which is what the file it is written to
+  ;; holds: §13's sizes are bytes, and a character count would under-report them.
+  (define (byte-length str) (bytevector-length (string->utf8 str)))
 
   ;; The three numbers the report's total line holds, as (total counted
   ;; unncounted), or '() when the line is not there: "N unresolved names: C
@@ -457,20 +488,350 @@
     (define pages (files-under (string-append out-dir "/src") ".html"))
     (define tree (slurp (string-append out-dir "/tree.html")))
     (define links (tree-links tree))
-    ;; One pass over the pages: their text is the expensive part, so the two
-    ;; per-page checks share one read.
-    (define-values (empty-pages bad-currents)
-      (let loop ([pages pages] [empty-pages '()] [bad '()])
+    ;; One pass over the pages: their text is the expensive part, so the
+    ;; per-page checks share one read — the ones below, and the references
+    ;; pages' expectation, which is the files whose page holds a definition (§8).
+    (define-values (empty-pages bad-currents defined)
+      (let loop ([pages pages] [empty-pages '()] [bad '()] [defined '()])
         (cond
-          [(null? pages) (values (reverse empty-pages) (reverse bad))]
+          [(null? pages) (values (reverse empty-pages) (reverse bad)
+                                 (reverse defined))]
           [else
-           (let* ([path (car pages)] [text (slurp path)] [current (frame-current text)])
+           (let* ([path (car pages)] [text (slurp path)] [current (frame-current text)]
+                  [ids (ids-of text "def:")])
              (loop (cdr pages)
                    (if (= 0 (string-length text)) (cons path empty-pages) empty-pages)
                    (cond
                      [(not current) (cons (list path "no frame") bad)]
                      [(hashtable-contains? links current) bad]
-                     [else (cons (list path current) bad)])))])))
+                     [else (cons (list path current) bad)])
+                   (if (null? ids) defined (cons (cons path ids) defined))))])))
+
+    ;;; The references pages (spec §8)
+
+    ;; One pass over them: each page's entries, its frame's ?current=, its rows
+    ;; and its size in bytes, as the file it writes is measured on disk — the
+    ;; three checks below and the numbers §13 reads.
+    (define refs-pages (files-under (string-append out-dir "/refs") ".html"))
+
+    (define-values (refs-entries refs-currents refs-rows refs-largest)
+      (let loop ([rest refs-pages] [entries '()] [currents '()] [rows 0] [largest 0])
+        (cond
+          [(null? rest) (values (reverse entries) (reverse currents) rows largest)]
+          [else
+           (let* ([path (car rest)] [text (slurp path)] [current (frame-current text)])
+             (loop (cdr rest)
+                   (cons (cons path (ids-of text "def:")) entries)
+                   (cons (cons path current) currents)
+                   (+ rows (count-of text "<li><a"))
+                   (max largest (byte-length text))))])))
+
+    ;; The rule, both ways round: a references page sits at the path of the file
+    ;; whose page holds a definition, one directory over (§3, §8).
+    (define src-prefix (string-append out-dir "/src/"))
+    (define refs-prefix (string-append out-dir "/refs/"))
+
+    ;; The references page of a file, from its file's page path.
+    (define (refs-path-of page-path)
+      (string-append refs-prefix (substring page-path (string-length src-prefix)
+                                             (string-length page-path))))
+
+    ;; The file's page, from a references page's path, as a page names another:
+    ;; what a frame's ?current= holds (spec §4.1).
+    (define (src-name-of refs-path)
+      (string-append "src/" (substring refs-path (string-length refs-prefix)
+                                       (string-length refs-path))))
+
+    ;; The same page as the run wrote it.
+    (define (src-path-of refs-path)
+      (string-append out-dir "/" (src-name-of refs-path)))
+
+    ;; The `def:` ids of a file's page, as a set comparable with a references
+    ;; page's: the file order of one and the markup order of the other are two
+    ;; orders (§8).
+    ;; The run's own list, searched by path: `assp` hands its predicate each
+    ;; pair's key, which is the page path here.
+    (define (definition-ids page-path)
+      (let ([found (assp (lambda (path) (string=? page-path path)) defined)])
+        (if found (list-sort string<? (cdr found)) '())))
+
+    ;;; The definition links (spec §4.4, §8)
+
+    ;; The text of the token span a definition link wraps, or #f when the link
+    ;; wraps none: the run between the `<span class="tok def…">` tag and its
+    ;; `</span>`. An empty run is the empty string, which no link may wrap.
+    (define (span-text-of-link inner)
+      (let ([gt (position-of inner ">" 0)])
+        (and gt
+             (starts-with? (substring inner 0 gt) "<span class=\"tok def")
+             (let ([close (position-of inner "</span>" gt)])
+               (and close (substring inner (+ gt 1) close))))))
+
+    ;; How many definition links one page has, and what is wrong with them: a
+    ;; link whose target is not this file's own references page, whose fragment
+    ;; is no id the page wrote, or whose span is missing or empty (§4.4, §8). Each
+    ;; is what the run's own self-check cannot see: it proves the href resolves,
+    ;; not that the page a name links to is the name's own.
+    (define (definition-links page-path text)
+      (let loop ([from 0] [bad '()] [n 0])
+        (let ([anchor (find-anchor text "refs" from)])
+          (cond
+            [(not anchor) (values n (reverse bad))]
+            [else
+             (let* ([tag (car anchor)]
+                    [inner (car (cdr anchor))]
+                    [at (car (cdr (cdr anchor)))]
+                    [href (attribute tag "href")]
+                    [target (and href (resolve-href (dir-of page-path)
+                                                    (href-path href)))]
+                    [fragment (and href (href-fragment href))]
+                    [id (and fragment
+                             (> (string-length fragment) 0)
+                             (substring fragment 1 (string-length fragment)))]
+                    [span (and href (span-text-of-link inner))])
+               (loop (+ at 1)
+                     (if (and target
+                              (string=? target (refs-path-of page-path))
+                              (some? (and id
+                                          (memp (lambda (one) (string=? one id))
+                                                (definition-ids page-path))))
+                              span
+                              (> (string-length span) 0))
+                         bad
+                         (cons (cons page-path (if href href "no href")) bad))
+                     (+ n 1)))]))))
+
+    ;; Every page's definition links, in one pass: the things wrong with them,
+    ;; how many there are, and how many pages hold one. A page whose name is a
+    ;; definition and whose run has no text holds none, so the count is the links
+    ;; the pages write and not the `def:` ids they carry.
+    (define-values (definition-link-problems definition-link-count
+                                             definition-link-pages)
+      (let loop ([rest defined] [bad '()] [total 0] [pages 0])
+        (cond
+          [(null? rest) (values (apply append (reverse bad)) total pages)]
+          [else
+           (let-values ([(count bad-here)
+                         (definition-links (car (car rest)) (slurp (car (car rest))))])
+             (loop (cdr rest)
+                   (cons bad-here bad)
+                   (+ total count)
+                   (if (= 0 count) pages (+ pages 1))))])))
+
+    ;;; The name index (spec §8, §9)
+
+    ;; The index and the search data it writes beside the style sheet, both read
+    ;; once: the checks below compare them with each other and with the run.
+    (define names-page (slurp (string-append out-dir "/names.html")))
+    (define names-js (slurp (string-append out-dir "/assets/names.js")))
+
+    ;; The index's rows, in page order, each as the page wrote it: its markup
+    ;; between "<tr><td>" and "</tr>". The head's row is `<tr><th>`, so it is
+    ;; no row here (§8).
+    (define name-rows
+      (let loop ([from 0] [found '()])
+        (let ([at (position-of names-page "<tr><td>" from)])
+          (cond
+            [(not at) (reverse found)]
+            [else
+             (let ([end (position-of names-page "</tr>" at)])
+               (if end
+                   (loop end (cons (substring names-page at (+ end 5)) found))
+                   (reverse found)))]))))
+
+    ;; The hrefs of an index row, in the order the row writes them: the
+    ;; definition's and its entry's.
+    (define (index-row-hrefs row)
+      (let loop ([from 0] [found '()])
+        (let ([at (position-of row "href=\"" from)])
+          (cond
+            [(not at) (reverse found)]
+            [else
+             (let ([end (position-of row "\"" (+ at 6))])
+               (if end
+                   (loop end (cons (substring row (+ at 6) end) found))
+                   (reverse found)))]))))
+
+    ;; The ids the pages wrote, by page path under the output root, as one table:
+    ;; the two passes above answered this per page already — `defined` for a
+    ;; file's page, `refs-entries` for its references page (§10).
+    (define ids-by-page
+      (let ([table (make-hashtable string-hash string=?)])
+        (for-each (lambda (pair) (hashtable-set! table (car pair) (cdr pair)))
+                  (append defined refs-entries))
+        table))
+
+    ;; The ids the page at rel wrote, or '() for a page no pass recorded.
+    (define (ids-of-page rel)
+      (let ([ids (hashtable-lookup ids-by-page (string-append out-dir "/" rel))])
+        (if ids ids '())))
+
+    ;; Do the two links of a row name one anchor the pages hold: the definition
+    ;; on a file's page, and the entry on that file's references page (§8)? A row
+    ;; that named two anchors, or an anchor no page wrote, would send half of
+    ;; itself nowhere the other half is — in row nine thousand as in row one, so
+    ;; this reads every row and no page twice.
+    (define (row-lands? row)
+      (let* ([hrefs (index-row-hrefs row)]
+             [definition (if (pair? hrefs) (car hrefs) "")]
+             [entry (if (pair? (cdr hrefs)) (car (cdr hrefs)) "")]
+             [fragment (href-fragment entry)]
+             [anchor (if (> (string-length fragment) 1)
+                         (substring fragment 1 (string-length fragment))
+                         "")]
+             [definition-page (resolve-href "" (href-path definition))]
+             [entry-page (resolve-href "" (href-path entry))])
+        (and (= 2 (length hrefs))
+             (> (string-length anchor) 0)
+             (string=? fragment (href-fragment definition))
+             (starts-with? definition "src/")
+             (starts-with? entry "refs/")
+             (some? (memp (lambda (one) (string=? one anchor))
+                          (ids-of-page definition-page)))
+             (some? (memp (lambda (one) (string=? one anchor))
+                          (ids-of-page entry-page))))))
+
+    ;; The row the index writes for the four fields of a data row (§8, §9): the
+    ;; name links the definition on the file's page, the path links its entry on
+    ;; the references page, and the kind is plain text. Both come from the root
+    ;; the index stands at, so neither href is a step up, and the values go
+    ;; through page.sls's own escaper: a row built here is a row that page could
+    ;; have written, entity for entity.
+    (define (index-row-of fields)
+      (let ([name (field-of fields 0)]
+            [kind (field-of fields 1)]
+            [path (field-of fields 2)]
+            [anchor (field-of fields 3)])
+        (call-with-string-output-port
+         (lambda (port)
+           (put-string port "<tr><td><a href=\"")
+           (put-string port (escape-text (string-append "src/" path ".html#" anchor)))
+           (put-string port "\">")
+           (put-string port (escape-text name))
+           (put-string port "</a></td><td>")
+           (put-string port kind)
+           (put-string port "</td><td><a href=\"")
+           (put-string port (escape-text (string-append "refs/" path ".html#" anchor)))
+           (put-string port "\">")
+           (put-string port (escape-text path))
+           (put-string port "</a></td></tr>")))))
+
+    ;; The nth field of a data row, or "" when the row holds fewer: a line the
+    ;; parser cut short fails its check instead of stopping the suite.
+    (define (field-of fields n)
+      (let ([rest (list-tail fields (min n (length fields)))])
+        (if (null? rest) "" (car rest))))
+
+    ;; The rows of the search data, in file order: every line the one assignment
+    ;; holds (§9). between gives "" when the file is not the one asked for, which
+    ;; is what the check below then fails on.
+    (define data-rows
+      (filter (lambda (line) (> (string-length line) 0))
+              (split-lines (between names-js "window.VHC_NAMES = [\n" "];\n"))))
+
+    ;; The four fields of one line of the data file, read as a script's parser
+    ;; reads them: a field is a quoted run, and a backslash takes the next
+    ;; character as it is — `\\`, `\"` and the `\u00XX` a control character is
+    ;; written as. Cutting at `","` would split a name that holds an escaped
+    ;; quote, which is the one thing put-js-string! exists for (§9).
+    (define (data-row-fields line)
+      (let ([len (string-length line)])
+        (let loop ([i 0] [inside? #f] [chars '()] [fields '()])
+          (cond
+            [(= i len) (reverse fields)]
+            [else
+             (let ([ch (string-ref line i)])
+               (cond
+                 [(char=? ch #\")
+                  (loop (+ i 1) (not inside?) '()
+                        (if inside?
+                            (cons (list->string (reverse chars)) fields)
+                            fields))]
+                 [(not inside?) (loop (+ i 1) inside? chars fields)]
+                 [(char=? ch #\\)
+                  (cond
+                    [(and (< (+ i 5) len) (char=? (string-ref line (+ i 1)) #\u))
+                     (loop (+ i 6) inside?
+                           (cons (integer->char
+                                  (string->number (substring line (+ i 2) (+ i 6)) 16))
+                                 chars)
+                           fields)]
+                    [(< (+ i 1) len)
+                     (loop (+ i 2) inside? (cons (string-ref line (+ i 1)) chars) fields)]
+                    [else (loop (+ i 1) inside? chars fields)])]
+                 [else (loop (+ i 1) inside? (cons ch chars) fields)]))]))))
+
+    ;; The number the index must hold: the `def:` ids of every references page,
+    ;; which is the run's entry count, as §8 defines the index to be every entry.
+    (define entry-count
+      (fold-left (lambda (n pair) (+ n (length (cdr pair)))) 0 refs-entries))
+
+    ;; The data file's rows, each as the four fields its line holds (§9).
+    (define data-row-fields-list (map data-row-fields data-rows))
+
+    ;; Do the names come in ascending order (§8)? Equal names are two rows of one
+    ;; name, and the sort's other keys order them (names.ss). The names read here
+    ;; are the search data's, which the check below proves are the page's rows: a
+    ;; page's name is escaped, and `bytes&lt;?` would come before `bytes-text` for
+    ;; the `&` the escaper writes, so the page's own text is no order. The first
+    ;; name seeds the loop, so no value has to stand for "no name yet".
+    (define (names-in-order? names)
+      (match names
+        [() #t]
+        [(cons first rest)
+         (let loop ([previous first] [rest rest])
+           (cond
+             [(null? rest) #t]
+             [(string<=? previous (car rest)) (loop (car rest) (cdr rest))]
+             [else #f]))]))
+
+    ;; The steps from a page to the output root, as "../" taken once per
+    ;; directory above it: a file's page and a references page both hang one
+    ;; directory under the root, so a page's own depth is the way up.
+    (define (steps-up rel)
+      (fold-left (lambda (steps segment) (string-append steps "../"))
+                 "" (segments-of (dir-of rel))))
+
+    ;; The pages that link the index and do not, or do it twice (§8, D38): every
+    ;; file's page and every references page carries one link, at its own depth.
+    ;; Nothing else is asked of them.
+    (define (index-link-problems page-paths)
+      (let loop ([rest page-paths] [bad '()])
+        (cond
+          [(null? rest) (reverse bad)]
+          [else
+           (let* ([path (car rest)]
+                  [rel (substring path (+ (string-length out-dir) 1)
+                                  (string-length path))]
+                  [up (steps-up rel)]
+                  [href (string-append up "names.html")]
+                  [link (string-append "<a class=\"index\" href=\"" href
+                                       "\">names</a>")]
+                  [seen (count-of (slurp path) link)])
+             (loop (cdr rest)
+                   (if (= 1 seen) bad (cons (list rel href seen) bad))))])))
+
+    ;; The pages that load the script and do not, or load it twice, each with the
+    ;; href its own depth gives; and the pages that hold the box's markup, which
+    ;; is the script's to build (spec §9, D15).
+    (define (script-problems page-paths)
+      (let loop ([rest page-paths] [bad '()])
+        (cond
+          [(null? rest) (reverse bad)]
+          [else
+           (let* ([path (car rest)]
+                  [rel (substring path (+ (string-length out-dir) 1)
+                                  (string-length path))]
+                  [text (slurp path)]
+                  [href (string-append (steps-up rel) "assets/script.js")]
+                  [link (string-append "<script src=\"" href "\"></script>")]
+                  [seen (count-of text link)]
+                  [boxed (some? (position-of text "class=\"box\"" 0))])
+             (loop (cdr rest)
+                   (if (and (= 1 seen) (not boxed))
+                       bad
+                       (cons (list rel href seen boxed) bad))))])))
+
     (define report-lines (split-lines (slurp out-capture)))
     (define unresolved (unresolved-count report-lines))
     (define entry (slurp (string-append out-dir "/index.html")))
@@ -840,6 +1201,186 @@
              (plain-navigation? anchor)
              (whole-page? (slurp (string-append out-dir "/" target))))))
 
+    ;; The fifth walk (spec §12, §14, X3): from a constructor in `ir.chr` to the
+    ;; Scheme uses of it. A row is the page the constructor is declared on, its
+    ;; name, the anchor its own entry carries — the constructor's `def:top:2` and
+    ;; not the type's `def:top` (D48) — and the Scheme page a row of the entry must
+    ;; lead into. The run writes that entry on the file's references page (§8).
+    (define constructor-walks
+      (list (list "src/vhc/chr/ir.chr.html" "top" "def:top:2"
+                  "src/tests/unit/ir-schema.ss.html")))
+
+    ;; The first anchor of page from that ok? accepts, whatever its class: a
+    ;; references row writes a plain `<a href>` and no class at all (§8). The same
+    ;; three parts find-anchor gives.
+    (define (first-link page ok? from)
+      (let loop ([from from])
+        (let ([at (position-of page "<a href=\"" from)])
+          (cond
+            [(not at) #f]
+            [else
+             (let* ([tag-end (position-of page ">" at)]
+                    [text-end (and tag-end (position-of page "</a>" tag-end))])
+               (if (and tag-end text-end)
+                   (let ([anchor (list (substring page at (+ tag-end 1))
+                                       (substring page (+ tag-end 1) text-end)
+                                       at)])
+                     (if (ok? anchor) anchor (loop (+ at 1))))
+                   #f))]))))
+
+    ;; The references page of a page under src/, from its own name: the run writes
+    ;; `refs/` where the page has `src/`, one name for the same file (§8).
+    (define (refs-of page-name)
+      (string-append "refs/"
+                     (substring page-name 4 (- (string-length page-name) 5))
+                     ".html"))
+
+    ;; The text of one entry of a references page, from the heading that holds the
+    ;; anchor to the next entry's heading: the rows inside it are that entry's own,
+    ;; so a row of another entry cannot answer for it (§8).
+    (define (refs-entry-text refs-text id)
+      (let ([at (position-of refs-text (string-append "id=\"" id "\"") 0)])
+        (and at
+             (let ([next (position-of refs-text "<h2 id=\"" (+ at 1))])
+               (substring refs-text at (or next (string-length refs-text)))))))
+
+    ;; The first row of an entry that leads into page, read as a browser reads it
+    ;; from the references page's own directory, or #f (§8, §4.3).
+    (define (entry-row entry refs-page page)
+      (first-link entry
+                  (lambda (anchor)
+                    (let ([href (attribute (car anchor) "href")])
+                      (and href
+                           (string=? (resolve-href (dir-of refs-page) (href-path href))
+                                     page))))
+                  0))
+
+    ;; One row of the constructor walk (§12, §14): the constructor's own name is a
+    ;; link to its entry, the entry holds the anchor, and a row of that entry leads
+    ;; into the Scheme page at a line that holds the name. Plain navigations into
+    ;; whole pages, as §12 asks of every walk.
+    (define (constructor-lands? row)
+      (let* ([home (car row)]
+             [name (car (cdr row))]
+             [id (car (cdr (cdr row)))]
+             [use-page (car (cdr (cdr (cdr row))))]
+             [page-text (slurp (string-append out-dir "/" home))]
+             [link (first-anchor
+                    page-text "refs"
+                    (lambda (anchor)
+                      (some? (position-of (car (cdr anchor))
+                                          (string-append "id=\"" id "\"") 0)))
+                    0)]
+             [href (and link (attribute (car link) "href"))]
+             [refs-page (and href (resolve-href (dir-of home) (href-path href)))]
+             [refs-text (and refs-page (slurp (string-append out-dir "/" refs-page)))]
+             [entry (and refs-text (refs-entry-text refs-text id))]
+             [use-link (and entry (entry-row entry refs-page use-page))]
+             [use-text (and use-link (slurp (string-append out-dir "/" use-page)))]
+             [row-href (and use-link (attribute (car use-link) "href"))]
+             [line (and row-href (number-after (href-fragment row-href) "#L"))]
+             [line-text (and use-text line (row-of use-text line))])
+        (and (some? link)
+             (some? href)
+             (some? refs-page)
+             (plain-navigation? link)
+             (string=? refs-page (refs-of home))
+             (string=? (href-fragment href) (string-append "#" id))
+             (some? refs-text)
+             (whole-page? refs-text)
+             (some? entry)
+             (some? use-link)
+             (plain-navigation? use-link)
+             line
+             (some? line-text)
+             (some? (position-of line-text name 0))
+             (some? use-text)
+             (whole-page? use-text))))
+
+    ;; The sixth walk (spec §12, §14, X3): a `See Note [...]` comment links to the
+    ;; Note. `ast.sls` spells the title over two lines — `See Note [AST` and then
+    ;; `diags]` — so the citation's own text is the part on its first line and the
+    ;; rest is text, while the anchor holds the title joined (§7, T05). A row is
+    ;; the page, the words the first line writes, the anchor it must reach, and the
+    ;; title the Note's own element holds.
+    (define citation-walks
+      (list (list "src/checker/ast.sls.html" "Note [AST" "def:AST%20diags"
+                  "Note [AST diags]")))
+
+    ;; One row of the citation walk: the comment's citation is a link whose own
+    ;; text is the first line's part, its href is the Note's anchor on this page —
+    ;; a Note in the file that cites it is a bare fragment (§7, T03) — and the
+    ;; element that anchor names holds the title the two lines spell.
+    (define (citation-lands? row)
+      (let* ([home (car row)]
+             [words (car (cdr row))]
+             [id (car (cdr (cdr row)))]
+             [title (car (cdr (cdr (cdr row))))]
+             [page-text (slurp (string-append out-dir "/" home))]
+             [link (first-anchor
+                    page-text "use"
+                    (lambda (anchor)
+                      (let ([href (attribute (car anchor) "href")])
+                        (and href
+                             (string=? (car (cdr anchor)) words)
+                             (string=? (href-path href) "")
+                             (string=? (href-fragment href)
+                                       (string-append "#" id)))))
+                    0)])
+        (and (some? link)
+             (plain-navigation? link)
+             (whole-page? page-text)
+             (some? (position-of page-text
+                                 (string-append "id=\"" id "\">" title "<") 0)))))
+
+    ;; Do all the rows of a walk answer? One bad row fails the walk, so a row added
+    ;; to a walk is a row that is checked: a walk that read its first row alone
+    ;; could not fail on the rest.
+    (define (all-rows? lands? rows)
+      (let loop ([rest rows])
+        (cond
+          [(null? rest) #t]
+          [(lands? (car rest)) (loop (cdr rest))]
+          [else #f])))
+
+    ;; YCHR's Notes (§7, T07): the words a `%` line holds alone are a
+    ;; definition, so the title is anchored inside a link to its references
+    ;; entry, as a type's own name is, and a citation of it is a link to the
+    ;; anchor the run minted — in its own file, and from another language's page
+    ;; three directories away.
+    (define ty-chr-page (slurp (string-append out-dir "/src/checker/ty.chr.html")))
+    (define (note-title? anchor)
+      (some? (position-of (car (cdr anchor)) ">Note [Type variables]<" 0)))
+    (define ty-note (first-anchor ty-chr-page "refs" note-title? 0))
+    (define ty-note-href (and ty-note (attribute (car ty-note) "href")))
+    (define ty-refs-page
+      (and ty-note-href
+           (slurp (string-append out-dir "/"
+                                 (resolve-href (dir-of "src/checker/ty.chr.html")
+                                               (href-path ty-note-href))))))
+    (define (own-note-use? anchor)
+      (let ([href (attribute (car anchor) "href")]
+            [title (attribute (car anchor) "title")])
+        (and href title
+             (string=? href "#def:Type%20variables")
+             (string=? title "note: defined in this file"))))
+    (define ty-cite (first-anchor ty-chr-page "use" own-note-use? 0))
+    ;; A `.chr` Note is named by its module on both halves (§4.6, G5, T07's
+    ;; decision 5): `ir.chr` declares `ir`, and its page says so too.
+    (define (chr-note-use? anchor)
+      (let ([href (attribute (car anchor) "href")]
+            [title (attribute (car anchor) "title")])
+        (and href title
+             (some? (position-of href ".chr.html#" 0))
+             (starts-with? title "note: defined in ir"))))
+    (define scm-chr-cite (first-anchor scheme-page "use guess" chr-note-use? 0))
+    (define scm-chr-href (and scm-chr-cite (attribute (car scm-chr-cite) "href")))
+    (define scm-chr-page
+      (and scm-chr-href
+           (slurp (string-append out-dir "/"
+                                 (resolve-href (dir-of home)
+                                               (href-path scm-chr-href))))))
+
     (printf "smoke: the local walk: ~a line ~a, ~a -> #L~a\n"
             home local-line local-name local-target)
     (printf "smoke: the top-level walk: ~a line ~a, ~a -> ~a\n"
@@ -878,6 +1419,42 @@
                  (if link (car (cdr link)) "nothing")
                  (if link (car (cdr (cdr link))) "nothing"))))
      schema-walks)
+    (for-each
+     (lambda (row)
+       (let* ([page-text (slurp (string-append out-dir "/" (car row)))]
+              [link (first-anchor
+                     page-text "refs"
+                     (lambda (anchor)
+                       (some? (position-of (car (cdr anchor))
+                                           (string-append "id=\""
+                                                          (car (cdr (cdr row)))
+                                                          "\"") 0)))
+                     0)]
+              [href (and link (attribute (car link) "href"))])
+         (printf "smoke: the constructor walk: ~a, ~a -> ~a (~a)\n"
+                 (car row) (car (cdr row))
+                 (if href (resolve-href (dir-of (car row)) (href-path href)) "nothing")
+                 (if href (href-fragment href) "nothing"))))
+     constructor-walks)
+    (for-each
+     (lambda (row)
+       (let* ([page-text (slurp (string-append out-dir "/" (car row)))]
+              [link (first-anchor page-text "use"
+                                  (lambda (anchor)
+                                    (string=? (car (cdr anchor)) (car (cdr row))))
+                                  0)]
+              [href (and link (attribute (car link) "href"))])
+         (printf "smoke: the citation walk: ~a, ~a -> ~a\n"
+                 (car row) (car (cdr row)) (if href href "nothing"))))
+     citation-walks)
+
+    (printf "smoke: the references pages: ~a pages, ~a rows, largest ~a bytes\n"
+            (length refs-pages) refs-rows refs-largest)
+    (printf "smoke: the definition links: ~a links over ~a pages\n"
+            definition-link-count definition-link-pages)
+    (printf "smoke: the name index: ~a rows, ~a bytes, ~a pages link it\n"
+            (length name-rows) (byte-length names-page)
+            (+ (length pages) (length refs-pages)))
 
     (check-equal! "smoke: the run reports the entry page"
                   (string-append "explorer: " out-dir "/index.html")
@@ -890,6 +1467,90 @@
     (check-equal! "smoke: no page is empty" '() (report empty-pages))
     (check-equal! "smoke: every page's ?current= is a link in tree.html" '()
                   (report bad-currents))
+    (check-equal! "smoke: one references page per file whose page holds a definition"
+                  '()
+                  (report (append (map (lambda (path) (list "no references page" path))
+                                       (missing (map (lambda (pair)
+                                                       (refs-path-of (car pair)))
+                                                     defined)
+                                                (map car refs-entries)))
+                                  (map (lambda (path) (list "no definition" path))
+                                       (missing (map car refs-entries)
+                                                (map (lambda (pair)
+                                                       (refs-path-of (car pair)))
+                                                     defined))))))
+    (check-equal! "smoke: a references page opens the tree at its file's page" '()
+                  (report (filter
+                           (lambda (pair)
+                             (let ([current (cdr pair)])
+                               (not (and current
+                                         (string=? current (src-name-of (car pair)))
+                                         (hashtable-contains? links current)))))
+                           refs-currents)))
+    (check-equal! "smoke: a references page's entries are its file's definitions"
+                  '()
+                  (report (filter
+                           (lambda (pair)
+                             (not (equal? (list-sort string<? (cdr pair))
+                                          (definition-ids (src-path-of (car pair))))))
+                           refs-entries)))
+    (check-equal! "smoke: every definition's name links to its own entry" '()
+                  (report definition-link-problems))
+    ;; The name index (spec §8, §9). Its rows are the run's entries — the
+    ;; `def:` ids the references pages wrote, which are the `<h2>`s of the same
+    ;; pages — and the number its own `<p>` says: three counts, none of them
+    ;; written down here, and the run's to agree on.
+    (check-equal! "smoke: the name index's rows are the run's entries"
+                  (list #t #t #t)
+                  (list (> (length name-rows) 0)
+                        (= (length name-rows) entry-count)
+                        (some? (position-of
+                                names-page
+                                (string-append "<p>"
+                                               (number->string (length name-rows))
+                                               " definitions.</p>")
+                                0))))
+    ;; Every row is a definition and its entry, and both links land on an id the
+    ;; run wrote: the self-check proves each href resolves, and this proves the
+    ;; pair is one entry's, row by row (§8, §10).
+    (check-equal! "smoke: every index row links a definition and its entry" '()
+                  (report (filter (lambda (row) (not (row-lands? row)))
+                                  name-rows)))
+    (check-equal! "smoke: the name index is in name order" #t
+                  (names-in-order?
+                   (map (lambda (fields) (field-of fields 0)) data-row-fields-list)))
+    (check-equal! "smoke: the search data holds the index's rows, in order" #t
+                  (and (> (length data-rows) 0)
+                       (equal? (map index-row-of data-row-fields-list) name-rows)))
+    ;; Every page of a file and every references page carries the one link, at
+    ;; its own depth (D38); the index, the two trees and the report carry none,
+    ;; since a link to the page a reader is on is noise (§8).
+    (check-equal! "smoke: every page links the name index once at its own depth" '()
+                  (report (index-link-problems (append pages refs-pages))))
+    ;; The script is the header's (spec §4.1, §9): a file's page and a references
+    ;; page both load it once at their own depth, and neither holds the box's
+    ;; markup, since the script builds it (D15). The tree is the other document
+    ;; that loads it — link.ss is the check on that element (D39) — and the root
+    ;; pages load none.
+    (check-equal! "smoke: a page of a file or of references loads the one script" '()
+                  (report (script-problems (append pages refs-pages))))
+    (check-equal! "smoke: the root pages load no script" (list #f #f #f)
+                  (list (some? (position-of entry "<script" 0))
+                        (some? (position-of report-page "<script" 0))
+                        (some? (position-of names-page "<script" 0))))
+    (check-equal! "smoke: the root pages link no name index" (list #f #f #f #f)
+                  (list (some? (position-of entry "<a class=\"index\"" 0))
+                        (some? (position-of tree "<a class=\"index\"" 0))
+                        (some? (position-of report-page "<a class=\"index\"" 0))
+                        (some? (position-of names-page "<a class=\"index\"" 0))))
+    ;; The index is one document of its own: no sidebar, no script, and the foot
+    ;; every page has (§3, D38). `absent-assets` above is the other half — it is
+    ;; there, and its data with it.
+    (check-equal! "smoke: the name index is one document with no frame"
+                  (list #t #t #t)
+                  (list (starts-with? names-page "<!DOCTYPE html>")
+                        (not (some? (position-of names-page "<iframe" 0)))
+                        (not (some? (position-of names-page "<script" 0)))))
     (check! "smoke: the entry page counts the tracked files"
             (some? (position-of entry count-line 0)))
     (check! "smoke: the entry page links the report with the same count"
@@ -910,6 +1571,17 @@
             (and (some? (position-of broken-scm-page "class=\"banner\"" 0))
                  (some? (position-of broken-scm-page "id=\"L1\"" 0))
                  (not (some? (position-of broken-scm-page "class=\"tok" 0)))))
+    ;; A definition's name is the span inside the link to its entry (spec §4.4,
+    ;; §8), spelled out on this repo's own page: `lower.sls` stands three
+    ;; directories down, and the entry's anchor is the name's.
+    (check! "smoke: a Scheme page's definition name is the link, the anchor on the span"
+            (some? (position-of
+                    scheme-page
+                    (string-append
+                     "<a class=\"refs\" href=\"../../../refs/vhc/backend/lower.sls.html"
+                     "#def:lower-vcore\"><span class=\"tok def\""
+                     " id=\"def:lower-vcore\">lower-vcore</span></a>")
+                    0)))
     ;; A .chr file is marked up like any other code page, and one broken on
     ;; purpose is the banner over plain lines, with G8's own sentence: a
     ;; `.chr` fixture is a tracked file like the rest (spec §3, §4.3, G8).
@@ -942,6 +1614,24 @@
                                         " title=\"type: defined in this file\">"
                                         "format</a>")
                          0))))
+    ;; A declaration's name is that same link, and a constructor or a field
+    ;; label's is too: `def schema` rides in the span, the anchor stays on it
+    ;; (spec §4.4, §8, G9).
+    (check! "smoke: a .chr page's definition name is the link, def schema too"
+            (and (some? (position-of
+                         chr-page
+                         (string-append
+                          "<a class=\"refs\" href=\"../../../refs/vhc/chr/core.chr.html"
+                          "#def:format\"><span class=\"tok def\" id=\"def:format\">"
+                          "format</span></a>")
+                         0))
+                 (some? (position-of
+                         chr-page
+                         (string-append
+                          "<a class=\"refs\" href=\"../../../refs/vhc/chr/core.chr.html"
+                          "#def:vhc-core\"><span class=\"tok def schema\""
+                          " id=\"def:vhc-core\">'vhc-core'</span></a>")
+                         0))))
     ;; A file the reader gave up on has neither: a guessed module name in its
     ;; header would be a lie (D22, G7), and an outline to open with nothing in
     ;; it is worse than none (D32).
@@ -961,7 +1651,56 @@
                     (car (cdr totals))
                     (count-of (between report-page "<section class=\"counted\">"
                                        "</section>")
-                              "<li>")))
+                              "<li>"))
+      ;; The third section (spec §7, §8 item 3): its rows are the citations that
+      ;; found no Note, they are there, and the total leaves them out — a page
+      ;; whose total counted them would not hold more rows than it counts.
+      (check-equal! "smoke: the report's third section is outside its total" #t
+                    (let ([rows (count-of
+                                 (between report-page
+                                          "<section class=\"citations\">"
+                                          "</section>")
+                                 "<li>")])
+                      (and (> rows 0)
+                           (not (= (car totals)
+                                   (+ (car (cdr totals)) (car (cdr (cdr totals)))
+                                      rows)))))))
+    ;; A `.chr` Note's title is anchored inside a link to its entry, and the
+    ;; entry's page holds the anchor (§4.4, §8, §7).
+    (check! "smoke: a .chr Note's title links its references entry"
+            (and ty-note
+                 (string=? ty-note-href
+                           "../../refs/checker/ty.chr.html#def:Type%20variables")))
+    (check! "smoke: a .chr Note's title is drawn on its comment's first line"
+            (= (line-of ty-chr-page (car (cdr (cdr ty-note)))) 5))
+    (check! "smoke: a .chr Note's title is the anchored span"
+            (string=? (car (cdr ty-note))
+                      (string-append "<span class=\"tok def\""
+                                     " id=\"def:Type%20variables\">"
+                                     "Note [Type variables]</span>")))
+    (check! "smoke: the references page holds that Note's anchor"
+            (some? (position-of ty-refs-page
+                                "id=\"def:Type%20variables\"" 0)))
+    ;; Its citation, in the same file: `use`, this page's own anchor, and the
+    ;; words §7 draws the run on (§4.4, §4.6).
+    (check! "smoke: a .chr citation is drawn on the words it names"
+            (and ty-cite
+                 (string=? (car (cdr ty-cite)) "Note [Type variables]")))
+    (check! "smoke: a .chr citation opens its own page's anchor"
+            (= (line-of ty-chr-page (car (cdr (cdr ty-cite)))) 54))
+    ;; The other crossing (§7): a Scheme page's citation names a `.chr` file, the
+    ;; run's table says which Notes it holds, and the link opens the anchor on
+    ;; that page — a file only §6.3's third step found is a guess, and says so.
+    (check! "smoke: a Scheme citation of a .chr Note opens its page"
+            (and scm-chr-cite
+                 (string=? scm-chr-href
+                           (string-append "../../../src/vhc/chr/ir.chr.html"
+                                          "#def:eval%20of%20an%20atom"))))
+    (check! "smoke: a Scheme citation of a .chr Note names the module"
+            (string=? (car (cdr scm-chr-cite)) "Note [eval of an atom]"))
+    (check! "smoke: the .chr page a Scheme citation opens holds the anchor"
+            (some? (position-of scm-chr-page
+                                "id=\"def:eval%20of%20an%20atom\"" 0)))
     (check! "smoke: the report's links are pages it wrote"
             (let ([written (map (lambda (path)
                                   (string-append "src/" path ".html"))
@@ -1156,6 +1895,14 @@
                   (done-when-lands? (list-ref schema-walks 2)))
     (check-equal! "smoke: core:nonrec leads to its .chr declaration" #t
                   (done-when-lands? (list-ref schema-walks 3)))
+
+    ;; X3's two walks (spec §12, §14): from a constructor in `ir.chr` to the Scheme
+    ;; uses of it, and from a `See Note [...]` comment to the Note. One check each,
+    ;; as the four above, so a failure says which half of the done-when broke.
+    (check-equal! "smoke: a constructor in ir.chr leads to its Scheme uses" #t
+                  (all-rows? constructor-lands? constructor-walks))
+    (check-equal! "smoke: a See Note comment links to the Note" #t
+                  (all-rows? citation-lands? citation-walks))
 
     ;; (viii) A head nothing owns is still plain text (D44): `(list a b)` is no
     ;; constructor pattern however §5.3 reads it, and the module has no

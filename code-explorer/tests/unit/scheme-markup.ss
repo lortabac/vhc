@@ -6,7 +6,8 @@
 (import (chezscheme) (code-explorer scheme-markup) (code-explorer scheme-read)
         (code-explorer scheme-resolve) (code-explorer scheme-import)
         (code-explorer scheme-index) (code-explorer chr-index)
-        (code-explorer text) (code-explorer tests harness)
+        (code-explorer note-lookup) (code-explorer text)
+        (code-explorer tests harness)
         (vhc std) (vhc match) (prefix (ychr ground-types cx_page) cx:)
         (prefix (ychr ground-types cx_scheme) cs:))
 
@@ -19,6 +20,8 @@
     [(cx:plain str) (list 'plain str)]
     [(cx:marked mark str) (list 'marked (class-of mark) str)]
     [(cx:anchored mark anchor str) (list 'anchored (class-of mark) anchor str)]
+    [(cx:def_link mark href anchor str)
+     (list 'def_link (class-of mark) href anchor str)]
     [(cx:linked mark href title str) (list 'linked (class-of mark) href title str)]))
 
 ;; A highlight as its class name: the word a page writes, and three of them are
@@ -43,14 +46,16 @@
     [(cx:hl_operator) "operator"]))
 
 ;; An interface a test builds by hand: the file a library name says, its
-;; parts, and the names it exports, each with its own def: anchor.
-(define (interface-at path parts exports)
+;; parts, the names it exports, each with its own def: anchor, and the Notes its
+;; file defines, in file order (§7) — the last '() for a file with none.
+(define (interface-at path parts exports notes)
   (cs:make-interface path
                      (some (cs:make-library_name parts))
                      (map (lambda (name)
                             (cs:make-export name path (string-append "def:" name)))
                           exports)
-                     exports))
+                     exports
+                     notes))
 
 ;; The facts of a text resolved against env, with the library name and the
 ;; exports a header would give it (or '() and none).
@@ -74,7 +79,7 @@
          [facts (cs:make-page_facts (library-of env path result)
                                     (exports-of env path result)
                                     (resolve-file env path result))])
-    (match (scheme-linked-body text result depth facts)
+    (match (scheme-linked-body text result path depth facts)
       [(cx:code_body lines) (map (lambda (pieces) (map piece-view pieces)) lines)]
       [(cx:broken_body banner lines) (list 'broken banner lines)])))
 
@@ -94,6 +99,7 @@
     [(cx:plain str) str]
     [(cx:marked mark str) str]
     [(cx:anchored mark anchor str) str]
+    [(cx:def_link mark href anchor str) str]
     [(cx:linked mark href title str) str]))
 
 ;; A line's pieces as the source line again.
@@ -264,7 +270,9 @@
 (check-equal! "scheme-markup: a binder and its use link to the binder's line"
               (list (list 'plain "(") (list 'marked "keyword" "define")
                     (list 'plain " ") (list 'plain "(")
-                    (list 'anchored "def" "def:f" "f") (list 'plain " ")
+                    (list 'def_link "def" "../refs/x/fixture.ss.html#def:f"
+                          "def:f" "f")
+                    (list 'plain " ")
                     (list 'linked "use local" "#L1" "local: bound at line 1" "x")
                     (list 'plain ")") (list 'plain " ")
                     (list 'linked "use local" "#L1" "local: bound at line 1" "x")
@@ -282,8 +290,10 @@
 ;; Two definitions of one name: the anchors differ, and a use goes to the
 ;; first (spec §4.4, G2).
 (check-equal! "scheme-markup: a second definition gets :2, the use goes to the first"
-              (list (list 'anchored "def" "def:f" "f")
-                    (list 'anchored "def" "def:f:2" "f")
+              (list (list 'def_link "def" "../refs/x/fixture.ss.html#def:f"
+                          "def:f" "f")
+                    (list 'def_link "def" "../refs/x/fixture.ss.html#def:f:2"
+                          "def:f:2" "f")
                     (list 'linked "use" "#def:f" "top-level: defined in this file" "f"))
               (let ([body (linked-lines "(define f 1)\n(define f 2)\n(f)\n")])
                 (list (piece-at body 1 3) (piece-at body 2 3) (piece-at body 3 1))))
@@ -310,7 +320,8 @@
 ;; An imported name is a link to the other page, through the same `../`×depth
 ;; the frame uses, and its tooltip says which library and which file (§4.6).
 (define std-env
-  (import-env-of (list (interface-at "vhc/std.sls" (list "vhc" "std") (list "pair")))))
+  (import-env-of (list (interface-at "vhc/std.sls" (list "vhc" "std")
+                                     (list "pair") '()))))
 
 (check-equal! "scheme-markup: an imported use is a link to the other page"
               (list (list 'plain "(")
@@ -333,6 +344,7 @@
                                           (some (cs:make-library_name (list "vhc" "exp")))
                                           (list (cs:make-export "ghost" "vhc/exp.sls"
                                                                 "exp:ghost"))
+                                          '()
                                           '()))))
 
 (check-equal! "scheme-markup: an imported exp: anchor is the library's own"
@@ -412,9 +424,9 @@
 ;; file is plain too (§4.4, §4.5, §4.7).
 (define header-env
   (import-env-of
-   (list (interface-at "vhc/std.sls" (list "vhc" "std") (list "pair"))
+   (list (interface-at "vhc/std.sls" (list "vhc" "std") (list "pair") '())
          (interface-at "checker/keywords.sls" (list "checker" "keywords")
-                       (list "keyword?")))))
+                       (list "keyword?") '()))))
 
 (define header-text
   (string-append "(library (vhc own)\n"
@@ -444,10 +456,155 @@
               (line-of header-env "vhc/own.sls" header-text 2 1))
 
 ;; A name whose line is in the page's own text but which the outline shows
-;; too: the definition's name carries the anchor the use goes to (§4.4).
-(check-equal! "scheme-markup: a definition's name is the anchor, not a link"
-              (list 'anchored "def" "def:a" "a")
+;; too: the definition's name carries the anchor the use goes to, and the link
+;; to the entry it has on the file's references page (§4.4, §8).
+(check-equal! "scheme-markup: a definition's name links to its entry"
+              (list 'def_link "def" "../refs/x/fixture.ss.html#def:a"
+                    "def:a" "a")
               (piece-at (linked-lines "(define (a) 1)\n") 1 4))
+
+;; A name the header exports and the file does not define is an `exp:` anchor on
+;; the export list's own token, and §8 gives it no entry: the name stays bare,
+;; because a link to it would dangle (§4.4, §8, D32).
+(check-equal! "scheme-markup: an exported name is no link"
+              (list 'anchored "def" "exp:missing" "missing")
+              (piece-at (linked-lines
+                         (string-append "(library (x y)\n"
+                                        "  (export missing)\n"
+                                        "  (import (chezscheme)))\n"))
+                        2 4))
+
+;; A record mints six to eight names at its own token, and only the record's own
+;; name is written there: the constructor's and the predicate's run is empty, so
+;; they are anchors and nothing to wrap (§5.3, D35).
+(define record-text "(define-record-type box (fields v))\n")
+
+;; The pieces of that record's page, in document order.
+(define record-pieces
+  (match (scheme-linked-body record-text (read-scheme record-text) "x/fixture.ss"
+                             1
+                             (facts-of (import-env-of '()) "x/fixture.ss"
+                                       record-text))
+    [(cx:code_body lines) (apply append lines)]
+    [(cx:broken_body banner lines) '()]))
+
+;; Is piece an empty anchor at anchor: an anchored run the engine handed no text,
+;; which is how a name the source writes nowhere is drawn (§5.3, D35)?
+(define (empty-anchor? piece anchor)
+  (match piece
+    [(cx:anchored mark one str) (and (string=? one anchor) (string=? str ""))]
+    [else #f]))
+
+;; Is piece a definition's link whose run has no text? A def_link piece's run is
+;; never empty (cx_page's Note [A definition's name keeps its anchor]).
+(define (empty-def-link? piece)
+  (match piece
+    [(cx:def_link mark href anchor str) (string=? str "")]
+    [else #f]))
+
+(check-equal! "scheme-markup: a record's minted names are anchors, not links"
+              (list #t #t #f)
+              (list (some? (memp (lambda (piece) (empty-anchor? piece "def:make-box"))
+                                 record-pieces))
+                    (some? (memp (lambda (piece) (empty-anchor? piece "def:box?"))
+                                 record-pieces))
+                    (some? (memp empty-def-link? record-pieces))))
+
+;;; A Note's run (spec §7)
+
+;; A Note is a comment whose start the page draws as a `def` run: the pieces
+;; either side of the run are the comment's own class, and the run takes the
+;; link a definition's name takes (§4.4, §7).
+(check-equal! "scheme-markup: a Note's run is a def span inside its comment"
+              (list (list 'marked "comment" "#| ")
+                    (list 'def_link "def" "../refs/x/fixture.ss.html#def:X"
+                          "def:X" "Note [X]")
+                    (list 'marked "comment" " |#"))
+              (line-of (import-env-of '()) "x/fixture.ss" "#| Note [X] |#\n" 1 1))
+
+;; The link is this file's own references page, at the page's own depth, and
+;; its fragment is the entry's anchor: the title, percent-encoded (§4.4, §7).
+(check-equal! "scheme-markup: a Note's link opens its own entry"
+              (list (list 'marked "comment" "#| ")
+                    (list 'def_link "def"
+                          "../../refs/x/fixture.ss.html#def:A%20title"
+                          "def:A%20title" "Note [A title]")
+                    (list 'marked "comment" " |#"))
+              (line-of (import-env-of '()) "x/fixture.ss"
+                       "#| Note [A title] |#\n" 2 1))
+
+;;; A citation's run (spec §7)
+
+;; The env the citation checks read: one library with a Note of `Shared`, and one
+;; file with a Note no other has — the guess's answer (§7, D32).
+(define citation-env
+  (import-env-of
+   (list (interface-at "x/lib.sls" '("lib") '()
+                       (list (cs:make-note_ref "Shared" "x/lib.sls" "def:Shared"
+                                               none)))
+         (interface-at "x/other.sls" '("other") '()
+                       (list (cs:make-note_ref "Lonely" "x/other.sls" "def:Lonely"
+                                               none))))))
+
+;; The env a `.chr` Note is looked up in: `x/other.chr` holds one Note of `Far`,
+;; and its module — `other` — is the place a tooltip names (§4.6, G5).
+(define (chr-citation-env)
+  (let ([env (import-env-of '())])
+    (add-file-notes! env "x/other.chr"
+                     (list (cs:make-note_ref "Far" "x/other.chr" "def:Far"
+                                             (some "other"))))
+    env))
+
+;; A citation is a run of its comment's text like a Note's, drawn as the
+;; comment's own class around it and a `use` link inside: the link opens the
+;; Note's entry, and the text either side stays the comment's (§4.3, §4.4, §7).
+(check-equal! "scheme-markup: a citation links inside its comment"
+              (list (list 'marked "comment" ";; See ")
+                    (list 'linked "use" "#def:Own" "note: defined in this file"
+                          "Note [Own]")
+                    (list 'marked "comment" " here."))
+              (line-of (import-env-of '()) "x/fixture.ss"
+                       "#| Note [Own] |#\n;; See Note [Own] here.\n" 1 2))
+
+;; Another page's Note: the href is the Note's page, at this page's own depth,
+;; and the tooltip names the library that page declares (§4.6, §7).
+(check-equal! "scheme-markup: a citation of another page's Note links across pages"
+              (list (list 'marked "comment" ";; See ")
+                    (list 'linked "use" "../src/x/lib.sls.html#def:Shared"
+                          "note: defined in (lib)" "Note [Shared]")
+                    (list 'marked "comment" " in (lib) of the library."))
+              (line-of citation-env "x/fixture.ss"
+                       ";; See Note [Shared] in (lib) of the library.\n" 1 1))
+
+;; A guess is dotted, like a name §6.3's third step settles, and its tooltip says
+;; why it is one (§4.4, §4.6, D32).
+(check-equal! "scheme-markup: a guessed citation is dotted and says why"
+              (list (list 'marked "comment" ";; ")
+                    (list 'linked "use guess" "../src/x/other.sls.html#def:Lonely"
+                          (string-append
+                           "note: defined in (other)"
+                           " (guess: no Note of that title in this file)")
+                          "Note [Lonely]"))
+              (line-of citation-env "x/fixture.ss" ";; Note [Lonely]\n" 1 1))
+
+;; A citation that finds no Note is still prose: its comment's own class, and no
+;; link at all (§7, §8 item 3).
+(check-equal! "scheme-markup: a citation that finds no Note stays the comment"
+              (list (list 'marked "comment" ";; ")
+                    (list 'marked "comment" "Note [No such note]"))
+              (line-of (import-env-of '()) "x/fixture.ss"
+                       ";; Note [No such note]\n" 1 1))
+
+;; A `.chr` file's Note is named by its module: the file declares no library, so
+;; the module's name is the place its tooltip says — the same words its own page
+;; writes (§4.6, G5, T07's decision 5).
+(check-equal! "scheme-markup: a citation of a .chr Note names its module"
+              (list (list 'marked "comment" ";; ")
+                    (list 'linked "use" "../src/x/other.chr.html#def:Far"
+                          "note: defined in other" "Note [Far]")
+                    (list 'marked "comment" " in other.chr"))
+              (line-of (chr-citation-env) "x/fixture.ss"
+                       ";; Note [Far] in other.chr\n" 1 1))
 
 ;;; The page's info: its library name and its outline (spec §4.6, D32)
 
@@ -476,6 +633,21 @@
                                    (cx:outline_entry-export_only entry)))
                            (cx:page_info-outline info)))))
 
+;; A Note is a definition, so the outline lists it: its title, at the line its
+;; comment starts on, marked as exported only if the header claims it (§4.6,
+;; §7).
+(check-equal! "scheme-markup: the outline lists a Note at its line"
+              (list none (list (list "X" 1 #f #f) (list "f" 2 #f #f)))
+              (let* ([text "#| Note [X] |#\n(define (f) 1)\n"]
+                     [info (scheme-info (facts-of (import-env-of '()) "x/p.ss" text))])
+                (list (cx:page_info-library info)
+                      (map (lambda (entry)
+                             (list (cx:outline_entry-name entry)
+                                   (cx:outline_entry-line entry)
+                                   (cx:outline_entry-exported entry)
+                                   (cx:outline_entry-export_only entry)))
+                           (cx:page_info-outline info)))))
+
 ;; A file with no top-level definition and no library header has neither:
 ;; the page writes no outline and names no library.
 (check-equal! "scheme-markup: a program's info is empty" (list none '())
@@ -495,6 +667,11 @@
     [(cx:linked mark href title str) #t]
     [else #f]))
 
+(define (def-link? piece)
+  (match piece
+    [(cx:def_link mark href anchor str) #t]
+    [else #f]))
+
 ;; Does a body hold a piece the test accepts?
 (define (some-piece? body test?)
   (match body
@@ -510,12 +687,19 @@
               (let ([body (scheme-body "(define x 1)" (read-scheme "(define x 1)"))])
                 (list (some-piece? body anchored?) (some-piece? body linked?))))
 
+;; Nor a third kind of piece: a `.scm` has no site at all, so no name is a link
+;; to an entry either (§3, G10).
+(check-equal! "scheme-markup: a .scm body carries no refs piece" #f
+              (some-piece? (scheme-body "(define x 1)"
+                                        (read-scheme "(define x 1)"))
+                           def-link?))
+
 ;;; The source comes back, with the links on (spec §3)
 
 ;; Does a linked body keep the text, as the unlinked one does?
 (define (linked-keeps-text? env path text depth)
   (let ([lines (split-lines text)])
-    (match (scheme-linked-body text (read-scheme text) depth
+    (match (scheme-linked-body text (read-scheme text) path depth
                                (facts-of env path text))
       [(cx:code_body pieces)
        (and (= (length pieces) (length lines))
@@ -527,9 +711,11 @@
         (linked-keeps-text? (import-env-of '()) "x/f.ss"
                             "(define (f x) (g x \"s\"))\n  (unknown 1)\n" 1))
 
+;; The depth is the file's own, three components: a made-up one would write the
+;; right text with the wrong number of `../` in every link (§8).
 (check! "scheme-markup: vhc/backend/lower.sls comes back linked"
         (linked-keeps-text? (import-env-of '()) "vhc/backend/lower.sls"
-                            (read-file->string "vhc/backend/lower.sls") 4))
+                            (read-file->string "vhc/backend/lower.sls") 3))
 
 (check! "scheme-markup: bin/vhc-check comes back linked"
         (linked-keeps-text? (import-env-of '()) "bin/vhc-check"
@@ -549,7 +735,7 @@
          [facts (cs:make-page_facts none '()
                                     (cs:make-resolved (cs:resolved-definitions resolved)
                                                       moved))])
-    (scheme-linked-body text result 1 facts)))
+    (scheme-linked-body text result "x/fixture.ss" 1 facts)))
 
 ;; A site one column behind its token is a site the markup has passed, and a
 ;; name that would come out wrong: the run stops instead of writing it.

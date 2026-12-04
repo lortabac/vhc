@@ -14,13 +14,13 @@
     ;; Asking it
     index-interface index-env index-top-level-name?
     index-builtin-library?
-    ;; Adding the names another language's files declare, and its schema
-    ;; libraries
-    index-add-top-level-names! index-add-schema-modules!)
+    ;; Adding the names another language's files declare, its schema
+    ;; libraries, and its Notes
+    index-add-top-level-names! index-add-schema-modules! index-add-notes!)
   (import (chezscheme) (vhc std) (vhc match)
           (code-explorer text) (code-explorer file-kind)
           (code-explorer scheme-read) (code-explorer scheme-import)
-          (code-explorer scheme-resolve)
+          (code-explorer scheme-resolve) (code-explorer note-lookup)
           (prefix (ychr ground-types cx_page) cx:)
           (prefix (ychr ground-types cx_scheme) cs:)
           (prefix (ychr ground-types cx_chr) cr:))
@@ -36,14 +36,36 @@
     (fields interfaces import-env builtin builtin-lists names schemas)
     (sealed #t))
 
-  ;; The resolver's env of the index: its finished interfaces, and the names
+  ;; The resolver's env of the index: its finished interfaces, the names
   ;; `(chezscheme)` and `(rnrs)` export, which no file of the repo defines
-  ;; (§4.7, D30). main resolves every page against this one.
+  ;; (§4.7, D30), and every Note of the repo under its title (§7). main
+  ;; resolves every page against this one.
   (define (index-env index)
-    (cs:make-import_env (cs:import_env-by_path (index-import-env index))
-                        (index-builtin index)
-                        (index-builtin-lists index)
-                        (index-schemas index)))
+    ;; The env's tables first, one call each: the checker cannot see a
+    ;; prefixed accessor inside a prefixed constructor's arguments.
+    (let* ([env (index-import-env index)]
+           [by-path (cs:import_env-by_path env)]
+           [notes (cs:import_env-notes env)]
+           [by-name (cs:import_env-by_name env)]
+           [file-notes (cs:import_env-file_notes env)])
+      (cs:make-import_env by-path
+                          (index-builtin index)
+                          (index-builtin-lists index)
+                          (index-schemas index)
+                          notes by-name file-notes)))
+
+  ;; The run's `.chr` half added to the env every page resolves against (§7,
+  ;; Note [A citation is a use of a Note] in (ychr ground-types cx_scheme)):
+  ;; notes is the path of each `.chr` file of the run and the Notes it defines,
+  ;; in path order. The three tables are the env's own, so a page pass that runs
+  ;; afterwards sees them, and (code-explorer main) is the caller — the one file
+  ;; that has both indexes (§10). This library never asks the chr index
+  ;; anything: what it is given has been joined already.
+  (define (index-add-notes! index notes)
+    (let ([env (index-import-env index)])
+      (for-each (lambda (entry)
+                  (add-file-notes! env (fst entry) (snd entry)))
+                notes)))
 
   ;; Is library one of the two the report has a list of names for (§4.7,
   ;; D30)? The report's uncounted section asks this: a name of a library the
@@ -192,12 +214,12 @@
       (if text (cons (read->raw-file path (read-scheme text)) acc) acc)))
 
   ;; The raw file of one read of path. A file the reader gave up on is an
-  ;; interface with no library and no exports, not none (§5.4): the repo has
-  ;; the file, and it exports nothing.
+  ;; interface with no library, no exports and no Notes, not none (§5.4): the
+  ;; repo has the file, and it exports nothing.
   (define (read->raw-file path result)
     (let ([iface (file-interface path result)])
       (make-raw-file path
-                     (if iface iface (cs:make-interface path none '() '()))
+                     (if iface iface (cs:make-interface path none '() '() '()))
                      (file-imports result))))
 
   ;; The text of path when the file is Scheme code (spec §3), or none. The
@@ -237,9 +259,10 @@
   ;;; Stage 2: the imports and the re-exports
 
   ;; One file's finished interface (spec §5.4): the names it exports, each a
-  ;; re-export followed one step through the names its imports bring in, and
-  ;; the names it defines. The interfaces read-env has are stage 1's, so a
-  ;; chain of re-exports stops at the first library that exports the name.
+  ;; re-export followed one step through the names its imports bring in, the
+  ;; names it defines, and its Notes, which no import touches (§7). The
+  ;; interfaces read-env has are stage 1's, so a chain of re-exports stops at
+  ;; the first library that exports the name.
   (define (finish-interface read-env file)
     (let* ([iface (raw-file-interface file)]
            [path (raw-file-path file)]
@@ -252,7 +275,8 @@
                                   [(defined-in? definitions (cs:export-name export)) export]
                                   [else (followed-export read-env path imports export)]))
                               (cs:interface-exports iface))
-                         definitions)))
+                         definitions
+                         (cs:interface-notes iface))))
 
   ;; Does a file define name at the top level?
   (define (defined-in? definitions name)

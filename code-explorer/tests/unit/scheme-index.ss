@@ -25,6 +25,18 @@
                               (cs:export-path export)))
        (cs:interface-exports iface)))
 
+;; An interface's Notes as the checks compare them (§7): each one's title, its
+;; anchor and the file that holds it.
+(define (notes-view iface)
+  (map (lambda (note) (list (cs:note_ref-title note)
+                            (cs:note_ref-anchor note)
+                            (cs:note_ref-path note)))
+       (cs:interface-notes iface)))
+
+;; The files of a list of Notes, in order: the env's answer under one title.
+(define (note-paths notes)
+  (map (lambda (note) (cs:note_ref-path note)) notes))
+
 ;; The `pair` the file at path exports, as the checks compare it.
 (define (pair-exports index path)
   (filter (lambda (export) (string=? (car export) "pair")) (exports-at index path)))
@@ -86,9 +98,24 @@
 ;; A file that does not read, and a .scm, which is never indexed (G10).
 (spit! "x/bad.sls" "(define (oops\n")
 (spit! "x/notes.scm" "(define (scm-only) 1)\n")
+;; Two files of Notes (§7): one repeats a title, so its interface holds the :2 a
+;; second definition of a name takes, and both hold `Shared`, so the env's table
+;; answers that title with two paths.
+(spit! "x/notes.sls" (string-append "(library (x notes)\n"
+                                    "  (export nothing)\n"
+                                    "  (import (chezscheme)))\n"
+                                    "#| Note [A] |#\n"
+                                    "#| Note [A again] |#\n"
+                                    "#| Note [A] |#\n"
+                                    "#| Note [Shared] |#\n"))
+(spit! "y/notes.sls" (string-append "(library (y notes)\n"
+                                    "  (export nothing)\n"
+                                    "  (import (chezscheme)))\n"
+                                    "#| Note [Shared] |#\n"))
 
-(define paths '("x/bad.sls" "x/notes.scm" "x/reexport.sls" "x/user.ss"
-                "y/reexport.sls" "vhc/std.sls" "x/vhc/std.sls"))
+(define paths '("x/bad.sls" "x/notes.scm" "x/notes.sls" "x/reexport.sls"
+                "x/user.ss" "y/notes.sls" "y/reexport.sls" "vhc/std.sls"
+                "x/vhc/std.sls"))
 (define index (build-index root paths))
 
 ;;; What each file says about itself
@@ -126,6 +153,33 @@
 ;; A .scm is no Scheme file with links, so it is no library either (G10).
 (check! "scheme-index: a .scm is never indexed"
         (eq? (index-interface index "x/notes.scm") #f))
+
+;;; A file's Notes (spec §7)
+
+;; A file's Notes are its interface's, in file order, and a title the file
+;; defines twice takes the :2 a second definition of a name takes (§4.4, §7).
+(check-equal! "scheme-index: an interface carries its Notes in file order"
+              (list (list "A" "def:A" "x/notes.sls")
+                    (list "A again" "def:A%20again" "x/notes.sls")
+                    (list "A" "def:A:2" "x/notes.sls")
+                    (list "Shared" "def:Shared" "x/notes.sls"))
+              (let ([iface (index-interface index "x/notes.sls")])
+                (if iface (notes-view iface) 'no-interface)))
+
+;; The env's fourth table is every Note of the index under its title, and a title
+;; two files hold answers with both: a citation that finds one of them cannot say
+;; which, and is no link (§7, §8 item 8). The answer's order is the index's and no
+;; page reads it, so the check sorts both sides.
+(check-equal! "scheme-index: the env knows every Note by its title"
+              (list (list "x/notes.sls" "y/notes.sls")
+                    (list "x/notes.sls" "x/notes.sls"))
+              (let ([env (index-env index)])
+                (list (list-sort string<?
+                                 (note-paths (hashtable-lookup
+                                              (cs:import_env-notes env) "Shared")))
+                      (list-sort string<?
+                                 (note-paths (hashtable-lookup
+                                              (cs:import_env-notes env) "A"))))))
 
 ;;; Following a re-export one step
 
@@ -200,7 +254,7 @@
 ;; reaches the interface of a library (spec §5.4): one entry per file, and a
 ;; path the index has not got is `none`.
 (check-equal! "scheme-index: the import environment is keyed by path"
-              (list #t #f 6)
+              (list #t #f 8)
               (let ([env (index-env index)])
                 (list (some? (hashtable-lookup (cs:import_env-by_path env)
                                                "x/reexport.sls"))

@@ -16,10 +16,14 @@
 ;;; `none` is the difference between a broken file and a file with no
 ;;; definitions.
 (library (code-explorer scheme-resolve)
-  (export resolve-file toplevel-forms file-interface file-imports)
+  (export resolve-file toplevel-forms file-interface file-imports role-run
+          ;; What the references pages are built from (§8)
+          file-uses file-entries)
   (import (chezscheme) (vhc std) (vhc match)
-          (code-explorer anchor)
+          (code-explorer anchor) (code-explorer text)
+          (code-explorer note-text) (code-explorer note-lookup)
           (code-explorer scheme-import)
+          (prefix (ychr ground-types cx_page) cx:)
           (prefix (ychr ground-types cx_scheme) cs:))
 
   #| Note [What the top level is]
@@ -542,36 +546,38 @@
   (define (affix before name after)
     (string-append before name after))
 
-  ;; What pass 1 fills as it walks the body: the definitions so far, newest
-  ;; first, how many of each name it has seen, and the first of each name.
+  ;; What pass 1 fills as it walks the file's minted names: the declarations so
+  ;; far, newest first, the definitions among them, how many of each name it has
+  ;; seen, and the first of each name. Two lists and not one, because a Note is
+  ;; a declaration and no definition (Note [A Note is a declaration and no
+  ;; definition] in (ychr ground-types cx_scheme)).
   (define-record-type top-level
-    (fields (mutable reversed) counts firsts)
+    (fields (mutable declarations) (mutable definitions) counts firsts)
     (sealed #t))
 
-  ;; The top-level definitions of a body in file order (spec §5.3), and the
-  ;; two tables pass 2 needs. One fold, one scan of the body: a file with 190
-  ;; definitions costs 190 steps, and not one scan per definition.
-  (define (collect-top-level body)
-    (let ([top (make-top-level '()
+  ;; The top-level declarations of a file in file order (spec §5.3, §7), and the
+  ;; two tables pass 2 needs. One fold, one scan of the minted names: a file
+  ;; with 190 definitions costs 190 steps, and not one scan per definition.
+  (define (collect-top-level minted)
+    (let ([top (make-top-level '() '()
                                (make-hashtable string-hash string=?)
                                (make-hashtable string-hash string=?))])
-      (let loop ([rest body])
-        (unless (null? rest)
-          (for-each (lambda (m) (add-definition! top m)) (form-minted (car rest)))
-          (loop (cdr rest))))
+      (for-each (lambda (m) (add-definition! top m)) minted)
       top))
 
-  ;; One definition more: its anchor from the count of its name so far (G2),
-  ;; and the tables kept up to date. A name's first definition is the one a
-  ;; use goes to, and it stays the first (flag (f)).
+  ;; One declaration more: its anchor from the count of its name so far (G2),
+  ;; and the tables kept up to date. A name's first definition is the one a use
+  ;; goes to, and it stays the first (flag (f)).
   (define (add-definition! top m)
     (let* ([name (minted-name m)]
            [n (+ 1 (count-so-far top name))]
            [def (minted->definition m n)])
       (hashtable-set! (top-level-counts top) name n)
-      (unless (hashtable-contains? (top-level-firsts top) name)
-        (hashtable-set! (top-level-firsts top) name def))
-      (top-level-reversed-set! top (cons def (top-level-reversed top)))))
+      (unless (note-kind? (minted-kind m))
+        (unless (hashtable-contains? (top-level-firsts top) name)
+          (hashtable-set! (top-level-firsts top) name def))
+        (top-level-definitions-set! top (cons def (top-level-definitions top))))
+      (top-level-declarations-set! top (cons def (top-level-declarations top)))))
 
   ;; How many definitions of name pass 1 has seen so far.
   (define (count-so-far top name)
@@ -588,6 +594,268 @@
                         (def-anchor (minted-name m) n)
                         (minted-token m)
                         (minted-name m)))
+
+  ;;; The Notes (spec §7)
+  ;; See Note [A Note is a declaration and no definition] in (ychr ground-types
+  ;; cx_scheme).
+
+  ;; A Note as the scan of the tokens finds it: the title it names, and the run
+  ;; of its comment's first line the title is drawn on.
+  (define-record-type note
+    (fields title from to)
+    (sealed #t))
+
+  ;; The index in a block comment's first line of the `N` of the `Note [` it
+  ;; opens with, or none (§7). A comment opens a Note only at its start: the
+  ;; `#|`, then spaces, then the two words. `Notes [A]`, `#| See Note [A]` and a
+  ;; `Note [` later in the same comment are no definition.
+  (define (note-start first-line)
+    (if (starts-with? first-line "#|")
+        (let ([rest (trim-open (substring first-line 2 (string-length first-line)))])
+          (if (starts-with? rest note-prefix)
+              (some (- (string-length first-line)
+                       (string-length rest)))
+              none))
+        none))
+
+  ;; The text a Note's title may run over: the comment's first line, and its
+  ;; second when there is one.
+  (define (note-title-text lines)
+    (two-line-text (car lines)
+                   (if (pair? (cdr lines)) (some (car (cdr lines))) none)))
+
+  ;; The Note a token is, or none (§7): a block comment whose first line opens
+  ;; with `Note [`.
+  (define (note-of tok)
+    (match (cs:token-kind tok)
+      [(cs:block_comment) (note-of-comment (cs:token-text tok))]
+      [else none]))
+
+  ;; The Note the text of a block comment starts, or none (§7): its title, and
+  ;; the run of the first line the title is drawn on.
+  (define (note-of-comment text)
+    (let* ([lines (split-lines text)]
+           [first-line (car lines)]
+           [start (note-start first-line)]
+           [title-text (note-title-text lines)]
+           [closing (char-index #\] title-text)]
+           [title-start (if start (+ start (string-length note-prefix)) 0)])
+      (cond
+        ;; no `Note [` at the comment's start
+        [(not start) none]
+        ;; no `]` in the comment's first two lines
+        [(not closing) none]
+        ;; the `]` before the title: `Note []`
+        [(<= closing title-start) none]
+        [else
+         (let ([title (joined-title (substring title-text title-start closing))])
+           ;; a title of nothing but the spaces around it
+           (if (string=? title "")
+               none
+               (some (make-note title start
+                                (title-run-end closing first-line)))))])))
+
+  ;; The Notes of a file's tokens, as the names they define, in file order
+  ;; (§7). A Note is no form, so this reads the token list and not the body: a
+  ;; Note after the `library` form is found as well.
+  (define (note-minted tokens)
+    (let loop ([rest tokens] [found '()])
+      (cond
+        [(null? rest) (reverse found)]
+        [else
+         (let ([note (note-of (car rest))])
+           (loop (cdr rest)
+                 (if note
+                     (cons (make-minted (note-title note)
+                                        (cs:make-def_note
+                                         (cs:make-note_run 0 (note-from note)
+                                                           (note-to note)))
+                                        (car rest))
+                           found)
+                     found)))])))
+
+  ;; The one name site of every Note of the file, at its block comment's own
+  ;; position, in file order (§7): a Note is no form, so pass 2 never walks it,
+  ;; and its title is the only name its comment spells.
+  (define (note-occurrences declarations)
+    (let loop ([rest declarations] [found '()])
+      (cond
+        [(null? rest) (reverse found)]
+        [else
+         (let ([def (car rest)])
+           (loop (cdr rest)
+                 (if (note-kind? (cs:definition-kind def))
+                     (cons (cs:make-occurrence (cs:make-definition_name def)
+                                               (cs:definition-token def))
+                           found)
+                     found)))])))
+
+  ;; The names a body's forms mint, in file order (spec §5.3).
+  (define (body-minted body)
+    (let loop ([rest body] [found '()])
+      (cond
+        [(null? rest) (reverse found)]
+        [else (loop (cdr rest) (onto (form-minted (car rest)) found))])))
+
+  ;; The names a body mints and the Notes the file's tokens hold as one list in
+  ;; file order (§7): a Note is no form, so the two lists — each already in that
+  ;; order — are merged, and a Note and a form's name never share a position.
+  (define (merge-by-position minted notes)
+    (cond
+      [(null? minted) notes]
+      [(null? notes) minted]
+      [(token-before? (minted-token (car notes)) (minted-token (car minted)))
+       (cons (car notes) (merge-by-position minted (cdr notes)))]
+      [else (cons (car minted) (merge-by-position (cdr minted) notes))]))
+
+  ;; Is token a's position before token b's, in (line, col) order?
+  (define (token-before? a b)
+    (or (< (cs:token-line a) (cs:token-line b))
+        (and (= (cs:token-line a) (cs:token-line b))
+             (< (cs:token-col a) (cs:token-col b)))))
+
+  ;; Is the kind one a Note's?
+  (define (note-kind? kind)
+    (match kind
+      [(cs:def_note _) #t]
+      [else #f]))
+
+  ;;; The citations (spec §7)
+  ;; See Note [A citation is a use of a Note] in (ychr ground-types cx_scheme).
+
+  ;; The name sites of a file's citations, in file order (§7): a link to the
+  ;; Note each one names, or a miss the report's third list holds. env is what
+  ;; the lookup is made in, path is the file the comments are in, and notes are
+  ;; its own Notes, which a citation that names no target asks first.
+  (define (citation-occurrences env path notes tokens)
+    (let loop ([rest tokens] [found '()])
+      (cond
+        [(null? rest) (reverse found)]
+        [else
+         (loop (cdr rest)
+               (append (reverse (token-citations env path notes (car rest)
+                                                (cdr rest)))
+                       found))])))
+
+  ;; The name sites of the citations one token holds (§7): none for a token that
+  ;; is no comment, since a `Note [` in a string is no citation, and a Note's own
+  ;; word is no citation of itself, so its comment is scanned past its title.
+  ;; following is the rest of the token list, which a `;;` comment needs: its
+  ;; title may run on to the next line's comment.
+  (define (token-citations env path notes tok following)
+    (let ([text (cs:token-text tok)])
+      (match (cs:token-kind tok)
+        [(cs:line_comment)
+         (cited-occurrences env path notes tok
+                            (comment-citations text 0
+                                               (line-continuation tok following)))]
+        [(cs:block_comment)
+         (let ([note (note-of tok)])
+           (cited-occurrences env path notes tok
+                              (comment-citations text (if note (note-to note) 0)
+                                                 none)))]
+        [else '()])))
+
+  ;; The text a `;;` comment's title may run on to (§7): the next line's
+  ;; comment, its semicolons dropped. A long title is written over two `;;`
+  ;; lines, which are two tokens, and the join trims each line, so the two read
+  ;; as one title. none when the next token is no comment or not on the line
+  ;; after this one.
+  (define (line-continuation tok following)
+    (if (null? following)
+        none
+        (let ([next (car following)])
+          (if (and (line-comment? next)
+                   (= (cs:token-line next) (+ (cs:token-line tok) 1)))
+              (some (drop-comment-marks (cs:token-text next)))
+              none))))
+
+  ;; Is this token a `;;` comment?
+  (define (line-comment? tok)
+    (match (cs:token-kind tok)
+      [(cs:line_comment) #t]
+      [else #f]))
+
+  ;; text without the semicolons a line comment opens with and the space after
+  ;; them: `;; the rest` is `the rest`.
+  (define (drop-comment-marks text)
+    (let ([len (string-length text)])
+      (let loop ([i 0])
+        (cond
+          [(>= i len) ""]
+          [(char=? (string-ref text i) #\;) (loop (+ i 1))]
+          [(and (blank-char? (string-ref text i)) (< (+ i 1) len))
+           (substring text (+ i 1) len)]
+          [else (substring text i len)]))))
+
+  ;; The name sites of the citations a comment holds, each at the token it is
+  ;; written in and standing for its run (§7). What the scan says of one — its
+  ;; title, the line of the comment it is on, its run there, its target — is
+  ;; (code-explorer note-text)'s; what the run's site is, is this language's.
+  (define (cited-occurrences env path notes tok citations)
+    (map (lambda (citation)
+           (let* ([run (cs:make-note_run (citation-text-line citation)
+                                         (citation-text-from citation)
+                                         (citation-text-to citation))]
+                  [found (cite-note env path notes
+                                    (citation-text-title citation)
+                                    (citation-text-target citation))])
+             (cs:make-occurrence
+              (if found
+                  (cs:make-citation (cited_note-path found)
+                                    (cited_note-anchor found)
+                                    (cited_note-library found)
+                                    (cited_note-module found)
+                                    (cited_note-guess found)
+                                    run)
+                  (cs:make-citation_miss (citation-text-title citation) run))
+              tok)))
+         citations))
+
+  ;; A file's own Notes as the index holds them (§7): the title each defines,
+  ;; the file it is in, the anchor that title is written at, and no module —
+  ;; a Scheme file declares a library, and the interface carries that — in file
+  ;; order.
+  ;; The same records file-interface hands the index, so a page's own citations
+  ;; and another file's reach the same anchors.
+  (define (note-refs path declarations)
+    (let loop ([rest declarations] [found '()])
+      (cond
+        [(null? rest) (reverse found)]
+        [else
+         (let ([def (car rest)])
+           (loop (cdr rest)
+                 (if (note-kind? (cs:definition-kind def))
+                     (cons (cs:make-note_ref (cs:definition-name def) path
+                                             (cs:definition-anchor def) none)
+                           found)
+                     found)))])))
+
+  ;; The line a site's name is on (§7): the token's own, or the line of the
+  ;; comment a run's word is on.
+  (define (occurrence-line occ)
+    (let ([tok (cs:occurrence-token occ)]
+          [run (role-run (cs:occurrence-role occ))])
+      (if run (+ (cs:token-line tok) (cs:note_run-line run)) (cs:token-line tok))))
+
+  ;; The run of its token's text a role stands for, or none for a role that
+  ;; stands for its token whole (§4.3, §7): a Note's title, and a citation's
+  ;; word — with the line of the comment it is on, which §7 lets a citation
+  ;; choose and a Note never does. Exported because the page's own walk asks it,
+  ;; and a second answer could draw a run the resolver did not make.
+  (define (role-run role)
+    (match role
+      [(cs:definition_name def)
+       (match (cs:definition-kind def)
+         [(cs:def_note run) (some run)]
+         [else none])]
+      [(cs:citation _ _ _ _ _ run) (some run)]
+      [(cs:citation_miss _ run) (some run)]
+      [else none]))
+
+  ;; Does this site stand for a run of its token's text (§4.3, §7)?
+  (define (run-site? site)
+    (some? (role-run (cs:occurrence-role site))))
 
   ;;; The environment
 
@@ -1680,23 +1948,34 @@
   ;; env is what the file's imports are looked up in (§5.4) and path is
   ;; where the file stands in the repo, which is where its library lookup
   ;; starts (D17). The export list's def_exports come first: a header is
-  ;; before the body it heads.
+  ;; before the body it heads. The Notes stand among the definitions at their
+  ;; comments' positions (Note [A Note is a declaration and no definition] in
+  ;; (ychr ground-types cx_scheme)), and every citation a comment holds is a
+  ;; name site of its own (Note [A citation is a use of a Note], there).
   (define (resolve-file env path result)
     (match result
-      [(cs:read_ok _ read-forms)
+      [(cs:read_ok read-tokens read-forms)
        (let* ([forms (without-datum-comments read-forms)]
               [body (body-of forms)]
-              [top (collect-top-level body)]
-              [body-definitions (reverse (top-level-reversed top))]
+              [notes (note-minted read-tokens)]
+              [top (collect-top-level
+                    (merge-by-position (body-minted body) notes))]
+              [declarations (reverse (top-level-declarations top))]
+              [definitions (reverse (top-level-definitions top))]
               [exports (export-definitions
                         (export-entries (header-exports (file-header forms))
-                                        (definition-names body-definitions)))]
+                                        (definition-names definitions)))]
               [w (walk-toplevel!
-                  (make-walk (top-level-firsts top) body-definitions '() env path
+                  (make-walk (top-level-firsts top) definitions '() env path
                              (no-imports) exports)
                   forms)])
-         (some (cs:make-resolved (append exports body-definitions)
-                                 (in-order (walk-occurrences w)))))]
+         (some (cs:make-resolved
+                (append exports declarations)
+                (in-order (append (walk-occurrences w)
+                                  (note-occurrences declarations)
+                                  (citation-occurrences
+                                   env path (note-refs path declarations)
+                                   read-tokens))))))]
       [(cs:read_failed _) none]))
 
   ;; The names of a file's top-level definitions, in file order. The name,
@@ -1705,27 +1984,118 @@
   (define (definition-names definitions)
     (map (lambda (def) (cs:definition-name def)) definitions))
 
+  ;;; What the references pages are built from
+
+  ;; The uses of definitions one file's resolution holds, as the records the
+  ;; references pages are built from (spec §8, §10 step 2): a use of a top-level
+  ;; definition of the file, of an imported one, or of a name a schema generates
+  ;; (§5.5) — in site order, each with the file its definition is in, the anchor
+  ;; of that definition, its line and the text of that line. A local binder has
+  ;; no entry (§8), so it is left out. An `exp:` anchor is kept, and the
+  ;; references pages decide what to do with it (cx_page's Note [A use is what
+  ;; the references pages need]). A citation is a use too, of the Note it names,
+  ;; and its line is the line of its comment the word is on (Note [A citation is
+  ;; a use of a Note]). lines is the file's, and the sites are in (line, col)
+  ;; order, so one cursor over the lines serves them all.
+  (define (file-uses path lines resolved)
+    (let loop ([rest (cs:resolved-occurrences resolved)]
+               [cursor lines]
+               [cursor-line 1]
+               [done '()])
+      (cond
+        [(null? rest) (cx:make-file_uses path (reverse done))]
+        [else
+         (let ([line (occurrence-line (car rest))])
+           (let-values ([(text from-here)
+                         (line-and-rest cursor (+ 1 (- line cursor-line)))])
+             (let ([use (role->use path (cs:occurrence-role (car rest)) line text)])
+               (loop (cdr rest) from-here line
+                     (if use (cons use done) done)))))])))
+
+  ;; The use one name site is, or none for a site that is no use (spec §5.5,
+  ;; §8): the anchor the definition it names is written at, and the file that
+  ;; definition is in — this file's, the one an import names, or a schema
+  ;; module's.
+  (define (role->use path role line text)
+    (match role
+      [(cs:top def) (some (cx:make-use path (cs:definition-anchor def) line text
+                                       #f))]
+      [(cs:imported _ target anchor)
+       (some (cx:make-use target anchor line text #f))]
+      [(cs:generated _ target anchor _ guess)
+       (some (cx:make-use target anchor line text (some? guess)))]
+      ;; A citation is a use of the Note it names (§7): the entry that lists it
+      ;; is the Note's, on the Note's file's references page, and it comes for
+      ;; free because a use is all those pages ask a resolution for.
+      [(cs:citation target anchor _ _ guess _)
+       (some (cx:make-use target anchor line text (some? guess)))]
+      [else none]))
+
+  ;; The entries of a file's own definitions, as the records the references pages
+  ;; are built from (spec §8, §10 step 2): one per top-level definition, in file
+  ;; order, with the anchor its definition is written at, its name, the kind it is
+  ;; and the line its name is on. One definition gives one entry per anchor its page
+  ;; writes, so a record's constructor, predicate and accessors are entries of their
+  ;; own, at the record's line (cx_page's Note [One entry per anchor a page writes]).
+  ;; A name the file only exports is no definition (§8, D32): the page shows it and
+  ;; no entry lists it. (code-explorer chr-index)'s `chr-file-entries` is this record
+  ;; for the other language, and neither can use the other's walk.
+  (define (file-entries path resolved)
+    (let loop ([rest (cs:resolved-definitions resolved)] [done '()])
+      (cond
+        [(null? rest) (cx:make-file_entries path (reverse done))]
+        [else
+         (let ([def (car rest)])
+           (let ([kind (entry-kind-of (cs:definition-kind def))])
+             (loop (cdr rest)
+                   (if kind
+                       (cons (cx:make-refs_entry (cs:definition-anchor def)
+                                                 (cs:definition-name def)
+                                                 kind
+                                                 (cs:token-line
+                                                  (cs:definition-token def)))
+                             done)
+                       done))))])))
+
+  ;; The kind an entry marks a definition with, or none for a definition that has no
+  ;; entry (spec §8): the kinds a page has, a Note's among them (§7), and none for
+  ;; the export list's own name (cx_page's Note [The kinds are one word each]).
+  (define (entry-kind-of kind)
+    (match kind
+      [(cs:def_value) (some cx:rk_definition)]
+      [(cs:def_record) (some cx:rk_record)]
+      [(cs:def_condition) (some cx:rk_condition)]
+      [(cs:def_syntax) (some cx:rk_syntax)]
+      [(cs:def_note _) (some cx:rk_note)]
+      [(cs:def_export) none]))
+
   ;;; What one file says about itself
 
   ;; The interface of the file at path (spec §5.2, §5.4), or none for a file
   ;; the reader gave up on: its library name, the names its header exports,
-  ;; and the names of its top-level definitions, in file order. An exported
-  ;; name the file does not define holds the export list's own anchor
-  ;; (exp:, §4.4); following it one step to the library that does define it
-  ;; is the index's job, since only the index has every interface.
+  ;; the names of its top-level definitions, in file order, and its Notes
+  ;; (§7). An exported name the file does not define holds the export list's
+  ;; own anchor (exp:, §4.4); following it one step to the library that does
+  ;; define it is the index's job, since only the index has every interface.
+  ;; The Notes come from the two lists the page pass merges, so a citation of
+  ;; one reaches the anchor that Note's own page wrote.
   (define (file-interface path result)
     (match result
-      [(cs:read_ok _ read-forms)
+      [(cs:read_ok read-tokens read-forms)
        (let* ([forms (without-datum-comments read-forms)]
               [body (body-of forms)]
-              [top (collect-top-level body)]
-              [definitions (definition-names (reverse (top-level-reversed top)))]
+              [top (collect-top-level
+                    (merge-by-position (body-minted body)
+                                       (note-minted read-tokens)))]
+              [declarations (reverse (top-level-declarations top))]
+              [definitions (definition-names (reverse (top-level-definitions top)))]
               [entries (export-entries
                         (header-exports (file-header forms)) definitions)])
          (some (cs:make-interface path
                                   (header-name (file-header forms))
                                   (interface-exports path entries)
-                                  definitions)))]
+                                  definitions
+                                  (note-refs path declarations))))]
       [(cs:read_failed _) none]))
 
   ;; The specs of every `(import ...)` a file holds (spec §5.2, §5.4), in
@@ -1777,9 +2147,12 @@
       sorted))
 
   ;; Is site a before site b in the file? Two sites at one position stand on
-  ;; one token and the name decides: the one the token spells first, then the
-  ;; rest by name, so a record's own `point` comes before the `point?` and the
-  ;; `make-point` it makes up (§5.3, D35).
+  ;; one token and their runs decide: their lines first, so a citation on a
+  ;; comment's second line comes after one on its first, then their start
+  ;; columns, so two titles of a `Notes [` list come in drawing order (§7);
+  ;; two names of no run are ordered by the one the token spells first, so a
+  ;; record's own `point` comes before the `point?` and the `make-point` it
+  ;; makes up (§5.3, D35).
   (define (occurrence-before? a b)
     (let ([ta (cs:occurrence-token a)]
           [tb (cs:occurrence-token b)])
@@ -1788,7 +2161,25 @@
         [(> (cs:token-line ta) (cs:token-line tb)) #f]
         [(< (cs:token-col ta) (cs:token-col tb)) #t]
         [(> (cs:token-col ta) (cs:token-col tb)) #f]
+        [(< (run-line-of a) (run-line-of b)) #t]
+        [(> (run-line-of a) (run-line-of b)) #f]
+        [(< (run-from-of a) (run-from-of b)) #t]
+        [(> (run-from-of a) (run-from-of b)) #f]
         [else (name-before? a b)])))
+
+  ;; The line of its token's text a site's run is on, 0 for a site that stands
+  ;; for its token whole (§7).
+  (define (run-line-of site)
+    (let ([run (role-run (cs:occurrence-role site))])
+      (if run (cs:note_run-line run) 0)))
+
+  ;; The column of that line a site's run starts at, 0 for a site that stands
+  ;; for its token whole: two runs on one line — two titles of a `Notes [` list
+  ;; — come in the order the page draws them by this, and not by the sort's
+  ;; luck (§7, §8 item 9).
+  (define (run-from-of site)
+    (let ([run (role-run (cs:occurrence-role site))])
+      (if run (cs:note_run-from run) 0)))
 
   ;; Two names at one position, as words: the one its token spells first.
   (define (name-before? a b)
@@ -1808,19 +2199,25 @@
       [else (cs:token-text (cs:occurrence-token site))]))
 
   ;; Have the sites of a sorted list no two at one position, apart from the
-  ;; names a record mints at the one token it writes them at? A record's
-  ;; constructor and predicate are written nowhere but in the record's own
-  ;; name, so their sites share its position, and an accessor that a field
-  ;; spec does not spell shares the field's (§5.3, D35). Two names at one
-  ;; token are what a definition makes, and any other pair is a bug.
+  ;; pairs a page draws in order from one token? A record's constructor and
+  ;; predicate are written nowhere but in the record's own name, so their sites
+  ;; share its position, and an accessor that a field spec does not spell
+  ;; shares the field's (§5.3, D35). Two names at one token are what a
+  ;; definition makes. Two runs at one token are what a comment makes: a Note's
+  ;; title and its citations are runs of one comment's text, and the engine
+  ;; draws several runs at a position in order (§4.3, §7) — which is the one
+  ;; pair the engine survives and the reason the rule is no wider. A run beside
+  ;; a name is a bug in either case: the engine stops the run on it.
   (define (no-two-at-one-position? occurrences)
     (let loop ([rest occurrences])
       (cond
         [(or (null? rest) (null? (cdr rest))) #t]
         [(same-position? (car rest) (car (cdr rest)))
-         (and (name-site? (car rest))
-              (name-site? (car (cdr rest)))
-              (not (string=? (site-name (car rest)) (site-name (car (cdr rest)))))
+         (and (or (and (run-site? (car rest)) (run-site? (car (cdr rest))))
+                  (and (name-site? (car rest))
+                       (name-site? (car (cdr rest)))
+                       (not (string=? (site-name (car rest))
+                                      (site-name (car (cdr rest)))))))
               (loop (cdr rest)))]
         [else (loop (cdr rest))])))
 

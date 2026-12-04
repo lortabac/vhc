@@ -333,7 +333,8 @@
       [(cr:dk_constraint) '()]
       [(cr:dk_function) '()]
       [(cr:dk_rule) '()]
-      [(cr:dk_export) '()]))
+      [(cr:dk_export) '()]
+      [(cr:dk_note) '()]))
 
   ;; `T-type?`, for a type with at least one constructor.
   (define (encoded-type-names declarations decl)

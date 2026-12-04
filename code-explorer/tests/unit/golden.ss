@@ -250,11 +250,23 @@
   (define (update-golden?)
     (equal? (getenv "UPDATE_GOLDEN") "1"))
 
+  ;; The directory part of path: everything before its last "/", and "" for a
+  ;; name at the root of the golden tree.
+  (define (dir-of path)
+    (let loop ([i (- (string-length path) 1)])
+      (cond
+        [(< i 0) ""]
+        [(char=? (string-ref path i) #\/) (substring path 0 i)]
+        [else (loop (- i 1))])))
+
   ;; Writes the golden of rel from its page, through a temp file: an update cut
-  ;; short leaves a stale .tmp, never half a golden.
+  ;; short leaves a stale .tmp, never half a golden. Its directory is made
+  ;; first: the search data's golden sits under assets/, which no page's does.
   (define (write-golden! rel)
     (define golden (string-append golden-dir "/" rel))
     (define tmp (string-append golden ".tmp"))
+    (let ([dir (dir-of golden)])
+      (unless (string=? dir "") (ensure-directory! dir)))
     (printf "golden: ~a ~a\n" (if (file-exists? golden) "updated" "created") golden)
     (write-utf8-file! tmp (slurp (string-append out-dir "/" rel)))
     (rename-file tmp golden))
@@ -276,8 +288,9 @@
     (define page-text (slurp page))
     (cond
       [(not (file-exists? golden))
-       (printf "golden: no golden for ~a\n" page)
-       (check! name #f)]
+       (cond
+         [may-update? (write-golden! rel) (check! name #t)]
+         [else (printf "golden: no golden for ~a\n" page) (check! name #f)])]
       [(string=? golden-text page-text) (check! name #t)]
       [may-update?
        (write-golden! rel)
@@ -287,23 +300,29 @@
        (say-difference golden-text page-text)
        (check! name #f)]))
 
+  ;; May this run record itself? An update run rewrites a golden only when the
+  ;; list has paths and every one of them got a page: an empty list or a short
+  ;; run would otherwise be blessed, and its strays would take the goldens of
+  ;; the pages it didn't write. Both the pages' goldens and the search data's
+  ;; ask this one question.
+  (define (may-update?)
+    (and (update-golden?)
+         (pair? paths)
+         (null? (missing expected-pages
+                         (relative-to out-dir (files-under out-dir ".html"))))))
+
   ;; Compares the run's pages with the goldens, both ways round, and then
-  ;; character for character. On an update run the goldens follow the pages,
-  ;; but only when the list has paths and every one of them got a page: a run
-  ;; that wrote none would otherwise pass and take the whole src corpus with it.
+  ;; character for character. On an update run the goldens follow the pages.
   (define (check-pages!)
     (let* ([produced (relative-to out-dir (files-under out-dir ".html"))]
            [goldens-before (relative-to golden-dir (files-under golden-dir ".html"))]
            [no-page (missing expected-pages produced)]
-           ;; An update run records this run only when the list has paths and
-           ;; every one of them got a page: an empty list or a short run would
-           ;; otherwise be blessed, and its strays would take the goldens of
-           ;; the pages it didn't write.
-           [may-update? (and (update-golden?) (pair? paths) (null? no-page))])
+           ;; The same answer may-update? gives, read once for this pass.
+           [may-update (may-update?)])
       (check! "golden: the fixture list has paths" (pair? paths))
       (check! "golden: the run wrote pages" (pair? produced))
       (check-equal! "golden: every listed path has a page" '() (report no-page))
-      (when may-update?
+      (when may-update
         (for-each remove-golden! (missing goldens-before produced))
         (for-each write-golden! (missing produced goldens-before)))
       (let ([goldens (relative-to golden-dir (files-under golden-dir ".html"))])
@@ -311,7 +330,7 @@
                       (report (missing produced goldens)))
         (check-equal! "golden: every golden has a page" '()
                       (report (missing goldens produced)))
-        (for-each (lambda (rel) (check-golden! rel may-update?)) produced))))
+        (for-each (lambda (rel) (check-golden! rel may-update)) produced))))
 
   ;;; The assets
 
@@ -320,6 +339,18 @@
   ;; files, or no copy at all, has to fail.
   (define assets (list (pair "assets/style.css" "code-explorer/web/style.css")
                        (pair "assets/script.js" "code-explorer/web/script.js")))
+
+  ;; The search data, which is generated and not copied: no asset of the list
+  ;; above and no page either, so a golden of its own, where the run writes it
+  ;; (§9). A run that wrote none is a failure, never a golden of nothing.
+  (define data-name "assets/names.js")
+
+  (define (check-data-file!)
+    (cond
+      [(not (file-exists? (string-append out-dir "/" data-name)))
+       (printf "golden: the run wrote no ~a\n" data-name)
+       (check! (string-append "golden: the run writes " data-name) #f)]
+      [else (check-golden! data-name (may-update?))]))
 
   ;; One check per asset: the copy is the fixture file, character for
   ;; character.
@@ -397,7 +428,8 @@
   (if (= 0 run-status)
       (begin
         (check-pages!)
-        (check-assets!))
+        (check-assets!)
+        (check-data-file!))
       (say-failure))
   (check-fixture-tree!)
   (when (> (test-run-failed (current-test-run)) failed-before)

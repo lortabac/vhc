@@ -8,30 +8,40 @@
 </head>
 <body class="file-page">
 <iframe class="tree-frame" title="File tree" src="../../tree.html?current=src/nested/lib.sls.html"></iframe>
-<header class="head"><a class="home" href="../../index.html">VHC code explorer</a> <nav class="crumbs"><a href="../../index.html#d:nested">nested</a><span class="sep">/</span><span class="last">lib.sls</span> <span class="lib">(code-explorer tests fixtures tree nested lib)</span></nav></header>
+<header class="head"><a class="home" href="../../index.html">VHC code explorer</a> <a class="index" href="../../names.html">names</a> <nav class="crumbs"><a href="../../index.html#d:nested">nested</a><span class="sep">/</span><span class="last">lib.sls</span> <span class="lib">(code-explorer tests fixtures tree nested lib)</span></nav></header>
 <details class="outline"><summary>Outline</summary><ol>
-<li><a href="#L11" title="definition at line 11">twice</a><span class="exp">exported</span></li>
-<li><a href="#L16" title="definition at line 16">label</a><span class="exp">exported</span></li>
+<li><a href="#L3" title="definition at line 3">The file's own Note</a></li>
+<li><a href="#L17" title="definition at line 17">twice</a><span class="exp">exported</span></li>
+<li><a href="#L24" title="definition at line 24">label</a><span class="exp">exported</span></li>
 </ol></details>
 <main class="code">
 <div class="line" id="L1"><a class="ln" href="#L1">1</a><span class="src"><span class="tok comment">;;; A tiny library header: the fixture that proves a fixture .sls reaches</span></span></div>
 <div class="line" id="L2"><a class="ln" href="#L2">2</a><span class="src"><span class="tok comment">;;; neither make build nor the typed check (spec §12, §16).</span></span></div>
-<div class="line" id="L3"><a class="ln" href="#L3">3</a><span class="src"><span class="tok comment">#| And the fixture that proves a page marks a block comment, which can</span></span></div>
-<div class="line" id="L4"><a class="ln" href="#L4">4</a><span class="src"><span class="tok comment">   run over two lines, a string that does too, and the spaces a line</span></span></div>
-<div class="line" id="L5"><a class="ln" href="#L5">5</a><span class="src"><span class="tok comment">   ends with (spec §3, §4.3). |#</span></span></div>
-<div class="line" id="L6"><a class="ln" href="#L6">6</a><span class="src">(<span class="tok keyword">library</span> (code-explorer tests fixtures tree nested lib)</span></div>
-<div class="line" id="L7"><a class="ln" href="#L7">7</a><span class="src">  (<span class="tok keyword">export</span> <a class="use" href="#def:twice" title="top-level: defined in this file">twice</a> <a class="use" href="#def:label" title="top-level: defined in this file">label</a>)</span></div>
-<div class="line" id="L8"><a class="ln" href="#L8">8</a><span class="src">  (<span class="tok keyword">import</span> (chezscheme))   </span></div>
-<div class="line" id="L9"><a class="ln" href="#L9">9</a><span class="src"></span></div>
-<div class="line" id="L10"><a class="ln" href="#L10">10</a><span class="src">  <span class="tok comment">;; n doubled.</span></span></div>
-<div class="line" id="L11"><a class="ln" href="#L11">11</a><span class="src">  (<span class="tok keyword">define</span> (<span class="tok def" id="def:twice">twice</span> <a class="use local" href="#L11" title="local: bound at line 11">n</a>) (* <a class="use local" href="#L11" title="local: bound at line 11">n</a> <span class="tok literal">2</span>))</span></div>
-<div class="line" id="L12"><a class="ln" href="#L12">12</a><span class="src"></span></div>
-<div class="line" id="L13"><a class="ln" href="#L13">13</a><span class="src">  <span class="tok comment">;; A string and a number, for the page's other two classes, and a</span></span></div>
-<div class="line" id="L14"><a class="ln" href="#L14">14</a><span class="src">  <span class="tok comment">;; string over two lines, which is one token (Note [A token crosses</span></span></div>
-<div class="line" id="L15"><a class="ln" href="#L15">15</a><span class="src">  <span class="tok comment">;; lines] in (code-explorer scheme-markup)).</span></span></div>
-<div class="line" id="L16"><a class="ln" href="#L16">16</a><span class="src">  (<span class="tok keyword">define</span> (<span class="tok def" id="def:label">label</span>)</span></div>
-<div class="line" id="L17"><a class="ln" href="#L17">17</a><span class="src">    <span class="tok string">&quot;twice</span></span></div>
-<div class="line" id="L18"><a class="ln" href="#L18">18</a><span class="src"><span class="tok string">2&quot;</span>))</span></div>
+<div class="line" id="L3"><a class="ln" href="#L3">3</a><span class="src"><span class="tok comment">#| </span><a class="refs" href="../../refs/nested/lib.sls.html#def:The%20file%27s%20own%20Note"><span class="tok def" id="def:The%20file%27s%20own%20Note">Note [The file's own Note]</span></a></span></div>
+<div class="line" id="L4"><a class="ln" href="#L4">4</a><span class="src"></span></div>
+<div class="line" id="L5"><a class="ln" href="#L5">5</a><span class="src"><span class="tok comment">The Note a citation in another file finds by its title (spec §7): one title</span></span></div>
+<div class="line" id="L6"><a class="ln" href="#L6">6</a><span class="src"><span class="tok comment">in the fixture tree, so a citation of it with no `in` is the guess, and one</span></span></div>
+<div class="line" id="L7"><a class="ln" href="#L7">7</a><span class="src"><span class="tok comment">with `in (nested lib)` the link.</span></span></div>
+<div class="line" id="L8"><a class="ln" href="#L8">8</a><span class="src"><span class="tok comment">|#</span></span></div>
+<div class="line" id="L9"><a class="ln" href="#L9">9</a><span class="src"><span class="tok comment">#| And the fixture that proves a page marks a block comment, which can</span></span></div>
+<div class="line" id="L10"><a class="ln" href="#L10">10</a><span class="src"><span class="tok comment">   run over two lines, a string that does too, and the spaces a line</span></span></div>
+<div class="line" id="L11"><a class="ln" href="#L11">11</a><span class="src"><span class="tok comment">   ends with (spec §3, §4.3). |#</span></span></div>
+<div class="line" id="L12"><a class="ln" href="#L12">12</a><span class="src">(<span class="tok keyword">library</span> (code-explorer tests fixtures tree nested lib)</span></div>
+<div class="line" id="L13"><a class="ln" href="#L13">13</a><span class="src">  (<span class="tok keyword">export</span> <a class="use" href="#def:twice" title="top-level: defined in this file">twice</a> <a class="use" href="#def:label" title="top-level: defined in this file">label</a>)</span></div>
+<div class="line" id="L14"><a class="ln" href="#L14">14</a><span class="src">  (<span class="tok keyword">import</span> (chezscheme))   </span></div>
+<div class="line" id="L15"><a class="ln" href="#L15">15</a><span class="src"></span></div>
+<div class="line" id="L16"><a class="ln" href="#L16">16</a><span class="src">  <span class="tok comment">;; n doubled.</span></span></div>
+<div class="line" id="L17"><a class="ln" href="#L17">17</a><span class="src">  (<span class="tok keyword">define</span> (<a class="refs" href="../../refs/nested/lib.sls.html#def:twice"><span class="tok def" id="def:twice">twice</span></a> <a class="use local" href="#L17" title="local: bound at line 17">n</a>) (* <a class="use local" href="#L17" title="local: bound at line 17">n</a> <span class="tok literal">2</span>))</span></div>
+<div class="line" id="L18"><a class="ln" href="#L18">18</a><span class="src"></span></div>
+<div class="line" id="L19"><a class="ln" href="#L19">19</a><span class="src">  <span class="tok comment">;; A string and a number, for the page's other two classes, and a</span></span></div>
+<div class="line" id="L20"><a class="ln" href="#L20">20</a><span class="src">  <span class="tok comment">;; string over two lines, which is one token. Its citation names a</span></span></div>
+<div class="line" id="L21"><a class="ln" href="#L21">21</a><span class="src">  <span class="tok comment">;; file this tree has no Note of that title in, so it is plain and a</span></span></div>
+<div class="line" id="L22"><a class="ln" href="#L22">22</a><span class="src">  <span class="tok comment">;; row of the report's third section (</span><span class="tok comment">Note [A token crosses</span></span></div>
+<div class="line" id="L23"><a class="ln" href="#L23">23</a><span class="src">  <span class="tok comment">;; lines] in (code-explorer scheme-markup), §7).</span></span></div>
+<div class="line" id="L24"><a class="ln" href="#L24">24</a><span class="src">  (<span class="tok keyword">define</span> (<a class="refs" href="../../refs/nested/lib.sls.html#def:label"><span class="tok def" id="def:label">label</span></a>)</span></div>
+<div class="line" id="L25"><a class="ln" href="#L25">25</a><span class="src">    <span class="tok string">&quot;twice</span></span></div>
+<div class="line" id="L26"><a class="ln" href="#L26">26</a><span class="src"><span class="tok string">2&quot;</span>))</span></div>
 </main>
+<script src="../../assets/script.js"></script>
 </body>
 </html>

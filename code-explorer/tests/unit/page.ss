@@ -198,12 +198,25 @@
 
 (check-equal! "page: a root file's hrefs"
               (list "../assets/style.css" "../tree.html?current=src/Makefile.html"
-                    "../index.html" '())
+                    "../index.html" "../names.html" '())
               (list (hrefs-style root-page-hrefs) (hrefs-tree root-page-hrefs)
-                    (hrefs-home root-page-hrefs) (hrefs-crumbs root-page-hrefs)))
+                    (hrefs-home root-page-hrefs) (hrefs-names root-page-hrefs)
+                    (hrefs-crumbs root-page-hrefs)))
 
 (check! "page: a root file links to the entry page"
         (contains? root-page "href=\"../index.html\""))
+
+;; The name index is the head's second link, first after the home link the
+;; reader is already used to (spec §8, D38): one element, its class, and its
+;; href at this page's depth.
+(check! "page: a root file's header links the name index"
+        (contains? root-page
+                   (string-append "<a class=\"home\" href=\"../index.html\">"
+                                  "VHC code explorer</a> "
+                                  "<a class=\"index\" href=\"../names.html\">names</a>")))
+
+(check-equal! "page: the header holds one name index link" 1
+              (count-of root-page "<a class=\"index\""))
 
 (check! "page: a root file has no crumb"
         (contains? root-page
@@ -221,9 +234,10 @@
 (check-equal! "page: the hrefs of a nested file"
               (list (list "../../../assets/style.css"
                           "../../../tree.html?current=src/vhc/backend/lower.sls.html"
-                          "../../../index.html"
-                          "../../../index.html#d:vhc" "../../../index.html#d:vhc/backend")
-                    (list 1 1 1 1 1))
+                          "../../../index.html" "../../../names.html"
+                          "../../../index.html#d:vhc" "../../../index.html#d:vhc/backend"
+                          "../../../assets/script.js")
+                    (list 1 1 1 1 1 1 1))
               (list nested-written
                     (map (lambda (href)
                            (count-of nested-html (string-append "\"" href "\"")))
@@ -330,11 +344,29 @@
 (check! "page: a stub page carries the frame"
         (contains? stub-page "<iframe class=\"tree-frame\""))
 
-;; No page runs a script: tree.html is the only document that does
-;; (spec §9).
-(check! "page: no script"
-        (and (not (contains? code-page "<script"))
-             (not (contains? stub-page "<script"))))
+;; A file's page loads the one script, at its own depth, and nothing else: the
+;; search box is the script's work, and the page has no markup for it (spec §9,
+;; D15). A stub page loads it too, since a reader may search from any file.
+(check-equal! "page: a file's page loads the one script"
+              (list 1 1)
+              (list (count-of code-page "<script")
+                    (count-of stub-page "<script")))
+
+(check! "page: the script is the last thing in the body"
+        (contains? nested-html
+                   (string-append "</main>\n<script src=\"../../../assets/script.js\">"
+                                  "</script>\n</body>")))
+
+;; The box is the script's work, so a page written with scripts off holds none of
+;; it: no input and no class to find (spec §9, D15). A page that grew either
+;; would show a control that does nothing until the script runs, and nothing at
+;; all when scripts are off.
+(check-equal! "page: a page written with scripts off holds no box"
+              (list 0 0 0 0)
+              (list (count-of code-page "<input")
+                    (count-of code-page "class=\"box\"")
+                    (count-of stub-page "<input")
+                    (count-of stub-page "class=\"box\"")))
 
 ;;; The classes and the links (spec §4.3, §4.4)
 
@@ -393,6 +425,69 @@
 (check-equal! "page: text and broken pages have no anchor" (list '() '())
               (list (cx:page-anchors code-record) (cx:page-anchors broken-record)))
 
+;;; A definition's name is a link to its entry (spec §4.4, §8)
+
+;; The run of a definition's name: the span inside the link, so the id stays
+;; where a `#def:` jump lands and where every reader of `id="ANCHOR">NAME<`
+;; looks for it (cx_page's Note [A definition's name keeps its anchor]).
+(define named-body
+  (cx:make-code_body
+   (list (list (cx:make-def_link cx:hl_def "../refs/p.sls.html#def:f" "def:f"
+                                 "f")))))
+
+(define-values (named-page named-hrefs named-record)
+  (file-page "p.sls" named-body none 1))
+
+(check! "page: a definition's name is the span inside the link to its entry"
+        (contains? named-page
+                   (string-append
+                    "<a class=\"refs\" href=\"../refs/p.sls.html#def:f\">"
+                    "<span class=\"tok def\" id=\"def:f\">f</span></a>")))
+
+;; The id is still the run's, which is what keeps the record and a fragment
+;; that names it in step.
+(check-equal! "page: the link's id is still the run's, and the record holds it"
+              (list (list "def:f") (list "def:f"))
+              (list (body-anchors named-body) (cx:page-anchors named-record)))
+
+;; A definition's link is a link, so the href it writes is one the page records:
+;; the self-check resolves it against the references page's own record (§10).
+(check-equal! "page: the link's href is one the page records"
+              (list (list "../refs/p.sls.html#def:f") #t)
+              (list (body-hrefs named-body)
+                    (some? (memp (lambda (href)
+                                   (string=? href "../refs/p.sls.html#def:f"))
+                                 (hrefs-in-order named-hrefs)))))
+
+;; A run with no text takes no link: the anchor is there, and a link around it
+;; would be invisible and unclickable (spec §5.3, §6.2, D35).
+(check-equal! "page: a run with no text takes no link" 0
+              (let-values ([(html hrefs record)
+                            (file-page "u.sls"
+                                       (cx:make-code_body
+                                        (list (list (cx:make-anchored
+                                                     cx:hl_def_schema "def:pt-1" ""))))
+                                       none 1)])
+                (count-of html "<a class=\"refs\"")))
+
+;; An anchor can hold a `&` (`exp:a&b` today, and a `def:` one the day a source
+;; spells it), so the href and the id go through the escaper like every other
+;; value a page writes: a raw one would end the attribute and the self-check
+;; would compare a string no browser reads the same way (§10).
+(check! "page: a definition link escapes its anchor"
+        (let-values ([(html hrefs record)
+                      (file-page "v.sls"
+                                 (cx:make-code_body
+                                  (list (list (cx:make-def_link
+                                               cx:hl_def "../refs/v.sls.html#def:a&b"
+                                               "def:a&b" "a"))))
+                                 none 1)])
+          (and (contains? html
+                          (string-append
+                           "<a class=\"refs\" href=\"../refs/v.sls.html#def:a&amp;b\">"
+                           "<span class=\"tok def\" id=\"def:a&amp;b\">a</span></a>"))
+               (equal? (list "def:a&b") (cx:page-anchors record)))))
+
 ;; The href an anchor and a tooltip carry is escaped like every other value a
 ;; page writes.
 (let-values ([(html hrefs record)
@@ -440,6 +535,36 @@
                     (contains? style-sheet
                                (string-append "a.use.guess:hover {\n"
                                               "  text-decoration-style: dotted;\n}"))))
+
+;; A definition's name is a link, and `a` colours a link: the sheet gives the
+;; wrapper the code's own colour, so a name does not turn into a blue one. And
+;; the entry a name lands on is marked, the way a code page marks the run a
+;; `#def:` jump lands on — the id is on the entry's h2, so :target is all a rule
+;; can catch (spec §4.3, §4.4, §8).
+(check-equal! "page: the sheet colours the refs link and marks the entry it lands on"
+              (list #t #t)
+              (list (contains? style-sheet
+                               (string-append "a.refs {\n"
+                                              "  color: inherit;\n}"))
+                    (contains? style-sheet
+                               (string-append "main.refs h2:target {\n"
+                                              "  background: var(--mark);\n}"))))
+
+;; D31 is about the classes a page writes; these seven are the script's, and it
+;; writes them on a page whose markup holds none of them, so a reader gets an
+;; unstyled box, no occurrence mark, a bare tooltip or a tree that cannot filter if
+;; the sheet loses them (spec §9, D39). They stand in the sheet's own order. The
+;; three of the tree are read here too: one script serves every document the run
+;; writes, and its marks are the sheet's wherever they are drawn.
+(check-equal! "page: the sheet rules the classes the script builds"
+              (list #t #t #t #t #t #t #t)
+              (list (contains? style-sheet "a.occ {\n")
+                    (contains? style-sheet ".tree-box {\n")
+                    (contains? style-sheet ".tree .hidden {\n")
+                    (contains? style-sheet ".tree details.reached > summary {\n")
+                    (contains? style-sheet ".head .box {\n")
+                    (contains? style-sheet ".box .hits {\n")
+                    (contains? style-sheet ".card {\n")))
 
 ;;; The header's library name (spec §4.1, D32)
 
@@ -524,19 +649,22 @@
 ;;; Every link a page wrote, in document order (spec §10)
 
 ;; The four of the frame come first, then the crumbs, then the links of the
-;; outline and of the code: hrefs-in-order is the order the page writes them.
-(check-equal! "page: the outline's links come last"
+;; outline and of the code, then the script: hrefs-in-order is the order the
+;; page writes them (spec §9).
+(check-equal! "page: the script's href comes last"
               (list "../../assets/style.css"
                     "../../tree.html?current=src/vhc/std.sls.html"
-                    "../../index.html" "../../index.html#d:vhc"
-                    "#L1" "#L2" "#L3")
+                    "../../index.html" "../../names.html" "../../index.html#d:vhc"
+                    "#L1" "#L2" "#L3" "../../assets/script.js")
               (hrefs-in-order outline-hrefs))
 
-;; A page whose outline and code hold no link writes the frame's four alone.
-(check-equal! "page: a page with no link writes the frame's four"
+;; A page whose outline and code hold no link writes the frame's five and the
+;; script alone.
+(check-equal! "page: a page with no link writes the frame's five and the script"
               (list "../../assets/style.css"
                     "../../tree.html?current=src/vhc/std.sls.html"
-                    "../../index.html" "../../index.html#d:vhc")
+                    "../../index.html" "../../names.html" "../../index.html#d:vhc"
+                    "../../assets/script.js")
               (hrefs-in-order code-page-hrefs))
 
 ;; A code body's links are its pieces' hrefs, alone and in order.

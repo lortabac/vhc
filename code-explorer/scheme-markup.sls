@@ -9,8 +9,9 @@
 (library (code-explorer scheme-markup)
   (export scheme-body scheme-linked-body scheme-info)
   (import (chezscheme) (vhc std) (vhc match)
-          (code-explorer text) (code-explorer markup) (code-explorer scheme-read)
-          (code-explorer page) (code-explorer link)
+          (code-explorer text) (code-explorer note-text)
+          (code-explorer note-lookup) (code-explorer markup) (code-explorer scheme-read)
+          (code-explorer scheme-resolve) (code-explorer page) (code-explorer link)
           (prefix (ychr ground-types cx_page) cx:)
           (prefix (ychr ground-types cx_scheme) cs:)
           (prefix (ychr ground-types cx_chr) cr:))
@@ -75,13 +76,24 @@
     (map token->markup-token tokens))
 
   ;; A name site as the engine draws it: the position of the token it marks,
-  ;; and the piece its role draws (see add-token-pieces! in (code-explorer
-  ;; markup) for the text that piece is given).
-  (define (occurrence->markup-site occ depth facts)
-    (let ([tok (cs:occurrence-token occ)])
-      (make-markup-site (cs:token-line tok) (cs:token-col tok)
-                        (lambda (text)
-                          (role-piece (cs:occurrence-role occ) text depth facts)))))
+  ;; and the piece its role draws (see add-site-pieces! and mark-site! in
+  ;; (code-explorer markup) for the text that piece is given). A Note's title
+  ;; and a citation's word stand for a run of their comment's text, and every
+  ;; other site for its token whole: see Note [A Note is a declaration and no
+  ;; definition] and Note [A citation is a use of a Note] in (ychr ground-types
+  ;; cx_scheme). path is the file the page draws, which the link a definition's
+  ;; name is starts from (§8).
+  (define (occurrence->markup-site occ path depth facts)
+    (let* ([tok (cs:occurrence-token occ)]
+           [run (role-run (cs:occurrence-role occ))]
+           [piece-of (lambda (text)
+                       (role-piece (cs:occurrence-role occ) text path depth
+                                   facts))])
+      (if run
+          (make-markup-run (cs:token-line tok) (cs:token-col tok)
+                           (cs:note_run-line run) (cs:note_run-from run)
+                           (cs:note_run-to run) piece-of)
+          (make-markup-site (cs:token-line tok) (cs:token-col tok) piece-of))))
 
   ;;; The body of a Scheme page
 
@@ -98,18 +110,6 @@
 
   ;;; The body of a linked Scheme page, and what its header says
 
-  ;; The parts of a library name, one space between them: `(vhc backend
-  ;; lower)` for `(vhc backend lower)`.
-  (define (library->string library)
-    (call-with-string-output-port
-     (lambda (port)
-       (put-string port "(")
-       (let loop ([parts (cs:library_name-parts library)] [first? #t])
-         (unless (null? parts)
-           (unless first? (put-string port " "))
-           (put-string port (car parts))
-           (loop (cdr parts) #f)))
-       (put-string port ")"))))
 
   ;; Is library the file's own library? Its name in the header is plain
   ;; text: a link to the page reading it leads nowhere, and the header
@@ -148,13 +148,14 @@
     (let loop ([rest (cs:library_name-parts library)] [acc ""])
       (if (null? rest) acc (loop (cdr rest) (car rest)))))
 
-  ;; Why a generated name's link is a guess, as G5's ` (guess: …)` tail, and the
-  ;; empty string for a link the lookup is sure of (spec §4.6, §5.5). The reason
-  ;; is the entry's, put on it where the library's file was chosen (§6.3,
-  ;; code-explorer chr-index). A Scheme file is in no `.chr` group's directory,
-  ;; so the `.chr` pages' "in this directory or chr/" would be false here: a
-  ;; Scheme file's guess says what §6.3 did instead. This is chr-markup's
-  ;; `guess-tail` with that one sentence changed, and T08 words both.
+  ;; Why a link is a guess, as G5's ` (guess: …)` tail, and the empty string for
+  ;; a link the lookup is sure of (spec §4.6, §5.5, §7). The reason is the
+  ;; entry's, put on it where the file was chosen (§6.3, code-explorer
+  ;; chr-index), or a Note's when §7's lookup had to leave the citing file to
+  ;; find it. A Scheme file is in no `.chr` group's directory, so the `.chr`
+  ;; pages' "in this directory or chr/" would be false here: a Scheme file's
+  ;; guess says what §6.3 did instead. This is chr-markup's `guess-tail` with
+  ;; those sentences changed, and T08 words both.
   (define (guess-tail guess library)
     (if guess
         (match guess
@@ -170,16 +171,29 @@
           ;; written, not looked up), so this arm cannot be reached. It is here
           ;; because the match has to be total, and the sentence is the one a
           ;; `.chr` page writes for the same reason (D22).
-          [(cr:guess_ambiguous) " (guess: another import provides it too)"])
+          [(cr:guess_ambiguous) " (guess: another import provides it too)"]
+          ;; A Note's reason is §7's, and its words are (code-explorer
+          ;; note-text)'s: a citation of another file's Note says it the way
+          ;; both languages say it.
+          [(cr:guess_note_elsewhere) (note-guess-tail #t)])
         ""))
+
+
+  ;; Is def one the references pages list (spec §8)? A name the export list
+  ;; holds and the file does not define is the one definition they do not: it is
+  ;; an `exp:` anchor and takes no link (cx_page's Note [A definition's name
+  ;; keeps its anchor]).
+  (define (entry? def)
+    (not (cs:def_export? (cs:definition-kind def))))
 
   ;; The piece a name site is: the run the page writes for it, and what its
   ;; tooltip says (spec §4.4, §4.6). A top-level definition's anchor is in
   ;; this page, a binder's is its line, and an imported name's is the other
   ;; page, reached the way the frame reaches anything outside this one.
-  ;; text is what the engine hands the piece (see add-token-pieces! in
-  ;; (code-explorer markup)).
-  (define (role-piece role text depth facts)
+  ;; text is what the engine hands the piece (see add-site-pieces! in
+  ;; (code-explorer markup)); path is the file the page draws, which the entry
+  ;; a definition's name links to is found by (§8).
+  (define (role-piece role text path depth facts)
     (let ([own (cs:page_facts-library facts)])
       (match role
         [(cs:keyword) (cx:make-marked cx:hl_keyword text)]
@@ -191,33 +205,72 @@
         [(cs:local binding) (local-piece binding text)]
         [(cs:binder binding) (local-piece binding text)]
         [(cs:definition_name def)
-         (cx:make-anchored cx:hl_def (cs:definition-anchor def) text)]
+         ;; The span inside the link to its entry (§4.4, §8); the two runs that
+         ;; stay bare are the Note's.
+         (let ([anchor (cs:definition-anchor def)])
+           (if (or (string=? text "") (not (entry? def)))
+               (cx:make-anchored cx:hl_def anchor text)
+               (cx:make-def_link cx:hl_def (refs-href path depth anchor) anchor
+                                 text)))]
         [(cs:imported library path anchor)
-         (cx:make-linked cx:hl_use
-                         (string-append (up-prefix depth) (page-name path)
-                                        "#" anchor)
+         (cx:make-linked cx:hl_use (page-href path anchor depth)
                          (string-append (library->string library) " " path)
                          text)]
         [(cs:generated library path anchor label guess)
-         (cx:make-linked (generated-mark guess)
-                         (string-append (up-prefix depth) (page-name path)
-                                        "#" anchor)
+         (cx:make-linked (generated-mark guess) (page-href path anchor depth)
                          (string-append label " in " (library->string library)
                                         (guess-tail guess library))
                          text)]
         [(cs:library_ref library path)
-         (library-ref-piece library path depth own text)])))
+         (library-ref-piece library path depth own text)]
+        ;; A citation is a link to the Note it names (§7), and a miss is the
+        ;; text its comment holds: no link, and the comment's own class, since a
+        ;; citation that finds no Note is still prose (§4.4).
+        [(cs:citation target anchor library module guess _)
+         (cx:make-linked (if guess cx:hl_use_guess cx:hl_use)
+                         (note-href target anchor path depth)
+                         (note-tooltip target library module path guess)
+                         text)]
+        [(cs:citation_miss title run) (cx:make-marked cx:hl_comment text)])))
+
+  ;; The href that opens anchor on the page of path, from a page depth steps
+  ;; below the output root (§4.4).
+  (define (page-href path anchor depth)
+    (string-append (up-prefix depth) (page-name path) "#" anchor))
+
+  ;; The href a citation's link opens (§4.4, §7): this page's own anchor when
+  ;; the Note is in the file the page draws, and the Note's page otherwise.
+  (define (note-href target anchor path depth)
+    (if (string=? target path)
+        (string-append "#" anchor)
+        (page-href target anchor depth)))
+
+  ;; What a citation's tooltip says (§4.6, §7, T07's decision 5): the Note is in
+  ;; this file, in a library the page names, in a module it names — a `.chr`
+  ;; file declares no library — or, when the run has neither, in the file — and
+  ;; a guess says why it is one, as every guess does (guess-tail).
+  (define (note-tooltip target library module path guess)
+    (string-append "note: defined in "
+                   (cond
+                     [(string=? target path) "this file"]
+                     [library (library->string library)]
+                     [module module]
+                     [else target])
+                   (note-guess-tail (some? guess))))
 
   ;; The body of a Scheme page with its names linked and its definitions
   ;; anchored (spec §4.4): the same pieces T02 drew, plus a site per name.
-  ;; text and result are one read of the file (§5.1); depth is where the
-  ;; page stands in the output tree; facts is what the resolver made of it.
-  (define (scheme-linked-body text result depth facts)
+  ;; text and result are one read of the file (§5.1); path is the file the page
+  ;; draws, which the entry a definition's name links to is found by (§8); depth
+  ;; is where the page stands in the output tree; facts is what the resolver made
+  ;; of it.
+  (define (scheme-linked-body text result path depth facts)
     (match result
       [(cs:read_ok tokens _)
        (cx:make-code_body
         (markup-lines text (tokens->markup-tokens tokens)
-                      (map (lambda (occ) (occurrence->markup-site occ depth facts))
+                      (map (lambda (occ)
+                             (occurrence->markup-site occ path depth facts))
                            (cs:resolved-occurrences
                             (cs:page_facts-resolved facts)))))]
       [(cs:read_failed err)

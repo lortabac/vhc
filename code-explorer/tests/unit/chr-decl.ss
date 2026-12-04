@@ -137,6 +137,16 @@
                    [(cr:unplaced_site? kind)
                     (and (not (cr:site-anchor site))
                          (some? (cr:site-target site)))]
+                   ;; A Note's title is anchored on its own run, and a citation
+                   ;; is placed by §7's lookup, which one file's walk is not.
+                   [(cr:note_site? kind)
+                    (and (some? (cr:site-anchor site))
+                         (some? (cr:site-target site))
+                         (some? (cr:site-run site)))]
+                   [(cr:citation_site? kind)
+                    (and (not (cr:site-anchor site))
+                         (not (cr:site-target site))
+                         (some? (cr:site-run site)))]
                    [else
                     (and (some? (cr:site-anchor site))
                          (some? (cr:site-target site)))])])
@@ -154,6 +164,17 @@
   (define (decls-of text) (cr:chr_info-declarations (info-of text)))
 
   (define (sites-of text) (map site-view (cr:chr_info-sites (info-of text))))
+
+  ;; The run a site stands for, as (line from to), or 'none for a site that is
+  ;; its token whole (§7): a Note's title and a citation's words are runs.
+  (define (runs-of text)
+    (map (lambda (s)
+           (let ([run (cr:site-run s)])
+             (if run
+                 (list (cr:comment_run-line run) (cr:comment_run-from run)
+                       (cr:comment_run-to run))
+                 'none)))
+         (cr:chr_info-sites (info-of text))))
 
   (define (classes-of text) (map class-view (cr:chr_info-positions (info-of text))))
 
@@ -508,8 +529,10 @@
                      (cons (string-append path ": " anchor) bad))))])))
 
   ;; The sites of a file that stand out of (line, col) order: the markup marks
-  ;; one token after another, so a site behind the one before it would be
-  ;; marked nowhere at all (§4.4).
+  ;; one token after another, so a site behind the one before it would be marked
+  ;; nowhere at all (§4.4), and a pass that reads the lines from the sites' own
+  ;; numbers would ask for one it has already gone past (code-explorer
+  ;; chr-index). The problem names the pair.
   (define (site-order-problems path sites)
     (let loop ([rest sites] [before #f] [bad '()])
       (cond
@@ -518,9 +541,20 @@
          (let ([site (car rest)])
            (loop (cdr rest) site
                  (if (and before (site-behind? site before))
-                     (cons (site-line-problem path site "out of (line, col) order")
-                           bad)
+                     (cons (order-problem path before site) bad)
                      bad)))])))
+
+  ;; The problem a site behind the one before it is, both positions named: line
+  ;; and column, as the site list holds them.
+  (define (order-problem path before site)
+    (string-append path ": " (position-words site) " comes after "
+                   (position-words before) ", out of (line, col) order"
+                   " (the site of " (cr:site-name site) ")"))
+
+  ;; Where a site stands, as line:column.
+  (define (position-words site)
+    (string-append (number->string (cr:site-line site)) ":"
+                   (number->string (cr:site-col site))))
 
   ;; Is site a behind site b in reading order?
   (define (site-behind? a b)
@@ -565,17 +599,18 @@
   ;; the counts it added, and everything it broke (D41: a raise is a value with
   ;; the path in it, not the end of the pass).
   (define-record-type file-result
-    (fields crashed? declarations anchors sites uses unplaced problems labels)
+    (fields crashed? declarations anchors sites uses unplaced problems labels
+            order)
     (sealed #t))
 
   (define (corpus-file path)
     (guard (c [else (make-file-result
                      #t 0 0 0 0 0
-                     (list (string-append path ": raised")) '())])
+                     (list (string-append path ": raised")) '() '())])
       (let ([text (read-file->string path)])
         (let ([result (read-chr text)])
           (match result
-            [(cr:read_failed err) (make-file-result #f 0 0 0 0 0 '() '())]
+            [(cr:read_failed err) (make-file-result #f 0 0 0 0 0 '() '() '())]
             [(cr:read_ok tokens sentences)
              (let* ([info (chr-info text result path)]
                     [decls (cr:chr_info-declarations info)]
@@ -594,9 +629,9 @@
                  (bad-anchors path decls)
                  (site-problems path text table info)
                  (site-field-problems path sites)
-                 (site-order-problems path sites)
                  (site-token-problems path table sites))
-                (label-problems path decls)))])))))
+                (label-problems path decls)
+                (site-order-problems path sites)))])))))
 
   ;; Where the pass is: the counts it printed, and what it found.
   (define corpus-files (filter chr-path? (tracked-paths!)))
@@ -617,6 +652,8 @@
 
   (define corpus-labels '())
 
+  (define corpus-order '())
+
   ;; The pass over every tracked .chr file, run here and nowhere else. It is
   ;; a definition and not a bare expression: a let body defines before it
   ;; checks, so everything the checks read has to be defined first.
@@ -633,6 +670,7 @@
            (set! corpus-unplaced (+ corpus-unplaced (file-result-unplaced file)))
            (when (file-result-crashed? file) (set! raises (cons path raises)))
            (set! corpus-labels (append (file-result-labels file) corpus-labels))
+           (set! corpus-order (append (file-result-order file) corpus-order))
            (unless (null? (file-result-problems file))
              (set! problems (append (file-result-problems file) problems)))))
        corpus-files)
@@ -905,6 +943,70 @@
                 '("a b")
                 (list (cr:declaration-name (car (decls-of quoted-rule-text)))))
 
+  ;;; The Notes and the citations of them (spec §7, Note [What a `%` comment
+  ;;; spells of a Note])
+
+  ;; A `%` line holding only the words is a Note: a declaration of the file, of
+  ;; its own row, anchored at its title, and a site standing for the run the
+  ;; title is drawn on — the words from the `N` to the `]` on its own line.
+  (check-equal! "chr-decl: a `%` line holding only the words is a Note"
+                (list (list (list cr:dk_note "A title" (some "def:A%20title") 1
+                                  #f #f 0 #f))
+                      (list (list cr:note_site 1 1 "A title" 0
+                                  (some cr:dk_note) (some "def:A%20title")))
+                      (list (list 0 2 16)))
+                (list (views-of "% Note [A title]\n")
+                      (sites-of "% Note [A title]\n")
+                      (runs-of "% Note [A title]\n")))
+
+  ;; Two such lines are two Notes, in file order, each with its own anchor: one
+  ;; block holds several Notes (§7).
+  (check-equal! "chr-decl: each `%` line of a block holds its own Note"
+                (list "def:One" "def:Two")
+                (map cr:declaration-anchor
+                     (decls-of "% Note [One]\n% Note [Two]\n")))
+
+  ;; A title over two `%` lines is one title, and its run ends at the end of the
+  ;; first line: a link holds one text (§7).
+  (check-equal! "chr-decl: a title over two `%` lines joins"
+                (list (list (list cr:dk_note "A title over two lines"
+                                  (some "def:A%20title%20over%20two%20lines")
+                                  1 #f #f 0 #f))
+                      (list (list 0 2 15)))
+                (list (views-of "% Note [A title\n% over two lines]\n")
+                      (runs-of "% Note [A title\n% over two lines]\n")))
+
+  ;; A `]` on a third line closes nothing (§7): the words are no Note and no
+  ;; citation, and the page draws the comments plain.
+  (check-equal! "chr-decl: a `]` on a third line is no Note"
+                (list '() '())
+                (list (views-of "% Note [A title\n% over two\n% lines]\n")
+                      (sites-of "% Note [A title\n% over two\n% lines]\n")))
+
+  ;; A `%` line with prose around the words cites a Note and defines none (§7).
+  (check-equal! "chr-decl: prose around the words is a citation"
+                (list '()
+                      (list (list cr:citation_site 1 1 "A title" 0 #f #f))
+                      (list (list 0 6 20)))
+                (list (views-of "% See Note [A title] for why\n")
+                      (sites-of "% See Note [A title] for why\n")
+                      (runs-of "% See Note [A title] for why\n")))
+
+  ;; A word quoted in backticks is prose about the rule, not a citation, and what
+  ;; decides it is how many backticks stand before the word on its line: one
+  ;; opens a code span, two close it again (§7).
+  (check-equal! "chr-decl: the words in a code span are no citation"
+                (list '() '())
+                (list (views-of "% A `% Note [X]` is prose.\n")
+                      (sites-of "% A `% Note [X]` is prose.\n")))
+
+  ;; The words inside a string are no Note and no citation: a comment is the
+  ;; only place either is written (§7).
+  (check-equal! "chr-decl: the words in a string are no Note"
+                (list '() '())
+                (list (views-of ":- module(m, []).\nfoo <=> bar = \"Note [X]\".\n")
+                      (sites-of ":- module(m, []).\nfoo <=> bar = \"Note [X]\".\n")))
+
   ;;; The class positions (Note [A declaration is a position, too])
 
   ;; A directive's head is a position, whoever it is: the sixteen words, and
@@ -1009,6 +1111,12 @@
 
   (check-equal! "chr-decl: only a field carries a label or a type text"
                 '() corpus-labels)
+
+  ;; The order the passes that walk the sites one line at a time rely on, as
+  ;; data: every file's sites in (line, col) order, the fixture tree's among
+  ;; them (code-explorer chr-index's `line-and-rest` cursor).
+  (check-equal! "chr-decl: every file's sites come in (line, col) order"
+                '() corpus-order)
   ;; The corpus is a floor and not an equality: a new .chr file must not turn
   ;; a green suite red.
   (check-equal! "chr-decl: the corpus is at least 41 files and 2,400 declarations"
