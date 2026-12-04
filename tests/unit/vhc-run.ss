@@ -22,7 +22,8 @@
   (make-obj (iface:make-iface "main" m 0 0 0 '() '()
                               (map (lambda (r) (iface:make-ref (core:make-dep "main" (car r))
                                                                (cdr r)))
-                                   refs))
+                                   refs)
+                              '() #f)
             (string-append m ".vbi") (string-append m ".so")))
 
 ;; A lookup over the objs.

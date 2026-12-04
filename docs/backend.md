@@ -147,7 +147,15 @@ no totals.
 ## iface
 
 Prints the .vbi as text, one s-expression per line. A bad file is
-exit 2 with the reader's message.
+exit 2 with the reader's message. The lines are the format line
+`(vhc-iface 3)`, the iface line (unit, module, level, core hash,
+runtime hash, capi flag), then each binder, tycon, ref and static
+entry. A static entry is `(static #xK1 #xK2 "TOP")`: the 128-bit key
+of one static form, as two 64-bit halves, and the binder that holds
+its `StaticPtr` (Note [Static entries] in `vhc/chr/iface.chr`). The
+capi flag is `#f` for now. A .vbi of an older version is exit 2:
+"vhc-backend: PATH: backend interface version 2, this vhc-backend
+reads 3: compile the module again".
 
 ## vhc-run
 

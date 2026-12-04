@@ -207,10 +207,10 @@
          [ts (filter (lambda (l) (eq? (car l) 'tycon)) (cddr lines))])
     (check-equal! "iface Decls: status 0" 0 status)
     (check-equal! "iface Decls: no stderr" "" e)
-    (check-equal! "iface Decls: format line" '(vhc-iface 2) (car lines))
+    (check-equal! "iface Decls: format line" '(vhc-iface 3) (car lines))
     (check-equal! "iface Decls: iface line"
                   (list 'iface "main" "Decls" 1 (file-hash (pass-file "decls"))
-                        (runtime-fingerprint runtime-names))
+                        (runtime-fingerprint runtime-names) #f)
                   (cadr lines))
     (check-equal! "iface Decls: binders" '((binder "insert" (fun 1) lifted #f))
                   (filter (lambda (l) (eq? (car l) 'binder)) (cddr lines)))

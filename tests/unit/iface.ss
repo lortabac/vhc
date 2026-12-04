@@ -47,7 +47,8 @@
                 (dcon dcon)
                 (cfield cfield)
                 (repr tag record box pair nil erased)
-                (ref ref))
+                (ref ref)
+                (static static))
               (map (lambda (t) (cons (cadr t) (map cadr (type-constructors t)))) types))
 
 (check-equal! "constructors and their fields"
@@ -55,7 +56,8 @@
                 (iface (unit string) (module string) (level int) (core_hash int)
                        (runtime int) (binders (list iface:binder))
                        (tycons (list iface:tycon))
-                       (refs (list iface:ref)))
+                       (refs (list iface:ref))
+                       (statics (list iface:static)) (capi bool))
                 (binder (occ string) (kind iface:kind) (rep core:rep) (exported bool))
                 (fun (arity int))
                 (caf)
@@ -70,7 +72,8 @@
                 (tag)
                 (record (uid string))
                 (box) (pair) (nil) (erased)
-                (ref (dep core:dep) (static bool)))
+                (ref (dep core:dep) (static bool))
+                (static (k1 int) (k2 int) (top string)))
               (map (lambda (k) (cons (cadr k) (map cdr (entry-fields k)))) constructors))
 
 (let ([fields (apply append (map entry-fields constructors))])
@@ -108,6 +111,21 @@
         (not (= (runtime-fingerprint '(x y)) (runtime-fingerprint '(x y z)))))
 (check-equal! "runtime-fingerprint of none" (fnv1a-64 #vu8()) (runtime-fingerprint '()))
 (check-equal! "hash-hex lower case" "cbf29ce484222325" (hash-hex #xcbf29ce484222325))
+
+;; FNV-1a 128: the standard vectors, and one from another
+;; implementation.
+(check-equal! "fnv1a-128 empty" #x6c62272e07bb014262b821756295c58d (fnv1a-128 #vu8()))
+(check-equal! "fnv1a-128 a" #xd228cb696f1a8caf78912b704e4a8964
+              (fnv1a-128 (string->utf8 "a")))
+(check-equal! "fnv1a-128 a, by the formula"
+              (mod (* (bitwise-xor #x6c62272e07bb014262b821756295c58d #x61)
+                      (+ (expt 2 88) #x13b))
+                   (expt 2 128))
+              (fnv1a-128 (string->utf8 "a")))
+(check-equal! "fnv1a-128 foobar" #x343e1662793c64bf6f0d3597ba446f18
+              (fnv1a-128 (string->utf8 "foobar")))
+(check-equal! "fnv1a-128 main:M:0" #x5ac46b47fe659b10982e55c42ff5cabb
+              (fnv1a-128 (string->utf8 "main:M:0")))
 
 ;;; con-uid
 
@@ -187,6 +205,13 @@
 (define b-uid (con-uid-text "B" (list strict-int raw-int)))
 (define u-uid (con-uid-text "U" (list lazy-int lazy-int)))
 
+;; Two static entries. The keys are near 2^64, so they are bignums.
+(define big1 (- (expt 2 64) 1))
+(define big2 (- (expt 2 64) 2))
+(define statics
+  (list (iface:make-static big1 #x123 "$static:0")
+        (iface:make-static #x8000000000000000 big2 "$static:1")))
+
 (define m
   (iface:make-iface
    "main" "M" 1 (fnv1a-64 (string->utf8 "(vhc-core 1)\n")) (runtime-fingerprint '(a b))
@@ -218,7 +243,8 @@
           (list (iface:make-dcon "U" 1 (list sum-field tuple-field)
                                  (iface:make-record u-uid)))))
    (list (iface:make-ref (core:make-dep "ghc-internal" "GHC.Internal.Maybe") #t)
-         (iface:make-ref (core:make-dep "ghc-internal" "GHC.Internal.Show") #f))))
+         (iface:make-ref (core:make-dep "ghc-internal" "GHC.Internal.Show") #f))
+   statics #t))
 
 (define path (string-append work "/M.vbi"))
 
@@ -288,7 +314,15 @@
                        (let ([d (iface:ref-dep r)])
                          (list (core:dep-unit d) (core:dep-module d)
                                (iface:ref-static r))))
-                     (iface:iface-refs m2))))
+                     (iface:iface-refs m2)))
+  (check-equal! "read statics"
+                (list (list big1 #x123 "$static:0")
+                      (list #x8000000000000000 big2 "$static:1"))
+                (map (lambda (st)
+                       (list (iface:static-k1 st) (iface:static-k2 st)
+                             (iface:static-top st)))
+                     (iface:iface-statics m2)))
+  (check-equal! "read capi" #t (iface:iface-capi m2)))
 
 ;; Writing again replaces the file.
 (write-iface! path (iface:iface-with-level m 2))
@@ -317,9 +351,9 @@
 
 (check-equal! "print-iface"
               (string-append
-               "(vhc-iface 2)\n"
+               "(vhc-iface 3)\n"
                "(iface \"main\" \"M\" 1 #x" (hash-hex (iface:iface-core_hash m))
-               " #x" (hash-hex (runtime-fingerprint '(a b))) ")\n"
+               " #x" (hash-hex (runtime-fingerprint '(a b))) " #t)\n"
                "(binder \"f\" (fun 2) lifted #t)\n"
                "(binder \"g\" (static_pap 1) lifted #f)\n"
                "(binder \"n\" caf lifted #f)\n"
@@ -337,22 +371,27 @@
                "(tycon \"U\" data ((dcon \"U\" 1 ((cfield (sum int lifted) #t)"
                " (cfield (tuple int double) #f)) (record \"" u-uid "\"))))\n"
                "(ref (dep \"ghc-internal\" \"GHC.Internal.Maybe\") #t)\n"
-               "(ref (dep \"ghc-internal\" \"GHC.Internal.Show\") #f)\n")
+               "(ref (dep \"ghc-internal\" \"GHC.Internal.Show\") #f)\n"
+               "(static #xffffffffffffffff #x0000000000000123 \"$static:0\")\n"
+               "(static #x8000000000000000 #xfffffffffffffffe \"$static:1\")\n")
               m-text)
 
 ;; Each line is one datum Chez can read; the hash reads as the number.
 (let ([lines (map (lambda (l) (read (open-string-input-port l))) (split-lines m-text))])
-  (check-equal! "print-iface lines read" 15 (length lines))
+  (check-equal! "print-iface lines read" 17 (length lines))
   (check-equal! "print-iface hash reads back" (iface:iface-core_hash m)
                 (list-ref (cadr lines) 4))
   (check-equal! "print-iface runtime reads back" (iface:iface-runtime m)
-                (list-ref (cadr lines) 5)))
+                (list-ref (cadr lines) 5))
+  (check-equal! "print-iface capi reads back" #t (list-ref (cadr lines) 6))
+  (check-equal! "print-iface static reads back" (list 'static big1 #x123 "$static:0")
+                (list-ref lines 15)))
 
 ;; A box and a string that needs escapes.
 (check-equal! "print-iface box and escapes"
               (string-append
-               "(vhc-iface 2)\n"
-               "(iface \"a\\\"b\" \"M\" 0 #x00000000000000ff #x0000000000000010)\n"
+               "(vhc-iface 3)\n"
+               "(iface \"a\\\"b\" \"M\" 0 #x00000000000000ff #x0000000000000010 #f)\n"
                "(tycon \"I\" data ((dcon \"I#\" 1 ((cfield int #f)) box)))\n")
               (call-with-string-output-port
                (lambda (out)
@@ -363,7 +402,7 @@
                                       "I" iface:data
                                       (list (iface:make-dcon "I#" 1 (list int-field)
                                                              iface:box))))
-                               '())))))
+                               '() '() #f)))))
 
 ;;; Bad files
 
@@ -393,16 +432,26 @@
                       old iface-version)
               (read-message old "main" "M"))
 
-(check-equal! "iface-version is 2" 2 iface-version)
+(check-equal! "iface-version is 3" 3 iface-version)
 
 ;; A version 1 file (no runtime field) is rejected.
 (define v1 (string-append work "/v1.vbi"))
 (write-fasls! v1 (list (iface:make-vhc-iface 1) m))
 (check-equal! "version 1 rejected"
               (format (string-append "~a: backend interface version 1, this vhc-backend"
-                                     " reads 2: compile the module again")
+                                     " reads 3: compile the module again")
                       v1)
               (read-message v1 "main" "M"))
+
+;; A version 2 file (no statics, no capi flag) is rejected.
+(define v2 (string-append work "/v2.vbi"))
+(write-fasls! v2 (list (iface:make-vhc-iface 2) m))
+(check-error! "version 2 raises" (lambda () (read-iface v2 "main" "M")))
+(check-equal! "version 2 rejected"
+              (format (string-append "~a: backend interface version 2, this vhc-backend"
+                                     " reads 3: compile the module again")
+                      v2)
+              (read-message v2 "main" "M"))
 
 (define extra (string-append work "/extra.vbi"))
 (write-fasls! extra (list (iface:make-vhc-iface iface-version) m 42))

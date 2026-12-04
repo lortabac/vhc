@@ -465,7 +465,7 @@
                                  (map prim-tycon
                                       (append (map p:primtype-name all-primtypes)
                                               wired-in-tycons)))
-                      '()))
+                      '() '() #f))
 
   ;; Prim's tycons that the table lacks.
   (define wired-in-tycons '("TYPE" "CONSTRAINT" "~#" "~R#"))

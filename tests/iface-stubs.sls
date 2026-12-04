@@ -103,7 +103,7 @@
   (define (tycon-text t) (entry-text '() (list t)))
   (define (entry-text bs ts)
     (call-with-string-output-port
-     (lambda (out) (print-iface out (iface:make-iface "u" "M" 0 0 0 bs ts '())))))
+     (lambda (out) (print-iface out (iface:make-iface "u" "M" 0 0 0 bs ts '() '() #f)))))
 
   (define (stub->iface s)
     (iface:make-iface (stub-unit s) (stub-module s) 0 0 0
@@ -113,7 +113,7 @@
                       (list-sort (lambda (a b)
                                    (string<? (iface:tycon-occ a) (iface:tycon-occ b)))
                                  (vector->list (hashtable-values (stub-tycons s))))
-                      '()))
+                      '() '() #f))
 
   (define (e-occ name)
     (match name

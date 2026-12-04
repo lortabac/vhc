@@ -80,7 +80,7 @@
                           (sort-binders
                            (map (lambda (t) (top->binder env exported t)) tops))
                           (decls->tycons (cf:vcore-decls v))
-                          '()))))
+                          '() '() #f))))
 
   ;; bs sorted by occ (Note [Own names are occs] in iface.chr).
   (define (sort-binders bs)

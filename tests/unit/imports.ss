@@ -32,7 +32,7 @@
 (define prim-binders (lines-with 'binder prim))
 (define prim-tycons (lines-with 'tycon prim))
 
-(check-equal! "Prim: the iface line" '(iface "ghc-internal" "GHC.Internal.Prim" 0 0 0)
+(check-equal! "Prim: the iface line" '(iface "ghc-internal" "GHC.Internal.Prim" 0 0 0 #f)
               (cadr (iface-lines prim)))
 (check-equal! "Prim: a binder per primop and pseudoop" (+ 735 6) (length prim-binders))
 (check-equal! "Prim: +# is fun 2" '(binder "+#" (fun 2) lifted #t)
@@ -174,7 +174,7 @@
   (mkdir dir)
   (mkdir (string-append dir "/main"))
   (write-iface! (iface-path dir "main" "DataLib")
-                (iface:make-iface "main" "Other" 0 0 0 '() '() '()))
+                (iface:make-iface "main" "Other" 0 0 0 '() '() '() '() #f))
   (check-equal! "wrong module"
                 (string-append dir "/main/DataLib.vbi: backend interface of main:Other,"
                                " expected main:DataLib")

@@ -52,7 +52,8 @@
                         (sort-binders (map (lambda (t) (top->binder funs exported t))
                                            tops))
                         (decls->tycons (ir:module-decls m))
-                        (module-refs unit mname all))))
+                        (module-refs unit mname all)
+                        '() #f)))
 
   ;;; Binders
 

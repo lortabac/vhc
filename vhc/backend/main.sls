@@ -343,7 +343,7 @@
                      (make-outcome diags none none)])))]
           [else (error 'compile-imported! "no IR and no problem" path)]))))
 
-  ;; The first binder or tycon line where the Core-only iface of
+  ;; The first binder, tycon or static line where the Core-only iface of
   ;; unit:mname used in this run and x, its iface from the IR, differ,
   ;; or none. none too when no Core-only iface was used (Note
   ;; [Core-only check]).
@@ -353,17 +353,18 @@
           (first-difference (iface-entry-lines c) (iface-entry-lines x))
           none)))
 
-  ;; The binder and tycon lines of x, as print-iface writes them. The
-  ;; iface printed is x's binders and tycons under placeholder header
-  ;; fields ("u", "M", 0s) and no refs: only those lines are compared.
-  ;; print-iface writes 2 header lines first (the format line and the
-  ;; iface line), which are dropped.
+  ;; The binder, tycon and static lines of x, as print-iface writes
+  ;; them. The iface printed is x's binders, tycons and statics under
+  ;; placeholder header fields ("u", "M", 0s, #f) and no refs: only
+  ;; those lines are compared. print-iface writes 2 header lines first
+  ;; (the format line and the iface line), which are dropped.
   (define (iface-entry-lines x)
     (let ([text (call-with-string-output-port
                  (lambda (out)
                    (print-iface out (iface:make-iface "u" "M" 0 0 0
                                                       (iface:iface-binders x)
-                                                      (iface:iface-tycons x) '()))))])
+                                                      (iface:iface-tycons x) '()
+                                                      (iface:iface-statics x) #f))))])
       (list-tail (text-lines text) 2)))
 
   ;; The lines of text, each without its LF. (vhc core text)'s
@@ -564,8 +565,8 @@
   iface (Note [Given modules] in (vhc backend imports)). Files
   compiled against it then trust it. So when the module itself
   compiles, its iface from the IR is compared with the Core-only one,
-  binder and tycon lines as print-iface writes them (refs left out:
-  the Core-only iface has none). D216 (2) says they agree, and the
+  binder, tycon and static lines as print-iface writes them (refs left
+  out: the Core-only iface has none). D216 (2) says they agree, and the
   tests check it over the fixtures. A difference is "PATH: internal
   error: the Core-only interface disagrees with the IR one: LINE",
   exit 2, and the module gets no files. It is cheap: only modules

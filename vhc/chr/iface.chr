@@ -121,6 +121,18 @@
 % against the bytes of its --core file (D218 (3), (vhc backend load)).
 % The field is an int: a wider hash fits later.
 %
+% Note [Static entries]
+% statics lists the module's static forms (GHC's StaticPtr, D124), in
+% order of K, the form's number in the module (from 0). Each entry is
+% the form's 128-bit key, the FNV-1a of "unit:module:K" (k1 its high
+% 64 bits, k2 its low 64 bits), and top, the occ of the top-level
+% binder that holds its StaticPtr value (Note [Own names are occs]).
+% Not done yet: at load, the module puts each entry in the static
+% pointer table, and a module with an entry is a root of the link
+% (D99, D124), so nothing may drop it or its top.
+% capi is #t when the module has a capi stub, a C file next to its
+% object (D227, D228). #f for now: nothing fills it yet.
+%
 % Note [Runtime hash]
 % runtime is the 64-bit FNV-1a of the names (vhc runtime) exports,
 % sorted, one per line (runtime-fingerprint in (vhc backend iface)).
@@ -132,7 +144,7 @@
 :- module(iface, [
     type(format/0), type(iface/0), type(binder/0), type(kind/0),
     type(tycon/0), type(dkind/0), type(dcon/0), type(cfield/0),
-    type(repr/0), type(ref/0)
+    type(repr/0), type(ref/0), type(static/0)
 ]).
 :- use_module(scheme).
 :- use_module(core, [type(name/0), type(rep/0), type(dep/0)]).
@@ -146,10 +158,12 @@
 % core_hash: Note [Core hash]. runtime: Note [Runtime hash].
 % refs: sorted by (unit, module), GHC.Internal.Prim never among them
 % (D99; lowering leaves no reference to it). Note [Static refs].
+% statics and capi: Note [Static entries].
 :- chr_type iface ---> iface(unit :: string, module :: string, level :: int,
                              core_hash :: int, runtime :: int,
                              binders :: list(binder),
-                             tycons :: list(tycon), refs :: list(ref)).
+                             tycons :: list(tycon), refs :: list(ref),
+                             statics :: list(static), capi :: bool).
 
 %%% Binders
 
@@ -196,3 +210,9 @@
 
 % REF: another module the object refers to (Note [Static refs]).
 :- chr_type ref ---> ref(dep :: dep, static :: bool).
+
+%%% Static forms
+
+% STATIC: one static form of the module (Note [Static entries]). k1
+% and k2 are in [0, 2^64). top is an occ.
+:- chr_type static ---> static(k1 :: int, k2 :: int, top :: string).

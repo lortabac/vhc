@@ -185,7 +185,7 @@
                                              (list (iface:make-binder
                                                     "g" (iface:make-fun 3) core:lifted
                                                     #t))
-                                             '() '())))))
+                                             '() '() '() #f)))))
 
 ;; The define of main:M.f = fun params body, against o-imports.
 (define (imported-code params body)

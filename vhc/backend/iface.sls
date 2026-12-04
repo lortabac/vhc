@@ -9,7 +9,7 @@
     ;; Text, for people and tests
     print-iface
     ;; Uids and hashes
-    con-uid fnv1a-64 hash-hex runtime-fingerprint
+    con-uid fnv1a-64 fnv1a-128 hash-hex runtime-fingerprint
     ;; Inputs of compile and run
     read-core input-hash input-value input-diags load-runtime-exports!)
   (import (chezscheme)
@@ -48,7 +48,8 @@
   ;; The version in the format record. Bump it on any change to
   ;; iface.chr, or to Core's name, rep or dep.
   ;; 2: the runtime field (D216).
-  (define iface-version 2)
+  ;; 3: static entries and the capi flag (D228).
+  (define iface-version 3)
 
   ;; Writes x to path: the format record, then x. Goes through
   ;; path.tmp and a rename, so no half file is ever seen at path. On an
@@ -217,6 +218,19 @@
                                     #xffffffff)])
              (loop (+ i 1) hi2 (bitwise-and xp #xffffffff)))]))))
 
+  ;; The 128-bit FNV-1a hash of bv, an exact integer. Plain bignums,
+  ;; not the fixnum trick of fnv1a-64: the input is one short string per
+  ;; static form.
+  (define (fnv1a-128 bv)
+    (let ([prime (+ (expt 2 88) #x13b)]
+          [mask (- (expt 2 128) 1)])
+      (let loop ([i 0] [h #x6c62272e07bb014262b821756295c58d])
+        (if (= i (bytevector-length bv))
+            h
+            (loop (+ i 1)
+                  (bitwise-and (* (bitwise-xor h (bytevector-u8-ref bv i)) prime)
+                               mask))))))
+
   ;; The runtime hash of names, the symbols (vhc runtime) exports
   ;; (Note [Runtime hash] in iface.chr): FNV-1a of the names, sorted,
   ;; each followed by a newline. The order of names does not matter.
@@ -265,12 +279,14 @@
   vhc-backend iface prints a .vbi as text, for people and tests. One
   s-expression per line, Chez can read each one:
 
-    (vhc-iface 2)
-    (iface "main" "M" 1 #xaf63dc4c8601ec8c #x0123456789abcdef)
-                     ; unit module level core_hash runtime
+    (vhc-iface 3)
+    (iface "main" "M" 1 #xaf63dc4c8601ec8c #x0123456789abcdef #f)
+                     ; unit module level core_hash runtime capi
     (binder "f" (fun 2) lifted #t)
     (tycon "T" data ((dcon "A" 1 () tag) (dcon "B" 2 ((cfield lifted #t)) (record "…"))))
     (ref (dep "ghc-internal" "GHC.Internal.Base") #t)
+    (static #x1f2e3d4c5b6a7988 #x0123456789abcdef "$static:0")
+                     ; k1 k2 top
 
   The heads and field order are the schema's. Names, reps and deps
   are Core's text (§6.1). Not canonical: nothing reads it back. One
@@ -279,14 +295,14 @@
   |#
 
   ;; Writes x to out as text, one line each: the format record, the
-  ;; iface fields, then each binder, tycon and ref. See Note [Interface
-  ;; text].
+  ;; iface fields, then each binder, tycon, ref and static. See Note
+  ;; [Interface text].
   (define (print-iface out x)
     (put-string out "(vhc-iface ")
     (put-int! out iface-version)
     (put-string out ")\n")
     (match x
-      [(iface:iface unit module level core-hash runtime binders tycons refs)
+      [(iface:iface unit module level core-hash runtime binders tycons refs statics capi?)
        (put-string out "(iface ")
        (put-string-atom! out unit)
        (put-char out #\space)
@@ -297,10 +313,13 @@
        (put-string out (hash-hex core-hash))
        (put-string out " #x")
        (put-string out (hash-hex runtime))
+       (put-char out #\space)
+       (put-bool! out capi?)
        (put-string out ")\n")
        (for-each (lambda (b) (print-binder out b) (newline out)) binders)
        (for-each (lambda (t) (print-tycon out t) (newline out)) tycons)
-       (for-each (lambda (r) (print-ref out r) (newline out)) refs)]))
+       (for-each (lambda (r) (print-ref out r) (newline out)) refs)
+       (for-each (lambda (st) (print-static out st) (newline out)) statics)]))
 
   (define (print-binder out x)
     (match x
@@ -391,6 +410,17 @@
        (print-dep out dep)
        (put-char out #\space)
        (put-bool! out static?)
+       (put-char out #\))]))
+
+  (define (print-static out x)
+    (match x
+      [(iface:static k1 k2 top)
+       (put-string out "(static #x")
+       (put-string out (hash-hex k1))
+       (put-string out " #x")
+       (put-string out (hash-hex k2))
+       (put-char out #\space)
+       (put-string-atom! out top)
        (put-char out #\))]))
 
   ;; Writes each x of xs with print-x, a space between two.
