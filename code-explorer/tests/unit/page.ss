@@ -550,13 +550,16 @@
                                (string-append "main.refs h2:target {\n"
                                               "  background: var(--mark);\n}"))))
 
-;; D31 is about the classes a page writes; these two are the script's, and it
-;; builds them into the header, so a reader sees an unstyled box if the sheet
-;; loses them (spec §9).
-(check-equal! "page: the sheet rules the box and the hits the script builds"
-              (list #t #t)
-              (list (contains? style-sheet ".head .box {\n")
-                    (contains? style-sheet ".box .hits {\n")))
+;; D31 is about the classes a page writes; these four are the script's, and it
+;; writes them on a page whose markup holds none of them, so a reader gets an
+;; unstyled box, no occurrence mark and a bare tooltip if the sheet loses them
+;; (spec §9). They stand in the sheet's own order.
+(check-equal! "page: the sheet rules the classes the script builds"
+              (list #t #t #t #t)
+              (list (contains? style-sheet "a.occ {\n")
+                    (contains? style-sheet ".head .box {\n")
+                    (contains? style-sheet ".box .hits {\n")
+                    (contains? style-sheet ".card {\n")))
 
 ;;; The header's library name (spec §4.1, D32)
 

@@ -248,6 +248,14 @@ a.use.local:hover {
   text-decoration: underline;
 }
 
+/* The group a reader is looking at (spec §9): a local's binder and every use of
+   that name in this file take one mark, so the reach of a name is one glance
+   rather than a search. The script writes `occ` on hover or click and takes it
+   off on leaving the link; with scripts off no link holds it. */
+a.occ {
+  background: var(--mark);
+}
+
 /* The outline (spec §4.6, D32): every definition of the file, in file
    order, above the code. */
 .outline {
@@ -536,4 +544,24 @@ body.file-page {
   margin-left: 0.6em;
   color: var(--muted);
   font-size: 0.9em;
+}
+
+/* The hover card (spec §9): the words a link's tooltip holds, shown at once in
+   place of the browser's slow tooltip. The script places it and the rule says only
+   what a card is whatever it says: a floating line of text on the page's own
+   background, above the sticky header (z-index 1) and the box's list, taking no
+   pointer events so a click lands on the code underneath, and wrapping a path
+   that has no space to break at instead of running off the card. */
+.card {
+  position: fixed;
+  z-index: 3;
+  max-width: 40em;
+  padding: 0.25em 0.5em;
+  color: inherit;
+  background: var(--bg);
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 20%);
+  overflow-wrap: anywhere;
+  pointer-events: none;
 }

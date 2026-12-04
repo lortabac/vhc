@@ -61,6 +61,40 @@ function hrefOf(prefix, row) {
   return prefix + 'src/' + row[2] + '.html#' + row[3];
 }
 
+// The groups a page's local names make (spec §9, D32): one group per name in one
+// scope, the binder first and its uses after it in document order. An item is one
+// `a.use.local` of the page: the row it goes to (`href`), the name it spells, the
+// row it stands in (`row`), and whether it is a local at all. A group is keyed by
+// the href and the name together — a binder and its uses share both, two locals of
+// one name in two scopes share neither, and two names bound on one line differ in
+// the name. A top-level use joins nothing: a file's top level is no scope. The
+// binder is the item whose href is its own row, since its link goes to the line it
+// stands on; a row that holds a binder and a use of it is two such items and the
+// first of them takes the place, the group being the same either way; a group with
+// no such item keeps document order, none of its items saying which one binds. A
+// YCHR variable has no name site until X4, so it joins nothing here — nothing is
+// special-cased for it, and it groups the day it has one.
+function occurrences(items) {
+  const groups = [];
+  const byKey = new Map();
+  for (const item of items) {
+    if (!item || !item.local) continue;
+    const key = JSON.stringify([item.href, item.name]);
+    let group = byKey.get(key);
+    if (!group) {
+      group = [];
+      byKey.set(key, group);
+      groups.push(group);
+    }
+    group.push(item);
+  }
+  for (const group of groups) {
+    const binder = group.findIndex(function (item) { return item.href === item.row; });
+    if (binder > 0) group.unshift(group.splice(binder, 1)[0]);
+  }
+  return groups;
+}
+
 // The tree's state for the page it sits next to (spec §4.1), as data:
 // which link is the page's, and which directories to open. A directory's
 // id is "d:" plus its path, as (code-explorer link) writes it. Pure: no
@@ -198,18 +232,204 @@ function buildBox(prefix) {
   });
 }
 
-// What a page with scripts on runs: the tree marks the page beside it, and a
-// file's page gains the box. The prefix is read here, once, while this script is
-// still the document's currentScript.
+// The group of links a local link belongs to, or null (spec §9, D32). The page's
+// `a.use.local` anchors are projected into the items the pure part wants — the row
+// each goes to, the name it spells, and the row it stands in, which is its own when
+// it is the binder — with a map back to the elements, since a group is marked
+// through its links. Built once: the markup does not change under the script, and a
+// page of three thousand locals is no place for a pass per hover.
+let linkGroups = null;
+
+function groupOf(link) {
+  if (!linkGroups) {
+    const items = [];
+    const links = new Map();
+    for (const el of document.querySelectorAll('a.use.local')) {
+      const row = el.closest('.line');
+      const item = {
+        href: el.getAttribute('href') || '',
+        name: el.textContent,
+        local: true,
+        row: row && row.id ? '#' + row.id : '',
+      };
+      items.push(item);
+      links.set(item, el);
+    }
+    linkGroups = new Map();
+    for (const group of occurrences(items)) {
+      const groupLinks = group.map(function (item) { return links.get(item); });
+      for (const el of groupLinks) linkGroups.set(el, groupLinks);
+    }
+  }
+  return linkGroups.get(link) || null;
+}
+
+// The mark on the group of a local (spec §9): its binder and every use of the same
+// name take `occ`, so a reader sees how far a local reaches without reading the
+// code twice. One group at a time, and leaving the link takes the mark away.
+let marked = [];
+
+function markGroup(link) {
+  clearMark();
+  const group = groupOf(link);
+  if (!group) return;
+  for (const el of group) el.classList.add('occ');
+  marked = group;
+}
+
+function clearMark() {
+  for (const el of marked) el.classList.remove('occ');
+  marked = [];
+}
+
+// The card that stands in for the browser's tooltip (spec §9): one element, made
+// when a reader first hovers a link and taken away on leaving it. One card at a
+// time: building one hides the one that stands, so no link is left with the empty
+// title a card gave it. The link's own `title` is emptied while the card shows, so
+// the browser's tooltip cannot race it: empty is no tooltip, and the attribute
+// stays, so [title] still finds the link the pointer is on and the text goes back
+// when the card goes.
+let card = null;
+let cardFor = null;
+
+// Where the card goes (spec §9), as numbers: the boxes it must keep clear of —
+// the link's own, first, and the row it points at when the page has one — the
+// card's own size (`size`), and the window's. It goes above the higher box when the
+// window has room there and below the lower one when it has not, and with room on
+// neither side it takes the roomier side's edge, the sticky header being no code.
+// Both axes are clamped into the window, so a card at an edge is pushed back rather
+// than anchored off screen; the cost is that a card with room on neither side, once
+// pushed back, may lie over code — the one corner where "clear of the rows" gives
+// way, since a card no reader can see is the worse answer.
+function cardPlacement(rows, size, view) {
+  let top = rows[0].top;
+  let bottom = rows[0].bottom;
+  let left = rows[0].left;
+  for (const row of rows) {
+    top = Math.min(top, row.top);
+    bottom = Math.max(bottom, row.bottom);
+    left = Math.min(left, row.left);
+  }
+  const room = 4;
+  const above = top - size.height - room;
+  const below = bottom + room;
+  let y = above < room ? below : above;
+  if (y >= room && y + size.height + room > view.height) {
+    // No room on either side: the roomier edge, inside the window like `x`.
+    y = top > view.height - bottom ? room : view.height - size.height - room;
+  }
+  y = Math.max(y, room);
+  const x = Math.min(Math.max(left, room),
+    Math.max(room, view.width - size.width - room));
+  return { x: x, y: y };
+}
+
+// The card in place for a link (spec §9): its own box and the box of the row it
+// goes to, measured as the browser lays them out, since only the browser knows
+// where a line of code ended up.
+function placeCard(link, element) {
+  const id = (link.getAttribute('href') || '').slice(1);
+  const target = id === '' ? null : document.getElementById(id);
+  const rows = [link.getBoundingClientRect()];
+  if (target) rows.push(target.getBoundingClientRect());
+  const at = cardPlacement(rows,
+    { width: element.offsetWidth, height: element.offsetHeight },
+    { width: window.innerWidth, height: window.innerHeight });
+  element.style.left = at.x + 'px';
+  element.style.top = at.y + 'px';
+}
+
+function showCard(link) {
+  hideCard();
+  const title = link.getAttribute('title');
+  if (!title) return;
+  card = document.createElement('div');
+  card.className = 'card';
+  card.setAttribute('role', 'tooltip');
+  card.textContent = title;
+  document.body.appendChild(card);
+  link.setAttribute('title', '');
+  cardFor = { link: link, title: title };
+  placeCard(link, card);
+}
+
+function hideCard() {
+  if (!cardFor) return;
+  cardFor.link.setAttribute('title', cardFor.title);
+  cardFor = null;
+  if (card) card.remove();
+  card = null;
+}
+
+// The link an event is about (spec §9): a local, which the mark follows, or a link
+// with a title, which the card shows. A local carries a title today, and the
+// selector names it all the same, so the mark never depends on that staying true.
+function namedLinkOf(node) {
+  if (!node || !node.closest) return null;
+  return node.closest('a.use.local, a[title]');
+}
+
+// What entering a link does (spec §9): a local's group takes the mark and a titled
+// link gets the card. A use that is no local takes the mark away, so a mark never
+// outlives the link that asked for it.
+function enterLink(link) {
+  if (link.matches('a.use.local')) markGroup(link);
+  else clearMark();
+  showCard(link);
+}
+
+function leaveLink() {
+  clearMark();
+  hideCard();
+}
+
+// The listeners (spec §9): one on the document rather than one per link, since a
+// page of three thousand locals is no place for three thousand listeners. A tree
+// page holds neither a local nor a titled link, so nothing it does finds one.
+function startLinks() {
+  document.addEventListener('mouseover', function (event) {
+    const link = namedLinkOf(event.target);
+    if (!link || link.contains(event.relatedTarget)) return;
+    enterLink(link);
+  });
+  document.addEventListener('mouseout', function (event) {
+    const link = namedLinkOf(event.target);
+    if (!link || link.contains(event.relatedTarget)) return;
+    leaveLink();
+  });
+  // A click marks too (spec §9): a touch screen never hovers, and a press on a
+  // local says which group it belongs to before the row it goes to is drawn.
+  document.addEventListener('click', function (event) {
+    const link = namedLinkOf(event.target);
+    if (link && link.matches('a.use.local')) markGroup(link);
+  });
+  // A page that moves under a card the pointer never left is a card over the wrong
+  // code, and a page restored from the browser's cache brings back a card with no
+  // pointer on it (spec §9): both take the card away. Hiding is enough; the next
+  // link the pointer enters sets a new one. A scroll inside a pane does not reach
+  // the document, so the window takes it in the capture phase, where every scroll of
+  // the page and of its panes passes.
+  window.addEventListener('scroll', hideCard, true);
+  window.addEventListener('resize', hideCard);
+  window.addEventListener('pageshow', hideCard);
+}
+
+// What a page with scripts on runs: the tree marks the page beside it, a file's
+// page gains the box, and a link tells what it is. The prefix is read here, once,
+// while this script is still the document's currentScript.
 function start() {
   markCurrentPage();
   buildBox(scriptPrefix());
+  startLinks();
 }
 
 // node --test loads this file as a module and takes the pure part; a
 // browser has no module, so it runs the glue (spec §9, §12).
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { treeState: treeState, score: score, rank: rank, hrefOf: hrefOf };
+  module.exports = {
+    treeState: treeState, score: score, rank: rank, hrefOf: hrefOf,
+    occurrences: occurrences, cardPlacement: cardPlacement,
+  };
 } else {
   start();
 }
