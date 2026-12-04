@@ -6,7 +6,9 @@
 ;;; the form uses (a local recursive go, a local rec CAF xs, a chain of
 ;;; nonrec lets), a site inside the rec group it uses, a site under a
 ;;; type lambda and an alt that binds an existential (two type
-;;; binders, outer first), a site in a top-level rec group.
+;;; binders, outer first), a site in a top-level rec group, strict
+;;; lets (case rhs of x { DEFAULT -> … }): alone, after a lazy let, of
+;;; an unlifted x, with a static form as rhs.
 ;;;
 ;;; Serials go up in text order in each top: fresh! gives them, and
 ;;; the builders call it in that order (let*).
@@ -66,12 +68,16 @@
 (define (case-default scrut p pt ty rhs)
   (case-of scrut (id "p" p pt 'lifted) ty (list (alt-default rhs))))
 
+;; case scrut of x { _ -> rhs }, x of type xt: let !x = scrut
+(define (strict-let x xt scrut ty rhs)
+  (case-of scrut (id "x" x xt 'lifted) ty (list (alt-default rhs))))
+
 `((vhc-core 2)
   (header "main" "StaticScope" (flags 1 () ())
           ((dep "ghc-internal" "GHC.Internal.Base"))
           ((export nsvar ,(me "localGo"))) #t)
   ,box-decl
-  ,@(sorted-extids (cons make-static-extid (ghc-extids '("I#" "(,)" ":"))))
+  ,@(sorted-extids (cons make-static-extid (ghc-extids '("I#" "(,)" ":" "+#"))))
   ,@(sorted-extdecls (append ghc-extdecls (as-extdecls static-decls)))
   ;; localGo = \n -> let go = \k -> go k in makeStatic @(Int -> Int)
   ;; (1, 2) go: a local recursive function
@@ -138,4 +144,40 @@
               (let* ([n (fresh!)] [p (fresh!)])
                 (lam (list (id "n" n int-t 'lifted))
                      (case-default (static int-int 11 12 (gvar (me "rf")))
-                                   p (sp-t int-int) int-t (loc "n" n)))))))
+                                   p (sp-t int-int) int-t (loc "n" n))))))
+  ;; bangX = \n -> case I# 35 of x { _ -> (makeStatic @Int (13, 14) x,
+  ;; makeStatic @Int (15, 16) x) }: let !x = …
+  ,(top! "bangX" (arr int-t (tup2-t (sp-t int-t) (sp-t int-t)))
+     (lambda ()
+       (let* ([n (fresh!)] [x (fresh!)])
+         (lam (list (id "n" n int-t 'lifted))
+              (strict-let x int-t (boxed 35) (tup2-t (sp-t int-t) (sp-t int-t))
+                          (tup2 (sp-t int-t) (sp-t int-t)
+                                (static int-t 13 14 (loc "x" x))
+                                (static int-t 15 16 (loc "x" x))))))))
+  ;; bangChain = let c = I# 5 in case c of x { _ -> makeStatic @Int
+  ;; (17, 18) x }: a strict let that needs a lazy one
+  ,(top! "bangChain" (sp-t int-t)
+     (lambda ()
+       (let* ([c (fresh!)] [x (fresh!)])
+         (let-in (id "c" c int-t 'lifted) (boxed 5)
+           (strict-let x int-t (loc "c" c) (sp-t int-t)
+                       (static int-t 17 18 (loc "x" x)))))))
+  ;; bangUnl = case 1# +# 2# of y { _ -> makeStatic @Int (19, 20)
+  ;; (I# y) }: a strict let of an unlifted y
+  ,(top! "bangUnl" (sp-t int-t)
+     (lambda ()
+       (let* ([y (fresh!)])
+         (case-of (app (gvar (prim-name "+#")) (int 1) (int 2))
+                  (id "y" y int-u 'int) (sp-t int-t)
+                  (list (alt-default
+                         (static int-t 19 20
+                                 (app (gvar (types-name "I#")) (loc "y" y)))))))))
+  ;; bangNest = case makeStatic @Int (21, 22) (I# 1) of x { _ ->
+  ;; makeStatic @(StaticPtr Int) (23, 24) x }: the strict let's rhs is
+  ;; a static form; the copy must hold its top, not a second form
+  ,(top! "bangNest" (sp-t (sp-t int-t))
+     (lambda ()
+       (let* ([x (fresh!)])
+         (strict-let x (sp-t int-t) (static int-t 21 22 (boxed 1)) (sp-t (sp-t int-t))
+                     (static (sp-t int-t) 23 24 (loc "x" x)))))))

@@ -40,8 +40,8 @@
   - tvs: all the type binders in scope at the site (lams and alts),
     outer first. GHC takes only the free ones; after erasure it is the
     same.
-  - LETS: the local lets that loc and e use (Note [Closed local
-    lets]). Usually none.
+  - LETS: the local lets and strict lets that loc and e use (Note
+    [Closed local lets]). Usually none.
   - K counts the forms of the module from 0: the entries in module
     order, left to right, then the new tops in K order, so a form
     inside e gets a later K. GHC counts after FloatOut.
@@ -74,11 +74,9 @@
   every later pass sees an ordinary module.
 
   Internal errors:
-  - a free local variable of loc or e that is bound by a lam, a case
-    or an alt, or by a let that needs one (Note [Closed local lets]).
-    A variable of a strict (bang) let is one too for now: `let !x = …`
-    desugars to a case, and the case is not taken along yet. GHC
-    accepts it when the rhs is closed;
+  - a free local variable of loc or e that is bound by a lam, an alt
+    or a case that is no strict let, or by a let that needs one (Note
+    [Closed local lets]);
   - an under- or over-applied makeStatic, or a bare one;
   - no extdecl of StaticPtr or StaticPtrInfo (the plugin's externals
     name both: makeStatic's TYPE names StaticPtr).
@@ -105,18 +103,31 @@
   was. Core is pure, so the copy is safe; the cost is that the
   binding may be evaluated twice. A copy is also a second object, so
   code that relies on sharing (unsafePerformIO, pointer equality,
-  StableName) can tell. A strict (bang) let is a case in Core, so it
-  is not taken along yet: an internal error for now.
+  StableName) can tell.
 
-  The walk keeps the binders in scope (local): a let group, or the
-  binders of a lam, a case or an alt. needed-lets looks up each free
-  variable of loc and e: a let group is needed, and so are the groups
-  its own free variables need; anything else is an internal error
-  that names the form's free variable. The copy is the group as
-  walked, so its own sites are already refs to their tops. A rec
-  group is in scope in its own rhss before its walk is done, so the
-  new top is built only after the walk (walk-floats!). Its type
-  variables are among the site's tvs, which the top abstracts.
+  A strict let, `let !x = rhs` (and every variable binding under
+  {-# LANGUAGE Strict #-}), is a case in Core:
+  `case rhs of x { DEFAULT -> body }`. A case with one DEFAULT alt
+  and no alt binders counts as a strict let of its binder. Its copy is
+  the case itself, around the StaticPtr value, not `let x = rhs`:
+  forcing the new top evaluates rhs first, as the original does before
+  it reaches the site. So the strictness the user asked for stays: a
+  diverging rhs diverges here too, never later inside e. (A lookup by
+  key forces the top too, without passing the site: then rhs runs
+  where the program never ran it.) The case also takes an unlifted x,
+  and a let can't bind every unlifted rhs. Strict pattern bindings
+  are a lazy let of the tuple plus a case, so they need no more.
+
+  The walk keeps the binders in scope (local): a let group, a strict
+  let, or the binders of a lam, another case or an alt. needed-locals
+  looks up each free variable of loc and e: a let group or a strict
+  let is needed, and so is what its own free variables need; anything
+  else is an internal error that names the form's free variable. The
+  copy is the group as walked, so its own sites are already refs to
+  their tops. A rec group is in scope in its own rhss before its walk
+  is done, so the new top is built only after the walk
+  (walk-floats!). Its type variables are among the site's tvs, which
+  the top abstracts.
   |#
 
   ;;; Names
@@ -202,10 +213,11 @@
 
   ;; A new top, before its rhs is walked: the index of the entry it
   ;; comes from (through other new tops), its binder, the type binders
-  ;; it abstracts (outer first), the local lets it takes along (outer
-  ;; first) and its StaticPtr value. See Note [Closed local lets].
+  ;; it abstracts (outer first), the locals it takes along (outer
+  ;; first), its StaticPtr value and that value's type. See Note
+  ;; [Closed local lets].
   (define-record-type float
-    (fields src bndr scope needs value)
+    (fields src bndr scope needs value type)
     (sealed #t))
 
   ;; The state of one run. unit and mname: the module's. ptr and info:
@@ -215,13 +227,26 @@
     (fields unit mname ptr info (mutable next) floats)
     (sealed #t))
 
+  ;; What binds a local: a let (lazy-let), a strict let
+  ;; (strict-case: `case scrut of x { DEFAULT -> … }`), or a lam, an
+  ;; alt or another case (lam-like). Three constants of a record, not a
+  ;; chr_type enum: it is local to this library, so a schema type isn't
+  ;; worth it (as tail-mode in (vhc backend codegen)). Compare with eq?.
+  (define-record-type binding
+    (fields name)
+    (sealed #t))
+
+  (define lazy-let (make-binding "lazy let"))
+  (define strict-case (make-binding "strict case"))
+  (define lam-like (make-binding "lam-like"))
+
   ;; A group of local binders in scope at a site, for the walk. names:
-  ;; the binders. orig: the let bind that binds them, as in the input;
-  ;; none for lam, case and alt binders. walked: that bind with its own
-  ;; sites floated, once the walk is past it (a rec group is in scope
-  ;; in its own rhss before that).
+  ;; the binders. how: what binds them. orig: the bind, as in the input:
+  ;; the let's, or nonrec x = scrut for a strict case; none when lam-like.
+  ;; walked: orig with its own sites floated, once the walk is past it
+  ;; (a rec group is in scope in its own rhss before that).
   (define-record-type local
-    (fields names orig (mutable walked))
+    (fields names how orig (mutable walked))
     (sealed #t))
 
   ;; v with each makeStatic site floated (Note [Static forms]), and the
@@ -268,17 +293,30 @@
                                                 (walk! st (float-src f) '() '() rhs)))
                         acc))))))
 
-  ;; /\scope. let needs in value.
+  ;; /\scope. needs in value: a let, or a strict case, per local.
   (define (float-rhs f)
     (let ([body (fold-right (lambda (l acc)
                               (let ([b (local-walked l)])
                                 (if b
-                                    (core:make-let b acc)
-                                    (error 'float-rhs "a local let not walked yet"
+                                    (wrap-local l b (float-type f) acc)
+                                    (error 'float-rhs "a local not walked yet"
                                            (name-text (car (local-names l)))))))
                             (float-value f)
                             (float-needs f))])
       (if (null? (float-scope f)) body (core:make-lam (float-scope f) body))))
+
+  ;; body under the copy of local l, b its walked bind: `let b in body`,
+  ;; or for a strict case, `case scrut of x { DEFAULT -> body }` of type
+  ;; ty.
+  (define (wrap-local l b ty body)
+    (cond
+      [(eq? (local-how l) lazy-let) (core:make-let b body)]
+      [(eq? (local-how l) strict-case)
+       (match b
+         [(core:nonrec x scrut)
+          (core:make-case scrut x ty (list (core:make-alt core:default '() body)))]
+         [(core:rec _) (error 'wrap-local "a strict case as a rec")])]
+      [else (error 'wrap-local "a lam-like local" (name-text (car (local-names l))))]))
 
   ;; A data type with one con: its name, its binders and the con.
   (define-record-type datacon
@@ -344,19 +382,26 @@
        (match b
          [(core:nonrec bndr _)
           (let* ([b2 (walk-bind! st src tvs env b)]
-                 [l (make-local (list (bndr-name bndr)) (some b) (some b2))]
+                 [l (make-local (list (bndr-name bndr)) lazy-let (some b) (some b2))]
                  [inner (cons l env)]
                  [body2 (walk! st src tvs inner body)])
             (core:make-let b2 body2))]
          [(core:rec defs)
           (let* ([l (make-local (map (lambda (d) (bndr-name (core:def-bndr d))) defs)
-                                (some b) none)]
+                                lazy-let (some b) none)]
                  [inner (cons l env)]
                  [b2 (walk-bind! st src tvs inner b)])
             (local-walked-set! l (some b2))
             (core:make-let b2 (walk! st src tvs inner body)))])]
       [(core:case scrut bndr ty alts)
        (let* ([scrut2 (walk! st src tvs env scrut)]
+              ;; The case binder: a strict let, or lam-like.
+              [inner (if (strict-case? bndr alts)
+                         (cons (make-local (list (bndr-name bndr)) strict-case
+                                           (some (core:make-nonrec bndr scrut))
+                                           (some (core:make-nonrec bndr scrut2)))
+                               env)
+                         (add-bound (list bndr) env))]
               [alts2 (reverse
                       (fold-left (lambda (acc a)
                                    (match a
@@ -364,7 +409,7 @@
                                       (cons (core:make-alt
                                              con bs
                                              (walk! st src (add-tvs bs tvs)
-                                                    (add-bound (cons bndr bs) env) rhs))
+                                                    (add-bound bs inner) rhs))
                                             acc)]))
                                  '()
                                  alts))])
@@ -381,9 +426,19 @@
   (define (add-tvs bs tvs)
     (fold-left (lambda (acc b) (if (core:tybndr? b) (cons b acc) acc)) tvs bs))
 
+  ;; Is case … of bndr alts a strict let: one DEFAULT alt with no
+  ;; binders, and bndr an id? Then bndr is a local like a nonrec let's
+  ;; (Note [Closed local lets]). The binders of any other case stay
+  ;; lam-like.
+  (define (strict-case? bndr alts)
+    (and (core:id? bndr)
+         (= (length alts) 1)
+         (match (car alts)
+           [(core:alt con bs _) (and (core:default? con) (null? bs))])))
+
   ;; env with the lam, case or alt binders bs: not lets.
   (define (add-bound bs env)
-    (cons (make-local (map bndr-name bs) none none) env))
+    (cons (make-local (map bndr-name bs) lam-like none none) env))
 
   ;; The head of the app e and all its args, type args too. Nested apps
   ;; are one; casts on the way go.
@@ -413,18 +468,20 @@
                  [else (error 'float-site! "makeStatic that is not saturated")])]
            [loc (cadr args)]
            [body (caddr args)]
-           [needs (needed-lets env (free-locals body '() (free-locals loc '() '())))]
+           [needs (needed-locals env (free-locals body '() (free-locals loc '() '())))]
            [k (floater-next st)]
            [name (core:make-e (floater-unit st) (floater-mname st) (static-occ k))]
            [scope (reverse tvs)]
+           [ptr-type (core:make-tcon static-ptr-name (list ty))]
            [type (fold-right (lambda (b acc) (core:make-forall b core:specified acc))
-                             (core:make-tcon static-ptr-name (list ty))
+                             ptr-type
                              scope)])
       (floater-next-set! st (+ k 1))
       (hashtable-set! (floater-floats st) k
                       (make-float src (core:make-id name type core:lifted none)
                                   scope needs
-                                  (static-value st k ty loc body)))
+                                  (static-value st k ty loc body)
+                                  ptr-type))
       (if (null? scope)
           (core:make-var name)
           (core:make-app (core:make-var name)
@@ -458,14 +515,14 @@
   ;;; Free variables
   ;;; See Note [Closed local lets].
 
-  ;; The lets of env that the free variables frees need, transitively,
-  ;; outer first. A free variable bound by a lam, a case or an alt, or
+  ;; The lets and strict lets of env that the free variables frees
+  ;; need, transitively, outer first. A free variable bound by a lam, a case or an alt, or
   ;; let-bound to something that needs one, is an internal error that
   ;; names it.
-  (define (needed-lets env frees)
+  (define (needed-locals env frees)
     (let ([found '()])
       (define (not-closed root)
-        (error 'needed-lets "static form with a free local variable" (name-text root)))
+        (error 'needed-locals "static form with a free local variable" (name-text root)))
       (define (need! root x)
         (let ([l (find (lambda (l) (exists (lambda (n) (same-name? n x)) (local-names l)))
                        env)])

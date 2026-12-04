@@ -316,6 +316,34 @@
               (raised-by (lam-x (let-of "z" 1 (ref "x" 0) (static-app (ref "z" 1))))))
 (check-equal! "a closed let under a lambda is fine" "no error"
               (raised-by (lam-x (let-of "z" 1 zero (static-app (ref "z" 1))))))
+(check-equal! "a lambda variable two lets deep names the form's"
+              '("static form with a free local variable" "z")
+              (raised-by (lam-x (let-of "y" 1 (ref "x" 0)
+                                        (let-of "z" 2 (ref "y" 1)
+                                                (static-app (ref "z" 2)))))))
+;; case scrut of occ_n alts
+(define (case-of scrut occ n alts) (core:make-case scrut (bndr occ n) int-type alts))
+(define (default-alt rhs) (core:make-alt core:default '() rhs))
+(check-equal! "a closed strict let is fine" "no error"
+              (raised-by (lam-x (case-of zero "y" 1
+                                         (list (default-alt (static-app (ref "y" 1))))))))
+(check-equal! "a strict let of a lambda variable names its binder"
+              '("static form with a free local variable" "y")
+              (raised-by (lam-x (case-of (ref "x" 0) "y" 1
+                                         (list (default-alt (static-app (ref "y" 1))))))))
+(define one-alt (core:make-alit (core:make-num core:int 1)))
+(define i-hash-alt
+  (core:make-acon (core:make-e "ghc-internal" "GHC.Internal.Types" "I#")))
+(check-equal! "the binder of a case with two alts is an internal error"
+              '("static form with a free local variable" "b")
+              (raised-by (case-of zero "b" 1
+                                  (list (default-alt (static-app (ref "b" 1)))
+                                        (core:make-alt one-alt '() zero)))))
+(check-equal! "an alt binder is an internal error"
+              '("static form with a free local variable" "n")
+              (raised-by (case-of zero "b" 1
+                                  (list (core:make-alt i-hash-alt (list (bndr "n" 2))
+                                                       (static-app (ref "n" 2)))))))
 (check-equal! "an under-applied makeStatic is an internal error" not-saturated
               (raised-by (core:make-app make-static-var
                                         (list (core:make-tyarg int-type) zero))))
@@ -358,7 +386,8 @@
 (define (static-e value) (list-ref (caddr value) 4))
 
 (check-equal! "scope: lints clean" '() (map diag->line (lint-vcore scope-path sfv)))
-(check-equal! "scope: origins" '#(0 1 2 3 4 5 0 1 2 3 4 5) (origins-of sv))
+(check-equal! "scope: origins" '#(0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 6 7 8 9 9)
+              (origins-of sv))
 
 ;; localGo: the rec group go goes into $static:0, as it is.
 (let ([go-let (caddr (srhs-of "localGo"))])
@@ -409,6 +438,43 @@
 ;; rf: a site in a top-level rec group.
 (check! "scope: rf's site is $static:5"
         (contains? (format "~s" (sbind-of "rf")) (format "~s" `(var ,(sme "$static:5")))))
+
+;; Strict lets (case rhs of x { DEFAULT -> … }) are copied as the case,
+;; of the StaticPtr's type, around the value.
+(define sp-int `(tcon ,(ghc "GHC.Internal.StaticPtr" "StaticPtr") (,int-ty)))
+;; (case scrut bndr type ((alt default () rhs))) without its rhs.
+(define (case-shape e)
+  (list (car e) (cadr e) (caddr e) (cadddr e)
+        (map (lambda (a) (list (car a) (cadr a) (caddr a))) (list-ref e 4))))
+
+(check-equal! "scope: $static:6 is case I# 35 of x { DEFAULT -> … }"
+              `(case ,(boxed 35) (id (l "x" 1) ,int-ty lifted #f) ,sp-int
+                     ((alt default ())))
+              (case-shape (srhs-of "$static:6")))
+(check-equal! "scope: bangX's two forms both take x"
+              '((l "x" 1) (l "x" 1))
+              (map (lambda (k) (cadr (caddr (srhs-of (static-occ k))))) '(6 7)))
+(let ([rhs (srhs-of "$static:8")])
+  (check-equal! "scope: $static:8 takes the lazy c, then the strict x" '(let case)
+                (list (car rhs) (car (caddr rhs))))
+  (check-equal! "scope: the case scrutinizes c" '(var (l "c" 0))
+                (cadr (caddr rhs))))
+(check-equal! "scope: $static:9 takes an unlifted strict y"
+              `(case (app (var ,(ghc "GHC.Internal.Prim" "+#"))
+                          ((lit (num int 1)) (lit (num int 2))))
+                 (id (l "y" 0) (tcon ,(ghc "GHC.Internal.Prim" "Int#") ()) int #f)
+                 ,sp-int
+                 ((alt default ())))
+              (case-shape (srhs-of "$static:9")))
+
+;; bangNest: the strict let's rhs is a static form ($static:10). The
+;; copy in $static:11 is the walked case, so it holds $static:10, not
+;; a second form.
+(check-equal! "scope: $static:11's case scrutinizes $static:10"
+              `(var ,(sme "$static:10"))
+              (cadr (srhs-of "$static:11")))
+(check-equal! "scope: bangNest makes two forms, no more" "$static:11"
+              (bind-occ (list-ref sbinds (- (length sbinds) 1))))
 
 ;;; A diag in a new top, through bin/vhc-backend
 

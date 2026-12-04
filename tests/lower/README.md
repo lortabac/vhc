@@ -198,7 +198,10 @@ source again and compares it with the committed .vcore.
   local lets the form uses (a local recursive go, a local rec CAF xs,
   a chain of nonrec lets, one not taken), a site inside the rec group
   it uses, a site under a lam's and an existential alt's type binders
-  (outer first), a site in a top-level rec group. tests/unit/statics.ss
+  (outer first), a site in a top-level rec group, strict lets
+  (`let !x`, a DEFAULT-only case: alone with two forms, after a lazy
+  let, of an unlifted Int#, with a static form as rhs), copied as the
+  case. tests/unit/statics.ss
   checks the float, lower.ss the lowering.
 - static-diag.vcore: a static form whose e has a label literal, for
   the diag line of a new top (tests/unit/statics.ss, through

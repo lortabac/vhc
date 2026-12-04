@@ -386,8 +386,12 @@ and the site becomes `$static:K @tvs`. As in GHC, the top is the
   let with the form). The let also stays where it was. Core is pure,
   so the copy is safe; the binding may be evaluated twice. A copy is
   a second object, so code that relies on sharing (unsafePerformIO,
-  pointer equality, StableName) can tell. Usually there is none. Note
-  [Closed local lets].
+  pointer equality, StableName) can tell. Usually there is none.
+  A strict let, `let !x = rhs` (a case with one DEFAULT alt in Core,
+  also every variable binding under `Strict`), is copied as that case:
+  forcing the new top evaluates rhs first, as the original does before
+  the site (a lookup by key forces it too, without passing the site).
+  Note [Closed local lets].
 - The key is the FNV-1a 128 of `UNIT:MODULE:K` (UTF-8): K1 is its high
   64 bits, K2 the low ones, two `Word64#` literals. Not GHC's MD5.
 - `$static:K` is a caf, not exported. Its .vbi gets a static entry
@@ -402,13 +406,10 @@ and the site becomes `$static:K @tvs`. As in GHC, the top is the
 - Not done yet: a module with static entries is a root for
   `vhc-link`.
 - Internal errors (exit 2): a free variable of `loc` or `e` bound by
-  a lambda, a case or an alt, or by a let that needs one (the message
-  names the form's variable). A strict (bang) let, `let !x = …`, is a
-  case in Core, so its variable is not taken along yet and is an
-  internal error for now, though GHC accepts it when the rhs is
-  closed. Also: an under- or over-applied or bare `makeStatic`; no
-  extdecl for `StaticPtr` or `StaticPtrInfo`; a `makeStatic` that
-  reaches lowering.
+  a lambda, an alt or a case that is no strict let, or by a let that
+  needs one (the message names the form's variable). Also: an under-
+  or over-applied or bare `makeStatic`; no extdecl for `StaticPtr` or
+  `StaticPtrInfo`; a `makeStatic` that reaches lowering.
 - The module now needs `GHC.Internal.CString`, which its header deps
   may not name, so the compile order may not put CString first. When
   CString is given in the same run but not compiled yet, its Core-only
