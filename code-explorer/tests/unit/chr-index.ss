@@ -66,6 +66,27 @@
                   (read-file->string
                    (string-append "code-explorer/tests/fixtures/tree/" path))))
 
+  ;; One entry as the checks compare it: the anchor the declaration minted, its
+  ;; name, the kind it is and the line it is written on.
+  (define (entry-row entry)
+    (list (cx:refs_entry-anchor entry) (cx:refs_entry-name entry)
+          (cx:refs_entry-kind entry) (cx:refs_entry-line entry)))
+
+  ;; What one file's page pass gives the references pages: its own path, and one
+  ;; entry per declaration that has one, in file order.
+  (define (entries-view fe)
+    (list (cx:file_entries-path fe) (map entry-row (cx:file_entries-entries fe))))
+
+  ;; The entries a file of the fixture tree gives, at path relative to the tree's
+  ;; root, which is the path a page records. The walk's declarations are what
+  ;; `chr-file-entries` reads, and §6.3's placement leaves them alone, so the file
+  ;; is read as it is on disk.
+  (define (fixture-entries path)
+    (entries-view
+     (chr-file-entries path
+                       (info-of-file
+                        (string-append "code-explorer/tests/fixtures/tree/" path)))))
+
   ;; Why a link is a guess, as the checks compare it: #f for one the lookup is
   ;; sure of, the third step's own candidate count, or the name two imports
   ;; provide (§6.3).
@@ -851,4 +872,46 @@
                                   ":- chr_type t ---> t(f :: flag)." #t)))
                 (uses-of-text guess-index "x/probe.chr"
                               (string-append ":- use_module(hit).\n\n"
-                                             ":- chr_type t ---> t(f :: flag).\n"))))
+                                             ":- chr_type t ---> t(f :: flag).\n")))
+
+  ;; A fixture whose rows are all the kinds a references entry has (§8): a type
+  ;; and its constructors, a labelled field and two positional ones, a constraint
+  ;; by arity and one with arguments, three functions. `paint` and the unnamed
+  ;; rule after it are rules — no anchor, so no entry — and `loc`, the export the
+  ;; header lists and the file does not declare, is the export row that is no
+  ;; declaration either (§4.4, D32). The anchors are the declarations' own,
+  ;; `def:` and the arity, and a positional field's is the one §6.4 makes for it
+  ;; (`pt-1`, D35).
+  (check-equal!
+   "chr-index: a .chr file's declarations have entries, a rule and an export none"
+   (list "nested/decl.chr"
+         (list (list "def:color" "color" cx:rk_type 12)
+               (list "def:red" "red" cx:rk_constructor 12)
+               (list "def:green" "green" cx:rk_constructor 12)
+               (list "def:blue" "blue" cx:rk_constructor 12)
+               (list "def:mix" "mix" cx:rk_constructor 12)
+               (list "def:mix-of" "mix-of" cx:rk_field 12)
+               (list "def:pos" "pos" cx:rk_type 14)
+               (list "def:pt" "pt" cx:rk_constructor 14)
+               (list "def:pt-1" "pt-1" cx:rk_field 14)
+               (list "def:pt-2" "pt-2" cx:rk_field 14)
+               (list "def:opaque" "opaque" cx:rk_type 16)
+               (list "def:c/1" "c" cx:rk_constraint 18)
+               (list "def:note/2" "note" cx:rk_constraint 19)
+               (list "def:size/1" "size" cx:rk_function 21)
+               (list "def:mk/1" "mk" cx:rk_function 22)
+               (list "def:shade/1" "shade" cx:rk_function 23)))
+   (fixture-entries "nested/decl.chr"))
+
+  ;; A file with no declaration at all gets a record with no entries: an empty
+  ;; list is an answer, and a header whose names are all the export list's, with a
+  ;; rule under it, is a file with no entry (§8).
+  (check-equal! "chr-index: a .chr file with no declaration has no entry"
+                (list "x/probe.chr" '())
+                (entries-view
+                 (chr-file-entries
+                  "x/probe.chr"
+                  (placed-text fixture-index "x/probe.chr"
+                               (string-append ":- module(probe, [type(loc/0)]).\n"
+                                              "\n"
+                                              "keep @ true <=> true.\n"))))))

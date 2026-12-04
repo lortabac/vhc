@@ -704,9 +704,10 @@ per definition, with an anchor. An entry lists the uses of the
 definition across the repo, grouped by file. Each use shows its line
 number and the text of the line, and links to the line.
 
-- Definitions with an entry: top-level Scheme definitions, record
-  names, YCHR types, constructors, fields, constraints and functions,
-  and Notes.
+- Definitions with an entry: every definition a page writes an
+  anchor for, which includes the names a `define-record-type` mints —
+  a use of `make-point` or `point-x` links to those. A name a file
+  only exports has no entry.
 - Uses of a constructor include its Scheme generated names, `match`
   pattern heads and its uses in CHR rules.
 - Uses that are guesses are marked.
@@ -809,7 +810,7 @@ The language-specific parts (reading, resolving) and the shared parts
 be added without a redesign (§15).
 
 The shared half is `text`, `anchor`, `markup`, `page`, `link`,
-`file-kind` and `unresolved`; the Scheme half is `scheme-read`,
+`file-kind`, `unresolved` and `refs`; the Scheme half is `scheme-read`,
 `scheme-import`, `scheme-resolve`, `scheme-index` and `scheme-markup`;
 the YCHR half is `chr-words`, `chr-read`, `chr-decl`, `chr-schema`,
 `chr-index` and `chr-markup`. A language's layers only ever go down —

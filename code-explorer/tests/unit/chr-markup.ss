@@ -2,9 +2,9 @@
 ;;; class of a `.chr` token, the positions a class depends on, the anchors a
 ;;; page's declarations carry and the links they draw — into this page, and
 ;;; through §6.3's lookup into another module's — the module in the header, the
-;;; outline, the banner's four sentences, the uses it hands the references pages,
-;;; and the word lists (spec §4.3, §4.4, §4.6, §6.3, §3, §6.1, §6.2, D22, G8,
-;;; D31, §8).
+;;; outline, the banner's four sentences, the uses and the entries it hands the
+;;; references pages, and the word lists (spec §4.3, §4.4, §4.6, §6.3, §3, §6.1,
+;;; §6.2, D22, G8, D31, §8).
 ;;; Data only: a body is compared through the views below, never as HTML. What
 ;;; a file declares is (code-explorer chr-decl)'s, and its own tests pin every
 ;;; row; here the page is drawn from that data.
@@ -84,16 +84,16 @@
 ;; Where a page of probe-path stands in the output tree.
 (define probe-depth 3)
 
-;; A page's four values: the body, the header's record, the uses it hands the
-;; references pages and the report's gap, drawn from a text at path, at depth,
-;; against index.
+;; A page's record (cx_page's page_output): the body, the header's record, the two
+;; records it hands the references pages and the report's gap, drawn from a text at
+;; path, at depth, against index.
 (define (page-of text path depth index)
-  (chr-page-body text (read-chr text) path depth index))
+  (chr-page-output text (read-chr text) path depth index))
 
 ;; The pieces of a text's lines, as the checks compare them, or its banner
 ;; and its plain lines when it does not read.
 (define (lines-of text)
-  (let-values ([(body info _ gaps) (page-of text probe-path probe-depth empty-index)])
+  (let ([body (cx:page_output-body (page-of text probe-path probe-depth empty-index))])
     (match body
       [(cx:code_body lines) (map (lambda (pieces) (map piece-view pieces)) lines)]
       [(cx:broken_body banner lines) (list 'broken banner lines)]
@@ -123,7 +123,7 @@
 ;; What a text's page says about its header and outline, as (module, the
 ;; outline's rows), or 'none for a file the reader gave up on.
 (define (info-of text)
-  (let-values ([(body info _ gaps) (page-of text probe-path probe-depth empty-index)])
+  (let ([info (cx:page_output-info (page-of text probe-path probe-depth empty-index))])
     (if info
         (list (cx:page_info-library info)
               (map (lambda (entry)
@@ -136,7 +136,7 @@
 
 ;; The sentence a broken text's page shows.
 (define (banner-of text)
-  (let-values ([(body info _ gaps) (page-of text probe-path probe-depth empty-index)])
+  (let ([body (cx:page_output-body (page-of text probe-path probe-depth empty-index))])
     (match body
       [(cx:broken_body banner lines) banner]
       [(cx:code_body lines) 'read]
@@ -294,7 +294,7 @@
 ;; The pieces of a page drawn from text at path, at depth, against index, in
 ;; document order: the same view lines-of compares.
 (define (pieces-of-page text path depth index)
-  (let-values ([(body info _ gaps) (page-of text path depth index)])
+  (let ([body (cx:page_output-body (page-of text path depth index))])
     (match body
       [(cx:code_body lines)
        (fold-right append '() (map (lambda (pieces) (map piece-view pieces)) lines))]
@@ -633,11 +633,10 @@
 (define decl-chr-path "code-explorer/tests/fixtures/tree/nested/decl.chr")
 (define broken-chr-path "code-explorer/tests/fixtures/tree/nested/broken.chr")
 
-;; What a page's fourth value says, as the checks compare it: the file the
-;; record names and how many uses it holds, or 'none for a file the reader gave
-;; up on.
+;; What a page's uses record says, as the checks compare it: the file the record
+;; names and how many uses it holds, or 'none for a file the reader gave up on.
 (define (page-uses text path depth index)
-  (let-values ([(body info uses gaps) (page-of text path depth index)])
+  (let ([uses (cx:page_output-uses (page-of text path depth index))])
     (if uses
         (list (cx:file_uses-path uses) (length (cx:file_uses-uses uses)))
         'none)))
@@ -670,9 +669,35 @@
 ;; the same answer as no record.
 (check-equal! "chr-markup: a file with no use still gets a record"
               (list "nested/plain.chr" '())
-              (let-values ([(body info uses gaps)
-                            (page-of ":- module(plain).\n\n:- chr_type t ---> a.\n"
-                                     "nested/plain.chr" 2 empty-index)])
+              (let ([uses (cx:page_output-uses
+                           (page-of ":- module(plain).\n\n:- chr_type t ---> a.\n"
+                                    "nested/plain.chr" 2 empty-index))])
                 (if uses
                     (list (cx:file_uses-path uses) (cx:file_uses-uses uses))
                     'none)))
+
+;; What a page's entries record says, as the checks compare it: the file the record
+;; names and how many entries it holds, or 'none for a file the reader gave up on.
+(define (page-entries text path depth index)
+  (let ([entries (cx:page_output-entries (page-of text path depth index))])
+    (if entries
+        (list (cx:file_entries-path entries)
+              (length (cx:file_entries-entries entries)))
+        'none)))
+
+;; Sixteen: three types (`color`, `pos`, `opaque`), five constructors (`color`'s
+;; four and `pos`'s `pt`), three fields (`color`'s labelled one and `pos`'s two
+;; positional ones), two constraints and three functions. The two rules and the
+;; export list's own `loc` are no entry (§8); (code-explorer chr-index)'s check is
+;; where the list itself is pinned.
+(check-equal! "chr-markup: a .chr page hands its entries to the references pages"
+              (list "nested/decl.chr" 16)
+              (page-entries (read-file->string decl-chr-path) "nested/decl.chr" 2
+                            empty-index))
+
+;; A file the reader gave up on contributes no entry: its lines are plain text and
+;; hold no declaration (§3, D22).
+(check-equal! "chr-markup: a file the reader gives up on has no entries"
+              'none
+              (page-entries (read-file->string broken-chr-path) "nested/broken.chr" 2
+                            empty-index))

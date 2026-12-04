@@ -1,7 +1,9 @@
 ;;; A `.chr` file's page as data: a class on the comments, the strings, the
 ;;; literals, the keywords, the variables, the operators, the directive heads
-;;; and the rule names; the module in the header and the outline; and the
-;;; banner of a file the reader gave up on (spec §4.3, §4.6, §3, D22, G8).
+;;; and the rule names; the module in the header and the outline; the two
+;;; records the references pages are built from — the uses of declarations its
+;;; sites hold and the entries of its own declarations (§8) — and the banner of
+;;; a file the reader gave up on (spec §4.3, §4.6, §8, §3, D22, G8).
 ;;;
 ;;; A name is an anchor on every declaration that has one, and a link on every
 ;;; name the run places — this file's or another module's (§6.3) — with the
@@ -19,8 +21,8 @@
 ;;; placed.
 (library (code-explorer chr-markup)
   (export
-    ;; The body of a `.chr` page, and what its header and outline say
-    chr-page-body
+    ;; What a `.chr` page pass gives the run (a cx_page page_output)
+    chr-page-output
     ;; The class of a token at the positions chr-decl found, and the table of
     ;; those positions: out for the tests
     chr-marked-kind position-marks)
@@ -424,13 +426,14 @@
   ;; index holds the record the walk made of this file, so the text is walked
   ;; once for the run and not again here; a file the run's list does not name
   ;; (a test's own text) falls back to walking it.
-  ;; Second value: what the header and outline say, none for a broken file.
-  ;; Third: the uses of declarations the file's sites hold, which the
-  ;; references pages are built from (§8) — one record for a file that reads,
-  ;; and none for a broken one, whose lines are plain text and hold no site.
-  ;; Fourth: what the unresolved report gets, none for a broken file — a file
-  ;; nothing read has no name to report (§4.7, G11).
-  (define (chr-page-body text result path depth index)
+  ;; One record of five, the run's (cx_page's Note [The page pass hands the run
+  ;; one record]): the body, what the header and outline say, the uses of
+  ;; declarations the file's sites hold and the entries of its own declarations —
+  ;; both for the references pages (§8) — and what the unresolved report gets
+  ;; (§4.7, G11). A broken file holds none of the four: its lines are plain text,
+  ;; it has no site and no declaration, and a file nothing read has no name to
+  ;; report.
+  (define (chr-page-output text result path depth index)
     (match result
       [(cr:read_ok tokens _)
        (let* ([info (chr-place path (indexed-info text result path index) index)]
@@ -439,19 +442,22 @@
                         path depth index
                         (tooltips-of (cr:chr_info-declarations info))
                         (cr:chr_info-imports info))])
-         (values (cx:make-code_body
-                  (markup-lines text
-                                (tokens->markup-tokens
-                                 tokens
-                                 (position-marks (cr:chr_info-positions info)))
-                                (sites->markup-sites
-                                 (cr:chr_info-sites info) context)))
-                 (some (page-info info))
-                 (some (chr-file-uses path lines info))
-                 (some (chr-file-gaps path info index))))]
+         (cx:make-page_output
+          (cx:make-code_body
+           (markup-lines text
+                         (tokens->markup-tokens
+                          tokens
+                          (position-marks (cr:chr_info-positions info)))
+                         (sites->markup-sites
+                          (cr:chr_info-sites info) context)))
+          (some (page-info info))
+          (some (chr-file-uses path lines info))
+          (some (chr-file-entries path info))
+          (some (chr-file-gaps path info index))))]
       [(cr:read_failed err)
-       (values (cx:make-broken_body (chr-banner err) (split-lines text)) none none
-               none)]))
+       (cx:make-page_output
+        (cx:make-broken_body (chr-banner err) (split-lines text))
+        none none none none)]))
 
   ;; The record of this file's walk: the index's, when the run's list named the
   ;; path, and otherwise the one this page's own read made, slicing a field's

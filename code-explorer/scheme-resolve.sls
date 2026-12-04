@@ -18,7 +18,7 @@
 (library (code-explorer scheme-resolve)
   (export resolve-file toplevel-forms file-interface file-imports
           ;; What the references pages are built from (§8)
-          file-uses)
+          file-uses file-entries)
   (import (chezscheme) (vhc std) (vhc match)
           (code-explorer anchor) (code-explorer text)
           (code-explorer scheme-import)
@@ -1747,6 +1747,43 @@
       [(cs:generated _ target anchor _ guess)
        (some (cx:make-use target anchor line text (some? guess)))]
       [else none]))
+
+  ;; The entries of a file's own definitions, as the records the references pages
+  ;; are built from (spec §8, §10 step 2): one per top-level definition, in file
+  ;; order, with the anchor its definition is written at, its name, the kind it is
+  ;; and the line its name is on. One definition gives one entry per anchor its page
+  ;; writes, so a record's constructor, predicate and accessors are entries of their
+  ;; own, at the record's line (cx_page's Note [One entry per anchor a page writes]).
+  ;; A name the file only exports is no definition (§8, D32): the page shows it and
+  ;; no entry lists it. (code-explorer chr-index)'s `chr-file-entries` is this record
+  ;; for the other language, and neither can use the other's walk.
+  (define (file-entries path resolved)
+    (let loop ([rest (cs:resolved-definitions resolved)] [done '()])
+      (cond
+        [(null? rest) (cx:make-file_entries path (reverse done))]
+        [else
+         (let ([def (car rest)])
+           (let ([kind (entry-kind-of (cs:definition-kind def))])
+             (loop (cdr rest)
+                   (if kind
+                       (cons (cx:make-refs_entry (cs:definition-anchor def)
+                                                 (cs:definition-name def)
+                                                 kind
+                                                 (cs:token-line
+                                                  (cs:definition-token def)))
+                             done)
+                       done))))])))
+
+  ;; The kind an entry marks a definition with, or none for a definition that has no
+  ;; entry (spec §8): the four kinds a page has, and none for the export list's own
+  ;; name (cx_page's Note [The kinds are one word each]).
+  (define (entry-kind-of kind)
+    (match kind
+      [(cs:def_value) (some cx:rk_definition)]
+      [(cs:def_record) (some cx:rk_record)]
+      [(cs:def_condition) (some cx:rk_condition)]
+      [(cs:def_syntax) (some cx:rk_syntax)]
+      [(cs:def_export) none]))
 
   ;;; What one file says about itself
 

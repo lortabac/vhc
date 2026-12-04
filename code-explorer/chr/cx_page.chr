@@ -7,15 +7,21 @@
 % §10). X2 adds YCHR's own classes — a variable, a directive, a rule name,
 % an operator, and the schema constructor's second word (§4.3) — and
 % file_kind names the languages the pages draw, so it gains chr_code beside
-% scheme_code and scm_code. X3 adds the two records the references pages are
-% built from (§8): one use of a definition, and the uses of one file.
+% scheme_code and scm_code. X3 adds the references pages' records (§8): one use
+% of a definition and the uses of one file — what a site is, in either language
+% — then the pages' own, all of them named refs_*: a definition's entry and one
+% file's entries, the kind an entry lists, the join's group and item, the page
+% they are drawn on, and the one record a page pass hands the run.
 :- module(cx_page, [type(page_kind/0), type(page/0), type(body/0),
                     type(stub_reason/0), type(link/0),
                     type(highlight/0), type(piece/0), type(file_kind/0),
                     type(content/0), type(outline_entry/0),
                     type(page_info/0), type(unresolved_name/0),
                     type(unresolved_file/0), type(file_gaps/0),
-                    type(use/0), type(file_uses/0)]).
+                    type(use/0), type(file_uses/0),
+                    type(refs_kind/0), type(refs_entry/0),
+                    type(file_entries/0), type(refs_group/0), type(refs_item/0),
+                    type(refs_page/0), type(page_output/0)]).
 :- use_module(scheme).
 
 % What a file's page shows: its text with line numbers, or a stub (spec
@@ -182,3 +188,106 @@
 % found them — line by line, and within a line the order the names stand in,
 % which is the order the language's own resolution holds them in.
 :- chr_type file_uses ---> file_uses(path :: string, uses :: list(use)).
+
+% Note [The kinds are one word each]
+% An entry says what kind of definition it lists (§8), in one word, and the words
+% are the page's, so this module holds them and no language's constructor
+% appears: a Scheme definition is a value, a record, a condition or a syntax, a
+% `.chr` declaration is a type, a constructor, a field, a constraint or a
+% function, and a Note is the kind a Note is (§7). One word per kind and no more,
+% because page.sls's refs-kind->word matches on every constructor of this type: a
+% kind with no word there does not compile, which is the argument D31 makes for
+% the classes. The halves translate their own constructors into these, in
+% scheme-resolve.sls and chr-index.sls, where the walk that found the definition
+% already knows which is which.
+% Three declarations are no entry and so no kind: an export-list name is no
+% definition (§8, D32), whether the header mints it (def_export) or the export
+% row is all the file has (dk_export); and a rule has no anchor for an entry to
+% be written at (§6.2), so its uses are listed under no entry at all.
+
+% The kind of definition a references entry lists (spec §8), one word per kind:
+% see Note [The kinds are one word each]. rk_ and not the bare word, for hl_'s
+% reason: a chr_type here may not shadow a YCHR built-in name.
+:- chr_type refs_kind ---> rk_definition ; rk_record ; rk_condition ; rk_syntax
+                         ; rk_type ; rk_constructor ; rk_field
+                         ; rk_constraint ; rk_function ; rk_note.
+
+% Note [A use and an entry are two records]
+% A use and an entry are one row each of two pages that are read together, so the
+% temptation is one record with a flag. They are apart because neither is the
+% other's field: an entry is what a file defines, in the file's own order, and a
+% use is a place another file names it, in the order that file's pass found it. A
+% record of both would hold the fields of whichever half it came from unset, and
+% the checker would have nothing to say about a page that read the wrong one.
+
+% One definition that has a references entry (spec §8): the anchor it is written
+% at — the page's own id, `def:` or `exp:` as §4.4 spells it — its name, the
+% kind it is, and the line its name is on, so that an entry is drawn in the
+% file's order without a second read of the file (D12). name is the source name
+% as the language's walk spells it: a record's constructor and predicate are
+% written at the record's own name and their names are not (§5.3, D35).
+:- chr_type refs_entry ---> refs_entry(anchor :: string, name :: string,
+                                       kind :: refs_kind, line :: number).
+
+% Note [One entry per anchor a page writes]
+% The rule is the anchor, not the kind: a file gives an entry for every
+% definition its page writes a `def:` anchor for. That is more entries than §8's
+% list of definitions reads like, because a Scheme `define-record-type` mints six
+% to eight anchors at its own name — the record's, its constructor's, its
+% predicate's and its accessors' (§5.3, D35) — and so a record has six to eight
+% entries on its one line. They belong: those anchors are what a use of
+% `make-point` or `point-x` links to, and an entry left out would drop every row
+% of the use in silence (refs.sls's Note [A use with no entry is no row]). A name
+% a file only exports has an `exp:` anchor and no entry (§8, D32).
+
+% What one file's page pass gives the references pages (spec §8): the path of
+% the file that holds the definitions, and its entries in file order — one per
+% definition, which is one per anchor the page writes (Note [One entry per anchor
+% a page writes]). A file with no definition at all still gets a record, with no
+% entries: a page is for the files that have one.
+:- chr_type file_entries ---> file_entries(path :: string,
+                                           entries :: list(refs_entry)).
+
+% The uses of one definition written in one file, as a page's rows (spec §8):
+% the definition — the path of the file that defines it and its anchor — the path
+% of the file the uses are written in, and those uses in the order the page pass
+% found them, which is line order and, within a line, column order (Note [A use is
+% what the references pages need]). The group carries the definition it is a group
+% of so that a page takes its groups without asking a use which definition that
+% was. One group per (definition, file): a file that names a definition on twenty
+% lines is one heading with twenty rows, and the group is what the page's `<h3>`
+% is drawn from.
+:- chr_type refs_group ---> refs_group(definition_path :: string, anchor :: string,
+                                       path :: string, uses :: list(use)).
+
+% One definition's entry with the files that use it (spec §8): the entry, and
+% one group per file that uses it, in ascending path order. A definition nothing
+% uses is an item with no groups, and the page says so in a sentence: dropping
+% it would lose the definition from the page, which is the one thing an entry is
+% for.
+:- chr_type refs_item ---> refs_item(entry :: refs_entry,
+                                     groups :: list(refs_group)).
+
+% One references page, as the run wrote it (spec §8, §10): the path of the file
+% whose definitions it lists — the page's own path is refs/<path>.html — and the
+% entry anchors it wrote, in document order. The twin of page, which is one
+% file's code page: the self-check resolves an href against the anchors the run
+% recorded it writing, so an entry anchor that drifted dangles instead of
+% passing on the file page's ids.
+:- chr_type refs_page ---> refs_page(path :: string, anchors :: list(string)).
+
+% Note [The page pass hands the run one record]
+% A page pass gives five things, which is further than a `values` travels well
+% (STYLE): the run folds them into one record per file instead. Each field but
+% the body is an `opt`, because a broken file answers nothing to the other four —
+% where an empty list is the answer of a file that has no use and no entry.
+
+% What one file's page pass gives the run (spec §10 step 2): the body of its
+% page, what its header and outline say, its uses of definitions, the entries of
+% its own definitions, and what it gives the unresolved report (§4.7). See Note
+% [The page pass hands the run one record].
+:- chr_type page_output ---> page_output(body :: body,
+                                         info :: opt(page_info),
+                                         uses :: opt(file_uses),
+                                         entries :: opt(file_entries),
+                                         gaps :: opt(file_gaps)).

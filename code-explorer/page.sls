@@ -13,6 +13,8 @@
     hrefs-style hrefs-tree hrefs-home hrefs-crumbs hrefs-links hrefs-in-order
     ;; What a body's pieces point at
     body-hrefs body-anchors
+    ;; The word a references entry shows for its kind
+    refs-kind->word
     ;; The page of one file
     file-page)
   (import (chezscheme) (vhc std) (vhc match)
@@ -193,6 +195,24 @@
       [(cx:hl_use_schema_guess) "use schema guess"]
       [(cx:hl_local) "use local"]
       [(cx:hl_unresolved) "unresolved"]))
+
+  ;; The word a references entry shows for its kind (spec §8): the only place the
+  ;; words are written for a page, as highlight->class is for the classes. Two
+  ;; `.chr` declarations in one file may name the same name — a type `pt` and a
+  ;; constructor `pt` — and the word is what tells their entries apart (cx_page's
+  ;; Note [The kinds are one word each]).
+  (define (refs-kind->word kind)
+    (match kind
+      [(cx:rk_definition) "definition"]
+      [(cx:rk_record) "record"]
+      [(cx:rk_condition) "condition"]
+      [(cx:rk_syntax) "syntax"]
+      [(cx:rk_type) "type"]
+      [(cx:rk_constructor) "constructor"]
+      [(cx:rk_field) "field"]
+      [(cx:rk_constraint) "constraint"]
+      [(cx:rk_function) "function"]
+      [(cx:rk_note) "note"]))
 
   ;; One piece of a line: plain source as it is, a marked run inside a span,
   ;; the target of a link, or a link. The spans and the link have no padding

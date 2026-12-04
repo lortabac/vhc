@@ -2069,3 +2069,63 @@
                     (list (list "x/fixture.ss" "def:f" 2 "(f (f))" #f)
                           (list "x/fixture.ss" "def:f" 2 "(f (f))" #f)))
               (uses-in no-env "x/fixture.ss" "(define (f) 1)\n(f (f))\n"))
+
+;; One entry as the checks compare it: the anchor its definition is written at,
+;; its name, the kind it is and the line its name is on.
+(define (entry-view entry)
+  (list (cx:refs_entry-anchor entry) (cx:refs_entry-name entry)
+        (cx:refs_entry-kind entry) (cx:refs_entry-line entry)))
+
+;; The entries a text at path gives, resolved against env: its own path, and one
+;; entry per definition, in file order.
+(define (entries-in env path text)
+  (let ([r (resolve-file env path (read-scheme text))])
+    (if r
+        (let ([fe (file-entries path r)])
+          (list (cx:file_entries-path fe)
+                (map entry-view (cx:file_entries-entries fe))))
+        'no-file)))
+
+;; A text with one definition of each of the four kinds a page names, and a header
+;; that exports `missing`, which the file does not define: `missing` is the one name
+;; with no entry (§8, D32). A record shows the other half of the rule — every
+;; definition its page writes an anchor for is an entry, so the names a
+;; define-record-type mints have entries of their own at its line (D35) — and a
+;; condition shows the last kind, which nothing else in this file reaches.
+(define entries-text
+  (string-append "(library (x fixture)\n"
+                 "  (export f g point missing)\n"
+                 "  (import (chezscheme))\n"
+                 "\n"
+                 "  ;; n\n"
+                 "  (define (f n) n)\n"
+                 "  (define-syntax g (syntax-rules () [(g) 1]))\n"
+                 "  (define-record-type point (fields x (mutable y)))\n"
+                 "  (define-condition-type cond1 &condition\n"
+                 "    make-cond1 cond1?\n"
+                 "    (field cond1-field)))\n"))
+
+(check-equal!
+ "scheme-resolve: a file's definitions have entries, an export-list name none"
+ (list "x/fixture.ss"
+       (list (list "def:f" "f" cx:rk_definition 6)
+             (list "def:g" "g" cx:rk_syntax 7)
+             (list "def:point" "point" cx:rk_record 8)
+             (list "def:make-point" "make-point" cx:rk_record 8)
+             (list "def:point?" "point?" cx:rk_record 8)
+             (list "def:point-x" "point-x" cx:rk_record 8)
+             (list "def:point-y" "point-y" cx:rk_record 8)
+             (list "def:point-y-set!" "point-y-set!" cx:rk_record 8)
+             (list "def:cond1" "cond1" cx:rk_condition 9)
+             (list "def:make-cond1" "make-cond1" cx:rk_condition 10)
+             (list "def:cond1?" "cond1?" cx:rk_condition 10)
+             (list "def:cond1-field" "cond1-field" cx:rk_condition 11)))
+ (entries-in no-env "x/fixture.ss" entries-text))
+
+;; A file whose one name is the export list's has no entry at all, and one
+;; definition that nothing names is still an entry: the page lists the file,
+;; not the uses (§8).
+(check-equal! "scheme-resolve: a file with no definition has no entry"
+              (list "x/fixture.ss" '())
+              (entries-in no-env "x/fixture.ss"
+                          "(library (x fixture)\n  (export missing))\n"))

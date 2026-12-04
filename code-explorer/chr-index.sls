@@ -26,7 +26,7 @@
     chr-index-paths chr-index-info chr-index-module chr-index-modules-of
     chr-index-names
     ;; What §6.3 places, what the report gets, and what the references pages get
-    chr-place chr-file-gaps chr-file-uses
+    chr-place chr-file-gaps chr-file-uses chr-file-entries
     ;; What a Scheme file's schema import gets (§5.5)
     chr-schema-modules chr-schema-file chr-placed-path chr-placed-guess)
   (import (chezscheme) (vhc std) (vhc match)
@@ -53,7 +53,7 @@
   is read twice — here, and by the page pass that draws its lines, since a
   page is the file's own text. What a lookup needs is not the text but the
   declaration data (code-explorer chr-decl) made from the first read, and
-  `chr-page-body` takes that record from the index (`chr-index-info`) rather
+  `chr-page-output` takes that record from the index (`chr-index-info`) rather
   than walking the same text a second time. The names §6.4 generates for a
   file are made in the same step, where its declarations are already in hand,
   and so is the file's library, one per file (Note [A schema in a Scheme page]
@@ -684,6 +684,52 @@
     (starts-with? name "library("))
 
   ;;; What the references pages are built from
+
+  ;; The entries of a `.chr` file's own declarations, as the references pages'
+  ;; records (spec §8, §10 step 2): one per declaration that is an entry, in file
+  ;; order, with the anchor it minted, its name, the kind it is and its line. A
+  ;; rule and an export-list name are no entry (cx_page's Note [The kinds are one
+  ;; word each]): a rule's line is no anchor, and an export's name is a declaration
+  ;; the file does not have (§4.4, D32). Every other row is anchored, and a field
+  ;; the source labels nowhere stands on its constructor's token, its line that
+  ;; token's (§6.4, D35). (code-explorer scheme-resolve)'s `file-entries` is this
+  ;; record for the other language, and neither can use the other's walk.
+  (define (chr-file-entries path info)
+    (let loop ([rest (cr:chr_info-declarations info)] [done '()])
+      (cond
+        [(null? rest) (cx:make-file_entries path (reverse done))]
+        [else
+         (let ([decl (car rest)])
+           (let ([kind (entry-kind-of (cr:declaration-kind decl))])
+             (loop (cdr rest)
+                   (if kind
+                       (let ([anchor (cr:declaration-anchor decl)])
+                         (assert anchor)
+                         (cons (cx:make-refs_entry anchor
+                                                   (cr:declaration-name decl)
+                                                   kind
+                                                   (cr:declaration-line decl))
+                               done))
+                       done))))])))
+
+  ;; The kind an entry marks a declaration with, or none for a row that is no entry
+  ;; (spec §8), read off the row this walk found: the five kinds a page has, and
+  ;; none for a rule or an export-list name (cx_page's Note [The kinds are one word
+  ;; each]). Two other matches read the same seven rows: `defining-kind?` above asks
+  ;; whether the row defines a name a Scheme file could use, which a field's does
+  ;; not (§6.4 gives it a name inside its schema and no Scheme name), and
+  ;; chr-markup's `def-mark` picks the class a name is drawn in. A field is no
+  ;; Scheme name and is an entry all the same: §8 lists fields, and a use of one
+  ;; lands on its anchor.
+  (define (entry-kind-of kind)
+    (match kind
+      [(cr:dk_type) (some cx:rk_type)]
+      [(cr:dk_constructor) (some cx:rk_constructor)]
+      [(cr:dk_field) (some cx:rk_field)]
+      [(cr:dk_constraint) (some cx:rk_constraint)]
+      [(cr:dk_function) (some cx:rk_function)]
+      [(cr:dk_rule) none]
+      [(cr:dk_export) none]))
 
   ;; The uses of declarations a `.chr` file's sites hold, as the references
   ;; pages' records (spec §8, §10 step 2): every `use_site` the walk placed, in

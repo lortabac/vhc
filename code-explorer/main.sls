@@ -30,12 +30,13 @@
 
   ;;; What the run has written so far: the pages and the links, which the link
   ;;; step and the self-check work from (spec §10); the uses of definitions each
-  ;;; file's page pass found, which the references pages are built from (§8,
-  ;;; §10 step 2); and what each file gives the unresolved report (§4.7, G11).
-  ;;; Every list is in reverse file-list order.
+  ;;; file's page pass found and the entries of its own definitions, which the
+  ;;; references pages are built from (§8, §10 steps 2 and 3); and what each file
+  ;;; gives the unresolved report (§4.7, G11). Every list is in reverse file-list
+  ;;; order.
 
   (define-record-type written
-    (fields pages links uses gaps)
+    (fields pages links uses entries gaps)
     (sealed #t))
 
   ;;; The file list
@@ -48,51 +49,51 @@
 
   ;;; One page
 
-  ;; The body of the page of path, from what the file holds (spec §3), what
-  ;; its header and outline say (§4.6, none for a file with neither), the uses
-  ;; of definitions its page pass found, which the references pages are built
-  ;; from (§8, none for a file with no uses), and what it gives the unresolved
-  ;; report (§4.7, none for a file with no names at all). A stub stands for a
-  ;; file that isn't text; text is text; Scheme code is read, marked up and
-  ;; resolved against the index, a .scm is only marked up (G10), a .chr is read,
-  ;; drawn and placed against the chr index — its own declarations first, then
-  ;; §6.3's cross-file lookup — and a file the reader gives up on gets the
-  ;; banner.
-  (define (page-body index chr-index path content)
+  ;; What the page pass of path gives the run (spec §3, §8, §4.7): one record of
+  ;; five, a page's body and the four things the run builds from it (cx_page's
+  ;; Note [The page pass hands the run one record]). A stub stands for a file
+  ;; that isn't text; text is text; Scheme code is read, marked up and resolved
+  ;; against the index, a .scm is only marked up (G10), a .chr is read, drawn and
+  ;; placed against the chr index — its own declarations first, then §6.3's
+  ;; cross-file lookup — and a file the reader gives up on gets the banner.
+  (define (page-output index chr-index path content)
     (match content
       [(cx:stub_content reason size)
-       (values (cx:make-stub_body reason size) none none none)]
+       (cx:make-page_output (cx:make-stub_body reason size) none none none none)]
       [(cx:text_content text)
        (match (file-kind path text)
          [(cx:plain_text)
-          (values (cx:make-text_body (split-lines text)) none none none)]
-         [(cx:scheme_code) (resolved-body index path text)]
+          (cx:make-page_output (cx:make-text_body (split-lines text))
+                               none none none none)]
+         [(cx:scheme_code) (resolved-output index path text)]
          [(cx:scm_code)
-          (values (scheme-body text (read-scheme text)) none none none)]
+          (cx:make-page_output (scheme-body text (read-scheme text))
+                               none none none none)]
          [(cx:chr_code)
-          (let-values ([(body info uses gaps)
-                        (chr-page-body text (read-chr text) path (depth-of path)
-                                       chr-index)])
-            (values body info uses gaps))])]))
+          (chr-page-output text (read-chr text) path (depth-of path)
+                           chr-index)])]))
 
   ;; A Scheme file read once: the body of its page, its header's facts, its
-  ;; uses of definitions for the references pages, and what it gives the
-  ;; report. A file that reads and does not resolve is a bug in the resolver,
-  ;; not a broken file, so the run stops (the banner is for the reader's
-  ;; failures).
-  (define (resolved-body index path text)
+  ;; uses of definitions and its own definitions' entries for the references
+  ;; pages, and what it gives the report. A file that reads and does not resolve
+  ;; is a bug in the resolver, not a broken file, so the run stops (the banner is
+  ;; for the reader's failures).
+  (define (resolved-output index path text)
     (let ([result (read-scheme text)])
       (match result
         [(cs:read_ok _ _)
          (let ([resolved (resolve-file (index-env index) path result)])
            (if resolved
                (let ([facts (page-facts index path resolved)])
-                 (values (scheme-linked-body text result (depth-of path) facts)
-                         (some (scheme-info facts))
-                         (some (file-uses path (split-lines text) resolved))
-                         (some (file-gaps index path resolved))))
-               (error 'resolved-body (string-append "no resolution: " path))))]
-        [(cs:read_failed _) (values (scheme-body text result) none none none)])))
+                 (cx:make-page_output
+                  (scheme-linked-body text result (depth-of path) facts)
+                  (some (scheme-info facts))
+                  (some (file-uses path (split-lines text) resolved))
+                  (some (file-entries path resolved))
+                  (some (file-gaps index path resolved))))
+               (error 'resolved-output (string-append "no resolution: " path))))]
+        [(cs:read_failed _)
+         (cx:make-page_output (scheme-body text result) none none none none)])))
 
   ;; What the report gets from this file (spec §4.7, G11): the names nothing
   ;; placed, in line order, and whether the file leans on a library whose
@@ -115,18 +116,24 @@
        resolved)))
 
   ;; Writes the page of path into out-dir: one read of the file, one write of
-  ;; the page, its uses kept for the references pages and its gap for the
-  ;; report. Gives the record of what it wrote.
+  ;; the page, its uses and its entries kept for the references pages and its gap
+  ;; for the report. Gives the record of what it wrote. A pass's `opt` becomes the
+  ;; list the run folds: one of it, or none at all for a file that has none.
   (define (write-page! index chr-index root out-dir path)
     (let* ([content (file->content (string-append root "/" path))]
-           [name (page-name path)])
-      (let-values ([(body info uses gaps)
-                    (page-body index chr-index path content)])
-        (let-values ([(html hrefs page) (file-page path body info (depth-of path))])
-          (write-utf8-file! (string-append out-dir "/" name) html)
-          (make-written (list page) (links-of name (hrefs-in-order hrefs))
-                        (if uses (list uses) '())
-                        (if gaps (list gaps) '()))))))
+           [name (page-name path)]
+           [output (page-output index chr-index path content)]
+           [uses (cx:page_output-uses output)]
+           [entries (cx:page_output-entries output)]
+           [gaps (cx:page_output-gaps output)])
+      (let-values ([(html hrefs page)
+                    (file-page path (cx:page_output-body output)
+                               (cx:page_output-info output) (depth-of path))])
+        (write-utf8-file! (string-append out-dir "/" name) html)
+        (make-written (list page) (links-of name (hrefs-in-order hrefs))
+                      (if uses (list uses) '())
+                      (if entries (list entries) '())
+                      (if gaps (list gaps) '())))))
 
   ;;; The run
 
@@ -158,8 +165,9 @@
                    (make-written (append (written-pages w) (written-pages acc))
                                  (append (written-links w) (written-links acc))
                                  (append (written-uses w) (written-uses acc))
+                                 (append (written-entries w) (written-entries acc))
                                  (append (written-gaps w) (written-gaps acc)))))
-               (make-written '() '() '() '())
+               (make-written '() '() '() '() '())
                paths)]
              [report (write-report! index out-dir (written-gaps written))]
              [trees (append (write-entry-page! out-dir paths (report-total report))
