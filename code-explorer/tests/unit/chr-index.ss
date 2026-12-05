@@ -388,6 +388,43 @@
       (build-chr-index "." (list (string-append probe-root "/arity/base.chr")
                                  (string-append probe-root "/arity/caller.chr")))))
 
+  ;; A `type(T/N)` entry of an import list admits the type and not its
+  ;; constructors (D45): the module exports the type, and through it the
+  ;; constructor, but the caller's list names the type alone. So the type's
+  ;; name links and a value of the constructor does not — while `use_module(base)`
+  ;; with no list would admit both. This is §6.2's rule and no accident of the
+  ;; lookup, pinned so that nobody takes the two for one bug.
+  (define admit-index
+    (begin
+      (spit! "admit" "base.chr"
+             (string-append ":- module(base, [type(t/0)]).\n"
+                            ":- chr_type t ---> t(x :: int).\n"))
+      (spit! "admit" "caller.chr"
+             (string-append ":- module(caller).\n"
+                            ":- use_module(base, [type(t/0)]).\n"
+                            ":- chr_type u ---> u(x :: t).\n"
+                            "p <=> X = t(1).\n"))
+      (build-chr-index "." (list (string-append probe-root "/admit/base.chr")
+                                 (string-append probe-root "/admit/caller.chr")))))
+
+  ;; The rows are asked in turn and the import's question decides each: base
+  ;; carries `t/1` as a function its export list does not name and as the
+  ;; constructor of the type it does, so a value `t(1)` in the caller lands on
+  ;; the constructor. Were the pair asked and the answer questioned once, the
+  ;; unexported function would swallow the constructor the import does carry.
+  (define shadow-index
+    (begin
+      (spit! "shadow" "base.chr"
+             (string-append ":- module(base, [type(t/0)]).\n"
+                            ":- chr_type t ---> t(x :: int).\n"
+                            ":- function (t(int) -> int).\n"))
+      (spit! "shadow" "caller.chr"
+             (string-append ":- module(caller).\n"
+                            ":- use_module(base).\n"
+                            "p(X) <=> X = t(1).\n"))
+      (build-chr-index "." (list (string-append probe-root "/shadow/base.chr")
+                                 (string-append probe-root "/shadow/caller.chr")))))
+
   ;;; The corpus pass (spec §12, D41): §6.3 over every tracked .chr file
 
   ;; The step that found a file, by §6.3's own rule: the using file's own
@@ -530,22 +567,30 @@
                    [(member? done (guess-page (car rest))) (loop (cdr rest) done)]
                    [else (loop (cdr rest) (cons (guess-page (car rest)) done))]))))
 
-  ;;; The one leftover the corpus must have (spec §4.7, G11)
+  ;;; The three leftovers the corpus must have (spec §4.7, G11)
 
-  ;; The one name the lookup leaves unplaced, and the file it is in: the
-  ;; fixture tree's `nested/undeclared.chr` declares a field whose type nothing
-  ;; declares and imports nothing, so `nowhere` is a gap by design. It is the
-  ;; only end-to-end proof of the report's counted path for a `.chr` file —
-  ;; over the corpus every other `.chr` name places — so it is expected here
-  ;; and nowhere else. The line is no part of it: a fixture that gains a
-  ;; comment moves it, as chr-read.ss says of its two broken files.
+  ;; The three names the lookup leaves unplaced, and the files they are in.
+  ;;
+  ;; The fixture tree's `nested/undeclared.chr` declares a field whose type
+  ;; nothing declares and imports nothing, so `nowhere` is a gap by design: the
+  ;; report's counted path for a `.chr` file, end to end.
+  ;;
+  ;; `deep.chr` declares no `size` and imports `scheme` only, so its equation's
+  ;; head is a gap, and a page says so.
+  ;;
+  ;; `tests/unit/data/chr-warn/warn.chr`'s `foo` is a bare atom in an argument:
+  ;; a value asks a function and then a constructor, no row answers either, and
+  ;; the language has no `foo/0` — the one gap the first stage's second pair
+  ;; adds (§6.3, and the file's own comment says YCHR warns about it).
+  ;;
+  ;; The line is no part of any of them: a fixture that gains a comment moves it,
+  ;; as chr-read.ss says of its two broken files.
   (define expected-leftovers
     (list (list "code-explorer/tests/fixtures/tree/nested/undeclared.chr"
                 "nowhere")
-          ;; The fixture tree's equation head: `deep.chr` declares no `size`,
-          ;; and it imports `scheme` only, so nothing answers (§6.3).
           (list "code-explorer/tests/fixtures/tree/nested/deep/deep.chr"
-                "size")))
+                "size")
+          (list "tests/unit/data/chr-warn/warn.chr" "foo")))
 
   ;; A leftover as the list above holds it: the path and the name.
   (define (leftover-view leftover)
@@ -819,17 +864,49 @@
   ;; argument and the module's `c` two, so nothing answers it, while `c(X, X)`
   ;; lands on `def:c/2`. A loose lookup would land both, which the page may not
   ;; do: a body name stands for one arity (Note [A body's names] in
-  ;; (code-explorer chr-decl)).
+  ;; (code-explorer chr-decl)). The one that landed keeps no row to ask and the
+  ;; one that did not keeps both, so the lookup asks them of the next file.
   (check-equal! "chr-index: a c/1 call does not land on a c/2 declaration"
-                (list (list "c" 1 #f) (list "c" 2 "def:c/2"))
+                (list (list "c" 1 #f (some cr:dk_function))
+                      (list "c" 2 "def:c/2" #f))
                 (map (lambda (site)
                        (list (cr:site-name site) (cr:site-arity site)
-                             (if (cr:site-anchor site) (cr:site-anchor site) #f)))
+                             (if (cr:site-anchor site) (cr:site-anchor site) #f)
+                             (cr:site-fallback site)))
                      (filter (lambda (site) (string=? (cr:site-name site) "c"))
                              (cr:chr_info-sites
                               (placed-file arity-index
                                            (string-append probe-root
                                                           "/arity/caller.chr"))))))
+
+  (check-equal! "chr-index: an unexported function does not hide a constructor"
+                (list (list cr:use_site "def:t:2" "build/explorer-test/chr-name/shadow/base.chr"))
+                (map (lambda (site)
+                       (list (cr:site-kind site)
+                             (if (cr:site-anchor site) (cr:site-anchor site) #f)
+                             (if (cr:site-path site) (cr:site-path site) #f)))
+                     (filter (lambda (site)
+                               (and (string=? (cr:site-name site) "t")
+                                    (>= (cr:site-line site) 3)))
+                             (cr:chr_info-sites
+                              (placed-file shadow-index
+                                           (string-append probe-root
+                                                          "/shadow/caller.chr"))))))
+
+  ;; The rule `admit-index` was made for (D45).
+  (check-equal! "chr-index: a type entry admits the type, not its constructor"
+                (list (list cr:use_site "def:t")
+                      (list cr:unplaced_site #f))
+                (map (lambda (site)
+                       (list (cr:site-kind site)
+                             (if (cr:site-anchor site) (cr:site-anchor site) #f)))
+                     (filter (lambda (site)
+                               (and (string=? (cr:site-name site) "t")
+                                    (>= (cr:site-line site) 3)))
+                             (cr:chr_info-sites
+                              (placed-file admit-index
+                                           (string-append probe-root
+                                                          "/admit/caller.chr"))))))
 
   (check-equal! "chr-index: a path with no file and a broken file have no library"
                 (list #f #f)
@@ -1081,8 +1158,12 @@
                        (list "nested/deep/mod.chr" "def:pt" 26
                              ":- function (size(list(pt)) -> int)." #f)
                        ;; The fixture's two rules and its equation: a head and a
-                       ;; goal are uses of the file's own declarations (§6.3).
+                       ;; goal are uses of the file's own declarations (§6.3), and
+                       ;; so is the argument of the `=` on line 31 — `def:pt:2` is
+                       ;; the constructor, whose anchor is its own.
                        (list "nested/deep/mod.chr" "def:c/1" 31
+                             "keep @ c(P) <=> P = pt(1, 2) | note(P, \"x\")." #f)
+                       (list "nested/deep/mod.chr" "def:pt:2" 31
                              "keep @ c(P) <=> P = pt(1, 2) | note(P, \"x\")." #f)
                        (list "nested/deep/mod.chr" "def:note/2" 31
                              "keep @ c(P) <=> P = pt(1, 2) | note(P, \"x\")." #f)

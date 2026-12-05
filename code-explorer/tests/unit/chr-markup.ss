@@ -532,6 +532,26 @@
                               ":- use_module(mod, [type(thing/0), c/1, fun f/1]).\n")
                "tests/unit/data/chr-entries/probe.chr" 5 entries-index))
 
+;; The two files of the corpus the check below reads: `one/1`, which
+;; `checker/ty.chr` declares, and `checker/infer.chr`, whose body says
+;; `one(t_bool)` in an argument (spec §6.3).
+(define type-index
+  (build-chr-index "." (list "checker/ty.chr" "checker/infer.chr")))
+
+;; A constructor another module declares is a link to that page, and its
+;; tooltip names the type the constructor belongs to — the one fact about the
+;; row a site does not carry, so it is read off the target file's own record
+;; (§4.6, §6.4, §6.3).
+(check-equal! "chr-markup: a cross-module constructor's tooltip names its type"
+              (list (list 'linked "use"
+                          "../../src/checker/ty.chr.html#def:one"
+                          "constructor of res: defined in ty" "one"))
+              (filter (lambda (piece)
+                        (and (eq? (car piece) 'linked)
+                             (string=? (link-text piece) "one")))
+                      (line-pieces (read-file->string "checker/infer.chr")
+                                   "checker/infer.chr" 2 type-index empty-env 600)))
+
 ;; A `use_module` names a page: the module's name is a link to its file, and
 ;; the tooltip is G5's `module M: PATH` (§4.4, §4.6, §6.3).
 (check-equal! "chr-markup: use_module links the module's page"
@@ -856,13 +876,14 @@
                                         index empty-env))])
     (list (cx:file_uses-path uses) (length (cx:file_uses-uses uses)))))
 
-;; Thirteen uses: five the export list's entries, four the types below it spell
-;; (`type(loc/0)` names no declaration, so it is no use at all), three the body's
-;; names — the `note` of line 25 and of line 27 and line 29's equation head
-;; (§6.3) — and the citation of the page's own Note. The record is the
-;; converter's, for the same record the page drew from.
+;; Fourteen uses: five the export list's entries, four the types below it spell
+;; (`type(loc/0)` names no declaration, so it is no use at all), four the body's
+;; names — the `note` of line 25 and of line 27, line 29's equation head and the
+;; `red` right of line 25's `=`, which is a value and a constructor (§6.3) — and
+;; the citation of the page's own Note. The record is the converter's, for the
+;; same record the page drew from.
 (check-equal! "chr-markup: a .chr page hands its uses to the references pages"
-              (list (list "nested/decl.chr" 13) (list "nested/decl.chr" 13))
+              (list (list "nested/decl.chr" 14) (list "nested/decl.chr" 14))
               (let ([text (read-file->string decl-chr-path)])
                 (list (page-uses text "nested/decl.chr" 2 empty-index)
                       (file-uses-of text "nested/decl.chr" empty-index))))

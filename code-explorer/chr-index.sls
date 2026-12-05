@@ -26,6 +26,9 @@
     chr-index-names chr-index-builtins
     ;; What §6.3 places, what the report gets, and what the references pages get
     chr-place chr-file-gaps chr-file-uses chr-file-entries
+    ;; The declaration another file's anchor names: the owner §4.6's constructor
+    ;; and field words name (code-explorer chr-markup)
+    chr-index-declaration-at
     ;; The `.chr` half of §7's Notes, for the run's one table of them
     chr-index-notes
     ;; Whether a site is a body name the language has, and so no gap: the page
@@ -614,10 +617,15 @@
   ;; name and arity name, exported, and listed by the import when the import
   ;; carries a list (§6.2: only the listed entries come in). The site is one of
   ;; this import's entries when it was placed by `place-entry`; otherwise it is
-  ;; a name this file's declarations left, and the row it waits on says which
-  ;; rule reads it: a body name's strict rows (chr-decl's
-  ;; `find-body-declaration`), or a type name's (Note [A body's names] in
-  ;; code-explorer chr-decl).
+  ;; a name this file's declarations left, and the rows it waits on say which
+  ;; rule reads it: a body name's pairs, in their order and with their strictness
+  ;; (chr-decl's `find-body-declaration`, the one copy of the rule), or a type
+  ;; name's (Note [A body's names] in code-explorer chr-decl).
+  ;;
+  ;; A body name asks its rows in turn, and the import's question is part of
+  ;; the answer to each: a function of the name this import may not carry is no
+  ;; answer, and the constructor row is still asked (D45). A row with one
+  ;; declaration has no second, so there its answer stands or falls alone.
   (define (find-target index import path site)
     (let ([info (chr-index-info index path)]
           [kind (cr:site-target site)])
@@ -625,19 +633,31 @@
         [(not info) none]
         [(not kind) none]
         [else
-         (let* ([decls (cr:chr_info-declarations info)]
-                [name (cr:site-name site)]
-                [arity (cr:site-arity site)]
-                [decl (cond
-                        [(entry-at? site (cr:chr_import-entries import))
-                         (find-target-declaration decls kind name arity)]
-                        [(body-site? site) (find-body-declaration decls name arity)]
-                        [else (find-declaration decls kind name arity)])])
+         (let ([decls (cr:chr_info-declarations info)]
+               [name (cr:site-name site)]
+               [arity (cr:site-arity site)])
            (cond
-             [(not decl) none]
-             [(not (cr:declaration-exported decl)) none]
-             [(listed-by? import decl) (some decl)]
-             [else none]))])))
+             [(entry-at? site (cr:chr_import-entries import))
+              (admitted-declaration
+               import (find-target-declaration decls kind name arity))]
+             [(body-site? site)
+              (find-body-declaration
+               decls site (lambda (decl) (admitted? import decl)))]
+             [else
+              (admitted-declaration
+               import (find-declaration decls kind name arity))]))])))
+
+  ;; Is decl one this import admits: exported, and listed by its list when it
+  ;; carries one (§6.2)?
+  (define (admitted? import decl)
+    (and (cr:declaration-exported decl) (listed-by? import decl)))
+
+  ;; decl if this import admits it, or none: one row's answer, which no other
+  ;; row's declaration may stand in for.
+  (define (admitted-declaration import decl)
+    (if decl
+        (if (admitted? import decl) (some decl) none)
+        none))
 
   ;; The declaration of another module that a name of some row lands on:
   ;; chr-decl's find-declaration, and — since YCHR has one namespace for
@@ -650,6 +670,20 @@
           (if (eq? kind cr:dk_constraint)
               (find-named decls cr:dk_function name none)
               none))))
+
+  ;; The declaration of the file at path whose anchor is this one, or none. A
+  ;; site says the row it lands on and the anchor but not the row's owner (§6.4),
+  ;; so the owner §4.6's words name is read from the target file's own record,
+  ;; where the anchor is one its own walk minted. A miss is a path the run's list
+  ;; has not, or an anchor no declaration wrote.
+  (define (chr-index-declaration-at index path anchor)
+    (let ([info (chr-index-info index path)])
+      (if info
+          (find (lambda (decl)
+                  (let ([own (cr:declaration-anchor decl)])
+                    (and own (string=? own anchor))))
+                (cr:chr_info-declarations info))
+          none)))
 
   ;; Does the import admit this declaration? An import with no list admits
   ;; everything the module exports; a list admits the entries that land on it.
@@ -673,9 +707,9 @@
         (and (eq? entry-kind cr:dk_constraint) (eq? decl-kind cr:dk_function))))
 
   ;; site, the link to decl, a declaration of the file module names: the
-  ;; other file, its anchor, the row it lands on, and why the run guessed
-  ;; when it did. A declaration with no anchor is no link: a page has nowhere
-  ;; to send it (§4.7).
+  ;; other file, its anchor, the row it lands on and no row left to ask, and
+  ;; why the run guessed when it did. A declaration with no anchor is no link:
+  ;; a page has nowhere to send it (§4.7).
   (define (linked-site site decl module several?)
     (let ([anchor (cr:declaration-anchor decl)])
       (if anchor
@@ -683,7 +717,8 @@
                  [anchored (cr:site-with-anchor linked (some anchor))]
                  [targeted (cr:site-with-target anchored
                                                 (some (cr:declaration-kind decl)))]
-                 [pathed (cr:site-with-path targeted (some (chr-placed-path module)))])
+                 [asked (cr:site-with-fallback targeted none)]
+                 [pathed (cr:site-with-path asked (some (chr-placed-path module)))])
             (cr:site-with-guess pathed (guess-of module several?)))
           site)))
 

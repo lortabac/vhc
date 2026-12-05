@@ -320,6 +320,16 @@
                             ; guess_ambiguous ; guess_note_elsewhere
                             ; guess_one_top_level.
 
+% The position a name inside a body stands in (spec §6.3). A clause's own
+% level — a rule's head, a body's goal and a `when` guard's conjunct — is a
+% goal's, and so is each operand of `is` and `=`; everything else is a value's:
+% an argument, an item of `[...]`, a term after `=` or `is`, and an equation's
+% result after its `->`. goal_position asks a constraint and then a function,
+% value_position a function and then a constructor, and a body site holds both
+% rows, its target and its fallback. chr-decl's walk carries the position down
+% a sentence, and a lambda's body is a goal's again wherever it stands.
+:- chr_type body_position ---> goal_position ; value_position.
+
 % One name site: what it is, where it stands, the name it spells, how many
 % arguments it is given (a type use's parameters, a constraint's or a
 % function's arguments, an export entry's `/N`), the row it declares or lands
@@ -346,6 +356,9 @@
 % writes it — `(vhc std)`, `ty.chr` — and none for a citation that names no
 % target and for every other site: §7's lookup parses it where it looks the
 % title up, so that a shape a page never reads stays out of the walk.
+% fallback is the second of the two rows a body name asks (§6.3,
+% body_position), none for every other site and none for a site a declaration
+% answered: the row that landed is then the site's target alone.
 :- chr_type site ---> site(kind :: site_kind, line :: int, col :: int,
                            name :: string, arity :: int,
                            target :: opt(declaration_kind),
@@ -353,7 +366,8 @@
                            path :: opt(string),
                            guess :: opt(guess_reason),
                            run :: opt(comment_run),
-                           target_text :: opt(string)).
+                           target_text :: opt(string),
+                           fallback :: opt(declaration_kind)).
 
 % One entry of an import list (`:- use_module(M, [type(t/0), c/1])`, §6.2):
 % the row it names, its name, its arity and where it is written. It names a

@@ -152,11 +152,12 @@
   ;; directory — where its page stands in the output tree, which a link to
   ;; another page walks up from (G13), the run's index, which answers what such
   ;; a link lands on, the run's env, which says which library a Note another
-  ;; file defines is in (§7), and the two things this file's own walk holds: its
-  ;; declarations' tooltips by anchor, and its imports, which say whether a site
-  ;; is an entry of one.
+  ;; file defines is in (§7), and the three things the page's own work fills as
+  ;; it goes: its declarations' tooltips by anchor, its imports, which say
+  ;; whether a site is an entry of one, and the owners of the rows its links
+  ;; land on, by file and anchor.
   (define-record-type piece-context
-    (fields path depth index env tooltips imports)
+    (fields path depth index env tooltips imports owners)
     (sealed #t))
 
   ;; A name site as the engine draws it: the position of the token it stands
@@ -452,7 +453,7 @@
   ;; spells (§6.3) — and, for a guess, why it is one.
   (define (foreign-tooltip site path context)
     (let ([module (target-module path context)])
-      (string-append (row-words site) module (guess-tail site module))))
+      (string-append (row-words site context) module (guess-tail site module))))
 
   ;; The words a citation's tooltip says (§4.6, §7, T07's decision 5): where the
   ;; Note is — this file, the library whose file it is, or the module whose file
@@ -476,12 +477,15 @@
                      (guess-tail site ""))))
 
   ;; The words a row is named by, before `defined in` (§4.6): `type:` and no
-  ;; more for a type, and a constraint's or a function's own name and arity —
-  ;; one namespace holds the two (§6.3), so the words say which one this is.
-  ;; The other four rows are no cross-module link's target: a link across files
-  ;; lands on a type, or on an entry of an import list, which §6.2 spells as
-  ;; one of these three.
-  (define (row-words site)
+  ;; more for a type, a constraint's or a function's own name and arity — one
+  ;; namespace holds the two (§6.3), so the words say which one this is — and
+  ;; the owner of a constructor, which is the one fact about the row the site
+  ;; does not hold (§6.4). A field's arm names its owner too, read from the
+  ;; target file the same way; no link lands on a field, since a field's own
+  ;; name is no site anywhere (D45), and the arm is here so that the match says
+  ;; something true of every row. A rule, an export-list name and a Note are
+  ;; the three rows no link across files lands on.
+  (define (row-words site context)
     (let ([kind (cr:site-target site)])
       (if kind
           (match kind
@@ -492,16 +496,50 @@
             [(cr:dk_function)
              (name-arity-words "function " (cr:site-name site)
                                (cr:site-arity site))]
-            [(cr:dk_constructor) (stop-unnameable-row site)]
-            [(cr:dk_field) (stop-unnameable-row site)]
+            [(cr:dk_constructor)
+             (owner-words "constructor of "
+                          (target-owner site context cr:declaration-ty)
+                          (cr:site-name site))]
+            [(cr:dk_field)
+             (owner-words "field of "
+                          (target-owner site context cr:declaration-owner)
+                          (cr:site-name site))]
             [(cr:dk_rule) (stop-unnameable-row site)]
             [(cr:dk_export) (stop-unnameable-row site)]
             [(cr:dk_note) (stop-unnameable-row site)])
           (stop-unnameable-row site))))
 
-  ;; A link to a row no import can name — one of §6.2's other four rows, or a
+  ;; The owner of the row a link lands on, read by reader: a constructor's type,
+  ;; or a field's constructor (§6.4). No site holds it, so it comes from the
+  ;; target file's own record, by the anchor the site carries.
+  (define (target-owner site context reader)
+    (let ([path (cr:site-path site)]
+          [anchor (cr:site-anchor site)])
+      (let ([decl (if (and path anchor)
+                      (context-owner context path anchor)
+                      none)])
+        (if decl
+            (reader decl)
+            (error 'target-owner "a link to a row the target file has not: "
+                   (cr:site-name site))))))
+
+  ;; The declaration of another file that an anchor names: the page's table
+  ;; first, and the index's scan only for an anchor the page has not asked for
+  ;; yet, so that a page of many links to one file reads its declarations once.
+  (define (context-owner context path anchor)
+    (let* ([table (piece-context-owners context)]
+           [key (string-append path " " anchor)]
+           [found (hashtable-lookup table key)])
+      (if found
+          (some found)
+          (let ([decl (chr-index-declaration-at (piece-context-index context)
+                                                path anchor)])
+            (when decl (hashtable-set! table key decl))
+            decl))))
+
+  ;; A link to a row no import can name — one of §6.2's other three rows, or a
   ;; site with no row at all: a bug. It stops the run rather than writing a
-  ;; tooltip §4.6 has no row for, so it is called by the four arms above and by
+  ;; tooltip §4.6 has no row for, so it is called by the three arms above and by
   ;; the one that has no kind to match.
   (define (stop-unnameable-row site)
     (error 'row-words "a cross-module link to no nameable row: "
@@ -562,14 +600,10 @@
   ;; What a link to this declaration says (§4.6, G5's words verbatim): the row
   ;; it is. A type is `type:` and no more; a constraint and a function say which
   ;; one they are; a constructor names the type it belongs to, and a field names
-  ;; the constructor it belongs to.
-  ;; Four of the seven rows reach no tooltip today, no site linking to them yet:
-  ;; a rule has no anchor, an export-list name is no target, and a constructor
-  ;; and a field have nothing that links to them — a field's own name is no site
-  ;; anywhere and a constructor's stands only at its declaration or inside a
-  ;; body, which is text (D45). The last two strings are here so that this
-  ;; function says something true of every row rather than raising on two; the
-  ;; words a *schema* link shows are `chr-schema`'s, and a different set (D42).
+  ;; the constructor it belongs to. Every row but a rule is something a link
+  ;; lands on — a rule has no anchor — and its words are here so that no row is
+  ;; left without them. What a *schema* link shows is `chr-schema`'s set, which
+  ;; is a different one (D42).
   (define (declaration-tooltip decl)
     (match (cr:declaration-kind decl)
       [(cr:dk_type) "type: defined in this file"]
@@ -589,16 +623,21 @@
       [(cr:dk_export) "export: defined in this file"]
       [(cr:dk_note) "note: defined in this file"]))
 
-  ;; prefix, the name a row belongs to and G5's tail: `constructor of top:
-  ;; defined in this file`, and `field of top: defined in this file` with `top`
-  ;; the constructor the field is written in. The walk mints a constructor with
-  ;; its type and a field with its type and its constructor, so a row without
-  ;; one is a bug, and it stops the run.
-  (define (owner-tooltip prefix owner decl)
+  ;; prefix, the owner a row belongs to and G5's tail up to the place:
+  ;; `constructor of top: defined in ` and `field of top: defined in `, with `top`
+  ;; the type a constructor belongs to or the constructor a field is written in.
+  ;; These stop before the place, which is one page's or another's (§4.6).
+  (define (owner-words prefix owner name)
     (if owner
-        (string-append prefix owner ": defined in this file")
-        (error 'owner-tooltip "a row with no owner to name: "
-               (cr:declaration-name decl))))
+        (string-append prefix owner ": defined in ")
+        (error 'owner-words "a row with no owner to name: " name)))
+
+  ;; The same words with this page as the place: `constructor of top: defined in
+  ;; this file`. A constructor's declaration says its type and a field's says its
+  ;; constructor, so a row without an owner is a bug, and it stops the run.
+  (define (owner-tooltip prefix owner decl)
+    (string-append (owner-words prefix owner (cr:declaration-name decl))
+                   "this file"))
 
   ;;; The body of a `.chr` page, and what its header and outline say
 
@@ -629,7 +668,8 @@
               [context (make-piece-context
                         path depth index env
                         (tooltips-of (cr:chr_info-declarations info))
-                        (cr:chr_info-imports info))])
+                        (cr:chr_info-imports info)
+                        (make-hashtable string-hash string=?))])
          (cx:make-page_output
           (cx:make-code_body
            (markup-lines text

@@ -120,16 +120,30 @@
   ;; §6.3's, so a declaration parser places no name in another file and
   ;; guesses nothing, a module's name has no anchor and no row, every other
   ;; site has both, an unplaced one has the row it would land on, and a
-  ;; `host:` call has neither.
-  (define (site-field-problems path sites)
+  ;; `host:` call has neither. An entry of an import list names another file's
+  ;; declaration and asks one row, so it is no body name whatever its kind
+  ;; says: only `place-entry` reads it (§6.2).
+  (define (site-field-problems path sites imports)
     (let loop ([rest sites] [bad '()])
       (cond
         [(null? rest) (reverse bad)]
         [else
          (let* ([site (car rest)]
                 [kind (cr:site-kind site)]
+                [entry? (import-entry-site? site imports)]
                 [right?
                  (cond
+                   ;; A body name asks two rows and lands on one: a placed site
+                   ;; has cleared the fallback, and one nothing answered keeps
+                   ;; both (Note [A body's names] in (code-explorer chr-decl)).
+                   [(and (body-site? site) (not entry?) (cr:use_site? kind))
+                    (and (some? (cr:site-anchor site))
+                         (some? (cr:site-target site))
+                         (not (cr:site-fallback site)))]
+                   [(and (body-site? site) (not entry?))
+                    (and (not (cr:site-anchor site))
+                         (some? (cr:site-target site))
+                         (some? (cr:site-fallback site)))]
                    [(cr:site-path site) #f]
                    [(cr:site-guess site) #f]
                    [(cr:module_site? kind)
@@ -227,12 +241,12 @@
   (define (sites-of text) (map site-view (cr:chr_info-sites (info-of text))))
 
   ;; A body site as the checks compare it: its kind, where it stands, the name
-  ;; it spells, the arguments it is given, the row it asks or lands on and its
-  ;; anchor (§6.3).
+  ;; it spells, the arguments it is given, the two rows it asks — the first of
+  ;; which a placement writes over — and its anchor (§6.3).
   (define (body-site-view site)
     (list (cr:site-kind site) (cr:site-line site) (cr:site-col site)
           (cr:site-name site) (cr:site-arity site) (cr:site-target site)
-          (cr:site-anchor site)))
+          (cr:site-fallback site) (cr:site-anchor site)))
 
   ;; The body sites of a text, in file order: no declaration's own name, no type
   ;; name and no entry of an import list.
@@ -988,7 +1002,7 @@
                       (duplicate-anchors anchors))
                  (bad-anchors path decls)
                  (site-problems path text table info)
-                 (site-field-problems path sites)
+                 (site-field-problems path sites (cr:chr_info-imports info))
                  (site-token-problems path table sites))
                 (label-problems path decls)
                 (body-token-problems path table sites)
@@ -1427,7 +1441,10 @@
   (check-equal! "chr-decl: the words in a string are no Note"
                 (list '()
                       (list (list cr:unplaced_site 2 1 "foo" 0
-                                  (some cr:dk_constraint) #f)))
+                                  (some cr:dk_constraint) #f)
+                            ;; `bar` is the left of an `=`, so a value (§6.3).
+                            (list cr:unplaced_site 2 9 "bar" 0
+                                  (some cr:dk_function) #f)))
                 (list (views-of ":- module(m, []).\nfoo <=> bar = \"Note [X]\".\n")
                       (sites-of ":- module(m, []).\nfoo <=> bar = \"Note [X]\".\n")))
 
@@ -1573,47 +1590,112 @@
                                 (info-of "p @ c(X) <=> host:real(X).\n")))))
     )
 
-  ;;; A body's names (§6.3): a rule's head, its goals and its guard's
-  ;;; conjuncts ask the run's own rows, and the language's only when both miss
-  ;;; (Note [A body's names] in (code-explorer chr-decl))
+  ;;; A body's names (§6.3): a rule's head, its goals, its arguments and its
+  ;;; guard's conjuncts ask the run's own rows, and the language's only when
+  ;;; both miss (Note [A body's names] in (code-explorer chr-decl))
 
   ;; A head and a goal ask the same pair, and the file's own constraint answers
-  ;; both: `note/2` links, and nothing else is a body site — the rule's name, the
-  ;; `_` and `C` and the `red` right of the `=` are not.
+  ;; both: `note/2` links, and nothing else is a head's or a goal's site — the
+  ;; rule's name, the `_` and the `C`. `red` stands right of an `=`, so it is a
+  ;; value and asks the other pair.
   (check-equal! "chr-decl: a head and a goal ask a constraint, then a function"
-                (list (list cr:use_site 2 9 "note" 2 (some cr:dk_constraint)
+                (list (list cr:use_site 2 9 "note" 2 (some cr:dk_constraint) #f
                             (some "def:note/2"))
-                      (list cr:unplaced_site 3 1 "p" 1 (some cr:dk_constraint) #f)
-                      (list cr:use_site 3 12 "note" 2 (some cr:dk_constraint)
+                      (list cr:unplaced_site 2 28 "red" 0 (some cr:dk_function)
+                            (some cr:dk_constructor) #f)
+                      (list cr:unplaced_site 3 1 "p" 1 (some cr:dk_constraint)
+                            (some cr:dk_function) #f)
+                      (list cr:use_site 3 12 "note" 2 (some cr:dk_constraint) #f
                             (some "def:note/2")))
                 (body-sites-of (string-append ":- chr_constraint note(color, string).\n"
                                               "paint @ note(C, _) <=> C = red.\n"
                                               "p(Col) <=> note(Col, \"a\").\n")))
 
-  ;; The two operands are values: `size` is a function this file declares and
-  ;; `red` a constructor, and neither is a head's or a goal's name.
+  ;; An argument asks a function, then a constructor, and the constructor's row
+  ;; is asked by name alone: the declaration has two fields and the call one
+  ;; argument (§6.3).
+  (check-equal! "chr-decl: an argument asks a function, then a constructor"
+                (list (list cr:unplaced_site 2 1 "p" 1 (some cr:dk_constraint)
+                            (some cr:dk_function) #f)
+                      (list cr:use_site 2 14 "c" 1 (some cr:dk_constructor) #f
+                            (some "def:c")))
+                (body-sites-of (string-append ":- chr_type t ---> c(int, int).\n"
+                                              "p(X) <=> X = c(1).\n")))
+
+  ;; The two operands of an `=` are values: the right of it is a function this
+  ;; file declares and a constructor of one, and neither is a head's name.
   (check-equal! "chr-decl: the right of `is` and of `=` is a value"
-                (list (list cr:unplaced_site 3 1 "p" 1 (some cr:dk_constraint) #f))
+                (list (list cr:unplaced_site 3 1 "p" 1 (some cr:dk_constraint)
+                            (some cr:dk_function) #f)
+                      (list cr:use_site 3 15 "size" 1 (some cr:dk_function) #f
+                            (some "def:size/1"))
+                      (list cr:use_site 3 28 "red" 0 (some cr:dk_constructor) #f
+                            (some "def:red")))
                 (body-sites-of (string-append ":- chr_type color ---> red.\n"
                                               ":- function (size(color) -> int).\n"
                                               "p(X) <=> Y is size(X), Z = red.\n")))
 
+  ;; The left of an `=` is an argument of it too, so the call of `pt` is a value
+  ;; and not the file's second constraint: a walk that marked only the right
+  ;; operand would ask `pt` for a constraint first.
+  (check-equal! "chr-decl: the left of `=` is a value"
+                (list (list cr:unplaced_site 2 1 "p" 1 (some cr:dk_constraint)
+                            (some cr:dk_function) #f)
+                      (list cr:use_site 2 10 "pt" 2 (some cr:dk_constructor) #f
+                            (some "def:pt")))
+                (body-sites-of (string-append ":- chr_type pair ---> pt(int, int).\n"
+                                              "p(X) <=> pt(1, 2) = X.\n")))
+
+  ;; A name with no group after it has no arguments: `letters()` is `letters/0`.
+  (check-equal! "chr-decl: `f()` is `f` with no arguments"
+                (list (list cr:unplaced_site 2 1 "p" 1 (some cr:dk_constraint)
+                            (some cr:dk_function) #f)
+                      (list cr:use_site 2 15 "letters" 0 (some cr:dk_function) #f
+                            (some "def:letters/0")))
+                (body-sites-of (string-append ":- function (letters() -> string).\n"
+                                              "p(X) <=> Y is letters().\n")))
+
   ;; A goal may be a bare atom: the walk reads a name and the group after it, and
   ;; no group is arity 0.
   (check-equal! "chr-decl: an atom alone is looked up the same way"
-                (list (list cr:unplaced_site 2 1 "p" 0 (some cr:dk_constraint) #f)
+                (list (list cr:unplaced_site 2 1 "p" 0 (some cr:dk_constraint)
+                            (some cr:dk_function) #f)
                       (list cr:unplaced_site 2 7 "any_local" 0
-                            (some cr:dk_constraint) #f))
+                            (some cr:dk_constraint) (some cr:dk_function) #f))
                 (body-sites-of (string-append ":- chr_constraint any_local(bool).\n"
                                               "p <=> any_local.\n")))
 
+  ;; A lambda is no call of `fun`, and its body is a body: `maplist` is an
+  ;; argument and a value, `close_scheme` is the term the lambda means and a
+  ;; goal, and `fun`, `end`, `T` and `Xs` are no name of a body's (§6.3).
+  (check-equal! "chr-decl: a lambda is no call of `fun`, and its body is a body"
+                (list (list cr:unplaced_site 1 1 "p" 1 (some cr:dk_constraint)
+                            (some cr:dk_function) #f)
+                      (list cr:unplaced_site 1 15 "maplist" 2
+                            (some cr:dk_function) (some cr:dk_constructor) #f)
+                      (list cr:unplaced_site 1 33 "close_scheme" 1
+                            (some cr:dk_constraint) (some cr:dk_function) #f))
+                (body-sites-of
+                 (string-append "p(X) <=> Y is maplist(fun(T) -> close_scheme(T)"
+                                " end, Xs).\n")))
+
+  ;; An equation's `->` ends no walk: what follows the arrow is the term the
+  ;; equation means, so `c(1)` is a value and links to the constructor.
+  (check-equal! "chr-decl: an equation's result is a term, and a value"
+                (list (list cr:unplaced_site 2 1 "size" 1 (some cr:dk_constraint)
+                            (some cr:dk_function) #f)
+                      (list cr:use_site 2 13 "c" 1 (some cr:dk_constructor) #f
+                            (some "def:c")))
+                (body-sites-of (string-append ":- chr_type t ---> c(int).\n"
+                                              "size([]) -> c(1).\n")))
+
   ;; `M:name(...)` is a form §6.3 resolves nowhere and `host:f(...)` is a Scheme
   ;; call: neither name is a body site, and the `host:` name has the one site of
-  ;; its own.
+  ;; its own. The whole of `M:g(1)` is descended into and mints nothing.
   (check-equal! "chr-decl: `M:name(...)` and `host:f(...)` are no body site"
                 (list (list (list cr:unplaced_site 2 1 "p" 1
-                                  (some cr:dk_constraint) #f))
-                      (list (list cr:host_site 2 27 "h" 1 #f #f)))
+                                  (some cr:dk_constraint) (some cr:dk_function) #f))
+                      (list (list cr:host_site 2 27 "h" 1 #f #f #f)))
                 (let ([text (string-append ":- chr_type t ---> c(int).\n"
                                            "p(X) <=> X = M:g(1), host:h(X).\n")])
                   (list (body-sites-of text) (host-sites-of text))))
@@ -1624,15 +1706,16 @@
   ;; the one that landed and not the one it asked.
   (check-equal!
    "chr-decl: the file's own function answers before the prelude"
-   (list (list cr:unplaced_site 2 1 "p" 1 (some cr:dk_constraint) #f)
-         (list cr:use_site 2 10 "length" 1 (some cr:dk_function)
+   (list (list cr:unplaced_site 2 1 "p" 1 (some cr:dk_constraint)
+               (some cr:dk_function) #f)
+         (list cr:use_site 2 10 "length" 1 (some cr:dk_function) #f
                (some "def:length/1")))
    (body-sites-of (string-append ":- function (length(list(any)) -> int).\n"
                                  "p(X) <=> length(X).\n")))
 
   ;; The rule's name stands before its `@`, and it is no name of a body's.
   (check-equal! "chr-decl: the rule name is no site"
-                (list (list cr:use_site 2 9 "note" 2 (some cr:dk_constraint)
+                (list (list cr:use_site 2 9 "note" 2 (some cr:dk_constraint) #f
                             (some "def:note/2")))
                 (body-sites-of (string-append ":- chr_constraint note(color, string).\n"
                                               "paint @ note(C, _) <=> true.\n")))
@@ -1641,7 +1724,7 @@
   ;; language's, and `fun` is a word of its dialect.
   (check-equal!
    "chr-decl: `true`, a keyword and a reserved name are no site"
-   (list (list cr:use_site 2 5 "note" 2 (some cr:dk_constraint)
+   (list (list cr:use_site 2 5 "note" 2 (some cr:dk_constraint) #f
                (some "def:note/2")))
    (body-sites-of (string-append ":- chr_constraint note(any, any).\n"
                                  "p @ note(C,_) <=> true, false, fun.\n")))
@@ -1650,22 +1733,119 @@
   ;; `'note'(X)` is a term named `note` and links like `note(X)`. The keyword and
   ;; reserved tests read the quotes, so a quoted `'true'` is a name too (§6.1).
   (check-equal! "chr-decl: a quoted atom in a head or a goal is a name"
-                (list (list cr:use_site 2 1 "note" 1 (some cr:dk_constraint)
+                (list (list cr:use_site 2 1 "note" 1 (some cr:dk_constraint) #f
                             (some "def:note/1"))
                       (list cr:unplaced_site 2 15 "true" 1
-                            (some cr:dk_constraint) #f))
+                            (some cr:dk_constraint) (some cr:dk_function) #f))
                 (body-sites-of (string-append ":- chr_constraint note(any).\n"
                                               "'note'(X) <=> 'true'(Y).\n")))
 
-  ;; A name nothing answers stays unplaced, with the first of the two rows it
-  ;; asks: the page and the report read that record (§4.7).
+  ;; The same in a value position: `'fun'` is a keyword's spelling and no
+  ;; keyword, so `X = 'fun'(1)` names `fun` with one argument.
+  (check-equal! "chr-decl: a quoted atom in a value position is a name"
+                (list (list cr:unplaced_site 1 1 "p" 1 (some cr:dk_constraint)
+                            (some cr:dk_function) #f)
+                      (list cr:unplaced_site 1 14 "fun" 1 (some cr:dk_function)
+                            (some cr:dk_constructor) #f))
+                (body-sites-of (string-append "p(X) <=> X = 'fun'(1).\n")))
+
+  ;; A name nothing answers stays unplaced, with the two rows it asks: the page
+  ;; and the report read that record (§4.7).
   (check-equal! "chr-decl: a body name nothing answers keeps the row it asks"
-                (list (list cr:use_site 2 1 "p" 1 (some cr:dk_constraint)
+                (list (list cr:use_site 2 1 "p" 1 (some cr:dk_constraint) #f
                             (some "def:p/1"))
                       (list cr:unplaced_site 2 10 "q" 1 (some cr:dk_constraint)
-                            #f))
+                            (some cr:dk_function) #f))
                 (body-sites-of (string-append ":- chr_constraint p(any).\n"
                                               "p(X) <=> q(X).\n")))
+
+  ;; A head's `\` and a guard between the two `|`-less halves: `close_results`
+  ;; and `open_res` are the file's constraints, the guard's `ok` is its
+  ;; function, and the right of the guard's `=` is a value (§6.3). None of the
+  ;; operators is a name.
+  (check-equal! "chr-decl: a head's `\\` and a guard, and the right of its `=`"
+                (list (list cr:use_site 3 14 "close_results" 0
+                            (some cr:dk_constraint) #f (some "def:close_results/0"))
+                      (list cr:use_site 3 30 "open_res" 1 (some cr:dk_constraint) #f
+                            (some "def:open_res/1"))
+                      (list cr:use_site 3 46 "ok" 1 (some cr:dk_function) #f
+                            (some "def:ok/1"))
+                      (list cr:use_site 3 58 "one" 1 (some cr:dk_constructor) #f
+                            (some "def:one")))
+                (body-sites-of
+                 (string-append ":- chr_constraint close_results, open_res(any).\n"
+                                ":- function (ok(int) -> bool).\n"
+                                "close_open @ close_results \\ open_res(R) <=>"
+                                " ok(R) | R = one(1).\n"
+                                ":- chr_type t ---> one(int).\n")))
+
+  ;; A list's tail: `[E | Es]` spells two variables and one operator, and no
+  ;; name, so the clause's three goals are its only sites (§6.3).
+  (check-equal! "chr-decl: a list's tail `[E | Es]` mints nothing"
+                (list (list cr:unplaced_site 4 1 "p" 0 (some cr:dk_constraint)
+                            (some cr:dk_function) #f)
+                      (list cr:use_site 4 7 "push_refined" 1
+                            (some cr:dk_constraint) #f
+                            (some "def:push_refined/1"))
+                      (list cr:use_site 4 24 "infer_seq" 2 (some cr:dk_function)
+                            #f (some "def:infer_seq/2"))
+                      (list cr:use_site 4 48 "pop_refined" 1
+                            (some cr:dk_constraint) #f
+                            (some "def:pop_refined/1")))
+                (body-sites-of
+                 (string-append ":- chr_constraint push_refined(any),"
+                                " pop_refined(any).\n"
+                                ":- function (infer_seq(list(any), any) -> any).\n"
+                                "\n"
+                                "p <=> push_refined(H), infer_seq([E | Es], R),"
+                                " pop_refined(H).\n")))
+
+  ;; A constructor inside a head's `[...]` is a value, not a goal: the head
+  ;; asks `declare_tops` for a constraint, and the item of its list asks `at`
+  ;; for a function and then a constructor, which answers (§6.3).
+  (check-equal!
+   "chr-decl: a constructor inside a head's list is a value"
+   (list (list cr:use_site 3 15 "declare_tops" 2 (some cr:dk_constraint) #f
+               (some "def:declare_tops/2"))
+         (list cr:use_site 3 35 "at" 2 (some cr:dk_constructor) #f
+               (some "def:at")))
+   (body-sites-of
+    (string-append ":- chr_constraint declare_tops(any, list(any)).\n"
+                   ":- chr_type t ---> at(int, int).\n"
+                   "decl_record @ declare_tops(Self, [at(1, 2) | Ts]) <=> true.\n")))
+
+  ;; The other comparison operators are goals, and their operands are
+  ;; arguments of a goal: `==`, `=<` and `\=` leave both sides at the goal
+  ;; pair, unlike `=` and `is` (§6.3).
+  (check-equal! "chr-decl: `==`, `=<` and `\\=` leave both operands goals"
+                (list (list cr:unplaced_site 1 1 "p" 0 (some cr:dk_constraint)
+                            (some cr:dk_function) #f)
+                      (list cr:unplaced_site 1 7 "a" 0 (some cr:dk_constraint)
+                            (some cr:dk_function) #f)
+                      (list cr:unplaced_site 1 12 "b" 0 (some cr:dk_constraint)
+                            (some cr:dk_function) #f)
+                      (list cr:unplaced_site 1 15 "c" 0 (some cr:dk_constraint)
+                            (some cr:dk_function) #f)
+                      (list cr:unplaced_site 1 20 "d" 0 (some cr:dk_constraint)
+                            (some cr:dk_function) #f)
+                      (list cr:unplaced_site 1 23 "e" 0 (some cr:dk_constraint)
+                            (some cr:dk_function) #f)
+                      (list cr:unplaced_site 1 28 "f" 0 (some cr:dk_constraint)
+                            (some cr:dk_function) #f))
+                (body-sites-of "p <=> a == b, c =< d, e \\= f.\n"))
+
+  ;; A lambda stands anywhere a term may: at a clause's own level its body is
+  ;; still a goal's run, and what follows its `end` is a goal again, which is
+  ;; the position the lambda stood in (§6.3). `fun` and `end` are no names.
+  (check-equal! "chr-decl: a lambda at depth 0 leaves goals either side of it"
+                (list (list cr:unplaced_site 1 1 "p" 1 (some cr:dk_constraint)
+                            (some cr:dk_function) #f)
+                      (list cr:unplaced_site 1 20 "q" 1 (some cr:dk_constraint)
+                            (some cr:dk_function) #f)
+                      (list cr:unplaced_site 1 30 "r" 1 (some cr:dk_constraint)
+                            (some cr:dk_function) #f))
+                (body-sites-of
+                 (string-append "p(X) <=> fun(T) -> q(T) end, r(Y).\n")))
 
   ;;; A file with no module, and one the reader gave up on (G7, D22)
 
@@ -1804,7 +1984,7 @@
   ;; a green suite red.
   (check-equal! (string-append "chr-decl: the corpus is at least 41 files,"
                                " 2,400 declarations, 4,000 occurrences,"
-                               " 1,500 body names")
+                               " 3,000 body names")
                 (list #t #t #t #t)
                 (list (>= corpus-count 41) (>= corpus-declarations 2400)
-                      (>= corpus-occurrences 4000) (>= corpus-bodies 1500))))
+                      (>= corpus-occurrences 4000) (>= corpus-bodies 3000))))

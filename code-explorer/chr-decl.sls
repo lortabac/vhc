@@ -17,13 +17,17 @@
     module-from-path
     ;; Whether a site is one of an import's entries
     import-entry-site?
-    ;; Whether a site stands on a name of a rule's head or of one of its goals —
-    ;; asked beside `import-entry-site?`, which no caller may skip: an entry of an
-    ;; import list carries one of the same rows, and a `c/N` entry that spells a
-    ;; constraint's name and arity has no other mark of what it is
+    ;; Whether a site is a name inside a clause — a head's, a goal's, an
+    ;; argument's or a value's — asked beside `import-entry-site?`, which no
+    ;; caller may skip: an entry of an import list carries one of the same rows,
+    ;; and a `c/N` entry that spells a constraint's name and arity has no other
+    ;; mark of what it is
     body-site?
-    ;; The declaration a body name lands on, by name and arity, strictly (§6.3):
-    ;; the rule chr-index asks of another module's declarations too
+    ;; The declaration a body name lands on: the rows its position asks, in order
+    ;; — a constraint then a function for a head or a goal, a function then a
+    ;; constructor for a value — by name and arity for the first two and by name
+    ;; alone for a constructor (§6.3), and only for a declaration `admits?`
+    ;; accepts. It is the rule chr-index asks of another module's declarations
     find-body-declaration
     ;; The lookups another file's placement asks for (§6.3, code-explorer
     ;; chr-index): the same rule, one copy
@@ -330,10 +334,11 @@
     (walker-imports-set! w (cons import (walker-imports w))))
 
   ;; The site a name that only the lookup can place is held as: unplaced,
-  ;; with the row it would land on and neither an anchor nor a file yet.
-  (define (make-unplaced-site tok name arity target)
+  ;; with the rows it would land on — its target and its fallback — and neither
+  ;; an anchor nor a file yet.
+  (define (make-unplaced-site tok name arity target fallback)
     (cr:make-site cr:unplaced_site (cr:token-line tok) (cr:token-col tok)
-                  name arity target none none none none none))
+                  name arity target none none none none none fallback))
 
   ;; One class position more, at the end of the walk's.
   (define (add-position! w tok kind)
@@ -392,7 +397,7 @@
                                  (cr:token-col tok) (declaring-name decl)
                                  (declaring-arity decl)
                                  (some (declaring-kind decl))
-                                 (some anchor) none none none none))))
+                                 (some anchor) none none none none none))))
 
   ;;; A field's type text
 
@@ -875,18 +880,21 @@
   ;; anchor and no file until §6.3's lookup places it.
   (define (make-host-site tok arity)
     (cr:make-site cr:host_site (cr:token-line tok) (cr:token-col tok)
-                  (atom-name tok) arity none none none none none none))
+                  (atom-name tok) arity none none none none none none none))
 
-  ;;; The names a clause's head, its goals and its guard's conjuncts spell
+  ;;; The names a clause's head, its goals, its arguments and its values spell
 
   #| Note [A body's names]
 
   §6.3 resolves a name inside a rule or an equation in two stages. The first
-  asks the run's own declarations: a head or a goal asks a constraint by name
-  and arity, and then a function, one namespace holding the two. A name both
-  rows miss is put to the language — a reserved name, the prelude, or a
-  library the file imports (code-explorer chr-builtins) — and a name that is
-  none of those is `tok unresolved` and one row of the report (§4.7).
+  asks the run's own declarations, by the position the name stands in: a head
+  or a goal asks a constraint by name and arity, and then a function, one
+  namespace holding the two; an argument, an item of a list, a term after an
+  equation's `->` and an operand of `is` or `=` asks a function by name and
+  arity, and then a constructor by name alone. A name that both rows miss is
+  put to the language — a reserved name, the prelude, or a library the file
+  imports (code-explorer chr-builtins) — and a name that is none of those is
+  `tok unresolved` and one row of the report (§4.7).
 
   The second stage is never asked between the two rows. The prelude is a name
   the language has, not a provider the file is in scope of: asked after the
@@ -900,11 +908,23 @@
   §6.3 resolves no variable. So no position is both a site and an occurrence,
   and chr-markup's merge of the two lists holds in either order.
 
-  The walk reads a clause's own items and nothing inside a group: a rule's
-  head, a body's goals, and a `when` guard's conjuncts. An equation's `->`
-  ends it, since what follows the arrow is a term. A name inside a group and
-  a term after an arrow are values, and §6.3 asks a value a different pair of
-  rows.
+  The walk carries one position down one sentence, and the position is a sum
+  type (cx_chr's `body_position`), so the functions that read it name both of
+  its cases. A clause's own level is a head's and a goal's — a rule's head, a
+  body's goals, and a `when` guard's conjuncts, which §6.3 gives the same rows
+  — but for a name beside an `=` or an `is`: both operands of the two are
+  arguments of the operator, so they are values, and so is `pt(1, 2)` in
+  `pt(1, 2) = X`. An equation's `->` starts a value too and never ends one's
+  walk: what follows the arrow is the term the equation means. Everything
+  inside a group — an argument, an item of `[...]`, a nested term — is a
+  value, but for a lambda's body: `fun(T) -> f(T) end` calls `f`, so its items
+  are goals again.
+
+  The two rows are one pair each, and the site holds both: its target is the
+  first and its fallback the second, and placement writes the row that
+  answered over the target and clears the fallback (cx_chr's `site`).
+  `find-body-declaration` is the one place that asks the pair, in this file
+  and in another module's declarations alike.
 
   The `host:` calls of the same clause are found by a walk of their own
   (`declare-host-sites!`), which descends into groups, so it may mint a call
@@ -912,22 +932,27 @@
   lists in (line, col) order, which is what the markup's cursor needs (§4.4).
   |#
 
-  ;; The rows a head or a goal asks, in the order it asks them (§6.3, Note [A
-  ;; body's names]).
-  (define (body-rows)
-    (list cr:dk_constraint cr:dk_function))
+  ;; The two rows a name at this position asks, in order (§6.3, Note [A body's
+  ;; names]).
+  (define (position-rows at)
+    (match at
+      [(cr:goal_position) (list cr:dk_constraint cr:dk_function)]
+      [(cr:value_position) (list cr:dk_function cr:dk_constructor)]))
 
-  ;; Is this row one a head or a goal asks?
+  ;; Is this row one a body name asks?
   (define (body-row? kind)
-    (or (eq? kind cr:dk_constraint) (eq? kind cr:dk_function)))
+    (or (eq? kind cr:dk_constraint) (eq? kind cr:dk_function)
+        (eq? kind cr:dk_constructor)))
 
-  ;; Is this site the site of a body name — a head's, a goal's or a guard's —
-  ;; rather than a declaration's own name or a type name's? The row it was minted
-  ;; with or placed on is one a body asks. Two other sites carry one of the same
-  ;; rows and are no body name: an entry of an import list, which both callers
-  ;; filter out with `import-entry-site?` first, and an entry of an export list,
-  ;; which links to a declaration of this file or is an `exp:` name and so is
-  ;; never unplaced — the one state both callers look at.
+  ;; Is this site the site of a body name — a head's, a goal's, an argument's or
+  ;; a value's — rather than a declaration's own name or a type name's? The row it
+  ;; asks or landed on is one a body asks. A constructor's is a value's second
+  ;; row, so a site a declaration answered with one is a body name as much as the
+  ;; one it asked. Two other sites carry one of the same rows and are no body
+  ;; name: an entry of an import list, which both callers filter out with
+  ;; `import-entry-site?` first, and an entry of an export list, which links to a
+  ;; declaration of this file or is an `exp:` name and so is never unplaced — the
+  ;; one state both callers look at.
   (define (body-site? site)
     (let ([kind (cr:site-kind site)]
           [row (cr:site-target site)])
@@ -935,38 +960,56 @@
           (and (body-row? row) (or (cr:unplaced_site? kind) (cr:use_site? kind)))
           #f)))
 
-  ;; The declaration a body name lands on: the first of its two rows that has a
-  ;; declaration of the name and the arity, or none. Strict, unlike a type name's
-  ;; lookup, since a body name stands for one arity — `find-declaration`'s loose
-  ;; fallback is §6.2's rule for a type and not this one (§6.3, Note [A body's
-  ;; names]). chr-index asks this of another module's declarations, so the rule is
-  ;; here once for both readers.
-  (define (find-body-declaration declarations name arity)
-    (let loop ([rows (body-rows)])
+  ;; The declaration a body name lands on: the first of the rows it asks — the
+  ;; site's target and then its fallback — that has a declaration of the name
+  ;; that admits? accepts, or none. The arity is strict for a constraint and a
+  ;; function, since a body name stands for one arity — `find-declaration`'s
+  ;; loose fallback is §6.2's rule for a type and not this one — and none is
+  ;; asked of a constructor, which §6.3 looks up by name alone (§6.3, Note [A
+  ;; body's names]). chr-index asks this of another module's declarations, and
+  ;; admits? there is its import's own question: a declaration the import does
+  ;; not carry is no answer, and the next row is asked rather than lost (§6.2,
+  ;; D45).
+  (define (find-body-declaration declarations site admits?)
+    (let loop ([rows (site-rows site)])
       (cond
         [(null? rows) none]
         [else
-         (let ([found (find-named declarations (car rows) name (some arity))])
-           (if found (some found) (loop (cdr rows))))])))
+         (let ([found (find-named declarations (car rows) (cr:site-name site)
+                                  (row-arity (car rows) (cr:site-arity site)))])
+           (if found
+               (if (admits? found) (some found) (loop (cdr rows)))
+               (loop (cdr rows))))])))
 
-  ;; The site of a body name: unplaced, with the first of the two rows it asks.
-  ;; `place-body-site` overwrites the row when one of them answers (Note [A body's
-  ;; names]).
-  (define (make-body-site tok arity)
-    (make-unplaced-site tok (atom-name tok) arity (some cr:dk_constraint)))
+  ;; Every declaration this file has answers this file's own walk: a name a
+  ;; clause spells links wherever in the file it is declared (§6.3).
+  (define (any-declaration? decl) #t)
 
-  ;; The body sites of a clause, in document order: the items after a rule's `@`
-  ;; and up to an equation's `->`, whose result is a term (Note [A body's names]).
-  ;; A group's items are values, and this walk does not enter one.
+  ;; The rows a site asks, its target first: the pair the walk minted, the second
+  ;; of which placement clears when the first answers.
+  (define (site-rows site)
+    (let ([target (cr:site-target site)]
+          [fallback (cr:site-fallback site)])
+      (if target
+          (if fallback (list target fallback) (list target))
+          '())))
+
+  ;; The arity a row is looked up with: the one the name is given for a
+  ;; constraint and a function, and none for a constructor (§6.3).
+  (define (row-arity kind arity)
+    (if (eq? kind cr:dk_constructor) none (some arity)))
+
+  ;; The site of a body name: unplaced, and holding the two rows its position
+  ;; asks as its target and its fallback (Note [A body's names]).
+  (define (make-body-site tok arity at)
+    (let ([rows (position-rows at)])
+      (make-unplaced-site tok (atom-name tok) arity (some (car rows))
+                          (some (cadr rows)))))
+
+  ;; The body sites of a clause, in document order: the items after a rule's `@`,
+  ;; and a group's and a lambda's own (Note [A body's names]).
   (define (declare-body-sites! w items)
-    (let loop ([walked '()] [rest (body-items items)])
-      (cond
-        [(null? rest) (void)]
-        [(operator-item? (car rest) "->") (void)]
-        [else
-         (let ([item (car rest)] [more (cdr rest)])
-           (declare-body-name! w walked item more)
-           (loop (cons item walked) more))])))
+    (declare-body-run! w (body-items items) cr:goal_position))
 
   ;; The items a body's names start at: the ones after the `@` of a named rule,
   ;; which stands in front of its own name and not in front of a body's. Any other
@@ -974,39 +1017,121 @@
   (define (body-items items)
     (if (rule-name-token items) (cddr items) items))
 
-  ;; One item of a clause's own level: the site of the name it spells, and nothing
-  ;; for anything else. walked is the items in front of it, in reverse.
-  (define (declare-body-name! w walked item more)
+  ;; One run of items at one position, in document order: the name each item
+  ;; spells, the items of a group, and a lambda's three runs.
+  (define (declare-body-run! w items at)
+    (let loop ([walked '()] [rest items])
+      (cond
+        [(null? rest) (void)]
+        [else
+         (let ([item (car rest)] [more (cdr rest)])
+           (cond
+             ;; An equation's result is a term, so an arrow makes what follows it
+             ;; a value and ends no walk (Note [A body's names]).
+             [(and (cr:goal_position? at) (operator-item? item "->"))
+              (declare-body-run! w more cr:value_position)]
+             [(lambda-at? item more)
+              (declare-lambda! w more at)]
+             [(group-item? item)
+              (declare-body-run! w (group-items item) cr:value_position)
+              (loop (cons item walked) more)]
+             [else
+              (declare-body-name! w item walked more at)
+              (loop (cons item walked) more)]))])))
+
+  ;; One item of a run: the site of the name it spells in the position it stands
+  ;; in, and nothing for anything else. walked is the items in front of it, in
+  ;; reverse.
+  (define (declare-body-name! w item walked more at)
     (let ([tok (item-name-token item)])
       (when tok
         (when (body-name? tok walked more)
-          (add-body-site! w (make-body-site tok (type-args-count more)))))))
+          (add-body-site! w (make-body-site tok (type-args-count more)
+                                            (name-position at walked more)))))))
+
+  ;; The position a name stands in (Note [A body's names]): the run's own, but for
+  ;; the name of a term beside an `=` or an `is`, which is an argument of the
+  ;; operator and so a value (§6.3). The term ends after the name's group, when it
+  ;; has one: the `pt` of `pt(1, 2) = X` is the left operand.
+  (define (name-position at walked more)
+    (let ([operand? (or (beside-value-operator? walked)
+                        (beside-value-operator? (term-tail more)))])
+      (if (and (cr:goal_position? at) operand?)
+          cr:value_position
+          at)))
+
+  ;; The items after the term these start: past the group the name is given its
+  ;; arguments in, and past nothing for a name with none.
+  (define (term-tail more)
+    (if (and (pair? more) (group-item? (car more))) (cdr more) more))
 
   ;; Is this token a name of a body (Note [A body's names])? An atom that is no
-  ;; keyword and no reserved name, and no neighbour of which rules it out: a name
-  ;; beside a `:` is the second half of `M:name` or of `host:f`, which §6.3
-  ;; resolves nowhere, and one beside an `=` or an `is` is an operand, which is a
-  ;; value. A quoted atom is a name whatever it spells: this test and the two
-  ;; that read a neighbour compare the spelling the reader kept, quotes and all,
-  ;; so `'note'(X)` names `note`, and `'is'` and `'true'` are names while `is`
-  ;; and `true` are not.
+  ;; keyword and no reserved name, and no second half of a `:` form. A quoted atom
+  ;; is a name whatever it spells: this test and the two that read a neighbour
+  ;; compare the spelling the reader kept, quotes and all, so `'note'(X)` names
+  ;; `note`, and `'is'` and `'true'` are names while `is` and `true` are not.
   (define (body-name? tok walked more)
     (and (not (keyword-word? (cr:token-text tok)))
          (not (reserved-name? (cr:token-text tok)))
-         (not (beside-operator? walked))
-         (not (beside-operator? more))))
+         (not (beside-colon? walked))
+         (not (beside-colon? more))))
 
-  ;; Is the first of these items one that makes a name beside it no name: a `:`, an
-  ;; `=`, or the word `is`, which the reader makes an atom? walked comes in
-  ;; reverse, so in both lists the item nearest the name comes first.
-  (define (beside-operator? items)
+  ;; Is a `:` the nearest item on this side? A name beside one is the second half
+  ;; of `M:name`, which §6.3 resolves nowhere, or of a `host:` call, whose one
+  ;; site the walk above mints. walked comes in reverse, so in both lists the item
+  ;; nearest the name comes first.
+  (define (beside-colon? items)
+    (and (pair? items) (operator-item? (car items) ":")))
+
+  ;; Is an `=` or the word `is` the nearest item on this side? Both are value
+  ;; operators, and both operands of each are arguments of it (§6.3).
+  (define (beside-value-operator? items)
+    (and (pair? items)
+         (let ([item (car items)])
+           (or (operator-item? item "=") (word-item-at? item "is")))))
+
+  ;; Is this item a group — an argument list, a list term or a parenthesised term?
+  (define (group-item? item)
+    (match item
+      [(cr:group _ _ _) #t]
+      [(cr:leaf _ _) #f]))
+
+  ;; The items a group holds, in order.
+  (define (group-items item)
+    (match item
+      [(cr:group _ inner _) inner]
+      [(cr:leaf _ _) '()]))
+
+  ;; Is the atom `fun` these items spell the start of a lambda: the word, its
+  ;; parameters' group, and then `->`? A `fun name/arity` stands in a directive
+  ;; and not in a clause, and `fun` of a group's own is a value like any other
+  ;; (§6.3, Note [A body's names]).
+  (define (lambda-at? item more)
+    (and (word-item-at? item "fun")
+         (pair? more) (group-item? (car more))
+         (pair? (cdr more)) (operator-item? (cadr more) "->")))
+
+  ;; A lambda, wherever it stands (§6.3): its three runs are its parameters, its
+  ;; body — a goal's — and what follows its `end`, which is the position the
+  ;; lambda stood in.
+  (define (declare-lambda! w more at)
+    (declare-body-run! w (group-items (car more)) cr:value_position)
+    (declare-body-run! w (lambda-body (cddr more)) cr:goal_position)
+    (declare-body-run! w (lambda-tail (cddr more)) at))
+
+  ;; The items of a lambda's body: the ones up to the word `end`, and all of
+  ;; them when the lambda has none, which YCHR would refuse.
+  (define (lambda-body items)
+    (if (or (null? items) (word-item-at? (car items) "end"))
+        '()
+        (cons (car items) (lambda-body (cdr items)))))
+
+  ;; The items after a lambda's `end`: the run that follows the lambda.
+  (define (lambda-tail items)
     (cond
-      [(null? items) #f]
-      [else
-       (let ([item (car items)])
-         (or (operator-item? item ":")
-             (operator-item? item "=")
-             (word-item-at? item "is")))]))
+      [(null? items) '()]
+      [(word-item-at? (car items) "end") (cdr items)]
+      [else (lambda-tail (cdr items))]))
 
   ;; Is this item an unquoted atom spelling word? `is` is a word of the dialect
   ;; and an atom to the reader, and a quoted `'is'` is a name.
@@ -1100,7 +1225,7 @@
            [entries (import-entries list-items)])
       (add-site! w (cr:make-site cr:module_site (cr:token-line tok)
                                  (cr:token-col tok) name 0 none none none none
-                                 none none))
+                                 none none none))
       (for-each (lambda (entry) (add-entry-site! w entry)) entries)
       (add-import! w (cr:make-chr_import name (some? list-items) entries))))
 
@@ -1150,7 +1275,7 @@
                                (cr:chr_import_entry-name entry)
                                (cr:chr_import_entry-arity entry)
                                (some (cr:chr_import_entry-kind entry))
-                               none none none none none)))
+                               none none none none none none)))
 
   ;; Is this site one of these imports' entries? An entry names the other
   ;; module's declaration, so this file's own declarations claim none of
@@ -1232,9 +1357,10 @@
 
   ;; One type name's site: unplaced until the file's declarations say whether
   ;; a type of that name stands in it (Note [What is no site]), and then
-  ;; until the lookup says which module it comes from (§6.3).
+  ;; until the lookup says which module it comes from (§6.3). A type name asks
+  ;; one row and no fallback.
   (define (add-type-site! w tok name arity)
-    (add-site! w (make-unplaced-site tok name arity (some cr:dk_type))))
+    (add-site! w (make-unplaced-site tok name arity (some cr:dk_type) none)))
 
   ;;; The header
 
@@ -1444,7 +1570,7 @@
     (cr:make-site cr:use_site
                   (cr:declaration-line entry) (cr:declaration-col entry)
                   (cr:declaration-name entry) (cr:declaration-arity entry)
-                  (some kind) anchor none none none none))
+                  (some kind) anchor none none none none none))
 
   ;; The `exp:` declaration an export entry stands for: the export list's own
   ;; anchor, on the entry's own name token (D32).
@@ -1459,7 +1585,7 @@
     (cr:make-site cr:def_site
                   (cr:declaration-line entry) (cr:declaration-col entry)
                   (cr:declaration-name entry) (cr:declaration-arity entry)
-                  (some cr:dk_export) (some anchor) none none none none))
+                  (some cr:dk_export) (some anchor) none none none none none))
 
   ;; The declaration an export entry names: by its own kind — and, since YCHR
   ;; has one namespace for constraints and functions (§6.3), a `c/N` entry
@@ -1662,7 +1788,7 @@
                                (some anchor) none none
                                (some (cr:make-comment_run 0 (note-from note)
                                                        (note-to note)))
-                               none))))
+                               none none))))
 
   ;; Every pending Note minted, in file order: what the walk does once the last
   ;; sentence is passed, since every Note is before the end of the file.
@@ -1780,7 +1906,7 @@
              (cr:make-site cr:citation_site (cr:token-line tok)
                            (cr:token-col tok) (citation-title citation) 0 none
                            none none none (some (citation-run citation))
-                           (citation-target_text citation))))
+                           (citation-target_text citation) none)))
          citations))
 
   ;; The file's sites as one list in (line, col) order: what the sentences
@@ -1851,9 +1977,10 @@
 
   ;; One site placed, if it is a name waiting for an answer: a type name against
   ;; the file's own types (§6.2), and a body name against the rows it asks
-  ;; (Note [A body's names]). An entry of an import list is neither, and
-  ;; `place-sites` leaves it for §6.3's lookup (Note [What a `use_module` gives a
-  ;; page]).
+  ;; (Note [A body's names]). The target is the first of those rows and a value's
+  ;; is a function, so a value lands here as a goal does. An entry of an import
+  ;; list is neither, and `place-sites` leaves it for §6.3's lookup (Note [What a
+  ;; `use_module` gives a page]).
   (define (place-site declarations site)
     (if (cr:unplaced_site? (cr:site-kind site))
         (let ([target (cr:site-target site)])
@@ -1878,16 +2005,23 @@
                                     (cr:site-name site) (cr:site-arity site))])
       (if target (link-site site target) site)))
 
-  ;; The body name a site spells, placed against the file's own declarations. The
-  ;; row that answered becomes the site's target, so the tooltip and the
-  ;; references row name the row that landed (Note [A body's names]).
+  ;; The body name a site spells, placed against this file's declarations: the
+  ;; row that answered becomes the site's target and the fallback is cleared, so
+  ;; the site names the row it landed on (Note [A body's names]). A name no row
+  ;; answers stays as the walk minted it, both rows and no anchor.
   (define (place-body-site declarations site)
-    (let ([target (find-body-declaration declarations (cr:site-name site)
-                                         (cr:site-arity site))])
+    (let ([target (find-body-declaration declarations site any-declaration?)])
       (if target
-          (link-site (cr:site-with-target site (some (cr:declaration-kind target)))
-                     target)
+          (answered-site site target)
           site)))
+
+  ;; site, with the row of the declaration that answered it, and no fallback to
+  ;; ask again: a placed site asks nothing (cx_chr's `site`).
+  (define (answered-site site target)
+    (let ([linked (link-site site target)])
+      (cr:site-with-fallback
+       (cr:site-with-target linked (some (cr:declaration-kind target)))
+       none)))
 
   ;; site, the use of the name target declares.
   (define (link-site site target)
