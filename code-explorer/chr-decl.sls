@@ -1066,15 +1066,37 @@
     (if (and (pair? more) (group-item? (car more))) (cdr more) more))
 
   ;; Is this token a name of a body (Note [A body's names])? An atom that is no
-  ;; keyword and no reserved name, and no second half of a `:` form. A quoted atom
-  ;; is a name whatever it spells: this test and the two that read a neighbour
-  ;; compare the spelling the reader kept, quotes and all, so `'note'(X)` names
-  ;; `note`, and `'is'` and `'true'` are names while `is` and `true` are not.
+  ;; keyword, no reserved name, no second half of a `:` form and no half of a
+  ;; `fun name/arity`. A quoted atom is a name whatever it spells: this test and
+  ;; the two `:` reads compare the spelling the reader kept, quotes and all, so
+  ;; `'note'(X)` names `note`, and `'is'` and `'true'` are names while `is` and
+  ;; `true` are not.
   (define (body-name? tok walked more)
     (and (not (keyword-word? (cr:token-text tok)))
          (not (reserved-name? (cr:token-text tok)))
          (not (beside-colon? walked))
-         (not (beside-colon? more))))
+         (not (beside-colon? more))
+         (not (beside-fun-arity? tok walked more))))
+
+  ;; Is this token one half of a `fun name/arity`? §6.3 files that form with the
+  ;; ones it resolves nowhere, so neither half is a body site. It is the atom
+  ;; `fun`, a name and a `/`, and what stands after the slash is the form's own
+  ;; trouble: `f/1.5` and `f/A` spell the same form. tok is the token, walked the
+  ;; items before it in reverse and more the ones after it. A quoted `'fun'` is
+  ;; the same atom, since YCHR drops a quoted atom's quotes, and a quoted `fun`
+  ;; with a group after it is a name like any other.
+  (define (beside-fun-arity? tok walked more)
+    (or (and (string=? (atom-name tok) "fun")
+             (pair? more) (some? (item-name-token (car more)))
+             (pair? (cdr more)) (operator-item? (cadr more) "/"))
+        (and (pair? walked) (fun-item? (car walked))
+             (pair? more) (operator-item? (car more) "/"))))
+
+  ;; Is this item the atom `fun`? A quoted `'fun'` is the same atom, and a group
+  ;; is no atom.
+  (define (fun-item? item)
+    (let ([tok (item-name-token item)])
+      (if tok (string=? (atom-name tok) "fun") #f)))
 
   ;; Is a `:` the nearest item on this side? A name beside one is the second half
   ;; of `M:name`, which §6.3 resolves nowhere, or of a `host:` call, whose one

@@ -393,17 +393,19 @@
   ;; constructor, but the caller's list names the type alone. So the type's
   ;; name links and a value of the constructor does not — while `use_module(base)`
   ;; with no list would admit both. This is §6.2's rule and no accident of the
-  ;; lookup, pinned so that nobody takes the two for one bug.
+  ;; lookup, pinned so that nobody takes the two for one bug. The constructor is
+  ;; nullary, of the same name and arity as the entry, so `entry-lands?`'s arity
+  ;; comparison cannot exclude it: only the namespace rule keeps it unplaced.
   (define admit-index
     (begin
       (spit! "admit" "base.chr"
              (string-append ":- module(base, [type(t/0)]).\n"
-                            ":- chr_type t ---> t(x :: int).\n"))
+                            ":- chr_type t ---> t.\n"))
       (spit! "admit" "caller.chr"
              (string-append ":- module(caller).\n"
                             ":- use_module(base, [type(t/0)]).\n"
                             ":- chr_type u ---> u(x :: t).\n"
-                            "p <=> X = t(1).\n"))
+                            "p <=> X = t.\n"))
       (build-chr-index "." (list (string-append probe-root "/admit/base.chr")
                                  (string-append probe-root "/admit/caller.chr")))))
 
@@ -424,6 +426,45 @@
                             "p(X) <=> X = t(1).\n"))
       (build-chr-index "." (list (string-append probe-root "/shadow/base.chr")
                                  (string-append probe-root "/shadow/caller.chr")))))
+
+  ;; 15. §6.3's first step, for a body name: a caller's goal `note(X, t(1))`
+  ;; names a constraint and a constructor of a module beside it, so both links
+  ;; are no guess — the constraint from the goal, the constructor from the
+  ;; argument (Note [A body's names] in code-explorer chr-decl).
+  (define beside-index
+    (begin
+      (spit! "beside" "base.chr"
+             (string-append ":- module(base, [note/2, type(t/0)]).\n"
+                            ":- chr_constraint note(any, any).\n"
+                            ":- chr_type t ---> t(int).\n"))
+      (spit! "beside" "caller.chr"
+             (string-append ":- module(caller).\n"
+                            ":- use_module(base).\n"
+                            "p(X) <=> note(X, t(1)).\n"))
+      (build-chr-index "." (list (string-append probe-root "/beside/base.chr")
+                                 (string-append probe-root "/beside/caller.chr")))))
+
+  ;; 16. Two files of one directory that both declare and export `c/1`, and a
+  ;; caller whose goal says `c`: YCHR rejects such a file, so the first import in
+  ;; file order is kept and the link says why it is a guess (§6.3, §4.7). Two
+  ;; imports of *one* file are no guess; these are two.
+  (define providers-index
+    (begin
+      (spit! "providers" "one.chr"
+             (string-append ":- module(one, [c/1]).\n"
+                            ":- chr_constraint c(any).\n"))
+      (spit! "providers" "two.chr"
+             (string-append ":- module(two, [c/1]).\n"
+                            ":- chr_constraint c(any).\n"))
+      (spit! "providers" "caller.chr"
+             (string-append ":- module(caller).\n"
+                            ":- use_module(one).\n"
+                            ":- use_module(two).\n"
+                            "p(X) <=> c(X).\n"))
+      (build-chr-index "." (list (string-append probe-root "/providers/one.chr")
+                                 (string-append probe-root "/providers/two.chr")
+                                 (string-append probe-root
+                                                "/providers/caller.chr")))))
 
   ;;; The corpus pass (spec §12, D41): §6.3 over every tracked .chr file
 
@@ -921,6 +962,77 @@
                                (string=? (cr:schema_module-module library)
                                          "scheme"))
                              (chr-schema-modules scheme-index))))
+
+  ;;; The link that leaves the file: a body name another module declares (§6.3)
+
+  ;; The goal `note(X, t(1))` is a constraint and a constructor of the file
+  ;; beside it: both are uses of `base.chr`'s declarations, at their own anchors,
+  ;; with no guess — the caller's own directory is §6.3's first step, which is no
+  ;; step at all. The argument is the case the value position does not cover: a
+  ;; constructor inside a group asks the value pair (§6.3).
+  (check-equal! "chr-index: a goal names another module's constraint, no guess"
+                (list cr:use_site "note" "build/explorer-test/chr-name/beside/base.chr"
+                                  "def:note/2" #f)
+                (target-of (placed-file beside-index
+                                        (string-append probe-root "/beside/caller.chr"))
+                           "note"))
+
+  (check-equal! "chr-index: a constructor in an argument links, list-less import"
+                (list cr:use_site "t" "build/explorer-test/chr-name/beside/base.chr"
+                                  "def:t:2" #f)
+                (target-of (placed-file beside-index
+                                        (string-append probe-root "/beside/caller.chr"))
+                           "t"))
+
+  ;; Two files provide `c/1` and the caller's goal says `c`: the first import in
+  ;; file order answers, and the link says why it is a guess (§6.3, §4.7).
+  (check-equal! "chr-index: a body name two imports provide is the first, as a guess"
+                (list cr:use_site "c" "build/explorer-test/chr-name/providers/one.chr"
+                                  "def:c/1" 'ambiguous)
+                (target-of
+                 (placed-file providers-index
+                              (string-append probe-root "/providers/caller.chr"))
+                 "c"))
+
+  ;; A function the import's list names with `fun f/1`: the body's `f` is a
+  ;; value and the function is the row that answers it, listed by the import
+  ;; (§6.2, §6.3). The entry's own site is the list's and `target-of` skips it.
+  (check-equal! "chr-index: a function an import's list names with fun f/N links"
+                (list cr:use_site "f" "tests/unit/data/chr-entries/mod.chr"
+                                  "def:f/1" #f)
+                (target-of (placed-text entries-index
+                                        "tests/unit/data/chr-entries/probe.chr"
+                                        (string-append ":- use_module(mod, [fun f/1]).\n"
+                                                       "p(X) <=> Y = f(X).\n"))
+                           "f"))
+
+  ;; A module whose `.chr` the run has not is a library with no file: its names
+  ;; link to nothing, the page marks them `tok unresolved` and the report lists
+  ;; them in the section that is not counted, since the import is what makes the
+  ;; file lean (§6.3, §4.7).
+  (check-equal! "chr-index: a name of a module with no file is no link, not counted"
+                (list (list cr:unplaced_site "ghost" #f #f #f)
+                      (list (list "p" 2) (list "ghost" 2)))
+                (let ([text (string-append ":- use_module(absent).\n"
+                                           "p(X) <=> ghost(X).\n")])
+                  (list (target-of (placed-text entries-index "x/probe.chr" text)
+                                   "ghost")
+                        (gap-names (gaps-of entries-index "x/probe.chr" text)))))
+
+  ;; A body name placed in another file is a use of that file's declaration: the
+  ;; `.chr` references page lists it against the target's own path and anchor,
+  ;; with no guess, and the tooltip the page draws is §4.6's (§8, §6.3).
+  (check-equal! "chr-index: a body name of another file is a use of its declaration"
+                (list "build/explorer-test/chr-name/beside/caller.chr"
+                      (list (list "build/explorer-test/chr-name/beside/base.chr"
+                                  "def:note/2" 3 "p(X) <=> note(X, t(1))." #f)
+                            (list "build/explorer-test/chr-name/beside/base.chr"
+                                  "def:t:2" 3 "p(X) <=> note(X, t(1))." #f)))
+                (uses-of-text beside-index
+                              "build/explorer-test/chr-name/beside/caller.chr"
+                              (string-append ":- module(caller).\n"
+                                             ":- use_module(base).\n"
+                                             "p(X) <=> note(X, t(1)).\n")))
 
   ;;; The file a Scheme file's schema import lands on (§6.3, §5.5)
 

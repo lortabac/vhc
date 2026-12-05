@@ -552,6 +552,26 @@
                       (line-pieces (read-file->string "checker/infer.chr")
                                    "checker/infer.chr" 2 type-index empty-env 600)))
 
+;; The two files the check below reads: `checker.chr`, whose line 27 is a goal,
+;; and `checker/infer.chr`, which declares the constraint that goal names.
+(define checker-index
+  (build-chr-index "." (list "checker/checker.chr" "checker/infer.chr")))
+
+;; The corpus's own cross-module body link: `checker.chr:27` is
+;; `infer_groups(o_library(Name), Groups)`, so the page links `infer_groups` to
+;; the other file's anchor with §4.6's words. The page stands two deep, under
+;; `src/checker/`, and the href walks the two steps up (G13, §6.3).
+(check-equal! "chr-markup: a goal naming another module's constraint links"
+              (list (list 'linked "use"
+                          "../../src/checker/infer.chr.html#def:infer_groups/2"
+                          "constraint infer_groups/2: defined in infer"
+                          "infer_groups"))
+              (filter (lambda (piece)
+                        (and (eq? (car piece) 'linked)
+                             (string=? (link-text piece) "infer_groups")))
+                      (line-pieces (read-file->string "checker/checker.chr")
+                                   "checker/checker.chr" 2 checker-index empty-env 27)))
+
 ;; A `use_module` names a page: the module's name is a link to its file, and
 ;; the tooltip is G5's `module M: PATH` (§4.4, §4.6, §6.3).
 (check-equal! "chr-markup: use_module links the module's page"
@@ -568,6 +588,21 @@
               (let* ([text ":- module(probe, []).\n:- use_module(lists).\n"]
                      [path "tests/unit/data/chr-use/probe.chr"])
                 (list (piece-with "lists" text path 5 chr-use-index)
+                      (links-of-page text path 5 chr-use-index))))
+
+;; A name of a module whose file the run has not is no link either: nothing
+;; places it, so the page marks it `tok unresolved` and links nothing (§6.3,
+;; §4.7).
+(check-equal! "chr-markup: a name of a module with no file is marked unresolved"
+              (list (list (list 'marked "unresolved" "ghost")) '())
+              (let* ([text (string-append ":- module(probe, []).\n"
+                                          ":- use_module(absent).\n"
+                                          "p <=> ghost.\n")]
+                     [path "tests/unit/data/chr-use/probe.chr"])
+                (list (filter (lambda (piece)
+                                (and (eq? (car piece) 'marked)
+                                     (string=? (list-ref piece 2) "ghost")))
+                              (pieces-of-page text path 5 chr-use-index))
                       (links-of-page text path 5 chr-use-index))))
 
 ;; A type name nothing declares is `tok unresolved` (§4.7, G11): the page marks

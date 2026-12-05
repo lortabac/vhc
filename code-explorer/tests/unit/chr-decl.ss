@@ -1700,6 +1700,19 @@
                                            "p(X) <=> X = M:g(1), host:h(X).\n")])
                   (list (body-sites-of text) (host-sites-of text))))
 
+  ;; `fun f/1` is one of §6.3's forms this repo does not use, and `get_field`,
+  ;; `set_field` and `new_record` are reserved names: neither half of the form
+  ;; nor a reserved name is a body site. The form is accepted however its arity
+  ;; is spelled, and `'fun'` is the same atom.
+  (check-equal!
+   "chr-decl: `fun f/1`, `get_field`, `set_field` and `new_record` are no body site"
+   (list (list (list cr:unplaced_site 1 1 "p" 0 (some cr:dk_constraint)
+                     (some cr:dk_function) #f))
+         (list (list cr:unplaced_site 1 1 "q" 0 (some cr:dk_constraint)
+                     (some cr:dk_function) #f)))
+   (list (body-sites-of "p <=> fun f/1, F = fun g/1.5, G = fun h/A, 'fun' i/2.\n")
+         (body-sites-of "q <=> get_field(1), set_field(2), new_record(3).\n")))
+
   ;; The order, which no page in this repo would show: the file's own function
   ;; answers before the prelude has a say. `length` is a prelude name, and §6.3
   ;; asks the run's rows first — the answer is the function, so the site's row is
