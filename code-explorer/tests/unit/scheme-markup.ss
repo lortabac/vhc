@@ -22,7 +22,8 @@
     [(cx:anchored mark anchor str) (list 'anchored (class-of mark) anchor str)]
     [(cx:def_link mark href anchor str)
      (list 'def_link (class-of mark) href anchor str)]
-    [(cx:linked mark href title str) (list 'linked (class-of mark) href title str)]))
+    [(cx:linked mark href title str) (list 'linked (class-of mark) href title str)]
+    [(cx:occurrence clause str) (list 'occurrence clause str)]))
 
 ;; A highlight as its class name: the word a page writes, and three of them are
 ;; two words (spec §4.3, §4.4).
@@ -100,7 +101,8 @@
     [(cx:marked mark str) str]
     [(cx:anchored mark anchor str) str]
     [(cx:def_link mark href anchor str) str]
-    [(cx:linked mark href title str) str]))
+    [(cx:linked mark href title str) str]
+    [(cx:occurrence clause str) str]))
 
 ;; A line's pieces as the source line again.
 (define (pieces-text pieces)

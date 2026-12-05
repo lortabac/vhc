@@ -178,6 +178,59 @@
   (define (sites->markup-sites sites context)
     (map (lambda (site) (site->markup-site site context)) sites))
 
+  #| Note [A variable's occurrences are a second list of positions]
+
+  A variable is no site: §6.3 resolves no variable, so (code-explorer chr-decl)
+  keeps its occurrences in a list of their own, next to the sites (Note [A
+  clause and its variables] there). The engine wants one list of positions and
+  moves forward only, so the two are merged here, in (line, col) order,
+  converting as they go: the chr-side records are the ones whose `line` and
+  `col` this library can read, and a markup-site's fields have no readers
+  outside (code-explorer markup).
+
+  A merge and not an append: a rule with a site after a variable on one line
+  would put the site behind the cursor, `site-of!` raises, and the run stops.
+  No position is both — a site stands on an atom or a comment token, an
+  occurrence on a variable — so nothing is drawn twice.
+
+  Were one position ever both, the tie-break is the `else` branch's: the site
+  first. A link must keep its text, and the occurrence's zero-width span keeps
+  its `<span data-occ>` either way.
+
+  T04 must not put a body site on a variable token. It may put one before or
+  after an occurrence on the same line, which this merge already orders.
+  |#
+
+  ;; A variable's occurrence as the engine draws it: the position it stands on
+  ;; and the piece its clause number draws. It needs no context: a variable is
+  ;; no link and has no tooltip (§6.3).
+  (define (variable->markup-site occurred)
+    (make-markup-site (cr:variable_occurrence-line occurred)
+                      (cr:variable_occurrence-col occurred)
+                      (lambda (text)
+                        (cx:make-occurrence (cr:variable_occurrence-clause occurred)
+                                            text))))
+
+  ;; Is the occurrence before the site, in (line, col) order?
+  (define (occurrence-before-site? occurred site)
+    (or (< (cr:variable_occurrence-line occurred) (cr:site-line site))
+        (and (= (cr:variable_occurrence-line occurred) (cr:site-line site))
+             (< (cr:variable_occurrence-col occurred) (cr:site-col site)))))
+
+  ;; The file's name sites and its variable occurrences as one list for the
+  ;; engine, in (line, col) order: its cursor only moves forward (Note [A
+  ;; variable's occurrences are a second list of positions]).
+  (define (merge-sites sites occurrences context)
+    (cond
+      [(null? occurrences) (sites->markup-sites sites context)]
+      [(null? sites) (map variable->markup-site occurrences)]
+      [(occurrence-before-site? (car occurrences) (car sites))
+       (cons (variable->markup-site (car occurrences))
+             (merge-sites sites (cdr occurrences) context))]
+      [else
+       (cons (site->markup-site (car sites) context)
+             (merge-sites (cdr sites) occurrences context))]))
+
   ;;; The pieces a name draws
 
   #| Note [The page and the report agree on what is no gap]
@@ -545,8 +598,10 @@
                          (tokens->markup-tokens
                           tokens
                           (position-marks (cr:chr_info-positions info)))
-                         (sites->markup-sites
-                          (cr:chr_info-sites info) context)))
+                         (merge-sites
+                          (cr:chr_info-sites info)
+                          (cr:chr_info-variables info)
+                          context)))
           (some (page-info info))
           (some (chr-file-uses path lines info))
           (some (chr-file-entries path info))

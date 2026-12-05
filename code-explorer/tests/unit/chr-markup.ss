@@ -56,7 +56,8 @@
     [(cx:anchored mark anchor str) (list 'anchored (class-of mark) anchor str)]
     [(cx:def_link mark href anchor str)
      (list 'def_link (class-of mark) href anchor str)]
-    [(cx:linked mark href title str) (list 'linked (class-of mark) href title str)]))
+    [(cx:linked mark href title str) (list 'linked (class-of mark) href title str)]
+    [(cx:occurrence clause str) (list 'occurrence clause str)]))
 
 ;; The classes of a read result's positions, as the page marks them:
 ;; (code-explorer chr-decl) finds the positions while it walks the sentences,
@@ -136,6 +137,35 @@
   (filter (lambda (piece)
             (and (eq? (car piece) 'marked) (string=? (cadr piece) class)))
           (all-pieces text)))
+
+;; Is the piece's view one a hover marks (spec §6.3, §9)? A variable's occurrence,
+;; which carries its clause number, or a `variable` mark — the `_` no clause
+;; numbers.
+(define (variable-piece? piece)
+  (cond
+    [(eq? (car piece) 'occurrence) #t]
+    [(eq? (car piece) 'marked) (string=? (cadr piece) "variable")]
+    [else #f]))
+
+;; The text a piece holds, as the source spells it.
+(define (piece-words piece)
+  (match piece
+    [(cx:plain str) str]
+    [(cx:marked mark str) str]
+    [(cx:anchored mark anchor str) str]
+    [(cx:def_link mark href anchor str) str]
+    [(cx:linked mark href title str) str]
+    [(cx:occurrence clause str) str]))
+
+;; The pieces of a text's page's lines, as `cx` pieces rather than as views: what a
+;; check reading a whole line's text wants.
+(define (page-pieces text)
+  (match (cx:page_output-body (page-of text probe-path probe-depth empty-index empty-env))
+    [(cx:code_body lines) lines]
+    [else '()]))
+
+;; The page of a `.chr` file of the repo, drawn at probe-path.
+(define (file-lines path) (lines-of (read-file->string path)))
 
 ;; What a text's page says about its header and outline, as (module, the
 ;; outline's rows), or 'none for a file the reader gave up on.
@@ -231,6 +261,72 @@
 (check-equal! "chr-markup: a rule's name takes the rule class"
               (list (list 'marked "rule" "paint"))
               (pieces-of-class "paint @ note(C, _) <=> C = red." "rule"))
+
+;;; A variable's occurrences and their clause (spec §6.3, §9)
+
+;; One rule, one clause: `C` stands twice in clause 1 and both occurrences carry
+;; its number, and the `_` carries none — §6.3 gives each `_` a variable of its
+;; own.
+(check-equal! "chr-markup: a variable's occurrence draws its clause's number"
+              (list (list 'occurrence 1 "C")
+                    (list 'marked "variable" "_")
+                    (list 'occurrence 1 "C"))
+              (filter variable-piece?
+                      (all-pieces "paint @ note(C, _) <=> C = red.")))
+
+;; The number is the clause's, not the name's: `A` and `B` are one name each, in
+;; two clauses of the file.
+(check-equal! "chr-markup: two clauses, two numbers"
+              (list (list 'occurrence 1 "A")
+                    (list 'occurrence 1 "A")
+                    (list 'occurrence 2 "B")
+                    (list 'occurrence 2 "B"))
+              (filter variable-piece?
+                      (all-pieces (string-append "p @ c(A) <=> A = r.\n"
+                                                 "q @ d(B) <=> B = r."))))
+
+;; The fixture's own page: its declarations and their sites stand on lines 7 to
+;; 21, its sites on the Notes at 31 and after, and its occurrences on 25 and 27
+;; (Note [A variable's occurrences are a second list of positions] in
+;; (code-explorer chr-markup)). An append of the two lists would put the Notes'
+;; sites behind the occurrence at 25 and the page would stop, so the lines coming
+;; out whole and in order is the merge's check. Every line's pieces spell the
+;; source line, which no lost or doubled piece survives.
+(check-equal! "chr-markup: a page's sites and its occurrences merge in file order"
+              (list (list (list 'occurrence 1 "C")
+                          (list 'marked "variable" "_")
+                          (list 'occurrence 1 "C"))
+                    (list (list 'occurrence 2 "X")
+                          (list 'occurrence 2 "Y")
+                          (list 'occurrence 2 "Y"))
+                    #t #t)
+              (let* ([path "code-explorer/tests/fixtures/tree/nested/decl.chr"]
+                     [text (read-file->string path)]
+                     [pieces (page-pieces text)]
+                     [lines (map (lambda (one) (map piece-view one)) pieces)]
+                     [source (split-lines text)])
+                (list (filter variable-piece? (list-ref lines 24))
+                      (filter variable-piece? (list-ref lines 26))
+                      (= (length pieces) (length source))
+                      (andmap (lambda (one line)
+                                (string=? (apply string-append (map piece-words one))
+                                          line))
+                              pieces source))))
+
+;; The other direction of the merge, which no page of the repo writes yet: a rule
+;; before a site — here an entry of an import, which is drawn plain text (§4.7).
+;; The occurrence must come first in the engine's one list: an append would put
+;; the entry's site at line 2 behind the cursor the token of line 1 left, and the
+;; page would stop there (spec §4.4).
+(check-equal! "chr-markup: a site after an occurrence still reaches the cursor"
+              (list (list (list 'occurrence 1 "X"))
+                    ":- use_module(base, [type(t/0)]).")
+              (let* ([text (string-append "p @ c(X) <=> true.\n"
+                                          ":- use_module(base, [type(t/0)]).\n")]
+                     [pieces (page-pieces text)]
+                     [lines (map (lambda (one) (map piece-view one)) pieces)])
+                (list (filter variable-piece? (car lines))
+                      (apply string-append (map piece-words (list-ref pieces 1))))))
 
 ;;; The anchors and the links a page draws (spec §4.4, §6.2, G9, §8)
 

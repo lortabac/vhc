@@ -186,6 +186,22 @@
 
   (define (info-at path text) (chr-info text (read-chr text) path))
 
+  ;; An occurrence of a variable as the checks compare it: the clause it stands in
+  ;; and the name it spells (spec §6.3, §9).
+  (define (occurrence-view occurred)
+    (cons (cr:variable_occurrence-clause occurred)
+          (cr:variable_occurrence-name occurred)))
+
+  ;; The occurrences of a text's variables, in file order.
+  (define (occurrences-of text)
+    (map occurrence-view (cr:chr_info-variables (info-of text))))
+
+  ;; An occurrence as the checks compare its position: line, column and name.
+  (define (occurrence-place-view occurred)
+    (list (cr:variable_occurrence-line occurred)
+          (cr:variable_occurrence-col occurred)
+          (cr:variable_occurrence-name occurred)))
+
   ;; The views of the declarations of a text.
   (define (views-of text) (map decl-view (decls-of text)))
 
@@ -595,22 +611,214 @@
                             (some? (cr:declaration-type_text decl)))))
                  decls)))
 
+  ;; Where an occurrence stands, as line:column, and the name it spells.
+  (define (occurrence-words occurred)
+    (string-append (number->string (cr:variable_occurrence-line occurred)) ":"
+                   (number->string (cr:variable_occurrence-col occurred))
+                   " (the variable " (cr:variable_occurrence-name occurred) ")"))
+
+  ;; The occurrences of a file that do not stand on a variable token of their own
+  ;; name. The markup looks an occurrence's token up by its position (§4.4), so
+  ;; one off its token would draw nothing and a page would lose a name.
+  (define (occurrence-token-problems path table occurrences)
+    (let loop ([rest occurrences] [bad '()])
+      (cond
+        [(null? rest) (reverse bad)]
+        [else
+         (let* ([occurred (car rest)]
+                [tok (hashtable-lookup
+                      table (position-key (cr:variable_occurrence-line occurred)
+                                          (cr:variable_occurrence-col occurred)))])
+           (loop (cdr rest)
+                 (if (and tok
+                          (cr:variable? (cr:token-kind tok))
+                          (string=? (cr:token-text tok)
+                                    (cr:variable_occurrence-name occurred)))
+                     bad
+                     (cons (string-append path ": " (occurrence-words occurred)
+                                          ": no variable token starts here")
+                           bad))))])))
+
+  ;; The occurrences of a file that spell `_`: §6.3 gives each `_` a variable of
+  ;; its own, so no `_` is an occurrence and no page may carry one. The markup
+  ;; would draw it, and the script would mark every `_` of the clause as one name.
+  (define (underscore-problems path occurrences)
+    (map (lambda (occurred)
+           (string-append path ": " (occurrence-words occurred) ": `_` is no run"))
+         (filter (lambda (occurred)
+                   (string=? (cr:variable_occurrence-name occurred) "_"))
+                 occurrences)))
+
+  ;; The occurrences of a file that a later one puts behind: the order the
+  ;; markup's cursor and the script both read them in (§4.4, §9).
+  (define (occurrence-order-problems path occurrences)
+    (let loop ([rest occurrences] [before #f] [bad '()])
+      (cond
+        [(null? rest) (reverse bad)]
+        [else
+         (let ([occurred (car rest)])
+           (loop (cdr rest) occurred
+                 (if (and before (occurrence-before? occurred before))
+                     (cons (string-append path ": " (occurrence-words occurred)
+                                          " comes after " (occurrence-words before)
+                                          ", out of order")
+                           bad)
+                     bad)))])))
+
+  ;; Is a before b in reading order?
+  (define (occurrence-before? a b)
+    (or (< (cr:variable_occurrence-line a) (cr:variable_occurrence-line b))
+        (and (= (cr:variable_occurrence-line a) (cr:variable_occurrence-line b))
+             (< (cr:variable_occurrence-col a) (cr:variable_occurrence-col b)))))
+
+  ;;; The clause rule, written a second time
+
+  ;; A clause is a rule or an equation (§6.3, Note [A clause and its variables] in
+  ;; (code-explorer chr-decl)). The data checks above read the walk's answer; this
+  ;; copy is what the corpus pass reads it against, so a guard that goes dead or a
+  ;; counter that drifts has two answers to disagree with.
+
+  ;; The four operators a clause holds at its own top level.
+  (define clause-arrows '("<=>" "==>" "\\" "->"))
+
+  ;; Is the item the operator text?
+  (define (operator-at? item text)
+    (match item
+      [(cr:leaf tok _) (and (cr:operator? (cr:token-kind tok))
+                            (string=? (cr:token-text tok) text))]
+      [(cr:group _ _ _) #f]))
+
+  ;; Is one of the four operators an item of the sentence's own?
+  (define (arrow-among? items)
+    (cond
+      [(null? items) #f]
+      [(some? (memp (lambda (text) (operator-at? (car items) text)) clause-arrows)) #t]
+      [else (arrow-among? (cdr items))]))
+
+  ;; Is the sentence a clause? Its first item is no `:-`, and one arrow stands
+  ;; among its own items.
+  (define (clause-items? items)
+    (and (pair? items)
+         (not (operator-at? (car items) ":-"))
+         (arrow-among? items)))
+
+  ;; The variables of one sentence, as (line col name), in document order: the
+  ;; second copy of the descent, a group at a time.
+  (define (variable-items items)
+    (cond
+      [(null? items) '()]
+      [else
+       (let ([more (variable-items (cdr items))])
+         (match (car items)
+           [(cr:leaf tok _)
+            (if (and (cr:variable? (cr:token-kind tok))
+                     (not (string=? (cr:token-text tok) "_")))
+                (cons (list (cr:token-line tok) (cr:token-col tok)
+                            (cr:token-text tok))
+                      more)
+                more)]
+           [(cr:group _ inner _) (append (variable-items inner) more)]))]))
+
+  ;; The variables of each of a file's clauses, in file order.
+  (define (file-clauses sentences)
+    (map variable-items
+         (filter clause-items? (map cr:sentence-items sentences))))
+
+  ;; The numbers 1 to count, in order.
+  (define (numbers-to count)
+    (let loop ([n count] [done '()])
+      (cond
+        [(= n 0) done]
+        [else (loop (- n 1) (cons n done))])))
+
+  ;; A file's occurrences by clause: the i-th element is clause i+1's, as
+  ;; (name line col).
+  (define (clause-buckets occurrences count)
+    (map (lambda (n)
+           (map occurrence-place-view
+                (filter (lambda (occurred)
+                          (= n (cr:variable_occurrence-clause occurred)))
+                        occurrences)))
+         (numbers-to count)))
+
+  ;; An occurrence numbered past the file's last clause: the counter drifted up,
+  ;; or it counted a sentence this copy calls no clause.
+  (define (clause-number-problems path occurrences count)
+    (map (lambda (occurred)
+           (string-append path ": " (occurrence-words occurred) ": clause "
+                          (number->string (cr:variable_occurrence-clause occurred))
+                          " where the file has " (number->string count) " clauses"))
+         (filter (lambda (occurred)
+                   (> (cr:variable_occurrence-clause occurred) count))
+                 occurrences)))
+
+  ;; A clause that holds variables while no occurrence carries its number: the
+  ;; number was minted and lost.
+  (define (clause-gap-problems path buckets clauses)
+    (let loop ([n 1] [buckets buckets] [clauses clauses] [bad '()])
+      (cond
+        [(null? buckets) (reverse bad)]
+        [(and (null? (car buckets)) (pair? (car clauses)))
+         (loop (+ n 1) (cdr buckets) (cdr clauses)
+               (cons (string-append path ": clause " (number->string n) " holds "
+                                    (number->string (length (car clauses)))
+                                    " variables and no occurrence carries it")
+                     bad))]
+        [else (loop (+ n 1) (cdr buckets) (cdr clauses) bad)])))
+
+  ;; A clause whose occurrences are not its variables, name for name and position
+  ;; for position: the number went to the wrong clause, or a sentence that is no
+  ;; clause took one. The words are the two counts and the first pair they differ
+  ;; on, not the lists: a file of 581 clauses would print its whole self.
+  (define (clause-run-problems path buckets clauses)
+    (let loop ([n 1] [buckets buckets] [clauses clauses] [bad '()])
+      (cond
+        [(null? buckets) (reverse bad)]
+        [(equal? (car buckets) (car clauses))
+         (loop (+ n 1) (cdr buckets) (cdr clauses) bad)]
+        [else
+         (loop (+ n 1) (cdr buckets) (cdr clauses)
+               (cons (string-append path ": clause " (number->string n) " holds "
+                                    (number->string (length (car clauses)))
+                                    " variables and "
+                                    (number->string (length (car buckets)))
+                                    " occurrences; first difference, occurrences"
+                                    " first: "
+                                    (format "~s" (first-difference (car buckets)
+                                                                   (car clauses))))
+                     bad))])))
+
+  ;; The first pair two such lists differ on, as (found expected), with '() for
+  ;; the side that ran out first.
+  (define (first-difference found expected)
+    (cond
+      [(null? found) (list '() expected)]
+      [(null? expected) (list found '())]
+      [(equal? (car found) (car expected))
+       (first-difference (cdr found) (cdr expected))]
+      [else (list (car found) (car expected))]))
+
   ;; What one tracked file gave the pass: whether the read or the walk raised,
   ;; the counts it added, and everything it broke (D41: a raise is a value with
-  ;; the path in it, not the end of the pass).
+  ;; the path in it, not the end of the pass). The clause walk's failures are
+  ;; lists of their own, so each check below names the one it is about.
   (define-record-type file-result
     (fields crashed? declarations anchors sites uses unplaced problems labels
-            order)
+            order occurrences occurrence-tokens underscores occurrence-order
+            clause-numbers clause-gaps clause-runs)
     (sealed #t))
 
   (define (corpus-file path)
     (guard (c [else (make-file-result
                      #t 0 0 0 0 0
-                     (list (string-append path ": raised")) '() '())])
+                     (list (string-append path ": raised")) '() '()
+                     0 '() '() '() '() '() '())])
       (let ([text (read-file->string path)])
         (let ([result (read-chr text)])
           (match result
-            [(cr:read_failed err) (make-file-result #f 0 0 0 0 0 '() '() '())]
+            [(cr:read_failed err)
+             (make-file-result #f 0 0 0 0 0 '() '() '()
+                               0 '() '() '() '() '() '())]
             [(cr:read_ok tokens sentences)
              (let* ([info (chr-info text result path)]
                     [decls (cr:chr_info-declarations info)]
@@ -618,7 +826,9 @@
                     [table (position-table tokens)]
                     [anchors (declaration-anchors decls)]
                     [uses (filter cr:use_site? (map cr:site-kind sites))]
-                    [unplaced (filter cr:unplaced_site? (map cr:site-kind sites))])
+                    [unplaced (filter cr:unplaced_site? (map cr:site-kind sites))]
+                    [occurrences (cr:chr_info-variables info)]
+                    [clauses (file-clauses sentences)])
                (make-file-result
                 #f
                 (length decls) (length anchors) (length sites)
@@ -631,7 +841,16 @@
                  (site-field-problems path sites)
                  (site-token-problems path table sites))
                 (label-problems path decls)
-                (site-order-problems path sites)))])))))
+                (site-order-problems path sites)
+                (length occurrences)
+                (occurrence-token-problems path table occurrences)
+                (underscore-problems path occurrences)
+                (occurrence-order-problems path occurrences)
+                (clause-number-problems path occurrences (length clauses))
+                (clause-gap-problems path (clause-buckets occurrences (length clauses))
+                                     clauses)
+                (clause-run-problems path (clause-buckets occurrences (length clauses))
+                                     clauses)))])))))
 
   ;; Where the pass is: the counts it printed, and what it found.
   (define corpus-files (filter chr-path? (tracked-paths!)))
@@ -649,6 +868,20 @@
   (define corpus-uses 0)
 
   (define corpus-unplaced 0)
+
+  (define corpus-occurrences 0)
+
+  (define corpus-occurrence-tokens '())
+
+  (define corpus-underscores '())
+
+  (define corpus-occurrence-order '())
+
+  (define corpus-clause-numbers '())
+
+  (define corpus-clause-gaps '())
+
+  (define corpus-clause-runs '())
 
   (define corpus-labels '())
 
@@ -668,6 +901,21 @@
            (set! corpus-sites (+ corpus-sites (file-result-sites file)))
            (set! corpus-uses (+ corpus-uses (file-result-uses file)))
            (set! corpus-unplaced (+ corpus-unplaced (file-result-unplaced file)))
+           (set! corpus-occurrences
+                 (+ corpus-occurrences (file-result-occurrences file)))
+           (set! corpus-occurrence-tokens
+                 (append (file-result-occurrence-tokens file)
+                         corpus-occurrence-tokens))
+           (set! corpus-underscores
+                 (append (file-result-underscores file) corpus-underscores))
+           (set! corpus-occurrence-order
+                 (append (file-result-occurrence-order file) corpus-occurrence-order))
+           (set! corpus-clause-numbers
+                 (append (file-result-clause-numbers file) corpus-clause-numbers))
+           (set! corpus-clause-gaps
+                 (append (file-result-clause-gaps file) corpus-clause-gaps))
+           (set! corpus-clause-runs
+                 (append (file-result-clause-runs file) corpus-clause-runs))
            (when (file-result-crashed? file) (set! raises (cons path raises)))
            (set! corpus-labels (append (file-result-labels file) corpus-labels))
            (set! corpus-order (append (file-result-order file) corpus-order))
@@ -1021,6 +1269,94 @@
                 (filter (lambda (c) (eq? (list-ref c 2) cr:class_directive))
                         (classes-of field-label-text)))
 
+  ;;; The clause walk (§6.3, §9): a rule is a clause, an equation is one, a
+  ;;; directive is none, and a variable's occurrences are its clause's
+
+  ;; One clause, `C` once, and the `_` in no occurrence at all.
+  (check-equal! "chr-decl: a rule's variables, and `_` left out"
+                '((1 . "C"))
+                (occurrences-of "paint @ note(C, _) <=> true.\n"))
+
+  ;; §6.3 names the character `_`, not the prefix: `_Foo` is a variable of the
+  ;; clause like any other name.
+  (check-equal! "chr-decl: `_Foo` is a variable and `_` is not"
+                '((1 . "_Foo") (1 . "_Foo"))
+                (occurrences-of "p @ c(_Foo) <=> _Foo = red.\n"))
+
+  ;; A group is descended into, `[` as well as `(`.
+  (check-equal! "chr-decl: a list's tail is a variable of the clause"
+                '((1 . "Es"))
+                (occurrences-of "p @ c([_ | Es]) <=> true.\n"))
+
+  ;; The number counts clauses, in file order.
+  (check-equal! "chr-decl: two rules, two numbers"
+                '((1 . "C") (1 . "C") (2 . "X") (2 . "Y") (2 . "X") (2 . "Y"))
+                (occurrences-of (string-append "paint @ note(C, _) <=> C = red.\n"
+                                               "note(X, Y) <=> X = Y.\n")))
+
+  ;; An equation is a clause, and a `when` guard is part of it.
+  (check-equal! "chr-decl: an equation's variables are its own clause's"
+                '((2 . "X") (2 . "X") (2 . "X"))
+                (occurrences-of (string-append "size([]) -> 0.\n"
+                                               "f(X) when X == 0 -> g(X).\n")))
+
+  ;; A clause with no variable keeps its number: the second rule is clause 3, and
+  ;; nothing carries 2. This is the number a file's gaps sit at (`sigs.chr` starts
+  ;; at 2 for the same reason).
+  (check-equal! "chr-decl: a variable-free clause keeps its number"
+                '((1 . "A") (3 . "B"))
+                (occurrences-of (string-append "p @ c(A) <=> true.\n"
+                                               "size([]) -> 0.\n"
+                                               "q @ d(B) <=> true.\n")))
+
+  ;; A lambda is no clause of its own: its `->` is inside a rule, and `S` is the
+  ;; rule's variable (§6.3's mark is per rule). A macro clause is no clause
+  ;; either: `--->` is no rule's arrow, so its variables are in no group.
+  (check-equal! "chr-decl: a lambda's variables are the rule's"
+                '((1 . "X") (1 . "X") (1 . "S") (1 . "S"))
+                (occurrences-of "p @ c(X) <=> X = fun(S) -> S end.\n"))
+  (check-equal! "chr-decl: a macro clause's variables belong to no clause"
+                '()
+                (occurrences-of "pair(X, Y) ---> [X, Y].\n"))
+
+  ;; A directive is no clause, and it does not shift the count. The three below
+  ;; keep their arrows inside brackets, so the group guard alone keeps them out;
+  ;; the unbracketed shape is the one that needs the `:-` test, and it is the
+  ;; check after this one.
+  (check-equal! "chr-decl: a directive's variables belong to no clause"
+                (list '() '((1 . "Z")))
+                (let ([text (string-append ":- chr_constraint c(X).\n"
+                                           ":- function (f(Y) -> int).\n"
+                                           ":- chr_type t ---> n(A).\n"
+                                           "p @ c(Z) <=> true.\n")])
+                  (list (occurrences-of (string-append ":- chr_constraint c(X).\n"
+                                                       ":- function (f(Y) -> int).\n"))
+                        (occurrences-of text))))
+
+  ;; The shape only the first item's `:-` keeps out: a `:-` sentence whose word is
+  ;; none of the sixteen and whose arrow stands at the top level. Count it as a
+  ;; clause and the rule after it would be clause 2, and `X` a variable of a
+  ;; directive.
+  (check-equal! "chr-decl: any `:-` sentence is no clause, whatever its word"
+                (list '() '((1 . "A")))
+                (list (occurrences-of ":- unknown_word f(X) -> int.\n")
+                      (occurrences-of (string-append ":- unknown_word f(X) -> int.\n"
+                                                     "p @ c(A) <=> true.\n"))))
+
+  ;; A `%` comment is one token and a string another (§6.1): neither holds a
+  ;; variable, so the `C` and the `Y` in them are no occurrence.
+  (check-equal! "chr-decl: a variable in a comment or a string is no run"
+                '((1 . "X") (1 . "X"))
+                (occurrences-of (string-append "p @ c(X) <=> X = \"C\" % C and Y\n"
+                                               ".\n")))
+
+  ;; The two numbers the markup merges an occurrence by (§4.4): the position of
+  ;; the variable token itself, not of the sentence or of the name it is.
+  (check-equal! "chr-decl: a run carries its name's line and column"
+                (list (list 1 7 "X") (list 1 14 "X"))
+                (map occurrence-place-view
+                     (cr:chr_info-variables (info-of "p @ c(X) <=> X = red.\n"))))
+
   ;;; A file with no module, and one the reader gave up on (G7, D22)
 
   (check-equal! "chr-decl: no module directive takes the path's last component"
@@ -1038,12 +1374,13 @@
   ;; its page is plain text, and a guessed name in its header would be a lie
   ;; (D22, G7).
   (check-equal! "chr-decl: a file the reader gave up on declares nothing"
-                (list #f '() '() '())
+                (list #f '() '() '() '())
                 (let ([info (info-at "vhc/chr/x.chr" ":- module(x, [type(t/0)].\n")])
                   (list (cr:chr_info-module info)
                         (cr:chr_info-declarations info)
                         (cr:chr_info-sites info)
-                        (cr:chr_info-positions info))))
+                        (cr:chr_info-positions info)
+                        (cr:chr_info-variables info))))
 
   ;;; Two real files, by name and not by line
 
@@ -1100,9 +1437,9 @@
   ;; The pass's own numbers, printed like the Scheme resolver's: a check
   ;; that says how much it read cannot pass on nothing.
   (printf (string-append "chr-decl: ~a files, ~a declarations, ~a anchors,"
-                         " ~a sites (~a use, ~a unplaced)\n")
+                         " ~a sites (~a use, ~a unplaced), ~a occurrences\n")
           corpus-count corpus-declarations corpus-anchors corpus-sites
-          corpus-uses corpus-unplaced)
+          corpus-uses corpus-unplaced corpus-occurrences)
 
   (check-equal! "chr-decl: no tracked YCHR file makes the walk raise"
                 '() raises)
@@ -1117,8 +1454,34 @@
   ;; them (code-explorer chr-index's `line-and-rest` cursor).
   (check-equal! "chr-decl: every file's sites come in (line, col) order"
                 '() corpus-order)
+
+  ;; Two invariants of a single file, over the same 52: an occurrence draws
+  ;; nothing unless its token is where it says, and no `_` is a name (§6.3, §4.4).
+  (check-equal! (string-append "chr-decl: every variable occurrence stands on a"
+                               " variable token of its name")
+                '() corpus-occurrence-tokens)
+  (check-equal! "chr-decl: no variable occurrence spells `_`"
+                '() corpus-underscores)
+
+  ;; The order the markup's cursor reads them in (§4.4, §9).
+  (check-equal! "chr-decl: a file's variable occurrences come in (line, col) order"
+                '() corpus-occurrence-order)
+
+  ;; The walk's clause numbers against the second copy of the rule (above): no
+  ;; number past the file's last clause, no clause with variables and no number,
+  ;; and each clause's occurrences exactly its own variables, name for name and
+  ;; position for position (§6.3, §9). Together these are the counter and the
+  ;; guard, read by something that is not the counter and the guard.
+  (check-equal! "chr-decl: no clause number is past a file's last clause"
+                '() corpus-clause-numbers)
+  (check-equal! "chr-decl: a clause with variables always has its occurrences"
+                '() corpus-clause-gaps)
+  (check-equal! "chr-decl: each clause's occurrences are its own variables"
+                '() corpus-clause-runs)
   ;; The corpus is a floor and not an equality: a new .chr file must not turn
   ;; a green suite red.
-  (check-equal! "chr-decl: the corpus is at least 41 files and 2,400 declarations"
-                (list #t #t)
-                (list (>= corpus-count 41) (>= corpus-declarations 2400))))
+  (check-equal! (string-append "chr-decl: the corpus is at least 41 files,"
+                               " 2,400 declarations, 4,000 occurrences")
+                (list #t #t #t)
+                (list (>= corpus-count 41) (>= corpus-declarations 2400)
+                      (>= corpus-occurrences 4000))))

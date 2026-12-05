@@ -93,13 +93,18 @@
 % leave standing.
 
 % One run of one line: source as it is, a run a page marks with a class, a
-% run that is the target of a link, a run that is one, or a definition's name
-% and the link to its entry (Note [A definition's name keeps its anchor]). A
-% line is a list of pieces, and their texts are the line: the page shows the
-% source in full (spec §3, §4.3, §4.4). The anchor of an anchored run and the
-% hrefs of a def_link and a linked one are the page's own strings, unescaped:
-% the page escapes them as it writes them, like every other value, and the
-% self-check compares the record's strings with the hrefs it wrote (spec §10).
+% run that is the target of a link, a run that is one, a definition's name
+% and the link to its entry (Note [A definition's name keeps its anchor]), or
+% one occurrence of a YCHR variable. A line is a list of pieces, and their
+% texts are the line: the page shows the source in full (spec §3, §4.3, §4.4).
+% The anchor of an anchored run and the hrefs of a def_link and a linked one
+% are the page's own strings, unescaped: the page escapes them as it writes
+% them, like every other value, and the self-check compares the record's
+% strings with the hrefs it wrote (spec §10).
+% occurrence is a variable's, and its class is always `variable`, so the class is
+% no field: the clause number is what the script groups occurrences by (§9). It
+% is no link, so it has no href and no title (Note [A clause and its variables]
+% in (code-explorer chr-decl)).
 :- chr_type piece ---> plain(text :: string)
                      ; marked(mark :: highlight, text :: string)
                      ; anchored(mark :: highlight, anchor :: string,
@@ -107,7 +112,8 @@
                      ; def_link(mark :: highlight, href :: string,
                                 anchor :: string, text :: string)
                      ; linked(mark :: highlight, href :: string,
-                              title :: string, text :: string).
+                              title :: string, text :: string)
+                     ; occurrence(clause :: int, text :: string).
 
 % What a file is, which decides its page (spec §3, D18, G10). Scheme
 % code, a Scheme file with no links, YCHR code, or text.

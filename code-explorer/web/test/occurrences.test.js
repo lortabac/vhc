@@ -1,13 +1,13 @@
 'use strict';
-// The two halves of the hover work, without a page (spec §9, §12): which local
-// links make one group and which of them binds, and where a link's card goes so
-// that it covers none of the code it speaks of. node's own runner, no packages,
-// no browser, no DOM.
+// The hover work, without a page (spec §9, §12): which local links make one group
+// and which of them binds, which occurrences of a YCHR variable make one (spec
+// §6.3), and where a link's card goes so that it covers none of the code it speaks
+// of. node's own runner, no packages, no browser, no DOM.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { occurrences, cardPlacement } = require('../script.js');
+const { occurrences, variableGroups, cardPlacement } = require('../script.js');
 
 // A box as the browser lays one out, in the four numbers the placement reads.
 function box(top, bottom, left) {
@@ -37,6 +37,20 @@ function localItem(name, href, row) {
 function groupsOf(items) {
   return occurrences(items).map(function (group) {
     return group.map(function (item) { return item.name + ' ' + item.row; });
+  });
+}
+
+// One item as the glue projects it from a `span.tok.variable[data-occ]`: the
+// clause's number and the name the occurrence spells.
+function variableItem(name, clause) {
+  return { clause: clause, name: name };
+}
+
+// The variable groups as the hover would mark them, in the function's order: every
+// item's name and clause, so a wrong clause or a wrong order shows up.
+function variableGroupsOf(items) {
+  return variableGroups(items).map(function (group) {
+    return group.map(function (item) { return item.name + ' ' + item.clause; });
   });
 }
 
@@ -114,6 +128,46 @@ test('a name used three times is one group of four', () => {
   assert.equal(groups[0].length, 4);
   assert.deepEqual(groups[0].map(function (item) { return item.row; }),
     ['#L533', '#L540', '#L548', '#L556']);
+});
+
+test('one name in one clause is one group', () => {
+  // Three occurrences of `C`, all of clause 3: one group of three, in the order the
+  // page writes them (spec §6.3, §9).
+  const items = [
+    variableItem('C', 3),
+    variableItem('C', 3),
+    variableItem('C', 3),
+  ];
+  assert.deepEqual(variableGroupsOf(items), [['C 3', 'C 3', 'C 3']]);
+});
+
+test('one name in two clauses is two groups', () => {
+  // A variable is the clause's, not the file's, and a group of one is a group.
+  const items = [variableItem('C', 1), variableItem('C', 2)];
+  assert.deepEqual(variableGroupsOf(items), [['C 1'], ['C 2']]);
+});
+
+test('the variable groups keep document order', () => {
+  // In the order the page writes them, not sorted: `B` of the second clause comes
+  // before `A` of the first, because that is where the page writes them.
+  const items = [
+    variableItem('B', 2),
+    variableItem('A', 1),
+    variableItem('B', 2),
+    variableItem('A', 1),
+  ];
+  assert.deepEqual(variableGroupsOf(items),
+    [['B 2', 'B 2'], ['A 1', 'A 1']]);
+});
+
+test('a run with no clause number is in no group', () => {
+  // A `_` has no `data-occ`, so the glue never projects it. An item whose number is
+  // no clause number — a `0`, an empty attribute, a word — is in no group either.
+  assert.deepEqual(variableGroups([]), []);
+  assert.deepEqual(variableGroupsOf([variableItem('_', 0), variableItem('C', NaN)]),
+    []);
+  assert.deepEqual(variableGroupsOf([variableItem('C', 1), variableItem('C', NaN)]),
+    [['C 1']]);
 });
 
 test('the card goes above the rows it points at, and covers neither', () => {

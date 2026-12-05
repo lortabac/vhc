@@ -61,6 +61,28 @@ function hrefOf(prefix, row) {
   return prefix + 'src/' + row[2] + '.html#' + row[3];
 }
 
+// The items of one group each, keyed by the words `key` gives: one group per key,
+// in the order the keys first appear, and each group keeps the order its items
+// arrived in. `key` returns null for an item that belongs to no group. The two
+// groupings below are this one and nothing else (spec §9).
+function groupsBy(items, key) {
+  const groups = [];
+  const byKey = new Map();
+  for (const item of items) {
+    const words = key(item);
+    if (!words) continue;
+    const id = JSON.stringify(words);
+    let group = byKey.get(id);
+    if (!group) {
+      group = [];
+      byKey.set(id, group);
+      groups.push(group);
+    }
+    group.push(item);
+  }
+  return groups;
+}
+
 // The groups a page's local names make (spec §9, D32): one group per name in one
 // scope, the binder first and its uses after it in document order. An item is one
 // `a.use.local` of the page: the row it goes to (`href`), the name it spells, the
@@ -72,27 +94,31 @@ function hrefOf(prefix, row) {
 // stands on; a row that holds a binder and a use of it is two such items and the
 // first of them takes the place, the group being the same either way; a group with
 // no such item keeps document order, none of its items saying which one binds. A
-// YCHR variable has no name site until X4, so it joins nothing here — nothing is
-// special-cased for it, and it groups the day it has one.
+// YCHR variable is no local — it has no link and no binder — and `variableGroups`
+// is what groups it.
 function occurrences(items) {
-  const groups = [];
-  const byKey = new Map();
-  for (const item of items) {
-    if (!item || !item.local) continue;
-    const key = JSON.stringify([item.href, item.name]);
-    let group = byKey.get(key);
-    if (!group) {
-      group = [];
-      byKey.set(key, group);
-      groups.push(group);
-    }
-    group.push(item);
-  }
+  const groups = groupsBy(items, function (item) {
+    if (!item || !item.local) return null;
+    return [item.href, item.name];
+  });
   for (const group of groups) {
     const binder = group.findIndex(function (item) { return item.href === item.row; });
     if (binder > 0) group.unshift(group.splice(binder, 1)[0]);
   }
   return groups;
+}
+
+// The groups a page's YCHR variables make (spec §9, §6.3): one group per name in
+// one clause. An item is one `span.tok.variable[data-occ]`: the number of the
+// clause it stands in and the name the occurrence spells. A group of one is a
+// group, since a name a clause writes once still marks on hover. An item whose
+// clause is no clause number — a `0`, a missing attribute, a word — is in no
+// group: there is nothing to group it by.
+function variableGroups(items) {
+  return groupsBy(items, function (item) {
+    if (!item || !(item.clause >= 1)) return null;
+    return [item.clause, item.name];
+  });
 }
 
 // The directory a crumb's href names (spec §9, D39): `../../../index.html#d:vhc`
@@ -301,46 +327,58 @@ function buildBox(prefix) {
   });
 }
 
-// The group of links a local link belongs to, or null (spec §9, D32). The page's
-// `a.use.local` anchors are projected into the items the pure part wants — the row
-// each goes to, the name it spells, and the row it stands in, which is its own when
-// it is the binder — with a map back to the elements, since a group is marked
-// through its links. Built once: the markup does not change under the script, and a
-// page of three thousand locals is no place for a pass per hover.
-let linkGroups = null;
+// The group of nodes a hovered link or variable belongs to, or null (spec §9,
+// D32, §6.3). The page's `a.use.local` links and its `span.tok.variable[data-occ]`
+// occurrences are projected into the items the pure part wants — a link's row,
+// name and row it stands in, which is its own when it is the binder; a variable's
+// clause number and name — with a map back to the elements, since a group is
+// marked through its nodes. Each projection gives the words it is grouped by, or
+// null for the other kind's items. Built once: the markup does not change under
+// the script, and a page of three thousand names is no place for a pass per
+// hover.
+let hoverGroups = null;
 
-function groupOf(link) {
-  if (!linkGroups) {
+function groupOf(node) {
+  if (!hoverGroups) {
     const items = [];
-    const links = new Map();
-    for (const el of document.querySelectorAll('a.use.local')) {
-      const row = el.closest('.line');
-      const item = {
-        href: el.getAttribute('href') || '',
-        name: el.textContent,
-        local: true,
-        row: row && row.id ? '#' + row.id : '',
-      };
+    const elements = new Map();
+    for (const el of document.querySelectorAll('a.use.local, span.tok.variable[data-occ]')) {
+      let item;
+      if (el.matches('a.use.local')) {
+        const row = el.closest('.line');
+        item = {
+          href: el.getAttribute('href') || '',
+          name: el.textContent,
+          local: true,
+          row: row && row.id ? '#' + row.id : '',
+        };
+      } else {
+        item = { clause: Number(el.getAttribute('data-occ')), name: el.textContent };
+      }
       items.push(item);
-      links.set(item, el);
+      elements.set(item, el);
     }
-    linkGroups = new Map();
-    for (const group of occurrences(items)) {
-      const groupLinks = group.map(function (item) { return links.get(item); });
-      for (const el of groupLinks) linkGroups.set(el, groupLinks);
+    const groups = [];
+    for (const group of occurrences(items)) groups.push(group);
+    for (const group of variableGroups(items)) groups.push(group);
+    hoverGroups = new Map();
+    for (const group of groups) {
+      const nodes = group.map(function (item) { return elements.get(item); });
+      for (const el of nodes) hoverGroups.set(el, nodes);
     }
   }
-  return linkGroups.get(link) || null;
+  return hoverGroups.get(node) || null;
 }
 
-// The mark on the group of a local (spec §9): its binder and every use of the same
-// name take `occ`, so a reader sees how far a local reaches without reading the
-// code twice. One group at a time, and leaving the link takes the mark away.
+// The mark on the group of a hovered name (spec §9): a local's binder and every
+// use of the same name take `occ`, and so does every occurrence of one variable
+// name in one clause, so a reader sees how far a name reaches without reading the
+// code twice. One group at a time, and leaving the node takes the mark away.
 let marked = [];
 
-function markGroup(link) {
+function markGroup(node) {
   clearMark();
-  const group = groupOf(link);
+  const group = groupOf(node);
   if (!group) return;
   for (const el of group) el.classList.add('occ');
   marked = group;
@@ -433,24 +471,28 @@ function hideCard() {
   card = null;
 }
 
-// The link an event is about (spec §9): a local, which the mark follows, or a link
-// with a title, which the card shows. A local carries a title today, and the
-// selector names it all the same, so the mark never depends on that staying true.
+// The link or variable an event is about (spec §9): a local, which the mark
+// follows, a variable's occurrence, which the mark follows too, or a link with a
+// title, which the card shows. A local carries a title today, and the selector
+// names it all the same, so the mark never depends on that staying true.
 // Both are read inside `main`, a page's own body: `tree.html`'s links carry a
 // title too — the path — and a card over the sidebar is noise where the browser's
 // own tooltip says the same thing and says it where the pointer already is (D54).
 function namedLinkOf(node) {
   if (!node || !node.closest) return null;
-  return node.closest('main a.use.local, main a[title]');
+  return node.closest('main a.use.local, main a[title],' +
+                      ' main span.tok.variable[data-occ]');
 }
 
-// What entering a link does (spec §9): a local's group takes the mark and a titled
-// link gets the card. A use that is no local takes the mark away, so a mark never
-// outlives the link that asked for it.
-function enterLink(link) {
-  if (link.matches('a.use.local')) markGroup(link);
+// What entering a link or a variable does (spec §9, §6.3): a local's or a
+// variable's group takes the mark and a titled link gets the card. A variable has
+// no `title`, so it takes the mark and `showCard` finds nothing to show. A use
+// that is neither takes the mark away, so a mark never outlives the node that
+// asked for it.
+function enterLink(node) {
+  if (node.matches('a.use.local, span.tok.variable[data-occ]')) markGroup(node);
   else clearMark();
-  showCard(link);
+  showCard(node);
 }
 
 function leaveLink() {
@@ -476,8 +518,8 @@ function startLinks() {
   // A click marks too (spec §9): a touch screen never hovers, and a press on a
   // local says which group it belongs to before the row it goes to is drawn.
   document.addEventListener('click', function (event) {
-    const link = namedLinkOf(event.target);
-    if (link && link.matches('a.use.local')) markGroup(link);
+    const node = namedLinkOf(event.target);
+    if (node) enterLink(node);
   });
   // A page that moves under a card the pointer never left is a card over the wrong
   // code, and a page restored from the browser's cache brings back a card with no
@@ -712,7 +754,8 @@ function start() {
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     treeState: treeState, score: score, rank: rank, hrefOf: hrefOf,
-    occurrences: occurrences, cardPlacement: cardPlacement,
+    occurrences: occurrences, variableGroups: variableGroups,
+    cardPlacement: cardPlacement,
     dirOf: dirOf, openChain: openChain, filterTree: filterTree,
   };
 } else {

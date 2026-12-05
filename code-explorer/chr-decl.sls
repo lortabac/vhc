@@ -1,8 +1,9 @@
 ;;; What a `.chr` file declares (spec §6.2): the module, every declaration of
 ;;; its table with the anchor a link goes to, the export marks its header
-;;; gives, the name sites those declarations carry, and the positions a token
-;;; takes a class of its own at. Data, not a page: a page draws what this
-;;; finds (§4.4, §4.6).
+;;; gives, the name sites those declarations carry, the positions a token takes
+;;; a class of its own at, and the occurrence of every variable in a rule or an
+;;; equation (§6.3, §9). Data, not a page: a page draws what this finds (§4.4,
+;;; §4.6).
 ;;;
 ;;; It never raises. A shape it does not know declares nothing: YCHR drops
 ;;; such a declaration and rejects the file, and the explorer still draws it
@@ -261,18 +262,20 @@
   ;; far (D32), every declaration of the file and every class position, both
   ;; in reverse, its `use_module`s in reverse, the declarations and sites of
   ;; the sentence being walked, also in reverse (Note [The two passes agree]),
-  ;; and the file's own lines, which a field's type text is a slice of (§6.4).
+  ;; how many clauses it has counted, every variable occurrence, in reverse, and
+  ;; the file's own lines, which a field's type text is a slice of (§6.4).
   (define-record-type walker
     (fields (mutable counts) (mutable all) (mutable positions)
             (mutable imports) (mutable declarations) (mutable sites)
             (mutable notes) (mutable note-sites)
+            (mutable clauses) (mutable variables)
             lines)
     (sealed #t))
 
   ;; A walk over no sentence yet, slicing what it finds out of text.
   (define (new-walker text)
-    (make-walker (make-hashtable string-hash string=?) '() '() '() '() '()
-                 '() '()
+    (make-walker (make-hashtable string-hash string=?) '() '() '() '() '() '()
+                 '() 0 '()
                  (split-lines text)))
 
   ;; A sentence's contribution to the page, in file order: its declarations
@@ -701,6 +704,95 @@
                                                    (cr:token-col tok)
                                                    none none 0 #f none none))
           (void))))
+
+  ;;; The clauses
+
+  #| Note [A clause and its variables]
+
+  §6.3 marks a variable by the rule or equation it stands in, and §9 draws
+  that mark, so a page needs to know two things a declaration does not: which
+  clause a token belongs to, and where each occurrence of a name is. Both are
+  facts of the sentence, so this walk finds them while it declares.
+
+  - A clause is a sentence whose first item is no `:-` and whose own items hold
+    a top-level `<=>`, `==>`, `\` or `->`: a rule or an equation, and nothing
+    else. The `:-` test is on the first item and not on the head's word: a
+    directive's arrow is inside its brackets in this corpus, so only an
+    unbracketed one (`:- function f(x) -> int`) needs the test — and a
+    `:- unknown_word f(X) -> int` would be a clause without it. The items asked
+    are the sentence's own, so a `->` inside brackets counts for nothing.
+  - Clauses are numbered from 1 in file order, and the number counts clauses
+    and not sentences: a comment, a blank line or a `:- chr_type` between two
+    rules moves no number, and a clause with no variable keeps its number.
+  - An occurrence is a `variable`-kind leaf whose text is not `_`, and a group
+    is descended into, `(` and `[` alike. `_Foo` is a named variable: §6.3
+    exempts the character, not the prefix.
+
+  A variable is no site (Note [What is no site]): §6.3 resolves no variable,
+  it has no row, no anchor and no file. So it is a list of its own in
+  chr_info, and nothing that reads a site ever sees one — the report's total
+  above all, which counts the sites nothing placed. Its occurrences reach the
+  page through a merge of their own (Note [A variable's occurrences are a
+  second list of positions] in (code-explorer chr-markup)).
+  |#
+
+  ;; Is one of these operator texts an item of the sentence's own? An item
+  ;; inside brackets is no item of the sentence's, so `(f(x) -> int)`'s arrow
+  ;; is not found here.
+  (define (operator-among? items texts)
+    (cond
+      [(null? items) #f]
+      [(some? (memp (lambda (text) (operator-item? (car items) text)) texts)) #t]
+      [else (operator-among? (cdr items) texts)]))
+
+  ;; Is the sentence a clause (Note [A clause and its variables]): a rule or an
+  ;; equation, and no `:-` sentence. A macro clause is none either, since
+  ;; `--->` is no rule's arrow.
+  (define (clause-sentence? items)
+    (if (and (pair? items) (colon-dash? (car items)))
+        #f
+        (operator-among? items '("<=>" "==>" "\\" "->"))))
+
+  ;; Is tok a variable a clause numbers? A `variable`-kind leaf, but for the
+  ;; anonymous `_`: each `_` is a variable of its own (§6.3).
+  (define (variable-token? tok)
+    (and (cr:variable? (cr:token-kind tok))
+         (not (string=? (cr:token-text tok) "_"))))
+
+  ;; The tokens of a sentence that are variables a clause numbers, in document
+  ;; order: a group is descended into, `(` and `[` alike.
+  (define (variable-tokens items)
+    (cond
+      [(null? items) '()]
+      [else
+       (let ([more (variable-tokens (cdr items))])
+         (match (car items)
+           [(cr:leaf tok _) (if (variable-token? tok) (cons tok more) more)]
+           [(cr:group _ inner _) (append (variable-tokens inner) more)]))]))
+
+  ;; The number of the clause being walked: 1 for the file's first, and one
+  ;; more for each clause after it (Note [A clause and its variables]).
+  (define (next-clause! w)
+    (walker-clauses-set! w (+ 1 (walker-clauses w)))
+    (walker-clauses w))
+
+  ;; One variable occurrence more, at the front of the walk's, which the run
+  ;; reverses once.
+  (define (add-occurrence! w tok clause)
+    (walker-variables-set!
+     w (cons (cr:make-variable_occurrence clause (cr:token-line tok)
+                                          (cr:token-col tok) (cr:token-text tok))
+             (walker-variables w))))
+
+  ;; What a sentence that is no directive gives the walk: the rule's
+  ;; declaration and, when the sentence is a clause, its number and its
+  ;; variables' occurrences (Note [A clause and its variables]).
+  (define (declare-sentence! w items)
+    (declare-rule! w items)
+    (when (clause-sentence? items)
+      (let ([clause (next-clause! w)])
+        (for-each (lambda (tok) (add-occurrence! w tok clause))
+                  (variable-tokens items)))))
 
   ;;; The imports
 
@@ -1392,14 +1484,15 @@
             (if rule (add-position! w rule cr:class_rule) (void))))))
 
   ;; What a sentence declares (§6.2's table): a directive's own row, or a
-  ;; rule's. Anything else — an equation with or without a guard, an unnamed
-  ;; rule, a `use_module`, a directive that declares nothing — declares
-  ;; nothing, and the page is drawn all the same (D3).
+  ;; rule's, and the runs of the variables of the clause it is (§6.3). Anything
+  ;; else — an equation with or without a guard, an unnamed rule, a
+  ;; `use_module`, a directive that declares nothing — declares nothing, and the
+  ;; page is drawn all the same (D3).
   (define (declare-items! w items)
     (let ([head (directive-head items)])
       (if head
           (declare-directive! w head (drop items 2))
-          (declare-rule! w items))))
+          (declare-sentence! w items))))
 
   ;; The first line of a sentence: the line of its first item's first token. The
   ;; reader ends a sentence only when it has an item (chr-read's `sentence!`),
@@ -1574,7 +1667,8 @@
         (let* ([chunks (chunks-of! w sentences notes)]
                [declarations (reverse (walker-all w))]
                [positions (reverse (walker-positions w))]
-               [imports (reverse (walker-imports w))])
+               [imports (reverse (walker-imports w))]
+               [variables (reverse (walker-variables w))])
           (let-values ([(name exports) (header-of sentences)])
             (let* ([product (header-product w declarations exports)])
               (let-values ([(all-declarations all-sites) (assembly chunks product)])
@@ -1589,17 +1683,18 @@
                    declared
                    sites
                    positions
-                   imports)))))))))
+                   imports
+                   variables)))))))))
 
   ;; What one read of a YCHR text declares (§6.2): its module, every
   ;; declaration with its anchor, its export mark and the label and type text
-  ;; a field has, the name sites, the class positions and the `use_module`s,
-  ;; in file order. text is the file's own words, which a field's type text
-  ;; is a slice of (§6.4, Note [A field's type text]); path is the file's path
-  ;; in the repo, which names a file with no `:- module` (G7). Pure: no I/O,
-  ;; no state outside the call, and nothing it can raise on — a file the
-  ;; reader gave up on declares nothing.
+  ;; a field has, the name sites, the class positions, the `use_module`s and the
+  ;; variable occurrences, in file order. text is the file's own words, which a
+  ;; field's type text is a slice of (§6.4, Note [A field's type text]); path is
+  ;; the file's path in the repo, which names a file with no `:- module` (G7).
+  ;; Pure: no I/O, no state outside the call, and nothing it can raise on — a
+  ;; file the reader gave up on declares nothing.
   (define (chr-info text result path)
     (match result
       [(cr:read_ok tokens sentences) (walk text sentences tokens path)]
-      [(cr:read_failed err) (cr:make-chr_info none '() '() '() '())])))
+      [(cr:read_failed err) (cr:make-chr_info none '() '() '() '() '())])))

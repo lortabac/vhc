@@ -20,6 +20,7 @@
                    type(site/0),
                    type(chr_import_entry/0), type(chr_import/0),
                    type(class_kind/0), type(class_position/0),
+                   type(variable_occurrence/0),
                    type(chr_info/0)]).
 % For opt, which a declaration's anchor and a file's module are: a
 % declaration a rule makes has none (cx_page's page_info imports it too).
@@ -383,14 +384,26 @@
 :- chr_type class_position ---> class_position(line :: int, col :: int,
                                                kind :: class_kind).
 
+% One occurrence of a YCHR variable (spec §6.3, §9): the clause it stands in,
+% where it is written, and the name it spells. It is no site (Note [A clause
+% and its variables] in (code-explorer chr-decl)).
+:- chr_type variable_occurrence ---> variable_occurrence(clause :: int,
+                                                         line :: int,
+                                                         col :: int,
+                                                         name :: string).
+
 % What one read of a `.chr` file declares (spec §6.2). module is the name a
 % `:- module` directive gives it, or — for a readable file with none — its
 % path's last component without `.chr` (G7); declarations, sites, positions
 % and imports are all in file order, and the sites in (line, col) order,
 % which is what the markup's cursor needs (§4.4). A file the reader gave up
 % on has no module and nothing else: it is drawn as plain text (D22).
+% variables is no list of sites, and it needs no implementation of its own:
+% Note [A clause and its variables] in (code-explorer chr-decl) says what it
+% holds.
 :- chr_type chr_info ---> chr_info(module :: opt(string),
                                     declarations :: list(declaration),
                                     sites :: list(site),
                                     positions :: list(class_position),
-                                    imports :: list(chr_import)).
+                                    imports :: list(chr_import),
+                                    variables :: list(variable_occurrence)).

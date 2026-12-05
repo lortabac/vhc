@@ -285,7 +285,7 @@
   (define (file-info root path)
     (match (file->content (string-append root "/" path))
       [(cx:text_content text) (chr-info text (read-chr text) path)]
-      [(cx:stub_content _ _) (cr:make-chr_info none '() '() '() '())]))
+      [(cx:stub_content _ _) (cr:make-chr_info none '() '() '() '() '())]))
 
   ;; The declarations of a file that define a name: a type, a constructor, a
   ;; constraint or a function. A field's name is the Scheme accessor §6.4
