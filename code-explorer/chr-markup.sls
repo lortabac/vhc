@@ -235,12 +235,19 @@
 
   #| Note [The page and the report agree on what is no gap]
 
-  Both ask one question of one site: a type name nothing places is a gap the
-  report counts (§4.7, G11) and `tok unresolved` on the page, and an entry of
-  an import list is neither — it names another module's declaration, and a
-  page can say nothing about a declaration no file of the run has. The answer
-  is `import-entry-site?` (code-explorer chr-decl) in both places, so the page
-  cannot mark a name the report leaves out, nor leave plain one it counts.
+  Both ask one question of one site: a name nothing places is a gap the report
+  counts (§4.7, G11) and `tok unresolved` on the page. Two names are neither.
+  An entry of an import list names another module's declaration, and a page can
+  say nothing about a declaration no file of the run has. A body name the
+  file's own two rows left is the language's when a reserved name, the prelude
+  or an imported library answers it (§6.3's miss rule), and that makes it plain
+  text and no row at all.
+
+  Both places ask the same three questions — `import-entry-site?` and
+  `body-site?` (code-explorer chr-decl), then chr-index's `builtin-body-name?` —
+  so the page cannot mark a name the report leaves out, nor leave plain one it
+  counts. The last of the three is asked in one place and called twice: a copy
+  would keep the two in step only while nobody edited one of them.
   |#
 
   ;; The piece one name site draws (Note [A name is a link, a guess, or
@@ -348,14 +355,20 @@
     (cx:make-linked (use-mark site) (link-href context path (some anchor))
                     (note-tooltip site (note-place-of path context)) text))
 
-  ;; A type name nothing placed (§4.7): `tok unresolved`, the mark of a name
-  ;; that resolves to nothing, which is what the report counts (G11). An entry
-  ;; of an import list is the exception, and stays plain (Note [A name is a
-  ;; link, a guess, or nothing]).
+  ;; A name nothing placed (§4.7): `tok unresolved`, the mark of a name that
+  ;; resolves to nothing, which is what the report counts (G11). Two names stay
+  ;; plain instead: an entry of an import list, which names another module's
+  ;; declaration, and a body name the language has, which §6.3's miss rule puts
+  ;; to the built-in tables rather than to the run (§6.3, Note [The page and the
+  ;; report agree on what is no gap]).
   (define (unplaced-piece site context text)
-    (if (import-entry-site? site (piece-context-imports context))
-        (cx:make-plain text)
-        (cx:make-marked cx:hl_unresolved text)))
+    (cond
+      [(import-entry-site? site (piece-context-imports context))
+       (cx:make-plain text)]
+      [(builtin-body-name? site (piece-context-imports context)
+                           (piece-context-index context))
+       (cx:make-plain text)]
+      [else (cx:make-marked cx:hl_unresolved text)]))
 
   ;; A `host:` call's procedure (§6.3): a link to the definition the run has for
   ;; it, which is always a guess, and `tok unresolved` for a name it has none of

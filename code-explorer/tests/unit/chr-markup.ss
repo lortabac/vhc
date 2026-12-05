@@ -856,12 +856,13 @@
                                         index empty-env))])
     (list (cx:file_uses-path uses) (length (cx:file_uses-uses uses)))))
 
-;; Ten uses: five the export list's entries, four the types below it spell
-;; (`type(loc/0)` names no declaration, so it is no use at all) and the citation
-;; of the page's own Note. The record is the converter's, for the same record the
-;; page drew from.
+;; Thirteen uses: five the export list's entries, four the types below it spell
+;; (`type(loc/0)` names no declaration, so it is no use at all), three the body's
+;; names — the `note` of line 25 and of line 27 and line 29's equation head
+;; (§6.3) — and the citation of the page's own Note. The record is the
+;; converter's, for the same record the page drew from.
 (check-equal! "chr-markup: a .chr page hands its uses to the references pages"
-              (list (list "nested/decl.chr" 10) (list "nested/decl.chr" 10))
+              (list (list "nested/decl.chr" 13) (list "nested/decl.chr" 13))
               (let ([text (read-file->string decl-chr-path)])
                 (list (page-uses text "nested/decl.chr" 2 empty-index)
                       (file-uses-of text "nested/decl.chr" empty-index))))
@@ -972,6 +973,81 @@
              "vhc_int_text"))
  (host-links-of-page (read-file->string "checker/ty_print.chr")
                      "checker/ty_print.chr" 2 empty-index hosts-env))
+
+;;; A body's names (§6.3): a head's and a goal's link into this page, a
+;;; built-in stays plain, and a name nothing answers is the mark the report
+;;; counts
+
+;; The pieces of one line that are a name or a run: a link, an occurrence, and a
+;; marked variable or rule. A page's operators and separators are marked too,
+;; and the order the tests below ask about is not theirs.
+(define (body-pieces-of text line)
+  (filter (lambda (piece)
+            (cond
+              [(eq? (car piece) 'linked) #t]
+              [(eq? (car piece) 'occurrence) #t]
+              [(eq? (car piece) 'marked)
+               (let ([class (cadr piece)])
+                 (or (string=? class "variable") (string=? class "rule")))]
+              [else #f]))
+          (list-ref (lines-of text) (- line 1))))
+
+;; One rule holds a site before its runs and a site after them: `note` stands in
+;; the head, then `C` and `_` are runs, and `note` is the goal after them. The
+;; engine's cursor only moves forward, so a merge that appended one list to the
+;; other would stop the page here (§4.4, Note [A variable's occurrences are a
+;; second list of positions]).
+(check-equal!
+ "chr-markup: a site and a run on one line merge in both orders"
+ (list (list 'marked "rule" "paint")
+       (list 'linked "use" "#def:note/2" "constraint note/2: defined in this file"
+             "note")
+       (list 'occurrence 1 "C")
+       (list 'marked "variable" "_")
+       (list 'linked "use" "#def:note/2" "constraint note/2: defined in this file"
+             "note")
+       (list 'occurrence 1 "C"))
+ (body-pieces-of (string-append ":- chr_constraint note(any, any).\n"
+                                "paint @ note(C, _) <=> note(C, \"a\").\n")
+                 2))
+
+;; A head's name is a link into this page: the class `use` and not `use guess`
+;; (§4.3), and the tooltip is the one its declaration has (§4.6, G5).
+(check-equal! "chr-markup: a head's name links to its own declaration"
+              (list 'linked "use" "#def:note/2"
+                    "constraint note/2: defined in this file" "note")
+              (car (filter (lambda (piece) (eq? (car piece) 'linked))
+                           (body-pieces-of (string-append
+                                            ":- chr_constraint note(any, any).\n"
+                                            "note(X, Y) <=> true.\n")
+                                           2))))
+
+;; A piece of plain text that spells word.
+(define (plain-piece? word piece)
+  (and (eq? (car piece) 'plain) (string=? (cadr piece) word)))
+
+;; A piece marked `tok unresolved`.
+(define (unresolved-piece? piece)
+  (and (eq? (car piece) 'marked) (string=? (cadr piece) "unresolved")))
+
+;; A built-in is plain text and no mark: §6.3's miss rule asks the language
+;; before it calls a name unresolved, and `length` is the prelude's (§4.7). The
+;; file's own head is a name nothing answers, so the two sit side by side.
+(check-equal! "chr-markup: a builtin is plain, not tok unresolved"
+              (list (list (list 'plain "length"))
+                    (list (list 'marked "unresolved" "p")))
+              (let ([pieces (all-pieces (string-append
+                                         ":- use_module(library(lists)).\n"
+                                         "p(X) <=> length(X).\n"))])
+                (list (filter (lambda (piece) (plain-piece? "length" piece)) pieces)
+                      (filter unresolved-piece? pieces))))
+
+;; A name neither the file nor the language answers is `tok unresolved`, which is
+;; what the report counts (§4.7, G11).
+(check-equal! "chr-markup: a name the file does not answer is tok unresolved"
+              (list (list 'marked "unresolved" "p")
+                    (list 'marked "unresolved" "q"))
+              (filter unresolved-piece? (all-pieces "p(X) <=> q(X).\n")))
 
 ;; A name the env has no definition of is no link and a mark the report counts:
 ;; the fixture's `vhc_test`, which no Scheme file defines (§4.7).

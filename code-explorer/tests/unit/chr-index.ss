@@ -17,7 +17,8 @@
 ;;; before it checks.
 (import (chezscheme) (code-explorer text) (code-explorer chr-read)
         (code-explorer chr-decl) (code-explorer chr-schema)
-        (code-explorer chr-index) (code-explorer scheme-import)
+        (code-explorer chr-index) (code-explorer chr-builtins)
+        (code-explorer scheme-import)
         (code-explorer scheme-index) (code-explorer note-lookup)
         (prefix (ychr ground-types cx_scheme) cs:)
         (code-explorer tests harness)
@@ -369,6 +370,24 @@
       (build-chr-index "." (list (string-append probe-root "/a/notright.chr")
                                  (string-append probe-root "/b/right.chr")))))
 
+  ;; 14. A body name's arity, across files: a module that declares and exports
+  ;; `c/2`, and a file that calls `c` with one argument and again with two. §6.3
+  ;; asks a body name strictly, so only the second call lands; the loose rule an
+  ;; entry and a type name get would give both the declaration (§6.3, Note [A
+  ;; body's names] in code-explorer chr-decl). The two live in one directory, so
+  ;; §6.3's first step finds the module and no guess is involved.
+  (define arity-index
+    (begin
+      (spit! "arity" "base.chr"
+             (string-append ":- module(base, [c/2]).\n"
+                            ":- chr_constraint c(any, any).\n"))
+      (spit! "arity" "caller.chr"
+             (string-append ":- module(caller).\n"
+                            ":- use_module(base).\n"
+                            "p(X) <=> c(X), c(X, X).\n"))
+      (build-chr-index "." (list (string-append probe-root "/arity/base.chr")
+                                 (string-append probe-root "/arity/caller.chr")))))
+
   ;;; The corpus pass (spec §12, D41): §6.3 over every tracked .chr file
 
   ;; The step that found a file, by §6.3's own rule: the using file's own
@@ -402,15 +421,20 @@
         [(char=? (string-ref path i) #\/) (substring path (+ i 1) (string-length path))]
         [else (loop (- i 1))])))
 
-  ;; What the pass counts, per kind of site and per step of §6.3: one vector of
-  ;; four slots each — slot 0 never used, since the steps are 1 to 3 — keyed by
-  ;; the kind's own name. And the guesses; and what the lookup left over.
+  ;; What the pass counts, one vector of four slots per row of `tally`, slot 0
+  ;; never used since the steps are 1 to 3: a placed site, keyed by its kind and
+  ;; counted in the slot of the step that placed it, and `builtin` for a body name
+  ;; the language has, which no step places, so every count of one stands in slot
+  ;; 1. And the guesses; and what the lookup left over.
   (define tally
     (list (cons 'type (make-vector 4 0))
+          (cons 'body (make-vector 4 0))
+          (cons 'builtin (make-vector 4 0))
           (cons 'entry (make-vector 4 0))
           (cons 'module (make-vector 4 0))))
-  ;; One guess the pass found: the page it is on, whether it was a module's name
-  ;; or a type's or an entry's, the name, and the file it links to.
+  ;; One guess the pass found: the page it is on, the kind of site it was — a
+  ;; module's name, a type's, a body's or an entry's — the name, and the file it
+  ;; links to.
   (define-record-type guess
     (fields page kind name target)
     (sealed #t))
@@ -422,7 +446,7 @@
   ;; The slots one kind of site counts in.
   (define (steps-of kind) (cdr (assq kind tally)))
 
-  ;; One more site of kind (type, entry or module) placed at step.
+  ;; One more site of kind placed at step, or one more builtin.
   (define (count! kind step)
     (let ([steps (steps-of kind)])
       (vector-set! steps step (+ 1 (vector-ref steps step)))))
@@ -444,7 +468,9 @@
             (let* ([b (car before)]
                    [a (car after)]
                    [was (cr:site-kind b)]
-                   [entry? (import-entry-site? b imports)])
+                   [entry? (import-entry-site? b imports)]
+                   [body? (body-site? b)]
+                   [kind (cond [entry? 'entry] [body? 'body] [else 'type])])
               (cond
                 [(cr:module_site? was)
                  (when (cr:site-path a)
@@ -455,12 +481,20 @@
                                            (cr:site-path a))
                                corpus-guesses)))]
                 [(and (cr:unplaced_site? was) (cr:use_site? (cr:site-kind a)))
-                 (count! (if entry? 'entry 'type) (step-of path (cr:site-path a)))
+                 (count! kind (step-of path (cr:site-path a)))
                  (when (cr:site-guess a)
                    (set! corpus-guesses
-                         (cons (make-guess path (if entry? 'entry 'type)
-                                           (cr:site-name a) (cr:site-path a))
+                         (cons (make-guess path kind (cr:site-name a)
+                                           (cr:site-path a))
                                corpus-guesses)))]
+                ;; A body name the language has is no gap: §6.3's miss rule
+                ;; leaves it plain text, and the report's own list of gaps
+                ;; counts it nowhere. This vector counts the page's plainness,
+                ;; and a built-in is no step's answer (§4.7).
+                [(and (cr:unplaced_site? was) body?
+                      (builtin? (chr-index-builtins corpus-index) imports
+                                (cr:site-name a) (cr:site-arity a)))
+                 (count! 'builtin 1)]
                 [(and (cr:unplaced_site? was) (not entry?))
                  (set! corpus-leftovers
                        (cons (list path (cr:site-name a) (cr:site-line a))
@@ -507,7 +541,11 @@
   ;; comment moves it, as chr-read.ss says of its two broken files.
   (define expected-leftovers
     (list (list "code-explorer/tests/fixtures/tree/nested/undeclared.chr"
-                "nowhere")))
+                "nowhere")
+          ;; The fixture tree's equation head: `deep.chr` declares no `size`,
+          ;; and it imports `scheme` only, so nothing answers (§6.3).
+          (list "code-explorer/tests/fixtures/tree/nested/deep/deep.chr"
+                "size")))
 
   ;; A leftover as the list above holds it: the path and the name.
   (define (leftover-view leftover)
@@ -596,6 +634,46 @@
                      (cx:file_gaps-citations gaps))])
      (list (map cx:unresolved_name-name (cx:file_gaps-names gaps)) rows)))
 
+
+  ;;; A body's names, in the report (§6.3's miss rule)
+
+  ;; The report asks the language before it counts a name a file's own rows left,
+  ;; so a body name the prelude or an imported library holds is plain text and no
+  ;; row (§4.7). The second probe is the same goal in a file that imports no
+  ;; library: `length` is the prelude's, and `append` is not.
+  (check-equal!
+   "chr-index: a body name a builtin holds is no report row"
+   (list (list (list "p" 3))
+         (list (list "p" 3) (list "length" 3) (list "append" 3)))
+   (list (gap-names (gaps-of citation-index "x/probe.chr"
+                             (string-append ":- module(probe, []).\n"
+                                            ":- use_module(library(lists)).\n"
+                                            "p(X) <=> length(X), append(X, X).\n")))
+         (gap-names (gaps-of citation-index "x/probe.chr"
+                             (string-append ":- module(probe, []).\n"
+                                            ":- use_module(scheme).\n"
+                                            "p(X) <=> length(X), append(X, X).\n")))))
+
+  ;; A body name nothing answers is one row, at the name's own line: the site is
+  ;; the record, so no arity or occurrence count can add a second (§4.7).
+  (check-equal! "chr-index: a body name nothing answers is one row"
+                (list (list "q" 3))
+                (gap-names (gaps-of citation-index "x/probe.chr"
+                                    (string-append ":- module(probe, []).\n"
+                                                   ":- chr_constraint p(any).\n"
+                                                   "p(X) <=> q(X).\n"))))
+
+  ;; The order §6.3 asks in, read from the report's side: a name the file's own
+  ;; rows answer is no row (`note`), and neither is one the language has
+  ;; (`length`). The two goals nothing answers are the rows.
+  (check-equal!
+   "chr-index: a placed body name and a builtin are no row"
+   (list (list "p" 4) (list "q" 4))
+   (gap-names (gaps-of citation-index "x/probe.chr"
+                       (string-append ":- module(probe, []).\n"
+                                      ":- use_module(library(lists)).\n"
+                                      ":- chr_constraint note(any, any).\n"
+                                      "p(X) <=> note(X, X), length(X), q(X).\n"))))
 
   (check-equal! "chr-index: a .chr on disk that the list does not name is no file"
                 (list (list cr:module_site "base" 0 #f #f))
@@ -736,6 +814,22 @@
                 (list '() '())
                 (list (foreign-libraries (chr-schema-modules corpus-index))
                       (foreign-libraries (chr-schema-modules probe-index))))
+
+  ;; §6.3 asks a body name strictly, across files: the caller's `c(X)` has one
+  ;; argument and the module's `c` two, so nothing answers it, while `c(X, X)`
+  ;; lands on `def:c/2`. A loose lookup would land both, which the page may not
+  ;; do: a body name stands for one arity (Note [A body's names] in
+  ;; (code-explorer chr-decl)).
+  (check-equal! "chr-index: a c/1 call does not land on a c/2 declaration"
+                (list (list "c" 1 #f) (list "c" 2 "def:c/2"))
+                (map (lambda (site)
+                       (list (cr:site-name site) (cr:site-arity site)
+                             (if (cr:site-anchor site) (cr:site-anchor site) #f)))
+                     (filter (lambda (site) (string=? (cr:site-name site) "c"))
+                             (cr:chr_info-sites
+                              (placed-file arity-index
+                                           (string-append probe-root
+                                                          "/arity/caller.chr"))))))
 
   (check-equal! "chr-index: a path with no file and a broken file have no library"
                 (list #f #f)
@@ -926,11 +1020,15 @@
   ;; much it read cannot pass on nothing. Its last number is the single
   ;; leftover below, the fixture's `nowhere`.
   (printf (string-append "chr-index: ~a files, ~a type names (step 1 ~a, 2 ~a,"
-                         " 3 ~a), ~a entries, ~a module names, ~a guesses,"
+                         " 3 ~a), ~a body names (step 1 ~a, 2 ~a, 3 ~a), ~a"
+                         " builtins, ~a entries, ~a module names, ~a guesses,"
                          " ~a left over\n")
           corpus-count
           (+ (counted 'type 1) (counted 'type 2) (counted 'type 3))
           (counted 'type 1) (counted 'type 2) (counted 'type 3)
+          (+ (counted 'body 1) (counted 'body 2) (counted 'body 3))
+          (counted 'body 1) (counted 'body 2) (counted 'body 3)
+          (counted 'builtin 1)
           (+ (counted 'entry 1) (counted 'entry 2) (counted 'entry 3))
           (+ (counted 'module 1) (counted 'module 2) (counted 'module 3))
           (length corpus-guesses) (length corpus-leftovers))
@@ -981,7 +1079,19 @@
                        (list "nested/deep/mod.chr" "def:pt" 24
                              ":- chr_constraint note(pt, string)." #f)
                        (list "nested/deep/mod.chr" "def:pt" 26
-                             ":- function (size(list(pt)) -> int)." #f)))
+                             ":- function (size(list(pt)) -> int)." #f)
+                       ;; The fixture's two rules and its equation: a head and a
+                       ;; goal are uses of the file's own declarations (§6.3).
+                       (list "nested/deep/mod.chr" "def:c/1" 31
+                             "keep @ c(P) <=> P = pt(1, 2) | note(P, \"x\")." #f)
+                       (list "nested/deep/mod.chr" "def:note/2" 31
+                             "keep @ c(P) <=> P = pt(1, 2) | note(P, \"x\")." #f)
+                       (list "nested/deep/mod.chr" "def:note/2" 33
+                             "note(P, Y) <=> Y = \"x\", c(P)." #f)
+                       (list "nested/deep/mod.chr" "def:c/1" 33
+                             "note(P, Y) <=> Y = \"x\", c(P)." #f)
+                       (list "nested/deep/mod.chr" "def:size/1" 36
+                             "size([]) -> 0." #f)))
                 (fixture-uses "nested/deep/mod.chr"))
 
   ;; A name §6.3's third step placed is a use of the file that step picked, and

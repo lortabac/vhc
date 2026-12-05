@@ -17,6 +17,14 @@
     module-from-path
     ;; Whether a site is one of an import's entries
     import-entry-site?
+    ;; Whether a site stands on a name of a rule's head or of one of its goals —
+    ;; asked beside `import-entry-site?`, which no caller may skip: an entry of an
+    ;; import list carries one of the same rows, and a `c/N` entry that spells a
+    ;; constraint's name and arity has no other mark of what it is
+    body-site?
+    ;; The declaration a body name lands on, by name and arity, strictly (§6.3):
+    ;; the rule chr-index asks of another module's declarations too
+    find-body-declaration
     ;; The lookups another file's placement asks for (§6.3, code-explorer
     ;; chr-index): the same rule, one copy
     entry-at? find-declaration find-named)
@@ -262,12 +270,13 @@
   ;; far (D32), every declaration of the file and every class position, both
   ;; in reverse, its `use_module`s in reverse, the declarations and sites of
   ;; the sentence being walked, also in reverse (Note [The two passes agree]),
+  ;; the body sites of that sentence, in reverse and in a list of their own,
   ;; how many clauses it has counted, every variable occurrence, in reverse, and
   ;; the file's own lines, which a field's type text is a slice of (§6.4).
   (define-record-type walker
     (fields (mutable counts) (mutable all) (mutable positions)
             (mutable imports) (mutable declarations) (mutable sites)
-            (mutable notes) (mutable note-sites)
+            (mutable body-sites) (mutable notes) (mutable note-sites)
             (mutable clauses) (mutable variables)
             lines)
     (sealed #t))
@@ -275,7 +284,7 @@
   ;; A walk over no sentence yet, slicing what it finds out of text.
   (define (new-walker text)
     (make-walker (make-hashtable string-hash string=?) '() '() '() '() '() '()
-                 '() 0 '()
+                 '() '() 0 '()
                  (split-lines text)))
 
   ;; A sentence's contribution to the page, in file order: its declarations
@@ -302,6 +311,12 @@
   ;; One site more, at the end of this sentence's sites.
   (define (add-site! w site)
     (walker-sites-set! w (cons site (walker-sites w))))
+
+  ;; One body site more, at the end of this sentence's body sites: a list of its
+  ;; own, which `sentence-chunk!` merges into the sentence's sites (Note [A body's
+  ;; names]).
+  (define (add-body-site! w site)
+    (walker-body-sites-set! w (cons site (walker-body-sites w))))
 
   ;; One Note more: its declaration and its site, both at the end of the walk's
   ;; own two lists, which the sentences' do not disturb (Note [A Note and a
@@ -786,15 +801,16 @@
 
   ;; What a sentence that is no directive gives the walk: the rule's
   ;; declaration and, when the sentence is a clause, its number, its
-  ;; variables' occurrences and its `host:` calls (Note [A clause and its
-  ;; variables]).
+  ;; variables' occurrences, its `host:` calls and the names of its head and
+  ;; goals (Note [A clause and its variables], Note [A body's names]).
   (define (declare-sentence! w items)
     (declare-rule! w items)
     (when (clause-sentence? items)
       (let ([clause (next-clause! w)])
         (for-each (lambda (tok) (add-occurrence! w tok clause))
                   (variable-tokens items)))
-      (declare-host-sites! w items)))
+      (declare-host-sites! w items)
+      (declare-body-sites! w items)))
 
   ;;; The `host:` calls of a clause
 
@@ -860,6 +876,146 @@
   (define (make-host-site tok arity)
     (cr:make-site cr:host_site (cr:token-line tok) (cr:token-col tok)
                   (atom-name tok) arity none none none none none none))
+
+  ;;; The names a clause's head, its goals and its guard's conjuncts spell
+
+  #| Note [A body's names]
+
+  §6.3 resolves a name inside a rule or an equation in two stages. The first
+  asks the run's own declarations: a head or a goal asks a constraint by name
+  and arity, and then a function, one namespace holding the two. A name both
+  rows miss is put to the language — a reserved name, the prelude, or a
+  library the file imports (code-explorer chr-builtins) — and a name that is
+  none of those is `tok unresolved` and one row of the report (§4.7).
+
+  The second stage is never asked between the two rows. The prelude is a name
+  the language has, not a provider the file is in scope of: asked after the
+  constraint row, it would draw a file's own `length/1` as plain text instead
+  of a link to itself, and a file's `atom/1` the same, since those names are
+  the language's too. So a site the first stage placed is never put to the
+  second question. That question is asked once, after placement, by
+  chr-index's `builtin-body-name?`, which the page and the report both call.
+
+  A body site stands on the atom token it names, and never on a variable:
+  §6.3 resolves no variable. So no position is both a site and an occurrence,
+  and chr-markup's merge of the two lists holds in either order.
+
+  The walk reads a clause's own items and nothing inside a group: a rule's
+  head, a body's goals, and a `when` guard's conjuncts. An equation's `->`
+  ends it, since what follows the arrow is a term. A name inside a group and
+  a term after an arrow are values, and §6.3 asks a value a different pair of
+  rows.
+
+  The `host:` calls of the same clause are found by a walk of their own
+  (`declare-host-sites!`), which descends into groups, so it may mint a call
+  that stands before a body name. `sentence-chunk!` therefore merges the two
+  lists in (line, col) order, which is what the markup's cursor needs (§4.4).
+  |#
+
+  ;; The rows a head or a goal asks, in the order it asks them (§6.3, Note [A
+  ;; body's names]).
+  (define (body-rows)
+    (list cr:dk_constraint cr:dk_function))
+
+  ;; Is this row one a head or a goal asks?
+  (define (body-row? kind)
+    (or (eq? kind cr:dk_constraint) (eq? kind cr:dk_function)))
+
+  ;; Is this site the site of a body name — a head's, a goal's or a guard's —
+  ;; rather than a declaration's own name or a type name's? The row it was minted
+  ;; with or placed on is one a body asks. Two other sites carry one of the same
+  ;; rows and are no body name: an entry of an import list, which both callers
+  ;; filter out with `import-entry-site?` first, and an entry of an export list,
+  ;; which links to a declaration of this file or is an `exp:` name and so is
+  ;; never unplaced — the one state both callers look at.
+  (define (body-site? site)
+    (let ([kind (cr:site-kind site)]
+          [row (cr:site-target site)])
+      (if row
+          (and (body-row? row) (or (cr:unplaced_site? kind) (cr:use_site? kind)))
+          #f)))
+
+  ;; The declaration a body name lands on: the first of its two rows that has a
+  ;; declaration of the name and the arity, or none. Strict, unlike a type name's
+  ;; lookup, since a body name stands for one arity — `find-declaration`'s loose
+  ;; fallback is §6.2's rule for a type and not this one (§6.3, Note [A body's
+  ;; names]). chr-index asks this of another module's declarations, so the rule is
+  ;; here once for both readers.
+  (define (find-body-declaration declarations name arity)
+    (let loop ([rows (body-rows)])
+      (cond
+        [(null? rows) none]
+        [else
+         (let ([found (find-named declarations (car rows) name (some arity))])
+           (if found (some found) (loop (cdr rows))))])))
+
+  ;; The site of a body name: unplaced, with the first of the two rows it asks.
+  ;; `place-body-site` overwrites the row when one of them answers (Note [A body's
+  ;; names]).
+  (define (make-body-site tok arity)
+    (make-unplaced-site tok (atom-name tok) arity (some cr:dk_constraint)))
+
+  ;; The body sites of a clause, in document order: the items after a rule's `@`
+  ;; and up to an equation's `->`, whose result is a term (Note [A body's names]).
+  ;; A group's items are values, and this walk does not enter one.
+  (define (declare-body-sites! w items)
+    (let loop ([walked '()] [rest (body-items items)])
+      (cond
+        [(null? rest) (void)]
+        [(operator-item? (car rest) "->") (void)]
+        [else
+         (let ([item (car rest)] [more (cdr rest)])
+           (declare-body-name! w walked item more)
+           (loop (cons item walked) more))])))
+
+  ;; The items a body's names start at: the ones after the `@` of a named rule,
+  ;; which stands in front of its own name and not in front of a body's. Any other
+  ;; sentence starts at its first item.
+  (define (body-items items)
+    (if (rule-name-token items) (cddr items) items))
+
+  ;; One item of a clause's own level: the site of the name it spells, and nothing
+  ;; for anything else. walked is the items in front of it, in reverse.
+  (define (declare-body-name! w walked item more)
+    (let ([tok (item-name-token item)])
+      (when tok
+        (when (body-name? tok walked more)
+          (add-body-site! w (make-body-site tok (type-args-count more)))))))
+
+  ;; Is this token a name of a body (Note [A body's names])? An atom that is no
+  ;; keyword and no reserved name, and no neighbour of which rules it out: a name
+  ;; beside a `:` is the second half of `M:name` or of `host:f`, which §6.3
+  ;; resolves nowhere, and one beside an `=` or an `is` is an operand, which is a
+  ;; value. A quoted atom is a name whatever it spells: this test and the two
+  ;; that read a neighbour compare the spelling the reader kept, quotes and all,
+  ;; so `'note'(X)` names `note`, and `'is'` and `'true'` are names while `is`
+  ;; and `true` are not.
+  (define (body-name? tok walked more)
+    (and (not (keyword-word? (cr:token-text tok)))
+         (not (reserved-name? (cr:token-text tok)))
+         (not (beside-operator? walked))
+         (not (beside-operator? more))))
+
+  ;; Is the first of these items one that makes a name beside it no name: a `:`, an
+  ;; `=`, or the word `is`, which the reader makes an atom? walked comes in
+  ;; reverse, so in both lists the item nearest the name comes first.
+  (define (beside-operator? items)
+    (cond
+      [(null? items) #f]
+      [else
+       (let ([item (car items)])
+         (or (operator-item? item ":")
+             (operator-item? item "=")
+             (word-item-at? item "is")))]))
+
+  ;; Is this item an unquoted atom spelling word? `is` is a word of the dialect
+  ;; and an atom to the reader, and a quoted `'is'` is a name.
+  (define (word-item-at? item word)
+    (match item
+      [(cr:leaf tok quoted)
+       (and (not quoted) (cr:atom? (cr:token-kind tok))
+            (string=? (cr:token-text tok) word))]
+      [(cr:group _ _ _) #f]))
 
   ;;; The imports
 
@@ -1526,12 +1682,15 @@
   ;;; The walk over the sentences
 
   ;; One sentence's chunk: the class positions it decides, then what it
-  ;; declares and the sites those declarations carry, in file order. The
-  ;; `:- module` sentence's chunk is left empty: its lists come from pass 2
+  ;; declares and the sites those declarations carry, in file order. The two
+  ;; lists of sites — the sentence's own and the body names' — are merged in
+  ;; (line, col) order, since two walks minted them (Note [A body's names]).
+  ;; The `:- module` sentence's chunk is left empty: its lists come from pass 2
   ;; (Note [The two passes agree]).
   (define (sentence-chunk! w sentence)
     (walker-declarations-set! w '())
     (walker-sites-set! w '())
+    (walker-body-sites-set! w '())
     (let ([items (cr:sentence-items sentence)])
       (mint-positions! w items)
       (if (module-items? items)
@@ -1539,7 +1698,8 @@
           (begin
             (declare-items! w items)
             (make-chunk #f (reverse (walker-declarations w))
-                        (reverse (walker-sites w)))))))
+                        (site-merge (reverse (walker-sites w))
+                                    (reverse (walker-body-sites w))))))))
 
   ;; The class positions one sentence decides (Note [A declaration is a
   ;; position, too]): a directive's head, or a rule's name.
@@ -1689,13 +1849,45 @@
                (place-site declarations site)))
          sites))
 
-  ;; One site placed, if it is a type name waiting for an answer.
+  ;; One site placed, if it is a name waiting for an answer: a type name against
+  ;; the file's own types (§6.2), and a body name against the rows it asks
+  ;; (Note [A body's names]). An entry of an import list is neither, and
+  ;; `place-sites` leaves it for §6.3's lookup (Note [What a `use_module` gives a
+  ;; page]).
   (define (place-site declarations site)
     (if (cr:unplaced_site? (cr:site-kind site))
-        (let ([target (find-declaration declarations cr:dk_type
-                                        (cr:site-name site) (cr:site-arity site))])
-          (if target (link-site site target) site))
+        (let ([target (cr:site-target site)])
+          (if target
+              (match target
+                [(cr:dk_type) (place-type-site declarations site)]
+                [(cr:dk_constraint) (place-body-site declarations site)]
+                [(cr:dk_function) (place-body-site declarations site)]
+                [(cr:dk_constructor) site]
+                [(cr:dk_field) site]
+                [(cr:dk_rule) site]
+                [(cr:dk_export) site]
+                [(cr:dk_note) site])
+              site))
         site))
+
+  ;; The type name a site spells, placed against the file's own declarations:
+  ;; the first type of that name, preferring the one whose parameter count is
+  ;; the one written (§6.2, Note [What is no site]).
+  (define (place-type-site declarations site)
+    (let ([target (find-declaration declarations cr:dk_type
+                                    (cr:site-name site) (cr:site-arity site))])
+      (if target (link-site site target) site)))
+
+  ;; The body name a site spells, placed against the file's own declarations. The
+  ;; row that answered becomes the site's target, so the tooltip and the
+  ;; references row name the row that landed (Note [A body's names]).
+  (define (place-body-site declarations site)
+    (let ([target (find-body-declaration declarations (cr:site-name site)
+                                         (cr:site-arity site))])
+      (if target
+          (link-site (cr:site-with-target site (some (cr:declaration-kind target)))
+                     target)
+          site)))
 
   ;; site, the use of the name target declares.
   (define (link-site site target)

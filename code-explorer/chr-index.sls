@@ -28,6 +28,9 @@
     chr-place chr-file-gaps chr-file-uses chr-file-entries
     ;; The `.chr` half of §7's Notes, for the run's one table of them
     chr-index-notes
+    ;; Whether a site is a body name the language has, and so no gap: the page
+    ;; asks it too, so that the page and the report agree
+    builtin-body-name?
     ;; Which rows those entries are: the rule a page asks, so it links a name only
     ;; to a row §8 lists
     entry-kind-of
@@ -609,7 +612,12 @@
 
   ;; The declaration the file at path has for this site: the one its row and
   ;; name and arity name, exported, and listed by the import when the import
-  ;; carries a list (§6.2: only the listed entries come in).
+  ;; carries a list (§6.2: only the listed entries come in). The site is one of
+  ;; this import's entries when it was placed by `place-entry`; otherwise it is
+  ;; a name this file's declarations left, and the row it waits on says which
+  ;; rule reads it: a body name's strict rows (chr-decl's
+  ;; `find-body-declaration`), or a type name's (Note [A body's names] in
+  ;; code-explorer chr-decl).
   (define (find-target index import path site)
     (let ([info (chr-index-info index path)]
           [kind (cr:site-target site)])
@@ -617,9 +625,14 @@
         [(not info) none]
         [(not kind) none]
         [else
-         (let ([decl (find-target-declaration (cr:chr_info-declarations info)
-                                              kind (cr:site-name site)
-                                              (cr:site-arity site))])
+         (let* ([decls (cr:chr_info-declarations info)]
+                [name (cr:site-name site)]
+                [arity (cr:site-arity site)]
+                [decl (cond
+                        [(entry-at? site (cr:chr_import-entries import))
+                         (find-target-declaration decls kind name arity)]
+                        [(body-site? site) (find-body-declaration decls name arity)]
+                        [else (find-declaration decls kind name arity)])])
            (cond
              [(not decl) none]
              [(not (cr:declaration-exported decl)) none]
@@ -692,7 +705,7 @@
   ;; one of them (§7, §6.3's last bullet). info is the file's record as
   ;; chr-place left it.
   (define (chr-file-gaps path info index)
-    (cx:make-file_gaps path (gap-names info) (chr-leans? path info index)
+    (cx:make-file_gaps path (gap-names info index) (chr-leans? path info index)
                        (citation-misses info) (host-gaps info)))
 
   ;; The `host:` calls this file makes that the lookup placed nowhere, in line
@@ -731,22 +744,35 @@
                      found)))])))
 
   ;; The names a `.chr` file leaves unresolved: its unplaced sites, but for
-  ;; the entries of its imports. An entry names another module's declaration,
-  ;; and one the lookup finds nothing for stays plain text (§4.7); a type name
-  ;; nothing places is a gap, like a Scheme file's.
-  (define (gap-names info)
-    (let loop ([rest (cr:chr_info-sites info)] [done '()])
-      (cond
-        [(null? rest) (reverse done)]
-        [else
-         (let ([site (car rest)])
-           (if (and (cr:unplaced_site? (cr:site-kind site))
-                    (not (import-entry-site? site (cr:chr_info-imports info))))
-               (loop (cdr rest)
-                     (cons (cx:make-unresolved_name (cr:site-name site)
-                                                    (cr:site-line site))
-                           done))
-               (loop (cdr rest) done)))])))
+  ;; the entries of its imports and for a body name the language has (§6.3's
+  ;; miss rule). An entry names another module's declaration, and one the lookup
+  ;; finds nothing for stays plain text (§4.7); a type name nothing places is a
+  ;; gap, like a Scheme file's.
+  (define (gap-names info index)
+    (let ([imports (cr:chr_info-imports info)])
+      (let loop ([rest (cr:chr_info-sites info)] [done '()])
+        (cond
+          [(null? rest) (reverse done)]
+          [else
+           (let ([site (car rest)])
+             (if (and (cr:unplaced_site? (cr:site-kind site))
+                      (not (import-entry-site? site imports))
+                      (not (builtin-body-name? site imports index)))
+                 (loop (cdr rest)
+                       (cons (cx:make-unresolved_name (cr:site-name site)
+                                                      (cr:site-line site))
+                             done))
+                 (loop (cdr rest) done)))]))))
+
+  ;; Is this site a body name the language has (§6.3's miss rule): a name the
+  ;; file's own two rows left, which a reserved name, the prelude, or a library
+  ;; one of the imports names answers. The page asks this of the same site and
+  ;; calls this, so the two cannot disagree (Note [The page and the report agree
+  ;; on what is no gap] in (code-explorer chr-markup)).
+  (define (builtin-body-name? site imports index)
+    (and (body-site? site)
+         (builtin? (chr-index-builtins index) imports
+                   (cr:site-name site) (cr:site-arity site))))
 
   ;; Does this file import something whose names nobody here has? `library(L)`
   ;; is external by §6.2, and so is a module whose `M.chr` is not in the run

@@ -26,8 +26,8 @@
 :- function (size(list(pt)) -> int).
 :- function shade/1.
 
-% A named rule with a guard, and one with no name: a rule is no link's target
-% and nothing inside a body is a name site (§6.1, §6.2).
+% A named rule with a guard, and one with no name: a rule is no link's target,
+% and a body's head and goals are (§6.3).
 keep @ c(P) <=> P = pt(1, 2) | note(P, "x").
 
 note(P, Y) <=> Y = "x", c(P).

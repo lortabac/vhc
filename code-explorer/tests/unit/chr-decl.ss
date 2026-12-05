@@ -164,6 +164,59 @@
                      (cons (site-line-problem path site "a field of a site is wrong")
                            bad))))])))
 
+  ;; The body sites of a file that stand on no atom token. §6.3 resolves no
+  ;; variable, and a site on one would draw a link over a variable and put two
+  ;; pieces where the markup's merge of the two lists expects one (§4.4, §6.3).
+  (define (body-token-problems path table sites)
+    (map (lambda (site)
+           (site-line-problem path site "no atom token starts here"))
+         (filter (lambda (site)
+                   (let ([tok (hashtable-lookup
+                               table (position-key (cr:site-line site)
+                                                   (cr:site-col site)))])
+                     (and (body-site? site)
+                          (or (not tok) (not (cr:atom? (cr:token-kind tok)))))))
+                 sites)))
+
+  ;; The body sites of a file whose atom spells another name: the anchor, the
+  ;; tooltip and the references row all carry the site's name, and YCHR reads the
+  ;; atom's (Note [A body's names] in (code-explorer chr-decl)).
+  (define (body-spelling-problems path table sites)
+    (map (lambda (site)
+           (site-line-problem path site "its token spells another name"))
+         (filter (lambda (site)
+                   (let ([tok (hashtable-lookup
+                               table (position-key (cr:site-line site)
+                                                   (cr:site-col site)))])
+                     (and (body-site? site) tok
+                          (cr:atom? (cr:token-kind tok))
+                          (not (string=? (atom-name tok) (cr:site-name site))))))
+                 sites)))
+
+  ;; The body names whose row is not the one the declaration they link to
+  ;; declares: placement overwrites the row a site asked with the row that
+  ;; answered, so the tooltip and the references row name the row that landed
+  ;; (§6.3).
+  (define (body-target-problems path decls sites)
+    (map (lambda (site)
+           (site-line-problem path site "the row it links is not the row it landed on"))
+         (filter (lambda (site)
+                   (and (body-site? site) (cr:use_site? (cr:site-kind site))
+                        (cr:site-anchor site)
+                        (let ([decl (declaration-at decls (cr:site-anchor site))]
+                              [row (cr:site-target site)])
+                          (or (not decl)
+                              (not row)
+                              (not (eq? (cr:declaration-kind decl) row))))))
+                 sites)))
+
+  ;; The declaration of a file whose anchor is this one, or none.
+  (define (declaration-at decls anchor)
+    (find (lambda (decl)
+            (let ([own (cr:declaration-anchor decl)])
+              (and own (string=? own anchor))))
+          decls))
+
   ;; A class position as the checks compare it: line, column, kind.
   (define (class-view c)
     (list (cr:class_position-line c) (cr:class_position-col c)
@@ -172,6 +225,31 @@
   (define (decls-of text) (cr:chr_info-declarations (info-of text)))
 
   (define (sites-of text) (map site-view (cr:chr_info-sites (info-of text))))
+
+  ;; A body site as the checks compare it: its kind, where it stands, the name
+  ;; it spells, the arguments it is given, the row it asks or lands on and its
+  ;; anchor (§6.3).
+  (define (body-site-view site)
+    (list (cr:site-kind site) (cr:site-line site) (cr:site-col site)
+          (cr:site-name site) (cr:site-arity site) (cr:site-target site)
+          (cr:site-anchor site)))
+
+  ;; The body sites of a text, in file order: no declaration's own name, no type
+  ;; name and no entry of an import list.
+  (define (body-sites-of text)
+    (let ([info (info-of text)])
+      (map body-site-view
+           (filter (lambda (site)
+                     (and (body-site? site)
+                          (not (import-entry-site? site
+                                                   (cr:chr_info-imports info)))))
+                   (cr:chr_info-sites info)))))
+
+  ;; The `host:` sites of a text, in file order.
+  (define (host-sites-of text)
+    (map body-site-view
+         (filter (lambda (site) (cr:host_site? (cr:site-kind site)))
+                 (cr:chr_info-sites (info-of text)))))
 
   ;; The run a site stands for, as (line from to), or 'none for a site that is
   ;; its token whole (§7): a Note's title and a citation's words are runs.
@@ -315,8 +393,10 @@
                    ":- chr_type b ---> c(y :: int).\n"))
 
   ;; An equation (with and without a guard), an unnamed rule, a comment, the
-  ;; two `use_module` spellings and a directive §6.2 gives no row all
-  ;; declare nothing, and a name inside them is no site either (G2).
+  ;; two `use_module` spellings and a directive §6.2 gives no row all declare
+  ;; nothing of their own (G2) — an equation's head is a body name and its result
+  ;; is no site (§6.3, Note [A body's names] in (code-explorer chr-decl)), which
+  ;; the check below spells out.
   (define nothing-text
     (string-append
      "% a comment\n"
@@ -806,26 +886,83 @@
        (first-difference (cdr found) (cdr expected))]
       [else (list (car found) (car expected))]))
 
+  ;; The `:- module(...)` sentence of a file as the two points its words cover —
+  ;; its first token's start and one past its last token's end — or '() for a file
+  ;; with none. An export list's entry stands inside it and links to one of the
+  ;; file's declarations, so it satisfies `body-site?` without being a body name
+  ;; (§6.2, Note [A body's names] in (code-explorer chr-decl)).
+  (define (header-span sentences)
+    (let loop ([rest sentences])
+      (cond
+        [(null? rest) '()]
+        [(header-sentence? (cr:sentence-items (car rest)))
+         (let* ([items (cr:sentence-items (car rest))]
+                [first (edge-token (car items) #t)]
+                [last (edge-token (last-of items) #f)])
+           (pair (list (cr:token-line first) (cr:token-col first))
+                 (list (cr:token-line last)
+                       (+ (cr:token-col last)
+                          (string-length (cr:token-text last))))))]
+        [else (loop (cdr rest))])))
+
+  ;; Is this sentence the header? `module` is an atom that makes a directive by
+  ;; standing after a `:-` (§6.2).
+  (define (header-sentence? items)
+    (match items
+      [(cons first (cons second _))
+       (and (operator-at? first ":-")
+            (match second
+              [(cr:leaf tok quoted)
+               (and (not quoted) (cr:atom? (cr:token-kind tok))
+                    (string=? (cr:token-text tok) "module"))]
+              [(cr:group _ _ _) #f]))]
+      [else #f]))
+
+  ;; The token an item starts with, or the one it ends with.
+  (define (edge-token item first?)
+    (match item
+      [(cr:leaf tok _) tok]
+      [(cr:group open _ close) (if first? open close)]))
+
+  ;; The last item of a list of them, which is not empty.
+  (define (last-of items)
+    (if (null? (cdr items)) (car items) (last-of (cdr items))))
+
+  ;; Does this site stand inside the span? A site at the span's end does not.
+  (define (inside-span? site span)
+    (cond
+      [(null? span) #f]
+      [else
+       (let ([point (list (cr:site-line site) (cr:site-col site))])
+         (and (not (point-before? point (fst span)))
+              (point-before? point (snd span))))]))
+
+  ;; Is point a before point b, in (line, col) order?
+  (define (point-before? a b)
+    (or (< (car a) (car b))
+        (and (= (car a) (car b)) (< (cadr a) (cadr b)))))
+
   ;; What one tracked file gave the pass: whether the read or the walk raised,
   ;; the counts it added, and everything it broke (D41: a raise is a value with
   ;; the path in it, not the end of the pass). The clause walk's failures are
   ;; lists of their own, so each check below names the one it is about.
   (define-record-type file-result
-    (fields crashed? declarations anchors sites uses unplaced problems labels
-            order occurrences occurrence-tokens underscores occurrence-order
-            clause-numbers clause-gaps clause-runs)
+    (fields crashed? declarations anchors sites uses bodies unplaced problems
+            labels body-tokens body-spellings body-targets
+            order occurrences occurrence-tokens underscores
+            occurrence-order clause-numbers clause-gaps clause-runs)
     (sealed #t))
 
   (define (corpus-file path)
     (guard (c [else (make-file-result
-                     #t 0 0 0 0 0
-                     (list (string-append path ": raised")) '() '()
+                     #t 0 0 0 0 0 0
+                     (list (string-append path ": raised")) '() '() '() '() '()
                      0 '() '() '() '() '() '())])
       (let ([text (read-file->string path)])
         (let ([result (read-chr text)])
           (match result
             [(cr:read_failed err)
-             (make-file-result #f 0 0 0 0 0 '() '() '()
+             (make-file-result #f 0 0 0 0 0 0 '() '() '() '() '() '()
                                0 '() '() '() '() '() '())]
             [(cr:read_ok tokens sentences)
              (let* ([info (chr-info text result path)]
@@ -834,13 +971,18 @@
                     [table (position-table tokens)]
                     [anchors (declaration-anchors decls)]
                     [uses (filter cr:use_site? (map cr:site-kind sites))]
+                    [header (header-span sentences)]
+                    [bodies (filter (lambda (site)
+                                      (and (body-site? site)
+                                           (not (inside-span? site header))))
+                                    sites)]
                     [unplaced (filter cr:unplaced_site? (map cr:site-kind sites))]
                     [occurrences (cr:chr_info-variables info)]
                     [clauses (file-clauses sentences)])
                (make-file-result
                 #f
                 (length decls) (length anchors) (length sites)
-                (length uses) (length unplaced)
+                (length uses) (length bodies) (length unplaced)
                 (append
                  (map (lambda (anchor) (string-append path ": duplicate " anchor))
                       (duplicate-anchors anchors))
@@ -849,6 +991,9 @@
                  (site-field-problems path sites)
                  (site-token-problems path table sites))
                 (label-problems path decls)
+                (body-token-problems path table sites)
+                (body-spelling-problems path table sites)
+                (body-target-problems path decls sites)
                 (site-order-problems path sites)
                 (length occurrences)
                 (occurrence-token-problems path table occurrences)
@@ -875,6 +1020,8 @@
 
   (define corpus-uses 0)
 
+  (define corpus-bodies 0)
+
   (define corpus-unplaced 0)
 
   (define corpus-occurrences 0)
@@ -893,6 +1040,12 @@
 
   (define corpus-labels '())
 
+  (define corpus-body-tokens '())
+
+  (define corpus-body-spellings '())
+
+  (define corpus-body-targets '())
+
   (define corpus-order '())
 
   ;; The pass over every tracked .chr file, run here and nowhere else. It is
@@ -908,6 +1061,7 @@
            (set! corpus-anchors (+ corpus-anchors (file-result-anchors file)))
            (set! corpus-sites (+ corpus-sites (file-result-sites file)))
            (set! corpus-uses (+ corpus-uses (file-result-uses file)))
+           (set! corpus-bodies (+ corpus-bodies (file-result-bodies file)))
            (set! corpus-unplaced (+ corpus-unplaced (file-result-unplaced file)))
            (set! corpus-occurrences
                  (+ corpus-occurrences (file-result-occurrences file)))
@@ -926,6 +1080,12 @@
                  (append (file-result-clause-runs file) corpus-clause-runs))
            (when (file-result-crashed? file) (set! raises (cons path raises)))
            (set! corpus-labels (append (file-result-labels file) corpus-labels))
+           (set! corpus-body-tokens
+                 (append (file-result-body-tokens file) corpus-body-tokens))
+           (set! corpus-body-spellings
+                 (append (file-result-body-spellings file) corpus-body-spellings))
+           (set! corpus-body-targets
+                 (append (file-result-body-targets file) corpus-body-targets))
            (set! corpus-order (append (file-result-order file) corpus-order))
            (unless (null? (file-result-problems file))
              (set! problems (append (file-result-problems file) problems)))))
@@ -1179,14 +1339,20 @@
                 '()
                 (views-of nothing-text))
 
-  ;; A `use_module` declares nothing either, and is no name site of its own
-  ;; but the two its sentences make: the module's name and each entry (§6.2,
-  ;; Note [What a use_module gives a page]). An `inline`, an equation and an
-  ;; unnamed rule make none.
-  (check-equal! "chr-decl: a use_module's sites are its module and its entries"
+  ;; A `use_module` declares nothing either, and is no name site of its own but
+  ;; the two its sentences make: the module's name and each entry (§6.2, Note
+  ;; [What a use_module gives a page]). An `inline` and an unnamed rule make
+  ;; none, and neither does an equation's result; its head does, and §6.3 asks it
+  ;; a constraint and then a function (Note [A body's names] in (code-explorer
+  ;; chr-decl)). `f` and `size` are declared nowhere in this text.
+  (check-equal! "chr-decl: a use_module's sites, and the heads of the equations below"
                 (list (list cr:module_site 2 15 "scheme" 0 #f #f)
                       (list cr:module_site 3 15 "core" 0 #f #f)
-                      (list cr:unplaced_site 3 27 "loc" 0 (some cr:dk_type) #f))
+                      (list cr:unplaced_site 3 27 "loc" 0 (some cr:dk_type) #f)
+                      (list cr:unplaced_site 5 1 "f" 1 (some cr:dk_constraint) #f)
+                      (list cr:unplaced_site 6 1 "f" 1 (some cr:dk_constraint) #f)
+                      (list cr:unplaced_site 8 1 "size" 1 (some cr:dk_constraint)
+                            #f))
                 (sites-of nothing-text))
 
   (check-equal! "chr-decl: a rule is a declaration with no anchor"
@@ -1259,7 +1425,9 @@
   ;; The words inside a string are no Note and no citation: a comment is the
   ;; only place either is written (§7).
   (check-equal! "chr-decl: the words in a string are no Note"
-                (list '() '())
+                (list '()
+                      (list (list cr:unplaced_site 2 1 "foo" 0
+                                  (some cr:dk_constraint) #f)))
                 (list (views-of ":- module(m, []).\nfoo <=> bar = \"Note [X]\".\n")
                       (sites-of ":- module(m, []).\nfoo <=> bar = \"Note [X]\".\n")))
 
@@ -1368,9 +1536,9 @@
   (let ()
     ;;; The `host:` calls of a clause (§6.3's last bullet)
 
-    ;; The `host:` sites of a text, as (name arity): the walk's answer, in file
+    ;; The `host:` calls of a text, as (name arity): the walk's answer, in file
     ;; order.
-    (define (host-sites-of text)
+    (define (host-calls-of text)
       (map (lambda (site)
              (list (cr:site-name site) (cr:site-arity site)))
            (filter (lambda (site) (cr:host_site? (cr:site-kind site)))
@@ -1386,7 +1554,7 @@
     (check-equal!
      "chr-decl: only the atom host before a colon is a host: call"
      (list (list "real" 1))
-     (host-sites-of
+     (host-calls-of
       (string-append "% host:commented(X)\n"
                      "p @ c(X) <=> X = \"host:quoted(X)\", X = sx:loc(X),\n"
                      "    'host':f(X), sx:host(X), host:real(X).\n")))
@@ -1401,8 +1569,103 @@
                                (cr:site-name site) (cr:site-arity site)))
                        (filter (lambda (site)
                                  (cr:host_site? (cr:site-kind site)))
-                               (cr:chr_info-sites (info-of "p @ c(X) <=> host:real(X).\n")))))
+                               (cr:chr_info-sites
+                                (info-of "p @ c(X) <=> host:real(X).\n")))))
     )
+
+  ;;; A body's names (§6.3): a rule's head, its goals and its guard's
+  ;;; conjuncts ask the run's own rows, and the language's only when both miss
+  ;;; (Note [A body's names] in (code-explorer chr-decl))
+
+  ;; A head and a goal ask the same pair, and the file's own constraint answers
+  ;; both: `note/2` links, and nothing else is a body site — the rule's name, the
+  ;; `_` and `C` and the `red` right of the `=` are not.
+  (check-equal! "chr-decl: a head and a goal ask a constraint, then a function"
+                (list (list cr:use_site 2 9 "note" 2 (some cr:dk_constraint)
+                            (some "def:note/2"))
+                      (list cr:unplaced_site 3 1 "p" 1 (some cr:dk_constraint) #f)
+                      (list cr:use_site 3 12 "note" 2 (some cr:dk_constraint)
+                            (some "def:note/2")))
+                (body-sites-of (string-append ":- chr_constraint note(color, string).\n"
+                                              "paint @ note(C, _) <=> C = red.\n"
+                                              "p(Col) <=> note(Col, \"a\").\n")))
+
+  ;; The two operands are values: `size` is a function this file declares and
+  ;; `red` a constructor, and neither is a head's or a goal's name.
+  (check-equal! "chr-decl: the right of `is` and of `=` is a value"
+                (list (list cr:unplaced_site 3 1 "p" 1 (some cr:dk_constraint) #f))
+                (body-sites-of (string-append ":- chr_type color ---> red.\n"
+                                              ":- function (size(color) -> int).\n"
+                                              "p(X) <=> Y is size(X), Z = red.\n")))
+
+  ;; A goal may be a bare atom: the walk reads a name and the group after it, and
+  ;; no group is arity 0.
+  (check-equal! "chr-decl: an atom alone is looked up the same way"
+                (list (list cr:unplaced_site 2 1 "p" 0 (some cr:dk_constraint) #f)
+                      (list cr:unplaced_site 2 7 "any_local" 0
+                            (some cr:dk_constraint) #f))
+                (body-sites-of (string-append ":- chr_constraint any_local(bool).\n"
+                                              "p <=> any_local.\n")))
+
+  ;; `M:name(...)` is a form §6.3 resolves nowhere and `host:f(...)` is a Scheme
+  ;; call: neither name is a body site, and the `host:` name has the one site of
+  ;; its own.
+  (check-equal! "chr-decl: `M:name(...)` and `host:f(...)` are no body site"
+                (list (list (list cr:unplaced_site 2 1 "p" 1
+                                  (some cr:dk_constraint) #f))
+                      (list (list cr:host_site 2 27 "h" 1 #f #f)))
+                (let ([text (string-append ":- chr_type t ---> c(int).\n"
+                                           "p(X) <=> X = M:g(1), host:h(X).\n")])
+                  (list (body-sites-of text) (host-sites-of text))))
+
+  ;; The order, which no page in this repo would show: the file's own function
+  ;; answers before the prelude has a say. `length` is a prelude name, and §6.3
+  ;; asks the run's rows first — the answer is the function, so the site's row is
+  ;; the one that landed and not the one it asked.
+  (check-equal!
+   "chr-decl: the file's own function answers before the prelude"
+   (list (list cr:unplaced_site 2 1 "p" 1 (some cr:dk_constraint) #f)
+         (list cr:use_site 2 10 "length" 1 (some cr:dk_function)
+               (some "def:length/1")))
+   (body-sites-of (string-append ":- function (length(list(any)) -> int).\n"
+                                 "p(X) <=> length(X).\n")))
+
+  ;; The rule's name stands before its `@`, and it is no name of a body's.
+  (check-equal! "chr-decl: the rule name is no site"
+                (list (list cr:use_site 2 9 "note" 2 (some cr:dk_constraint)
+                            (some "def:note/2")))
+                (body-sites-of (string-append ":- chr_constraint note(color, string).\n"
+                                              "paint @ note(C, _) <=> true.\n")))
+
+  ;; Two reserved names and a keyword mint nothing: `true` and `false` are the
+  ;; language's, and `fun` is a word of its dialect.
+  (check-equal!
+   "chr-decl: `true`, a keyword and a reserved name are no site"
+   (list (list cr:use_site 2 5 "note" 2 (some cr:dk_constraint)
+               (some "def:note/2")))
+   (body-sites-of (string-append ":- chr_constraint note(any, any).\n"
+                                 "p @ note(C,_) <=> true, false, fun.\n")))
+
+  ;; A quoted atom is a name whatever it spells: YCHR drops the quotes, so
+  ;; `'note'(X)` is a term named `note` and links like `note(X)`. The keyword and
+  ;; reserved tests read the quotes, so a quoted `'true'` is a name too (§6.1).
+  (check-equal! "chr-decl: a quoted atom in a head or a goal is a name"
+                (list (list cr:use_site 2 1 "note" 1 (some cr:dk_constraint)
+                            (some "def:note/1"))
+                      (list cr:unplaced_site 2 15 "true" 1
+                            (some cr:dk_constraint) #f))
+                (body-sites-of (string-append ":- chr_constraint note(any).\n"
+                                              "'note'(X) <=> 'true'(Y).\n")))
+
+  ;; A name nothing answers stays unplaced, with the first of the two rows it
+  ;; asks: the page and the report read that record (§4.7).
+  (check-equal! "chr-decl: a body name nothing answers keeps the row it asks"
+                (list (list cr:use_site 2 1 "p" 1 (some cr:dk_constraint)
+                            (some "def:p/1"))
+                      (list cr:unplaced_site 2 10 "q" 1 (some cr:dk_constraint)
+                            #f))
+                (body-sites-of (string-append ":- chr_constraint p(any).\n"
+                                              "p(X) <=> q(X).\n")))
 
   ;;; A file with no module, and one the reader gave up on (G7, D22)
 
@@ -1484,9 +1747,10 @@
   ;; The pass's own numbers, printed like the Scheme resolver's: a check
   ;; that says how much it read cannot pass on nothing.
   (printf (string-append "chr-decl: ~a files, ~a declarations, ~a anchors,"
-                         " ~a sites (~a use, ~a unplaced), ~a occurrences\n")
+                         " ~a sites (~a use, ~a unplaced, ~a body),"
+                         " ~a occurrences\n")
           corpus-count corpus-declarations corpus-anchors corpus-sites
-          corpus-uses corpus-unplaced corpus-occurrences)
+          corpus-uses corpus-unplaced corpus-bodies corpus-occurrences)
 
   (check-equal! "chr-decl: no tracked YCHR file makes the walk raise"
                 '() raises)
@@ -1495,6 +1759,17 @@
 
   (check-equal! "chr-decl: only a field carries a label or a type text"
                 '() corpus-labels)
+
+  ;; The three invariants of a body name, over the same 52 files: it stands on a
+  ;; token, that token is an atom — never a variable, which §6.3 resolves
+  ;; nowhere — the atom spells the name, and a placed one links to a declaration
+  ;; of the row it landed on.
+  (check-equal! "chr-decl: no body site stands on a variable token"
+                '() corpus-body-tokens)
+  (check-equal! "chr-decl: a body site spells the atom of the token it stands on"
+                '() corpus-body-spellings)
+  (check-equal! "chr-decl: a placed body site's row is the row that answered"
+                '() corpus-body-targets)
 
   ;; The order the passes that walk the sites one line at a time rely on, as
   ;; data: every file's sites in (line, col) order, the fixture tree's among
@@ -1528,7 +1803,8 @@
   ;; The corpus is a floor and not an equality: a new .chr file must not turn
   ;; a green suite red.
   (check-equal! (string-append "chr-decl: the corpus is at least 41 files,"
-                               " 2,400 declarations, 4,000 occurrences")
-                (list #t #t #t)
+                               " 2,400 declarations, 4,000 occurrences,"
+                               " 1,500 body names")
+                (list #t #t #t #t)
                 (list (>= corpus-count 41) (>= corpus-declarations 2400)
-                      (>= corpus-occurrences 4000))))
+                      (>= corpus-occurrences 4000) (>= corpus-bodies 1500))))
