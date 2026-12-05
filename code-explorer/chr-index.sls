@@ -5,26 +5,25 @@
 ;;; declaration is a thing the language has, whether or not anything draws it
 ;;; (§10).
 ;;;
-;;; Nothing here looks at the filesystem: every step of §6.3 is a lookup in
-;;; the tables the run's file list builds (Note [The index holds the run's
-;;; list and nothing else]). One table is keyed by path, which is what a step
-;;; looks a candidate up with and what the third step folds over; the other is
-;;; keyed by the module name a file declares, which answers one question of
-;;; its own and supplies no candidate (Note [A module's file and a module's
-;;; name]).
+;;; No step of §6.3 opens a `.chr` file on disk: each is a lookup in the
+;;; tables the run's file list builds (Note [The index holds the run's list]).
+;;; One table is keyed by path, which is what a step looks a candidate up with
+;;; and what the third step folds over; the other is keyed by the module name
+;;; a file declares, which answers one question of its own and supplies no
+;;; candidate (Note [A module's file and a module's name]).
 ;;;
 ;;; The same build makes each module's schema library — the names §6.4 gives
 ;;; it and the constructors' own names after them (D44), with the anchor and
-;;; the words a page shows (§5.5, code-explorer chr-schema) — and answers which
-;;; of a module's files a Scheme file's import lands on (Note [The three steps
-;;; of §6.3]).
+;;; the words a page shows (§5.5, code-explorer chr-schema) — answers which of
+;;; a module's files a Scheme file's import lands on (Note [The three steps of
+;;; §6.3]), and reads YCHR's built-in lists for §6.3's miss rule.
 (library (code-explorer chr-index)
   (export
     ;; Building it
     build-chr-index
     ;; Asking it
     chr-index-paths chr-index-info chr-index-module chr-index-modules-of
-    chr-index-names
+    chr-index-names chr-index-builtins
     ;; What §6.3 places, what the report gets, and what the references pages get
     chr-place chr-file-gaps chr-file-uses chr-file-entries
     ;; The `.chr` half of §7's Notes, for the run's one table of them
@@ -36,19 +35,26 @@
     chr-schema-modules chr-schema-file chr-placed-path chr-placed-guess)
   (import (chezscheme) (vhc std) (vhc match)
           (code-explorer text) (code-explorer chr-read) (code-explorer chr-decl)
-          (code-explorer chr-schema) (code-explorer note-lookup)
+          (code-explorer chr-schema) (code-explorer chr-builtins)
+          (code-explorer note-lookup)
           (prefix (ychr ground-types cx_page) cx:)
           (prefix (ychr ground-types cx_chr) cr:)
           (prefix (ychr ground-types cx_scheme) cs:))
 
-  #| Note [The index holds the run's list and nothing else]
+  #| Note [The index holds the run's list]
 
   §6.3's three steps are a table lookup each: the using file's own directory,
   the repo's `chr/`, then a fold over every other file that declares the
-  name. So the index is built from the run's file list and from nothing else
-  — no `file-exists?`, no `directory-list`, no candidate path built in order
-  to test it — and a `.chr` file on disk that the list does not name is no
-  module's file at all.
+  name. So the `.chr` tables are built from the run's file list and from
+  nothing else — no `file-exists?`, no `directory-list`, no candidate path
+  built in order to test it — and a `.chr` file on disk that the list does not
+  name is no module's file at all.
+
+  One thing the build does read from the disk: YCHR's three built-in lists,
+  by path, under the root the driver is given (code-explorer chr-builtins).
+  They are names of the language, no `.chr` file's. (code-explorer
+  scheme-index) reads `(chezscheme)`'s and `(rnrs)`'s the same way, from
+  `code-explorer/data/` under the same root.
 
   `bench/**/*.chr` is the case that makes this a rule and not a taste: those
   files are untracked, in the main checkout and absent in a worktree. A run
@@ -113,8 +119,7 @@
   files named `M.chr` that no rule tells apart.
 
   Steps 1 and 2 build a path and look it up; they never ask the filesystem
-  whether it is there (Note [The index holds the run's list and nothing
-  else]).
+  whether it is there (Note [The index holds the run's list]).
   |#
 
   ;;; The index
@@ -123,9 +128,11 @@
   ;; paths in path order, the record of the file at each path, the module
   ;; names, each with the paths that can be its file, in path order, and one
   ;; schema library per file that is its module's (Note [A schema in a Scheme
-  ;; page] in code-explorer chr's cx_chr).
+  ;; page] in code-explorer chr's cx_chr). The built-in names a body term may
+  ;; be are the last field (§6.3's miss rule, Note [Why the lists are a copy]
+  ;; in code-explorer chr-builtins).
   (define-record-type chr-index
-    (fields paths by-path by-module schema-modules)
+    (fields paths by-path by-module schema-modules builtins)
     (sealed #t))
 
   ;; The record of the file at path, none when the run has no such file: a
@@ -208,7 +215,9 @@
 
   ;; The `.chr` files among paths, read from root: one read per file, and the
   ;; modules' libraries once every file is read (Note [The index holds the
-  ;; run's list and nothing else]).
+  ;; run's list]). The built-in names come from the same root, read once for
+  ;; the whole run (§6.3's miss rule, Note [Why the lists are a copy] in
+  ;; code-explorer chr-builtins).
   (define (build-chr-index root paths)
     (let* ([chr-paths (list-sort string<? (filter chr-path? paths))]
            [by-path (make-hashtable string-hash string=?)]
@@ -226,7 +235,8 @@
       ;; The libraries, in a second pass: one per file, and a file's module is
       ;; known from its own read.
       (make-chr-index chr-paths by-path by-module
-                      (schema-modules-of chr-paths by-path))))
+                      (schema-modules-of chr-paths by-path)
+                      (build-builtins root))))
 
   ;; One schema library per readable `.chr` file of the run, in path order: a
   ;; file's names stay with the file, since two files may spell one module and

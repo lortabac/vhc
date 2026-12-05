@@ -1,13 +1,16 @@
 ;;; The words of YCHR's dialect that a page classes and a declaration parser
 ;;; reads (spec §6.1, §6.2): the sixteen a directive may head with, the six
-;;; of those §6.2 gives a row, and the nine word operators of the dialect.
+;;; of those §6.2 gives a row, the nine word operators of the dialect, and the
+;;; seven reserved names a goal may be.
 ;;;
 ;;; The code reads the spellings from here and nowhere else: a page classes
 ;;; all sixteen and a declaration parser reads six, so a test keeps the
 ;;; second set inside the first and the two cannot drift apart in silence.
-;;; See Note [Which words are directives] for where the words come from.
+;;; See Note [Which words are directives] for where the words come from, and
+;;; Note [The reserved names] for the seven.
 (library (code-explorer chr-words)
-  (export directive-word? declaring-directive-word? module-word? keyword-word?)
+  (export directive-word? declaring-directive-word? module-word? keyword-word?
+          reserved-name?)
   (import (chezscheme) (vhc std))
 
   #| Note [Which words are directives]
@@ -50,6 +53,33 @@
   syntax change (D26).
   |#
 
+  #| Note [The reserved names]
+
+  §6.3's miss rule keeps a goal plain text when it is a built-in. Seven
+  names are built in by being reserved: no `:- module` list of the run
+  declares them, and no list file holds them.
+
+  Six of them are in YCHR's `reservedSymbolSet` (`src/YCHR/Internal/Rename/
+  Types.hs` at the pin), the names its renamer never resolves as a name of
+  the module: `true`, `tell`, `quote`, `get_field`, `set_field`,
+  `new_record`.
+
+  The seventh, `false`, is the prelude's other constructor of `bool`
+  (`libraries/prelude.chr`). No `name/arity` entry of that header carries it:
+  `type(bool/0)` does, and §6.2 gives a `type(T/N)` entry the type with its
+  constructors. So the prelude's list holds neither.
+
+  The other six of `reservedSymbolSet` are no name here. `=` and `is` are
+  operators, `->` and `;` are tokens of their own, and `fun` is one of the
+  nine keywords above. `$call` is the name the prelude's own bodies compile
+  to, and no source of the run writes one. `|`, `$compound` and `$atom` are
+  in YCHR's macro head table (`reservedMacroHeadNames`), not in this set:
+  `|` is a token, and the other two are names no source writes.
+
+  A name here is matched alone, with no arity: `tell` takes as many arguments
+  as the goal writes, and `quote` one.
+  |#
+
   ;;; The directives
 
   ;; The sixteen words a `:-` sentence may head with, sorted.
@@ -70,6 +100,13 @@
   (define keyword-words
     '("div" "end" "fun" "is" "mod" "refining" "rem" "requiring" "when"))
 
+  ;;; The reserved names
+
+  ;; The seven names a goal may be that no declaration of the run claims,
+  ;; sorted (Note [The reserved names]).
+  (define reserved-names
+    '("false" "get_field" "new_record" "quote" "set_field" "tell" "true"))
+
   ;;; The predicates
 
   ;; Is name one of the sixteen a directive heads with?
@@ -87,4 +124,8 @@
 
   ;; Is name one of the nine word operators and keywords of the dialect?
   (define (keyword-word? name)
-    (some? (memp (lambda (word) (string=? word name)) keyword-words))))
+    (some? (memp (lambda (word) (string=? word name)) keyword-words)))
+
+  ;; Is name one of the seven reserved names (Note [The reserved names])?
+  (define (reserved-name? name)
+    (some? (memp (lambda (word) (string=? word name)) reserved-names))))
