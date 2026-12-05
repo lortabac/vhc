@@ -17,6 +17,9 @@
   (export
     ;; The one table the resolver is given, which every lookup is made in
     import-env-of
+    ;; The same tables before the run's top-level definitions are in them: the
+    ;; first stage of the index applies imports and reads no definition (§13)
+    import-env-tables
     ;; The names a library brings in (a `.sls` export list, or a schema), the
     ;; file they are in, and the entry one of them goes by
     library-bindings library-source-file entry-named
@@ -130,8 +133,8 @@
   ;; the citing one (§7). The schema table is empty here and the run's own pass
   ;; fills it (scheme-index's index-add-schema-modules!): an env built by hand
   ;; has no schema module, and its `(ychr ground-types M)` is the open library
-  ;; it was (§4.7).
-  (define (import-env-of interfaces)
+  ;; it was (§4.7). The seventh table is empty here, and import-env-of fills it.
+  (define (import-env-tables interfaces)
     (let ([by-path (make-hashtable string-hash string=?)]
           [schemas (make-hashtable string-hash string=?)]
           [notes (make-hashtable string-hash string=?)]
@@ -153,7 +156,32 @@
                             (cs:interface-notes iface)))
                 interfaces)
       (cs:make-import_env by-path (empty-names) (empty-names) schemas notes
-                          by-name file-notes)))
+                          by-name file-notes (make-hashtable string-hash string=?))))
+
+  ;; The same env with its seventh table filled from the same interfaces: the
+  ;; run's top-level definitions, which a `host:` call asks (§6.3).
+  (define (import-env-of interfaces)
+    (let ([env (import-env-tables interfaces)])
+      (for-each (lambda (iface)
+                  (add-top-level! (cs:import_env-top_level_definitions env)
+                                  (cs:interface-path iface)
+                                  (cs:interface-definitions iface)))
+                interfaces)
+      env))
+
+  ;; One file's top-level definitions added to the table, in file order.
+  (define (add-top-level! table path definitions)
+    (let ([counts (make-hashtable string-hash string=?)])
+      (for-each
+       (lambda (name)
+         (let* ([n (+ 1 (let ([so-far (hashtable-lookup counts name)])
+                          (if so-far so-far 0)))]
+                [old (hashtable-lookup table name)])
+           (hashtable-set! counts name n)
+           (hashtable-set! table name
+                           (cons (cs:make-top_level path n)
+                                 (if old old '())))))
+       definitions)))
 
   ;;; Reading a form into spec data
 

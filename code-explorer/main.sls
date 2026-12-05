@@ -102,10 +102,11 @@
   ;; questions of the resolution this pass holds, and unresolved.sls answers
   ;; them — unresolved-names, leans-outside? and citation-misses — so that the
   ;; pass that draws a page and the test that reads a report ask one code path.
+  ;; A Scheme file makes no `host:` call, so the fifth list is always empty.
   (define (file-gaps index path resolved)
     (cx:make-file_gaps path (unresolved-names resolved)
                        (leans-outside? index resolved)
-                       (citation-misses resolved)))
+                       (citation-misses resolved) '()))
 
   ;; What the index says about path, and what the page pass resolved, in one
   ;; record (spec §4.6): the library name of the file's header, the names it

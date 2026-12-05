@@ -253,6 +253,7 @@
       [(cr:def_site) (def-piece site context text)]
       [(cr:use_site) (use-piece site context text)]
       [(cr:unplaced_site) (unplaced-piece site context text)]
+      [(cr:host_site) (host-piece site context text)]
       [(cr:module_site) (module-piece site context text)]
       [(cr:note_site) (def-piece site context text)]
       [(cr:citation_site) (citation-piece site context text)]))
@@ -356,6 +357,19 @@
         (cx:make-plain text)
         (cx:make-marked cx:hl_unresolved text)))
 
+  ;; A `host:` call's procedure (§6.3): a link to the definition the run has for
+  ;; it, which is always a guess, and `tok unresolved` for a name it has none of
+  ;; (§4.7).
+  (define (host-piece site context text)
+    (let ([path (cr:site-path site)]
+          [anchor (cr:site-anchor site)])
+      (if (and path anchor)
+          (cx:make-linked (use-mark site)
+                          (link-href context path (some anchor))
+                          (host-tooltip site path context)
+                          text)
+          (cx:make-marked cx:hl_unresolved text))))
+
   ;; A `use_module`'s module name (§4.4, §6.3): `M.chr` is a page like any
   ;; other, so the name is a link to it; a module whose file the run has not
   ;; stays plain text (§4.7).
@@ -439,6 +453,15 @@
     (let ([library (path-library (piece-context-env context) path)])
       (if library (library->string library) (target-module path context))))
 
+  ;; What a link to a top-level Scheme definition says (§4.6, §6.3): `top-level:`,
+  ;; the library the definition's file declares, and the guess's tail, which such
+  ;; a link always has. A file that declares no library is named by its path.
+  (define (host-tooltip site path context)
+    (let ([library (path-library (piece-context-env context) path)])
+      (string-append "top-level: defined in "
+                     (if library (library->string library) path)
+                     (guess-tail site ""))))
+
   ;; The words a row is named by, before `defined in` (§4.6): `type:` and no
   ;; more for a type, and a constraint's or a function's own name and arity —
   ;; one namespace holds the two (§6.3), so the words say which one this is.
@@ -500,6 +523,8 @@
                  (string-append " (guess: no " module
                                 ".chr in this directory or chr/)"))]
             [(cr:guess_ambiguous) " (guess: another import provides it too)"]
+            [(cr:guess_one_top_level)
+             " (guess: one top-level definition of that name in the repo)"]
             ;; A Note's reason is §7's, and its words are (code-explorer
             ;; note-text)'s, so a citation of another file's Note says it the
             ;; way both languages say it.

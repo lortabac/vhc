@@ -785,14 +785,81 @@
              (walker-variables w))))
 
   ;; What a sentence that is no directive gives the walk: the rule's
-  ;; declaration and, when the sentence is a clause, its number and its
-  ;; variables' occurrences (Note [A clause and its variables]).
+  ;; declaration and, when the sentence is a clause, its number, its
+  ;; variables' occurrences and its `host:` calls (Note [A clause and its
+  ;; variables]).
   (define (declare-sentence! w items)
     (declare-rule! w items)
     (when (clause-sentence? items)
       (let ([clause (next-clause! w)])
         (for-each (lambda (tok) (add-occurrence! w tok clause))
-                  (variable-tokens items)))))
+                  (variable-tokens items)))
+      (declare-host-sites! w items)))
+
+  ;;; The `host:` calls of a clause
+
+  #| Note [What a host: call is]
+
+  §6.3's last bullet: `host:f(...)` calls the Scheme procedure `f`, and the
+  explorer links `f` to the repo's one top-level Scheme definition of that name,
+  as a guess. `sx:loc(X)` is the other shape a colon makes in a body, and §6.3
+  files it among the forms the repo does not use and resolves it nowhere. So the
+  walk asks for the atom `host` with a `:` right after it: a quoted `host` names
+  a value, and the `host` of `sx:host(X)` has no colon after it.
+
+  The walk covers the whole sentence, head and guard as much as body.
+
+  The site stands on the procedure's name and not on the `host` token: the page
+  links the name, and `host:` stays plain beside it. Its arity is the call's
+  argument count, which `type-args-count` reads; its row is none, since the
+  definition is Scheme's and this language has no row for one (`host_site` in
+  (ychr ground-types cx_chr)).
+  |#
+
+  ;; The `host:` calls of a clause's items, in document order: a group is
+  ;; descended into, `(` and `[` alike (Note [What a host: call is]).
+  (define (declare-host-sites! w items)
+    (cond
+      [(null? items) (void)]
+      [else
+       (let ([more (cdr items)])
+         (match (car items)
+           [(cr:leaf tok quoted)
+            (if (host-atom? tok quoted)
+                (declare-host-call! w more)
+                (declare-host-sites! w more))]
+           [(cr:group _ inner _)
+            (declare-host-sites! w inner)
+            (declare-host-sites! w more)]))]))
+
+  ;; Is this leaf the atom `host`? An unquoted one: `'host'` names a value.
+  (define (host-atom? tok quoted)
+    (and (not quoted)
+         (cr:atom? (cr:token-kind tok))
+         (string=? (cr:token-text tok) "host")))
+
+  ;; One `host:NAME(Args)` call among the items after its `host` token: the
+  ;; site of NAME, then the walk of the items after it. A `host` with no `:` or
+  ;; no name after it is no call, and the walk goes on after the token it stopped
+  ;; at.
+  (define (declare-host-call! w rest)
+    (match rest
+      [(cons colon (cons name-item more))
+       (if (operator-item? colon ":")
+           (let ([tok (item-name-token name-item)])
+             (if tok
+                 (begin
+                   (add-site! w (make-host-site tok (type-args-count more)))
+                   (declare-host-sites! w more))
+                 (declare-host-sites! w (cdr rest))))
+           (declare-host-sites! w rest))]
+      [else (declare-host-sites! w rest)]))
+
+  ;; The site of a `host:` call's name (Note [What a host: call is]): no row, no
+  ;; anchor and no file until §6.3's lookup places it.
+  (define (make-host-site tok arity)
+    (cr:make-site cr:host_site (cr:token-line tok) (cr:token-col tok)
+                  (atom-name tok) arity none none none none none none))
 
   ;;; The imports
 

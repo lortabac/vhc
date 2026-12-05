@@ -287,15 +287,19 @@
 % `Note [T]` inside a comment's prose, which defines nothing and links to the
 % Note it names: the lookup's answer is its anchor and its path, and a
 % citation that finds none keeps those none and stays plain text, one row of
-% the report's third list (D47). A site the file's own
-% declarations do not settle is held, not solved, so that the pass that
-% resolves a declaration's names across modules (§6.3, code-explorer
-% chr-index) turns it into a link or a mark in one place; a page draws the
-% link the lookup placed, and plain text for the two shapes §4.7 leaves plain
-% — a module with no file, and an entry of an import whose declaration the run
-% has not.
+% the report's third list (D47). host_site: the procedure name of a
+% `host:f(...)` call in a clause (§6.3's last bullet), which names a top-level
+% Scheme definition and no declaration of this language. The lookup's answer is
+% that definition's file, its anchor and its guess; a name the run has several
+% definitions of keeps those none and is `tok unresolved`.
+% A site the file's own declarations do not settle is held, not solved, so that
+% the pass that resolves a declaration's names across modules (§6.3,
+% code-explorer chr-index) turns it into a link or a mark in one place; a page
+% draws the link the lookup placed, and plain text for the two shapes §4.7
+% leaves plain — a module with no file, and an entry of an import whose
+% declaration the run has not.
 :- chr_type site_kind ---> def_site ; use_site ; unplaced_site ; module_site
-                         ; note_site ; citation_site.
+                         ; note_site ; citation_site ; host_site.
 
 % Why a link is a guess, and none when it is none (spec §6.3, §4.4, D22, §7).
 % guess_third_step: no `M.chr` in the using file's directory and none in
@@ -306,25 +310,30 @@
 % guess_note_elsewhere: a citation's Note is another file's, the one Note of
 % that title the run has — the class is `use guess` (§4.4) and the words are
 % the Note's own tail, not a module's (`note-guess-tail` in (code-explorer
-% note-text)). The lookup is the only code that knows which, so it says so
-% here and the page does not work it out again from the paths (§6.3, §7,
-% code-explorer chr-index).
+% note-text)). guess_one_top_level: a `host:` call's procedure, which §6.3
+% links to the repo's one top-level Scheme definition of that name and is
+% always a guess, since which library the build gives the generated code is
+% not something the repo says. The lookup is the only code that knows which
+% reason holds, so it says so here and the page does not work the reason out
+% again (§6.3, §7, code-explorer chr-index).
 :- chr_type guess_reason ---> guess_third_step(candidates :: int)
-                            ; guess_ambiguous ; guess_note_elsewhere.
+                            ; guess_ambiguous ; guess_note_elsewhere
+                            ; guess_one_top_level.
 
 % One name site: what it is, where it stands, the name it spells, how many
 % arguments it is given (a type use's parameters, a constraint's or a
 % function's arguments, an export entry's `/N`), the row it declares or lands
 % on, its anchor — the one it mints for a def_site, the one it links to for a
-% use_site, none for an unplaced_site and for a module_site — the file its
-% link goes to, and why that file is a guess.
+% use_site and for a host_site, none for an unplaced_site and for a
+% module_site — the file its link goes to, and why that file is a guess.
 % target is none where the name lands on a page and on no declaration of it,
-% which is a module's name and nothing else: a module is no declaration of
-% the language (§6.2), and a dk_module row would have to be kept out by hand
-% of every rule that reads a declaration_kind. Elsewhere it is what the link
-% lands on, because a link's tooltip names the thing (G5): `type:` for a
-% type, `constraint p/1:` for a constraint. An unplaced site still says what
-% it would be.
+% which is a module's name and a `host:` call's procedure and nothing else: a
+% module is no declaration of the language (§6.2), and a dk_module row would
+% have to be kept out by hand of every rule that reads a declaration_kind; a
+% `host:` call names a Scheme definition, which this language has no row for
+% (§6.3). Elsewhere it is what the link lands on, because a link's tooltip
+% names the thing (G5): `type:` for a type, `constraint p/1:` for a constraint.
+% An unplaced site still says what it would be.
 % path is the file a link goes to when it is not this page, and none when it
 % is this page or the site links nowhere: §6.3's lookup fills it, since a
 % declaration parser knows nothing of another file. guess is the reason the

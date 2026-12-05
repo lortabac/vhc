@@ -18,7 +18,7 @@
 (import (chezscheme) (code-explorer text) (code-explorer chr-read)
         (code-explorer chr-decl) (code-explorer chr-schema)
         (code-explorer chr-index) (code-explorer scheme-import)
-        (code-explorer note-lookup)
+        (code-explorer scheme-index) (code-explorer note-lookup)
         (prefix (ychr ground-types cx_scheme) cs:)
         (code-explorer tests harness)
         (vhc std) (vhc match) (prefix (ychr ground-types cx_chr) cr:)
@@ -1041,4 +1041,207 @@
                   (placed-text fixture-index "x/probe.chr"
                                (string-append ":- module(probe, [type(loc/0)]).\n"
                                               "\n"
-                                              "keep @ true <=> true.\n"))))))
+                                              "keep @ true <=> true.\n")))))
+
+  (let ()
+
+    ;;; §6.3's last bullet: a `host:` call (spec §6.3)
+
+    ;; An index over nothing: a `host:` call asks the import env and no `.chr`
+    ;; file at all.
+    (define no-chr-index (build-chr-index "." '()))
+
+    ;; The tracked Scheme files, git's answer: the `.sls` and `.ss` ones, since
+    ;; a `.scm` is no Scheme file here (§3).
+    (define scheme-paths
+      (filter (lambda (path)
+                (let ([n (string-length path)])
+                  (or (and (>= n 4) (string=? (substring path (- n 4) n) ".sls"))
+                      (and (>= n 3) (string=? (substring path (- n 3) n) ".ss")))))
+              (tracked-paths!)))
+
+    ;; The index over every tracked Scheme file and the env of its interfaces: a
+    ;; `host:` call asks the repo itself (§10, §6.3).
+    (define repo-index (build-index "." scheme-paths))
+    (define repo-env (index-env repo-index))
+
+    ;; The interface of a path this index has, which every path here is.
+    (define (interface-of index path)
+      (let ([iface (index-interface index path)])
+        (if iface iface (error 'interface-of "no interface for " path))))
+
+    ;; An interface a check builds by hand, its file defining these names at the
+    ;; top level: what the env's seventh table is filled from (§6.3).
+    (define (defining-interface path parts definitions)
+      (cs:make-interface path (some (cs:make-library_name parts)) '()
+                         definitions '()))
+
+    ;; The env of one Scheme file that defines `pa` and `pb`: the two-call and
+    ;; the gap checks below ask it, and nothing of the repo is in it.
+    (define calls-env
+      (import-env-of
+       (list (defining-interface "x/calls.sls" (list "x" "calls")
+                                 (list "pa" "pb")))))
+
+    ;; The `host:` sites of a text at path, placed in env: the line, the name, the
+    ;; file the lookup placed it in, that file's anchor, and the guess.
+    (define (host-sites env path text)
+      (map (lambda (site)
+             (list (cr:site-line site) (cr:site-name site) (cr:site-path site)
+                   (cr:site-anchor site) (cr:site-guess site)))
+           (filter (lambda (site) (cr:host_site? (cr:site-kind site)))
+                   (cr:chr_info-sites (placed-in env no-chr-index path text)))))
+
+    ;; A call the lookup placed is no gap, and one it did not is, in the record's
+    ;; own list for them (§4.7, G11): the probe's own text either way, and the
+    ;; repo's one such call, which its fixture file leaves to the report.
+    (define (host-gaps env path text)
+      (map cx:unresolved_name-name
+           (cx:file_gaps-hosts
+            (chr-file-gaps path (placed-in env no-chr-index path text)
+                           no-chr-index))))
+
+    ;; The same rule over a real file: tests/checker/fail/syntax-define.sls
+    ;; defines `f` twice, and the repo's table holds both under `f`, with the
+    ;; counts `def-anchor` writes a repeat's anchor from (§4.4, D32).
+    (define twice-defined "tests/checker/fail/syntax-define.sls")
+
+    (define its-f
+      (filter (lambda (def)
+                (string=? (cs:top_level-path def) twice-defined))
+              (hashtable-lookup (cs:import_env-top_level_definitions repo-env) "f")))
+
+    ;;; The corpus's `host:` sites (§6.3's last bullet): three calls, in the
+    ;;; repo's own answer
+
+    ;; Every `host:` site of the tracked `.chr` files, placed against the run's
+    ;; two indexes: path, line, name, the file it links to, anchor, guess, in path
+    ;; order and site order.
+    (define corpus-host-sites
+      (fold-right
+       append '()
+       (map (lambda (path)
+              (let ([placed (chr-place path (chr-index-info corpus-index path)
+                                       corpus-index repo-env)])
+                (fold-right
+                 (lambda (site acc)
+                   (if (cr:host_site? (cr:site-kind site))
+                       (cons (list path (cr:site-line site) (cr:site-name site)
+                                   (cr:site-path site) (cr:site-anchor site)
+                                   (cr:site-guess site))
+                             acc)
+                       acc))
+                 '()
+                 (cr:chr_info-sites placed))))
+            corpus-paths)))
+
+    ;; checker/ty_print.chr's two calls, in the repo's own env: one definition
+    ;; each, and a guess (§6.3).
+    (check-equal!
+     "chr-index: ty_print.chr's two host: calls are guesses on hosts.sls"
+     (list (list 150 "vhc_symbol_text" "checker/hosts.sls" "def:vhc_symbol_text"
+                 cr:guess_one_top_level)
+           (list 151 "vhc_int_text" "checker/hosts.sls" "def:vhc_int_text"
+                 cr:guess_one_top_level))
+     (host-sites repo-env "checker/ty_print.chr"
+                 (read-file->string "checker/ty_print.chr")))
+
+    (check-equal!
+     "chr-index: a host: call is a gap only when no Scheme file defines it"
+     (list '() (list "vhc_test") (list "vhc_test"))
+     (list (host-gaps calls-env "x/probe.chr" "p(X) <=> host:pa(X).\n")
+           (host-gaps repo-env "x/probe.chr" "p(X) <=> host:vhc_test(X).\n")
+           (host-gaps repo-env "x/chr_prog.chr"
+                      (read-file->string
+                       "tests/unit/data/chr_prog/chr_prog.chr"))))
+
+    ;; Two Scheme files that define the name are no answer, and neither is a repo
+    ;; that defines it nowhere: the site keeps no anchor and no file, so the page
+    ;; marks it `tok unresolved` and the report counts it (§6.3).
+    (check-equal!
+     "chr-index: a host: name two Scheme files define, or none, is unresolved"
+     (list (list (list 1 "twice" #f #f #f))
+           (list (list 1 "nowhere" #f #f #f)))
+     (list (host-sites (import-env-of
+                        (list (defining-interface "x/one.sls" (list "x" "one")
+                                                  (list "twice"))
+                              (defining-interface "x/two.sls" (list "x" "two")
+                                                  (list "twice"))))
+                       "x/probe.chr" "p(X) <=> host:twice(X).\n")
+           (host-sites repo-env "x/probe.chr" "p(X) <=> host:nowhere(X).\n")))
+
+    ;; Two calls in one body are two links, and a call is no declaration of the
+    ;; file it stands in: the rule is the file's one declaration (§6.3, §6.2).
+    (check-equal!
+     "chr-index: two host: calls in one body are two links, and no declaration"
+     (list (list (list 1 "pa" "x/calls.sls" "def:pa" cr:guess_one_top_level)
+                 (list 1 "pb" "x/calls.sls" "def:pb" cr:guess_one_top_level))
+           1)
+     (let* ([placed (placed-in calls-env no-chr-index "x/probe.chr"
+                               "p @ true <=> host:pa(X), host:pb(X).\n")])
+       (list (map (lambda (site)
+                    (list (cr:site-line site) (cr:site-name site)
+                          (cr:site-path site) (cr:site-anchor site)
+                          (cr:site-guess site)))
+                  (filter (lambda (site) (cr:host_site? (cr:site-kind site)))
+                          (cr:chr_info-sites placed)))
+             (length (cr:chr_info-declarations placed)))))
+
+    ;; A name one file defines twice is two definitions of one name, so it is
+    ;; several and no answer: the anchor would be a choice between `def:twice`
+    ;; and `def:twice:2` (§4.4, D32, §6.3).
+    (check-equal!
+     "chr-index: a name one file defines twice is no answer either"
+     (list (list 1 "twice" #f #f #f))
+     (host-sites (import-env-of
+                  (list (defining-interface "x/one.sls" (list "x" "one")
+                                            (list "twice" "twice"))))
+                 "x/probe.chr" "p(X) <=> host:twice(X).\n"))
+
+    (check-equal!
+     "chr-index: a real file's two definitions of `f` are entries of n 1 and 2"
+     (list 2 #t #t)
+     (list (length its-f)
+           (some? (memp (lambda (def) (= 1 (cs:top_level-n def))) its-f))
+           (some? (memp (lambda (def) (= 2 (cs:top_level-n def))) its-f))))
+
+    (check-equal!
+     "chr-index: and the real file's twice-defined name answers no call"
+     (list (list 1 "f" #f #f #f))
+     (host-sites (import-env-of (list (interface-of repo-index twice-defined)))
+                 "x/probe.chr" "p(X) <=> host:f(X).\n"))
+
+    ;; ty_print.chr's two calls are the repo's only placed ones, and
+    ;; chr_prog.chr's the only one left: a wrong answer anywhere — an extra call
+    ;; the walk invented, or a link a `.chr` declaration answered — is a row
+    ;; that moves here (§6.3, §4.7).
+    (check-equal!
+     "chr-index: the corpus's three host: sites, two placed and one not"
+     (list (list "checker/ty_print.chr" 150 "vhc_symbol_text"
+                 "checker/hosts.sls" "def:vhc_symbol_text" cr:guess_one_top_level)
+           (list "checker/ty_print.chr" 151 "vhc_int_text"
+                 "checker/hosts.sls" "def:vhc_int_text" cr:guess_one_top_level)
+           (list "tests/unit/data/chr_prog/chr_prog.chr" 4 "vhc_test" #f #f #f))
+     corpus-host-sites)
+
+    ;; And the report's side of it: one `.chr` file hands the report a `host:`
+    ;; name, the fixture's, so the run's counted total carries one name from
+    ;; these three sites and no more (§4.7, G11).
+    (check-equal!
+     "chr-index: the corpus's one host: gap is the fixture's vhc_test"
+     (list (list "tests/unit/data/chr_prog/chr_prog.chr"
+                 (list (list "vhc_test" 4))))
+     (filter
+      (lambda (row) (pair? (cadr row)))
+      (map (lambda (path)
+             (let* ([placed (chr-place path (chr-index-info corpus-index path)
+                                       corpus-index repo-env)]
+                    [gaps (chr-file-gaps path placed corpus-index)])
+               (list path
+                     (map (lambda (name)
+                            (list (cx:unresolved_name-name name)
+                                  (cx:unresolved_name-line name)))
+                          (cx:file_gaps-hosts gaps)))))
+           corpus-paths)))
+)
+)

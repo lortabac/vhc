@@ -184,10 +184,17 @@
 % argued. A `.chr` file's are its own page pass's, which gives it every Note the
 % run holds — both languages' — through the one table `main` builds (Note [The
 % run's Notes, and who looks a title up]).
+% hosts are the file's `host:` calls that found no Scheme definition (§6.3's
+% last bullet), apart from names for the reason citations are: leans cannot hide
+% one, so the split counts every one of them. A `host:` call's only possible
+% answer is a Scheme definition, and no Scheme use of that name is reported
+% anywhere else; a name the run defines nowhere is a gap the file's leaning
+% must not excuse (§4.7).
 :- chr_type file_gaps ---> file_gaps(path :: string,
                                      names :: list(unresolved_name),
                                      leans :: bool,
-                                     citations :: list(unresolved_name)).
+                                     citations :: list(unresolved_name),
+                                     hosts :: list(unresolved_name)).
 
 % One href a page wrote, as written, and the page that wrote it: what
 % the self-check resolves (spec §10). A line's link to its own anchor is

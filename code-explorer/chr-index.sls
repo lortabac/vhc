@@ -36,7 +36,7 @@
   (import (chezscheme) (vhc std) (vhc match)
           (code-explorer text) (code-explorer chr-read) (code-explorer chr-decl)
           (code-explorer chr-schema) (code-explorer chr-builtins)
-          (code-explorer note-lookup)
+          (code-explorer note-lookup) (code-explorer anchor)
           (prefix (ychr ground-types cx_page) cx:)
           (prefix (ychr ground-types cx_chr) cr:)
           (prefix (ychr ground-types cx_scheme) cs:))
@@ -478,10 +478,35 @@
        (if (import-entry-site? site imports)
            (place-entry site hits index)
            (place-use site hits index))]
+      [(cr:host_site) (place-host site env)]
       [(cr:def_site) site]
       [(cr:use_site) site]
       [(cr:note_site) site]
       [(cr:citation_site) (place-citation path notes site env)]))
+
+  ;; A `host:` call's procedure (§6.3): a guess link to the repo's one top-level
+  ;; Scheme definition of that name, at the anchor `def-anchor` writes for the
+  ;; definition's place in its file. Several definitions or none is no link: the
+  ;; site stays as the walk minted it, and the page and the report say so (§4.7).
+  (define (place-host site env)
+    (let ([found (one-top-level-definition env (cr:site-name site))])
+      (if found
+          (let* ([linked (cr:site-with-anchor
+                          site
+                          (some (def-anchor (cr:site-name site)
+                                            (cs:top_level-n found))))]
+                 [pathed (cr:site-with-path linked
+                                            (some (cs:top_level-path found)))])
+            (cr:site-with-guess pathed (some cr:guess_one_top_level)))
+          site)))
+
+  ;; The repo's one top-level Scheme definition of name, or none when the repo
+  ;; has none or several (§6.3).
+  (define (one-top-level-definition env name)
+    (let ([found (hashtable-lookup (cs:import_env-top_level_definitions env) name)])
+      (if (and found (null? (cdr found)))
+          (some (car found))
+          none)))
 
   ;; A `use_module`'s module name: the file its own import names, if the run
   ;; has one. A module with no file in the run stays plain text (§4.7).
@@ -661,12 +686,31 @@
 
   ;; What this file gives the unresolved report (spec §4.7, G11): its path,
   ;; the names its lookup placed nowhere, in line order, whether it leans on
-  ;; something whose names nobody here has (chr-leans?), and the citations
-  ;; that found no Note, which the report lists apart from those names (§7).
-  ;; info is the file's record as chr-place left it.
+  ;; something whose names nobody here has (chr-leans?), the citations that
+  ;; found no Note, and the `host:` calls that found no Scheme definition —
+  ;; both of the last two apart from the names, since the report counts every
+  ;; one of them (§7, §6.3's last bullet). info is the file's record as
+  ;; chr-place left it.
   (define (chr-file-gaps path info index)
     (cx:make-file_gaps path (gap-names info) (chr-leans? path info index)
-                       (citation-misses info)))
+                       (citation-misses info) (host-gaps info)))
+
+  ;; The `host:` calls this file makes that the lookup placed nowhere, in line
+  ;; order (§6.3's last bullet): a placed one carries its anchor, and the page
+  ;; draws the link instead. Its line is the procedure name's.
+  (define (host-gaps info)
+    (let loop ([rest (cr:chr_info-sites info)] [found '()])
+      (cond
+        [(null? rest) (reverse found)]
+        [else
+         (let ([site (car rest)])
+           (loop (cdr rest)
+                 (if (and (cr:host_site? (cr:site-kind site))
+                          (not (cr:site-anchor site)))
+                     (cons (cx:make-unresolved_name (cr:site-name site)
+                                                    (cr:site-line site))
+                           found)
+                     found)))])))
 
   ;; The citations this file writes that found no Note, in line order (§7, D47):
   ;; the report's third list, which the total does not count. A citation's site
@@ -806,11 +850,13 @@
   ;; The use one site is, or none for a site that is no use (§6.2, §4.7): the
   ;; declaration it names, in another file or this one, and whether the link is
   ;; a guess (§6.3). A use site with no anchor is drawn as plain text, so it is
-  ;; no use either (§4.4).
+  ;; no use either (§4.4). A `host:` call is a use of the definition it links to,
+  ;; as a citation is a use of its Note (§7).
   (define (site->use path site line text)
     (match (cr:site-kind site)
       [(cr:def_site) none]
       [(cr:use_site) (site-use path site line text)]
+      [(cr:host_site) (site-use path site line text)]
       [(cr:citation_site) (site-use path site line text)]
       [(cr:note_site) none]
       [(cr:unplaced_site) none]

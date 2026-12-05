@@ -119,7 +119,8 @@
   ;; The sites of a file whose new fields say the wrong thing: the lookup is
   ;; §6.3's, so a declaration parser places no name in another file and
   ;; guesses nothing, a module's name has no anchor and no row, every other
-  ;; site has both, and an unplaced one has the row it would land on.
+  ;; site has both, an unplaced one has the row it would land on, and a
+  ;; `host:` call has neither.
   (define (site-field-problems path sites)
     (let loop ([rest sites] [bad '()])
       (cond
@@ -147,6 +148,13 @@
                     (and (not (cr:site-anchor site))
                          (not (cr:site-target site))
                          (some? (cr:site-run site)))]
+                   ;; A `host:` call names a Scheme definition, which is no
+                   ;; declaration of this language: the lookup gives it an
+                   ;; anchor, a file and a guess, and one file's walk gives it
+                   ;; none (§6.3).
+                   [(cr:host_site? kind)
+                    (and (not (cr:site-anchor site))
+                         (not (cr:site-target site)))]
                    [else
                     (and (some? (cr:site-anchor site))
                          (some? (cr:site-target site)))])])
@@ -1356,6 +1364,45 @@
                 (list (list 1 7 "X") (list 1 14 "X"))
                 (map occurrence-place-view
                      (cr:chr_info-variables (info-of "p @ c(X) <=> X = red.\n"))))
+
+  (let ()
+    ;;; The `host:` calls of a clause (§6.3's last bullet)
+
+    ;; The `host:` sites of a text, as (name arity): the walk's answer, in file
+    ;; order.
+    (define (host-sites-of text)
+      (map (lambda (site)
+             (list (cr:site-name site) (cr:site-arity site)))
+           (filter (lambda (site) (cr:host_site? (cr:site-kind site)))
+                   (cr:chr_info-sites (info-of text)))))
+
+    ;; Only the atom `host` before a colon is a call (§6.3): `sx:loc(X)` is one of
+    ;; the forms the repo does not use and this rule resolves nowhere, a quoted
+    ;; `host` names a value, a `host` after another name is no call's head, and the
+    ;; word in a comment or in a string is not a token of any body. The call at the
+    ;; end is the only site. The module part is a lowercase atom on purpose:
+    ;; `M:name` with a capital `M` is a variable to the reader, so only an atom
+    ;; there puts the guard under test.
+    (check-equal!
+     "chr-decl: only the atom host before a colon is a host: call"
+     (list (list "real" 1))
+     (host-sites-of
+      (string-append "% host:commented(X)\n"
+                     "p @ c(X) <=> X = \"host:quoted(X)\", X = sx:loc(X),\n"
+                     "    'host':f(X), sx:host(X), host:real(X).\n")))
+
+    ;; The call stands on the procedure's name and nowhere else: `host` and its
+    ;; colon are plain text, so the token after them is the whole site (the page
+    ;; links that name and no more).
+    (check-equal! "chr-decl: a host: site is the procedure's own token"
+                  (list (list 1 19 "real" 1))
+                  (map (lambda (site)
+                         (list (cr:site-line site) (cr:site-col site)
+                               (cr:site-name site) (cr:site-arity site)))
+                       (filter (lambda (site)
+                                 (cr:host_site? (cr:site-kind site)))
+                               (cr:chr_info-sites (info-of "p @ c(X) <=> host:real(X).\n")))))
+    )
 
   ;;; A file with no module, and one the reader gave up on (G7, D22)
 

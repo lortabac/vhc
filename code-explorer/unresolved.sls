@@ -42,6 +42,11 @@
   ;; a sort; index: the run's index, and the one question a whole repo
   ;; answers (does any file define this name). What leans is the page's own
   ;; record: the pass that resolved the names asked it (G11).
+  ;; A `host:` call is counted whatever the file leans on (§6.3's last bullet):
+  ;; its only possible answer is a Scheme definition, and no Scheme use of a name
+  ;; nothing defines is reported anywhere else, so the leaning question would
+  ;; hide a name the repo has nowhere. The record keeps those apart from the
+  ;; names for this reason, and both lists are read here.
   (define (split-unresolved index gaps)
     (let loop ([rest gaps] [counted '()] [uncounted '()])
       (cond
@@ -50,9 +55,10 @@
          (let* ([gap (car rest)]
                 [path (cx:file_gaps-path gap)]
                 [names (cx:file_gaps-names gap)]
+                [hosts (cx:file_gaps-hosts gap)]
                 [judged? (cx:file_gaps-leans gap)])
            (cond
-             [(null? names) (loop (cdr rest) counted uncounted)]
+             [(and (null? names) (null? hosts)) (loop (cdr rest) counted uncounted)]
              [judged?
               (let-values ([(mine theirs)
                             (partition (lambda (name)
@@ -60,9 +66,23 @@
                                           index (cx:unresolved_name-name name)))
                                        names)])
                 (loop (cdr rest)
-                      (add-file path mine counted)
+                      (add-file path (names-with-hosts mine hosts) counted)
                       (add-file path theirs uncounted)))]
-             [else (loop (cdr rest) (add-file path names counted) uncounted)]))])))
+             [else (loop (cdr rest)
+                         (add-file path (names-with-hosts names hosts) counted)
+                         uncounted)]))])))
+
+  ;; One file's names in line order, its unplaced ones and its `host:` calls'
+  ;; alike (§4.7): both lists are in line order and neither is sorted again, so
+  ;; a name that comes first in the file comes first here. A line may hold both,
+  ;; which is why the two are merged and not appended.
+  (define (names-with-hosts names hosts)
+    (cond
+      [(null? hosts) names]
+      [(null? names) hosts]
+      [(<= (cx:unresolved_name-line (car hosts)) (cx:unresolved_name-line (car names)))
+       (cons (car hosts) (names-with-hosts names (cdr hosts)))]
+      [else (cons (car names) (names-with-hosts (cdr names) hosts))]))
 
   ;; A file's names added to the report's list, when it has any: a file with
   ;; no unresolved name is in no section.

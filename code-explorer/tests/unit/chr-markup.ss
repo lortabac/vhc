@@ -11,7 +11,8 @@
 (import (chezscheme) (code-explorer chr-markup) (code-explorer chr-decl)
         (code-explorer chr-read) (code-explorer chr-words)
         (code-explorer chr-index) (code-explorer page) (code-explorer text)
-        (code-explorer scheme-import) (code-explorer note-lookup)
+        (code-explorer scheme-import) (code-explorer scheme-index)
+        (code-explorer note-lookup)
         (prefix (ychr ground-types cx_scheme) cs:)
         (code-explorer tests harness)
         (vhc std) (vhc match) (prefix (ychr ground-types cx_page) cx:)
@@ -909,3 +910,78 @@
               'none
               (page-entries (read-file->string broken-chr-path) "nested/broken.chr" 2
                             empty-index))
+
+;;; §6.3's last bullet: a `host:` call (spec §6.3)
+
+;; The tracked Scheme files, git's answer: the `.sls` and `.ss` ones, since a
+;; `.scm` is no Scheme file here (§3).
+(define (tracked-scheme-paths)
+  (let ([status (system (string-append
+                         "git -c core.quotePath=false ls-files > "
+                         "build/explorer-chr-markup-files.txt"))])
+    (if (= 0 status)
+        (filter (lambda (path)
+                  (and (> (string-length path) 0)
+                       (let ([n (string-length path)])
+                         (or (and (>= n 4)
+                                  (string=? (substring path (- n 4) n) ".sls"))
+                             (and (>= n 3)
+                                  (string=? (substring path (- n 3) n) ".ss"))))))
+                (split-lines
+                 (read-file->string "build/explorer-chr-markup-files.txt")))
+        '())))
+
+;; The env of every tracked Scheme file: the run's own answer to a `host:` call
+;; (§6.3).
+(define hosts-env (index-env (build-index "." (tracked-scheme-paths))))
+
+;; Every piece of a page drawn from text at path, at depth, against index and
+;; env, in document order: the view lines-of compares, for its `host:` half.
+(define (pieces-of-page-env text path depth index env)
+  (match (cx:page_output-body (page-of text path depth index env))
+    [(cx:code_body lines)
+     (fold-right append '() (map (lambda (pieces) (map piece-view pieces)) lines))]
+    [else '()]))
+
+;; The links of such a page, in document order.
+(define (links-of-page-env text path depth index env)
+  (filter (lambda (piece) (eq? (car piece) 'linked))
+          (pieces-of-page-env text path depth index env)))
+
+;; The guessed links of such a page: a body's only guesses are `host:` calls'.
+(define (host-links-of-page text path depth index env)
+  (filter (lambda (link) (string=? (link-class link) "use guess"))
+          (links-of-page-env text path depth index env)))
+
+;; checker/ty_print.chr's two calls on lines 150 and 151: each is a guess link
+;; to the procedure's own definition in checker/hosts.sls, class `use guess`
+;; (§4.4, D32), and its tooltip G5's words with §6.3's tail.
+(check-equal!
+ "chr-markup: ty_print.chr's two host: calls are guess links to hosts.sls"
+ (list (list 'linked "use guess"
+             "../../src/checker/hosts.sls.html#def:vhc_symbol_text"
+             (string-append
+              "top-level: defined in (checker hosts)"
+              " (guess: one top-level definition of that name in the repo)")
+             "vhc_symbol_text")
+       (list 'linked "use guess"
+             "../../src/checker/hosts.sls.html#def:vhc_int_text"
+             (string-append
+              "top-level: defined in (checker hosts)"
+              " (guess: one top-level definition of that name in the repo)")
+             "vhc_int_text"))
+ (host-links-of-page (read-file->string "checker/ty_print.chr")
+                     "checker/ty_print.chr" 2 empty-index hosts-env))
+
+;; A name the env has no definition of is no link and a mark the report counts:
+;; the fixture's `vhc_test`, which no Scheme file defines (§4.7).
+(check-equal!
+ "chr-markup: a host: call no Scheme file defines is marked unresolved"
+ (list '() (list (list 'marked "unresolved" "vhc_test")))
+ (let ([text (read-file->string "tests/unit/data/chr_prog/chr_prog.chr")])
+   (list (host-links-of-page text "x/chr_prog.chr" 2 empty-index hosts-env)
+         (filter (lambda (piece)
+                   (and (eq? (car piece) 'marked)
+                        (string=? (cadr piece) "unresolved")))
+                 (pieces-of-page-env text "x/chr_prog.chr" 2 empty-index
+                                     hosts-env)))))

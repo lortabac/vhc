@@ -323,13 +323,26 @@
 % cannot disagree; (code-explorer main) fills the `.chr` half of both in, when
 % it has the chr index as well as this one (§10, Note [A citation's lookup is
 % an import's question] in code-explorer scheme-import).
+% top_level_definitions is the seventh: every name a Scheme file of the run
+% defines at the top level, under that name, each definition with the file it is
+% in and which of that file's definitions it is. A name holds a list because two
+% files may define it, and so may one file, and then a `host:` call has no one
+% definition to link to. A `.chr` declaration of a name is that language's and
+% has no entry here (§6.2). Nothing walks the table (§13).
 :- chr_type import_env ---> import_env(by_path :: hashtable(string, interface),
                                        builtin :: hashtable(string, library_name),
                                        builtin_names :: hashtable(string, list(string)),
                                        schemas :: hashtable(string, list(schema_module)),
                                        notes :: hashtable(string, list(note_ref)),
                                        by_name :: hashtable(string, list(string)),
-                                       file_notes :: hashtable(string, list(note_ref))).
+                                       file_notes :: hashtable(string, list(note_ref)),
+                                       top_level_definitions ::
+                                         hashtable(string, list(top_level))).
+
+% One top-level Scheme definition of a name (spec §6.3): the file it is in, and
+% which of that file's definitions of the name it is — 1 for the first, the count
+% `def-anchor` writes a repeat's `:N` from (§4.4, D32).
+:- chr_type top_level ---> top_level(path :: string, n :: int).
 
 % A name an `(import ...)` form brings in (spec §5.4): from a library the
 % index has, with the file and the anchor its definition is at; from a

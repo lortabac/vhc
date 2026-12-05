@@ -72,12 +72,15 @@
   (define (name-of text line) (cx:make-unresolved_name text line))
 
   ;; One file's record, as a page pass gives it (G11): its path, its names,
-  ;; whether it leans on a library whose names nobody here has, and its
-  ;; citations that found no Note (§7).
+  ;; whether it leans on a library whose names nobody here has, its citations
+  ;; that found no Note (§7), and its `host:` calls that found no Scheme
+  ;; definition (§6.3's last bullet).
   (define (file-gaps path names leans)
-    (cx:make-file_gaps path names leans '()))
+    (cx:make-file_gaps path names leans '() '()))
   (define (cited-file-gaps path misses leans)
-    (cx:make-file_gaps path '() leans misses))
+    (cx:make-file_gaps path '() leans misses '()))
+  (define (host-file-gaps path hosts leans)
+    (cx:make-file_gaps path '() leans '() hosts))
   (define (miss-of title line) (cx:make-unresolved_name title line))
 
   ;; The report's records as the checks compare them: (path (name line) ...).
@@ -132,6 +135,39 @@
                   (files-view counted))
     (check-equal! "unresolved: a file with no import has no uncounted section"
                   '() (files-view uncounted)))
+
+  ;; A `host:` call's name is counted whatever the file leans on (§6.3's last
+  ;; bullet): its only possible answer is a Scheme definition, and the leaning
+  ;; question would leave it to a library that cannot hold it. `twice` here is a
+  ;; top-level name of the repo and counted; `ghost` is nobody's.
+  (let-values ([(counted uncounted)
+                (split-unresolved
+                 fixture-index
+                 (list (host-file-gaps "x/hosts.chr"
+                                       (list (name-of "twice" 5)
+                                             (name-of "ghost" 7))
+                                       #t)))])
+    (check-equal! "unresolved: a host: name is counted in a leaning file"
+                  (list (cons "x/hosts.chr"
+                              (list (list "twice" 5) (list "ghost" 7))))
+                  (files-view counted))
+    (check-equal! "unresolved: and it is no part of the uncounted section"
+                  '() (files-view uncounted)))
+
+  ;; A file with both kinds, in one line order: its unplaced names and its
+  ;; `host:` calls are merged and not appended (§4.7).
+  (let-values ([(counted uncounted)
+                (split-unresolved
+                 fixture-index
+                 (list (cx:make-file_gaps "x/both.chr"
+                                          (list (name-of "fixme" 6))
+                                          #f '()
+                                          (list (name-of "twice" 4)))))])
+    (check-equal! "unresolved: a host: name keeps the file's line order"
+                  (list (list (cons "x/both.chr"
+                                    (list (list "twice" 4) (list "fixme" 6))))
+                        '())
+                  (list (files-view counted) (files-view uncounted))))
 
   ;; No unresolved name, no file in either section.
   (let-values ([(counted uncounted)
@@ -349,7 +385,8 @@
            [resolved (resolve-file real-env "x/no-import.ss" (read-scheme text))]
            [leans (leans-outside? real-index resolved)]
            [gaps (list (cx:make-file_gaps "x/no-import.ss"
-                                          (unresolved-names resolved) leans '()))])
+                                          (unresolved-names resolved) leans '()
+                                          '()))])
       (check-equal! "unresolved: a builtin external is no sourceless library"
                     #f leans)
       (let-values ([(counted uncounted) (split-unresolved real-index gaps)])
@@ -379,7 +416,7 @@
         (list (cx:make-file_gaps "tests/unit/match.ss"
                                  (unresolved-names resolved)
                                  (leans-outside? schema-index resolved)
-                                 (citation-misses resolved)))))
+                                 (citation-misses resolved) '()))))
 
     ;; One generated name and one name nothing places: the file leans on
     ;; nothing, so its gap is counted (§4.7, Q1(a)).

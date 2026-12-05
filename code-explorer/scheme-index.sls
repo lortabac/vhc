@@ -47,12 +47,13 @@
            [by-path (cs:import_env-by_path env)]
            [notes (cs:import_env-notes env)]
            [by-name (cs:import_env-by_name env)]
-           [file-notes (cs:import_env-file_notes env)])
+           [file-notes (cs:import_env-file_notes env)]
+           [top-level (cs:import_env-top_level_definitions env)])
       (cs:make-import_env by-path
                           (index-builtin index)
                           (index-builtin-lists index)
                           (index-schemas index)
-                          notes by-name file-notes)))
+                          notes by-name file-notes top-level)))
 
   ;; The run's `.chr` half added to the env every page resolves against (§7,
   ;; Note [A citation is a use of a Note] in (ychr ground-types cx_scheme)):
@@ -119,7 +120,8 @@
   (define (build-index root paths)
     (let* ([files (fold-left (lambda (acc path) (read-file root path acc)) '() paths)]
            [files (reverse files)]
-           [read-env (import-env-of (map raw-file-interface files))]
+           ;; Stage 1 reads no definition, so its env has none (§13).
+           [read-env (import-env-tables (map raw-file-interface files))]
            [finished (map (lambda (file) (finish-interface read-env file)) files)]
            [interfaces (make-hashtable string-hash string=?)]
            ;; The schema libraries the run's own pass adds (F9): an index built

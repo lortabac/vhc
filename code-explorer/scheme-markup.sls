@@ -175,7 +175,11 @@
           ;; A Note's reason is §7's, and its words are (code-explorer
           ;; note-text)'s: a citation of another file's Note says it the way
           ;; both languages say it.
-          [(cr:guess_note_elsewhere) (note-guess-tail #t)])
+          [(cr:guess_note_elsewhere) (note-guess-tail #t)]
+          ;; No Scheme file makes a `host:` call, so this arm cannot be
+          ;; reached; it is here because the match has to be total.
+          [(cr:guess_one_top_level)
+           " (guess: one top-level definition of that name in the repo)"])
         ""))
 
 
