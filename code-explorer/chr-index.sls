@@ -80,7 +80,7 @@
   than walking the same text a second time. The names §6.4 generates for a
   file are made in the same step, where its declarations are already in hand,
   and so is the file's library, one per file (Note [A schema in a Scheme page]
-  in code-explorer chr's cx_chr). So its text is still read twice and no
+  in (ychr ground-types cx_chr)). So its text is still read twice and no
   more.
   |#
 
@@ -172,7 +172,7 @@
 
   ;; The schema libraries of the run, in path order: one per readable file that
   ;; declares the module its own name spells (Note [A schema in a Scheme page]
-  ;; in code-explorer chr's cx_chr). The same list every time, and what the run
+  ;; in (ychr ground-types cx_chr)). The same list every time, and what the run
   ;; hands the Scheme index next (code-explorer main).
   (define (chr-schema-modules index)
     (chr-index-schema-modules index))
@@ -238,7 +238,7 @@
   ;; modules' libraries once every file is read (Note [The index holds the
   ;; run's list]). The built-in names come from the same root, read once for
   ;; the whole run (§6.3's miss rule, Note [Why the lists are a copy] in
-  ;; code-explorer chr-builtins).
+  ;; (code-explorer chr-builtins)).
   (define (build-chr-index root paths)
     (let* ([chr-paths (list-sort string<? (filter chr-path? paths))]
            [by-path (make-hashtable string-hash string=?)]
@@ -265,7 +265,7 @@
   ;; One schema library per readable `.chr` file of the run, in path order: a
   ;; file's names stay with the file, since two files may spell one module and
   ;; a name must not leave the page that holds its anchor (Note [A schema in a
-  ;; Scheme page] in code-explorer chr's cx_chr).
+  ;; Scheme page] in (ychr ground-types cx_chr)).
   (define (schema-modules-of chr-paths by-path)
     (let loop ([rest chr-paths] [done '()])
       (cond
@@ -626,7 +626,7 @@
   ;; a name this file's declarations left, and the rows it waits on say which
   ;; rule reads it: a body name's pairs, in their order and with their strictness
   ;; (chr-decl's `find-body-declaration`, the one copy of the rule), or a type
-  ;; name's (Note [A body's names] in code-explorer chr-decl).
+  ;; name's (Note [A body's names] in (code-explorer chr-decl)).
   ;;
   ;; A body name asks its rows in turn, and the import's question is part of
   ;; the answer to each: a function of the name this import may not carry is no

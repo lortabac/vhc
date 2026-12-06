@@ -374,8 +374,8 @@
   ;; `c/2`, and a file that calls `c` with one argument and again with two. §6.3
   ;; asks a body name strictly, so only the second call lands; the loose rule an
   ;; entry and a type name get would give both the declaration (§6.3, Note [A
-  ;; body's names] in code-explorer chr-decl). The two live in one directory, so
-  ;; §6.3's first step finds the module and no guess is involved.
+  ;; body's names] in (code-explorer chr-decl)). The two live in one directory,
+  ;; so §6.3's first step finds the module and no guess is involved.
   (define arity-index
     (begin
       (spit! "arity" "base.chr"
@@ -430,7 +430,7 @@
   ;; 15. §6.3's first step, for a body name: a caller's goal `note(X, t(1))`
   ;; names a constraint and a constructor of a module beside it, so both links
   ;; are no guess — the constraint from the goal, the constructor from the
-  ;; argument (Note [A body's names] in code-explorer chr-decl).
+  ;; argument (Note [A body's names] in (code-explorer chr-decl)).
   (define beside-index
     (begin
       (spit! "beside" "base.chr"

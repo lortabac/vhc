@@ -143,7 +143,8 @@
     (if (some? guess) cx:hl_use_schema_guess cx:hl_use_schema))
 
   ;; The last part of a library name: M of `(ychr ground-types M)`, which is the
-  ;; `M.chr` a guess is about (§6.4).
+  ;; `M.chr` a guess is about (§6.4), and P of `(ychr generated P)`, which is
+  ;; the directory one is about (§6.5).
   (define (last-part library)
     (let loop ([rest (cs:library_name-parts library)] [acc ""])
       (if (null? rest) acc (loop (cdr rest) (car rest)))))
@@ -160,12 +161,23 @@
     (if guess
         (match guess
           [(cr:guess_third_step count)
-           (let ([module (last-part library)])
-             (if (> count 1)
-                 (string-append " (guess: " (number->string count)
-                                " files named " module ".chr)")
-                 (string-append " (guess: no " module
-                                ".chr outside a test data directory)")))]
+           (let ([module (last-part library)]
+                 [program? (some? (program-name library))])
+             ;; §6.3's third step chose among files for a schema and among the
+             ;; directories themselves for a program (§6.5), and a program need
+             ;; have no `P.chr` at all: `tests/unit/data/makerless/` has none,
+             ;; so a sentence about files of that name would be false.
+             (if program?
+                 (if (> count 1)
+                     (string-append " (guess: " (number->string count)
+                                    " directories named " module ")")
+                     (string-append " (guess: no " module
+                                    " outside a test data directory)"))
+                 (if (> count 1)
+                     (string-append " (guess: " (number->string count)
+                                    " files named " module ".chr)")
+                     (string-append " (guess: no " module
+                                    ".chr outside a test data directory)"))))]
           ;; A schema entry's reason is `chr-schema-file`'s, and that answers
           ;; with one module's file and never ties (§5.5: an import form is
           ;; written, not looked up), so this arm cannot be reached. It is here

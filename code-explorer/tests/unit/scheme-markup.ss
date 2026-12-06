@@ -421,6 +421,67 @@
                                  "(dup:yes)\n")
                                 2 2))))
 
+;;; A program's guess (spec §4.6, §6.3, §6.5)
+
+;; A program with one directory is the singular sentence, and its noun is the
+;; directory's: §6.3's third step chose among the directories themselves, which
+;; is what a sentence about files of that name would not say (§6.5). The env is
+;; the check's own, built in a body: a top-level `define` here would be a
+;; definition of the file, and the counts §8 publishes would move.
+(check-equal! "scheme-markup: a guessed program's maker says why"
+              (list 'linked "use schema guess"
+                    (string-append "../../src/code-explorer/tests/unit/data"
+                                   "/prog/prog.chr.html")
+                    (string-append
+                     "program prog in (ychr generated prog)"
+                     " (guess: no prog outside a test data directory)")
+                    "prog")
+              (let ()
+                (define chr-index
+                  (build-chr-index
+                   "."
+                   '("code-explorer/tests/unit/data/prog/alpha.chr"
+                     "code-explorer/tests/unit/data/prog/prog.chr"
+                     "chr/scheme.chr")))
+                (define index (build-index "." '("vhc/std.sls")))
+                (index-add-schema-modules! index
+                                           (chr-schema-modules chr-index))
+                (index-add-programs! index (chr-programs chr-index) '("prog"))
+                (car (cdr (line-of (index-env index) "tests/unit/x.ss"
+                                   (string-append
+                                    "(import (ychr generated prog))\n"
+                                    "(prog x)\n")
+                                   2 2)))))
+
+;; Two directories of one name is the plural one: the count, and the
+;; directories counted rather than files, since `P.chr` is one file a program
+;; need not have (§6.5, D57). The page is `deep`'s: neither directory shares one
+;; with the citing file's, and the tie is §6.3's first in path order.
+(check-equal! "scheme-markup: two candidate directories are the plural tail"
+              (list 'linked "use schema guess"
+                    (string-append "../../src/code-explorer/tests/unit/data"
+                                   "/prog-guess/deep/prog2/prog2.chr.html")
+                    (string-append
+                     "program prog2 in (ychr generated prog2)"
+                     " (guess: 2 directories named prog2)")
+                    "prog2")
+              (let ()
+                (define chr-index
+                  (build-chr-index
+                   "."
+                   '("code-explorer/tests/unit/data/prog-guess/prog2/prog2.chr"
+                     "code-explorer/tests/unit/data/prog-guess/deep/prog2/prog2.chr"
+                     "chr/scheme.chr")))
+                (define index (build-index "." '("vhc/std.sls")))
+                (index-add-schema-modules! index
+                                           (chr-schema-modules chr-index))
+                (index-add-programs! index (chr-programs chr-index) '("prog2"))
+                (car (cdr (line-of (index-env index) "tests/unit/x.ss"
+                                   (string-append
+                                    "(import (ychr generated prog2))\n"
+                                    "(prog2 x)\n")
+                                   2 2)))))
+
 ;; A library name in an import spec is a link to that library's page; the
 ;; file's own library name in its header is plain text, and a library with no
 ;; file is plain too (§4.4, §4.5, §4.7).

@@ -180,7 +180,7 @@
 % and the index.
 % citations are the file's citations of a Note that found none (§7), apart from
 % names so that the split never sees them: Note [A citation is a use of a Note]
-% in code-explorer chr's cx_scheme is where the kinds and the third list are
+% in (ychr ground-types cx_scheme) is where the kinds and the third list are
 % argued. A `.chr` file's are its own page pass's, which gives it every Note the
 % run holds — both languages' — through the one table `main` builds (Note [The
 % run's Notes, and who looks a title up]).

@@ -166,7 +166,7 @@
 % its tail, and guess why that file is a guess. The tail is the page's:
 % ` in (ychr ground-types M)` is library and `(guess: …)` is guess, so one
 % module's names share one label string (Note [A schema in a Scheme page] in
-% code-explorer chr's cx_chr).
+% (ychr ground-types cx_chr)).
 % citation and citation_miss are a comment's mentions of a Note (§7): see
 % Note [A citation is a use of a Note] below, which is where the four lookups
 % and the report's third list are argued. A citation's place is the library its

@@ -308,7 +308,7 @@
 
   ;; The nearest of candidates to dir, none when there are none: §6.3's third
   ;; step, whose tie-break is the first in path order (Note [The three steps of
-  ;; §6.3] in code-explorer chr-index).
+  ;; §6.3] in (code-explorer chr-index)).
   (define (step-three dir candidates)
     (cond
       [(null? candidates) none]
@@ -335,7 +335,7 @@
   ;; §6.3's third step for a file name: the other file of that name whose
   ;; directory shares the longest prefix with path's, the first in path order
   ;; when two share as much, and a guess (Note [The three steps of §6.3] in
-  ;; code-explorer chr-index). Gives the file and the guess, or two nones. One
+  ;; (code-explorer chr-index)). Gives the file and the guess, or two nones. One
   ;; reason for both ways a citation's file can be a guess — §4.6's one tail,
   ;; cx_scheme's `note_guess` — since a `.chr` file only the third step found is
   ;; as much "not this file's" as the one Note of the repo is.
@@ -349,7 +349,7 @@
               (values (some best) (some cs:note_guess_elsewhere)))))))
 
   ;; §6.3's three steps for a `.chr` file name (§7, Note [The three steps of
-  ;; §6.3] in code-explorer chr-index): the file beside the citing one, the
+  ;; §6.3] in (code-explorer chr-index)): the file beside the citing one, the
   ;; repo's `chr/`, then the nearest other file of that name. The first two are
   ;; paths the build's `.chr` groups see, and no guess; the third is no rule of
   ;; the build's, and a guess (§4.4, D22). Gives the file and the guess, and two
