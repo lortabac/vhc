@@ -21,7 +21,7 @@
                    type(chr_import_entry/0), type(chr_import/0),
                    type(class_kind/0), type(class_position/0),
                    type(variable_occurrence/0),
-                   type(chr_info/0)]).
+                   type(chr_info/0), type(program/0)]).
 % For opt, which a declaration's anchor and a file's module are: a
 % declaration a rule makes has none (cx_page's page_info imports it too).
 :- use_module(scheme).
@@ -430,3 +430,42 @@
                                     positions :: list(class_position),
                                     imports :: list(chr_import),
                                     variables :: list(variable_occurrence)).
+
+% One YCHR program of the run (spec §6.5), which is one directory of it: a
+% directory whose base name some Scheme file of the run imports as `(ychr
+% generated P)`. name is that base name, the one the build gives the group —
+% `(ychr generated checker)` is `checker/` — and the library's maker is the
+% same word, since a maker is no name a file declares.
+% dir is the program's directory, the path a `.chr` file's own directory is
+% compared with (§6.5, Note [A program is a directory]).
+% path is the file its maker links to: `P.chr` in that directory, or none when
+% the run has no such file and the maker is plain text.
+% modules are the directory's `.chr` files and the repo's `chr/`, each one
+% whose base name is the module it declares, in path order. Each offers its
+% exported constraints as `MOD:NAME/ARITY`, which is what the library exports.
+% short_names are the `NAME/ARITY` halves of those names, one per pair unique
+% across the program: §6.5 says the library exports them and no Scheme file
+% uses them, so a use of one is the plain text a library with no source here
+% gives (§4.7).
+:- chr_type program ---> program(name :: string,
+                                 dir :: string,
+                                 path :: opt(string),
+                                 modules :: list(schema_module),
+                                 short_names :: list(string)).
+
+% Note [A program is a directory]
+% A program is a directory whose base name some Scheme file of the run imports
+% as `(ychr generated P)` (§6.5): that import is what a program is for, so a
+% directory nothing imports is no program, and a name the run's directories do
+% not hold is none either — `(ychr generated h5)` is the open library it was
+% (§4.7). Which of a name's programs a Scheme file means is §6.3's third step
+% over directories: one outside a test data directory is the program's and no
+% guess, and several are a guess — the rule `schema-file-of` applies to a
+% module's files, written a second time because a program's candidates are
+% directories and that rule's are files. The directory decides the modules, so
+% the choice is per importing file and a name never leaves the file whose
+% declaration minted it (§4.4): a constraint's path is its own module's and
+% never a lookup's answer, and only the maker — a whole page, no declaration
+% (§6.5) — can be a guess. What a program is made of, and why a module of
+% YCHR's own `libraries/` is not one of its names, is Note [What a program's
+% library exports] in (code-explorer chr-program).

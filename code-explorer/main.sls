@@ -216,8 +216,13 @@
         (error 'run (string-append "empty file list: " list-file)))
       (index-add-top-level-names! index (chr-index-names chr-index))
       ;; The schema libraries of the `.chr` files, so that a Scheme file's
-      ;; `(ychr ground-types M)` import is a library with names (§5.5).
+      ;; `(ychr ground-types M)` import is a library with names (§5.5), and the
+      ;; programs of their groups, for a `(ychr generated P)` one (§6.5). Only
+      ;; the programs a file imports are kept: an import is what a program
+      ;; answers, and a directory nothing imports is none.
       (index-add-schema-modules! index (chr-schema-modules chr-index))
+      (index-add-programs! index (chr-programs chr-index)
+                           (index-imported-programs index))
       ;; Every Note of the repo, both languages', in the one env every page
       ;; resolves against (§7): a `.chr` page's citations need the Scheme Notes
       ;; and the `.chr` ones alike, and this is the one file with both indexes

@@ -29,11 +29,15 @@
      (list name 'generated (parts-view library) path anchor label)]))
 
 ;; A guess reason as the checks compare it, #f for no guess (§6.3).
+;; Every constructor of the type is here, so a new reason fails a check rather
+;; than the matcher.
 (define (guess-view reason)
   (if reason
       (match reason
         [(cr:guess_third_step count) (list 'third-step count)]
-        [(cr:guess_ambiguous) 'ambiguous])
+        [(cr:guess_ambiguous) 'ambiguous]
+        [(cr:guess_note_elsewhere) 'note-elsewhere]
+        [(cr:guess_one_top_level) 'one-top-level])
       #f))
 
 ;; The guess of an entry, #f for the two kinds that never have one.
@@ -549,3 +553,232 @@
                     (list (cs:export-name found) (cs:export-path found)
                           (cs:export-anchor found))
                     'no-export)))
+
+;;; A program (spec §6.5)
+
+;; The programs of the checker's group and the repo's `chr/`, and the one of the
+;; makerless fixture: the names a `(ychr generated P)` import brings in are made
+;; from their modules' exported constraints, and the index's programs table is
+;; what an env of them holds (scheme-index's index-add-programs!).
+(define checker-programs
+  (chr-programs
+   (build-chr-index "."
+                    (list "checker/check_diag.chr" "checker/checker.chr"
+                          "checker/check_schema.chr" "checker/cli.chr"
+                          "checker/infer.chr" "checker/scope.chr"
+                          "checker/sigs.chr" "checker/sx.chr" "checker/syn.chr"
+                          "checker/ty.chr" "checker/ty_print.chr"
+                          "checker/unify.chr" "checker/xpat.chr"
+                          "chr/scheme.chr"))))
+
+(define makerless-programs
+  (chr-programs
+   (build-chr-index "." (list "code-explorer/tests/unit/data/makerless/beta.chr"))))
+
+;; An env whose programs table holds these programs, each name's list under it,
+;; in path order: what the run's pass makes of the chr index's list.
+(define (env-of-programs programs)
+  (let ([env (import-env-of '())])
+    (for-each
+     (lambda (program)
+       (let* ([name (cr:program-name program)]
+              [old (hashtable-lookup (cs:import_env-programs env) name)])
+         (hashtable-set! (cs:import_env-programs env) name
+                         (append (if old old '()) (list program)))))
+     programs)
+    env))
+
+;; The two programs, in one env.
+(define programs-env (env-of-programs (append checker-programs makerless-programs)))
+
+;; What an import of a file at path brings in, against that env.
+(define (program-bindings-of path text)
+  (import-bindings programs-env path (import-form text)))
+
+;; What a program's import makes of one name, from the checker's group's place.
+(define (owner-of-program text name)
+  (let ([entry (import-owner (program-bindings-of "checker/session.sls" text) name)])
+    (if entry (name-view entry) 'unresolved)))
+
+;; A whole `(ychr generated checker)`, from a file beside the group: one
+;; directory outside a test data directory is the program's, so no guess is
+;; involved (§6.3).
+(define whole-program "(import (ychr generated checker))")
+
+;; The two names §6.5 spells, and the maker.
+(define program-import
+  "(import (only (ychr generated checker) checker sigs:tell_sigs/1 checker:check_library/4))")
+
+;; The names of the checker's library: its 34 constraint names, the maker and
+;; the 34 short names.
+(check-equal! "scheme-import: a program brings in the maker and its names"
+              (list 69
+                    (list "checker" 'generated '("ychr" "generated" "checker")
+                          "checker/checker.chr" #f "program checker"))
+              (let ([names (cs:imported_names-names
+                            (program-bindings-of "checker/session.sls" whole-program))])
+                (list (length names) (name-view (car names)))))
+
+;; The maker's entry is the page and no fragment (§6.5): no anchor, and no
+;; guess, since the group's directory is the program's.
+(check-equal! "scheme-import: the maker is a link to the page and no anchor"
+              (list #f #f)
+              (let ([entry (car (cs:imported_names-names
+                                 (program-bindings-of "checker/session.sls" whole-program)))])
+                (list (entry-guess entry) (cadddr (cdr (name-view entry))))))
+
+;; The two names §6.5 spells, each with its own module's file and the anchor its
+;; declaration minted.
+(check-equal! "scheme-import: a program's names are its modules' declarations"
+              (list (list "checker" 'generated '("ychr" "generated" "checker")
+                          "checker/checker.chr" #f "program checker")
+                    (list "sigs:tell_sigs/1" 'generated '("ychr" "generated" "checker")
+                          "checker/sigs.chr" "def:tell_sigs/1" "constraint tell_sigs/1")
+                    (list "checker:check_library/4" 'generated
+                          '("ychr" "generated" "checker") "checker/checker.chr"
+                          "def:check_library/4" "constraint check_library/4"))
+              (let ([names (cs:imported_names-names
+                            (program-bindings-of "checker/session.sls" program-import))])
+                (list (name-view (car names))
+                      (name-view (named-entry names "sigs:tell_sigs/1"))
+                      (name-view (named-entry names "checker:check_library/4")))))
+
+;; A whole import is no open library: the program answers every name it
+;; exports, so nothing of the library is left to guess at (§4.7).
+(check-equal! "scheme-import: a whole program import leaves no open library"
+              (list #f '())
+              (let ([imported (program-bindings-of "checker/session.sls" whole-program)])
+                (list (null? (cs:imported_names-names imported))
+                      (cs:imported_names-open imported))))
+
+;; `only` keeps the names the program offers and excludes the ones it does not:
+;; a typo beside a real name is a gap and the real name is not (the plan's test
+;; 10, and its risk 1).
+(check-equal! "scheme-import: only over a program keeps its names and excludes the rest"
+              (list (list "checker:check_library/4")
+                    (list "checker:chek_library/4"))
+              (let ([imported
+                     (program-bindings-of
+                      "checker/session.sls"
+                      "(import (only (ychr generated checker)
+                                     checker:check_library/4 checker:chek_library/4))")])
+                (list (map imported-name-of (cs:imported_names-names imported))
+                      (cs:imported_names-excluded imported))))
+
+;; Does str start with prefix?
+(define (starts-with? str prefix)
+  (and (>= (string-length str) (string-length prefix))
+       (string=? (substring str 0 (string-length prefix)) prefix)))
+
+;; The five files of the repo that import the program, and what their own
+;; `only` sets leave out: nothing. A name the enumeration missed would be here,
+;; as a counted gap on the report (the plan's risk 1).
+(define program-importers
+  (list "checker/session.sls" "tests/unit/infer.ss" "tests/unit/prims.ss"
+        "tests/unit/sigs.ss" "tests/unit/ty.ss"))
+
+;; The import form of a file, as the explorer's reader makes it: a `.sls` file's
+;; is one of the items of its `(library …)` form, and a `.ss` test's is the form
+;; itself.
+(define (import-form-of-file path)
+  (match (read-scheme (read-file->string path))
+    [(cs:read_ok _ forms)
+     (let ([form (car forms)])
+       (if (import-form? form)
+           form
+           (let ([found (find import-form? (group-items-of form))])
+             (if found found (error 'import-form-of-file path)))))]
+    [(cs:read_failed _) (error 'import-form-of-file path)]))
+
+;; Is form an `(import …)` group?
+(define (import-form? form)
+  (match form
+    [(cs:group _ items _)
+     (match items
+       [(cons head _) (atom-named? head "import")]
+       [else #f])]
+    [else #f]))
+
+;; The items of a group, or none for a form that is not one.
+(define (group-items-of form)
+  (match form
+    [(cs:group _ items _) items]
+    [else '()]))
+
+;; Is form the atom text?
+(define (atom-named? form text)
+  (match form
+    [(cs:atom tok) (string=? (cs:token-text tok) text)]
+    [else #f]))
+
+;; Every name those sets asked the program for, as the entries and the names
+;; left out.
+(define importer-results
+  (map (lambda (path)
+         (let ([imported (import-bindings programs-env path
+                                          (import-form-of-file path))])
+           (list path
+                 (length (filter (lambda (entry)
+                                   (starts-with? (imported-name-of entry) "checker:"))
+                                 (cs:imported_names-names imported)))
+                 (cs:imported_names-excluded imported))))
+       program-importers))
+
+(check-equal! "scheme-import: the repo's five program imports leave nothing out"
+              (list (list "checker/session.sls" 1 '())
+                    (list "tests/unit/infer.ss" 6 '())
+                    (list "tests/unit/prims.ss" 1 '())
+                    (list "tests/unit/sigs.ss" 3 '())
+                    (list "tests/unit/ty.ss" 4 '()))
+              importer-results)
+
+;; A short name is `outside`: §6.5 has YCHR export it and the explorer not
+;; resolve it, so a use of one is the plain text a sourceless library's name is
+;; (§4.7). A `MOD:` name the program does not export, and a name no import
+;; claims, are still unresolved.
+(check-equal! "scheme-import: a short name is outside and an unknown one unresolved"
+              (list (list "check_library/4" 'outside '("ychr" "generated" "checker"))
+                    'unresolved
+                    'unresolved)
+              (list (owner-of-program whole-program "check_library/4")
+                    (owner-of-program whole-program "checker:nothing/2")
+                    (owner-of-program whole-program "no_such_name/1")))
+
+;; A program with no `P.chr` offers its names all the same, and its maker is the
+;; plain name of the library: `(ychr generated makerless)` has no
+;; `makerless.chr` (§6.5).
+(check-equal! "scheme-import: a maker with no P.chr is outside, its names are not"
+              (list (list "makerless" 'outside '("ychr" "generated" "makerless"))
+                    (list "beta:finish/0" 'generated
+                          '("ychr" "generated" "makerless")
+                          "code-explorer/tests/unit/data/makerless/beta.chr"
+                          "def:finish/0" "constraint finish/0"))
+              (let ([text "(import (ychr generated makerless))"])
+                (list (owner-of-program text "makerless")
+                      (owner-of-program text "beta:finish/0"))))
+
+;; The file a program's library name links to: the maker's (§6.5), and none for
+;; a library that is no program of the run.
+(check-equal! "scheme-import: a program's library name links its maker file"
+              (list "checker/checker.chr" #f)
+              (list (library-source-file programs-env "checker/session.sls"
+                                         (cs:make-library_name
+                                          '("ychr" "generated" "checker")))
+                    (library-source-file programs-env "checker/session.sls"
+                                         (cs:make-library_name
+                                          '("ychr" "generated" "h5")))))
+
+;; The 69 names are the 34 the program exports, the maker and the 34 short
+;; names, in that order: the maker first, then each module's names in path
+;; order, and the short names after them (Note [A program is a directory] in
+;; cx_chr.chr).
+(check-equal! "scheme-import: a program's names come maker first, shorts last"
+              (list "checker" "checker:check_library/4" "sigs:tell_sigs/1"
+                    "unify_res/3")
+              (let ([names (cs:imported_names-names
+                            (program-bindings-of "checker/session.sls" whole-program))])
+                (list (imported-name-of (car names))
+                      (imported-name-of (car (cdr names)))
+                      (imported-name-of (named-entry names "sigs:tell_sigs/1"))
+                      (imported-name-of (last-of names)))))
+

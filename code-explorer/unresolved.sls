@@ -96,17 +96,20 @@
   ;; Does the file take names from a library whose names nobody has? An
   ;; external role is the one sign of it — no file of the repo claimed the
   ;; name, and no import of the file said which library it is (§4.7) — but a
-  ;; library the report has a list of is no such library: its names are the
-  ;; explorer's own, and a name of one is no name it cannot judge (D30). So
-  ;; the test is an external role of a library the index has no list for,
-  ;; which is what keeps a file with no import counting its typos (D29).
+  ;; library the index can judge every name of is no such library: the two
+  ;; lists it has (D30), and a program of the run, which exports the
+  ;; constraints its modules declare and no other name (§6.5). A name of one of
+  ;; those is no name the explorer cannot judge, so a typo beside it is a typo.
+  ;; The test is an external role of a library the index has no list and no
+  ;; program for, which is what keeps a file with no import counting its typos
+  ;; (D29).
   ;; The page pass that resolved the file asks this, and its gap carries the
   ;; answer (G11): that is why this is out here and not a step of the split.
   (define (leans-outside? index resolved)
     (some? (memp (lambda (occ)
                    (match (cs:occurrence-role occ)
                      [(cs:external library)
-                      (not (index-builtin-library? index library))]
+                      (not (index-judged-library? index library))]
                      [else #f]))
                  (cs:resolved-occurrences resolved))))
 

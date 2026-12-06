@@ -217,7 +217,7 @@
                (cx:make-def_link cx:hl_def (refs-href path depth anchor) anchor
                                  text)))]
         [(cs:imported library path anchor)
-         (cx:make-linked cx:hl_use (page-href path anchor depth)
+         (cx:make-linked cx:hl_use (page-href path (some anchor) depth)
                          (string-append (library->string library) " " path)
                          text)]
         [(cs:generated library path anchor label guess)
@@ -238,16 +238,20 @@
         [(cs:citation_miss title run) (cx:make-marked cx:hl_comment text)])))
 
   ;; The href that opens anchor on the page of path, from a page depth steps
-  ;; below the output root (§4.4).
+  ;; below the output root (§4.4). No anchor is the whole page and no fragment,
+  ;; which is `imported_generated`'s option and not a string's value: a maker
+  ;; names no declaration of `P.chr`, and `page#` is a fragment no page has
+  ;; (§6.5, and the type's own doc in (ychr ground-types cx_scheme)).
   (define (page-href path anchor depth)
-    (string-append (up-prefix depth) (page-name path) "#" anchor))
+    (let ([page (string-append (up-prefix depth) (page-name path))])
+      (if anchor (string-append page "#" anchor) page)))
 
   ;; The href a citation's link opens (§4.4, §7): this page's own anchor when
   ;; the Note is in the file the page draws, and the Note's page otherwise.
   (define (note-href target anchor path depth)
     (if (string=? target path)
         (string-append "#" anchor)
-        (page-href target anchor depth)))
+        (page-href target (some anchor) depth)))
 
   ;; What a citation's tooltip says (§4.6, §7, T07's decision 5): the Note is in
   ;; this file, in a library the page names, in a module it names — a `.chr`

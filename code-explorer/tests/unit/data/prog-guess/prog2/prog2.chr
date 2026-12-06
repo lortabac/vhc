@@ -1,0 +1,9 @@
+% One of the two directories named `prog2` (spec §6.5): a run with two of them
+% has no one program of that name, so §6.3's third step picks one and the link
+% is a guess. Declared here, so the file adds no unresolved name to the run.
+:- module(prog2, [one/1]).
+:- use_module(scheme).
+
+:- chr_type flag ---> on ; off.
+
+:- chr_constraint one(flag).

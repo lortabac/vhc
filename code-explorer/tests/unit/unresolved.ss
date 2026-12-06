@@ -612,4 +612,94 @@
                  (contains? page "No citation is missing its Note.")
                  (contains? page "</html>")))
     (check-equal! "unresolved: an empty report links the style sheet and home"
-                  (list "assets/style.css" "index.html") hrefs)))
+                  (list "assets/style.css" "index.html") hrefs))
+
+  ;;; Q1(a)'s membership: a program import with a source is no lean (§6.5)
+
+  (let ()
+    ;; A run over the checker's group and the repo's `chr/`: the program
+    ;; `checker` and the two names §6.5 gives it. Nothing else is in the index, so
+    ;; `(ychr runtime)` is the library no file of the repo answers (D29).
+    (define program-index
+      (let* ([chr-index
+              (build-chr-index "."
+                               (list "checker/check_diag.chr" "checker/checker.chr"
+                                     "checker/check_schema.chr" "checker/cli.chr"
+                                     "checker/infer.chr" "checker/scope.chr"
+                                     "checker/sigs.chr" "checker/sx.chr"
+                                     "checker/syn.chr" "checker/ty.chr"
+                                     "checker/ty_print.chr" "checker/unify.chr"
+                                     "checker/xpat.chr" "chr/scheme.chr"))]
+             [index (build-index "." '("vhc/std.sls"))])
+        (index-add-programs! index (chr-programs chr-index) '("checker"))
+        index))
+
+    ;; The gaps of a text of the checker's group, as the page pass builds them.
+    (define (gaps-of text)
+      (let ([resolved (resolve-file (index-env program-index)
+                                    "checker/probe.ss"
+                                    (read-scheme text))])
+        (list (cx:make-file_gaps "checker/probe.ss"
+                                 (unresolved-names resolved)
+                                 (leans-outside? program-index resolved)
+                                 (citation-misses resolved) '()))))
+
+    ;; A program's name is a source: the file does not lean on a library whose
+    ;; names nobody has, so the typo beside it is counted (§4.7).
+    (let* ([gaps (gaps-of (string-append
+                           "(import (only (ychr generated checker) checker))\n"
+                           "(checker) frobnicate\n"))])
+      (check-equal! "unresolved: a program's name no longer makes its file lean"
+                    (list #f
+                          (list (cons "checker/probe.ss" (list (list "frobnicate" 2))))
+                          '())
+                    (let-values ([(counted uncounted)
+                                  (split-unresolved program-index gaps)])
+                      (list (cx:file_gaps-leans (car gaps))
+                            (files-view counted)
+                            (files-view uncounted)))))
+
+    ;; The same with a short name, which the program offers as a plain name: a
+    ;; library the run has a program for is judged, so the file still counts its
+    ;; typo (§6.5, §4.7).
+    (let* ([gaps (gaps-of (string-append
+                           "(import (ychr generated checker))\n"
+                           "(checker) check_library/4 frobnicate\n"))])
+      (check-equal! "unresolved: a short name puts its file in no other section"
+                    (list #f
+                          (list (cons "checker/probe.ss" (list (list "frobnicate" 2))))
+                          '())
+                    (let-values ([(counted uncounted)
+                                  (split-unresolved program-index gaps)])
+                      (list (cx:file_gaps-leans (car gaps))
+                            (files-view counted)
+                            (files-view uncounted)))))
+
+    ;; And the library no file of the repo answers still leans: one import of a
+    ;; program does not judge the rest of the file's libraries (the plan's risk
+    ;; 2).
+    (let* ([gaps (gaps-of (string-append
+                           "(import (only (ychr generated checker) checker)\n"
+                           "        (prefix (ychr runtime) rt:))\n"
+                           "(rt:make-var) frobnicate\n"))])
+      (check-equal! "unresolved: (ychr runtime) still keeps a name out of the count"
+                    (list #t '() (list (cons "checker/probe.ss" (list (list "frobnicate" 3)))))
+                    (let-values ([(counted uncounted)
+                                  (split-unresolved program-index gaps)])
+                      (list (cx:file_gaps-leans (car gaps))
+                            (files-view counted)
+                            (files-view uncounted)))))
+
+    ;; The report's one question, with a program among the libraries it can
+    ;; judge: a program's name and the two lists' names are judged, and a library
+    ;; with neither is not (D30, §6.5).
+    (check-equal! "unresolved: a program is a judged library and (ychr runtime) is not"
+                  (list #t #t #f)
+                  (list (index-judged-library?
+                         program-index
+                         (cs:make-library_name (list "ychr" "generated" "checker")))
+                        (index-judged-library?
+                         program-index (cs:make-library_name (list "chezscheme")))
+                        (index-judged-library?
+                         program-index
+                         (cs:make-library_name (list "ychr" "runtime")))))))

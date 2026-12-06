@@ -14,9 +14,11 @@
 ;;;
 ;;; The same build makes each module's schema library — the names §6.4 gives
 ;;; it and the constructors' own names after them (D44), with the anchor and
-;;; the words a page shows (§5.5, code-explorer chr-schema) — answers which of
-;;; a module's files a Scheme file's import lands on (Note [The three steps of
-;;; §6.3]), and reads YCHR's built-in lists for §6.3's miss rule.
+;;; the words a page shows (§5.5, code-explorer chr-schema) — the run's
+;;; programs, each a directory of `.chr` files (§6.5, code-explorer
+;;; chr-program), answers which of a module's files a Scheme file's import
+;;; lands on (Note [The three steps of §6.3]), and reads YCHR's built-in lists
+;;; for §6.3's miss rule.
 (library (code-explorer chr-index)
   (export
     ;; Building it
@@ -37,11 +39,14 @@
     ;; Which rows those entries are: the rule a page asks, so it links a name only
     ;; to a row §8 lists
     entry-kind-of
-    ;; What a Scheme file's schema import gets (§5.5)
-    chr-schema-modules chr-schema-file chr-placed-path chr-placed-guess)
+    ;; What a Scheme file's schema import gets (§5.5), and what a program import
+    ;; gets (§6.5)
+    chr-schema-modules chr-schema-file chr-placed-path chr-placed-guess
+    chr-programs)
   (import (chezscheme) (vhc std) (vhc match)
           (code-explorer text) (code-explorer chr-read) (code-explorer chr-decl)
-          (code-explorer chr-schema) (code-explorer chr-builtins)
+          (code-explorer chr-schema) (code-explorer chr-program)
+          (code-explorer chr-builtins)
           (code-explorer note-lookup) (code-explorer anchor)
           (prefix (ychr ground-types cx_page) cx:)
           (prefix (ychr ground-types cx_chr) cr:)
@@ -131,14 +136,16 @@
   ;;; The index
 
   ;; The run's `.chr` files (Note [A module's file and a module's name]): the
-  ;; paths in path order, the record of the file at each path, the module
-  ;; names, each with the paths that can be its file, in path order, and one
-  ;; schema library per file that is its module's (Note [A schema in a Scheme
-  ;; page] in code-explorer chr's cx_chr). The built-in names a body term may
-  ;; be are the last field (§6.3's miss rule, Note [Why the lists are a copy]
-  ;; in code-explorer chr-builtins).
+  ;; paths in path order, the record of the file at each path, the module names,
+  ;; each with the paths that can be its file, in path order, one schema library
+  ;; per file that is its module's (Note [A schema in a Scheme page] in (ychr
+  ;; ground-types cx_chr)), and the run's programs, each under the name the
+  ;; build gives it (§6.5, Note [A program is a directory] in (ychr ground-types
+  ;; cx_chr)). The built-in names a body term may be are the last field (§6.3's
+  ;; miss rule, Note [Why the lists are a copy] in (code-explorer
+  ;; chr-builtins)).
   (define-record-type chr-index
-    (fields paths by-path by-module schema-modules builtins)
+    (fields paths by-path by-module schema-modules programs builtins)
     (sealed #t))
 
   ;; The record of the file at path, none when the run has no such file: a
@@ -169,6 +176,14 @@
   ;; hands the Scheme index next (code-explorer main).
   (define (chr-schema-modules index)
     (chr-index-schema-modules index))
+
+  ;; The programs of the run, in path order: one per directory of its `.chr`
+  ;; files, under the name the build gives it (§6.5). A directory of one name
+  ;; and a directory of another are one list, and the table the Scheme index
+  ;; builds keys them; the run hands that table over the same way it hands the
+  ;; schema libraries (code-explorer main).
+  (define (chr-programs index)
+    (chr-index-programs index))
 
   ;; Every name the run's `.chr` files declare, in path order and then file
   ;; order: a `.chr` declaration is a top-level definition of the repo like a
@@ -239,9 +254,12 @@
                (add-module! by-module module path)))))
        chr-paths)
       ;; The libraries, in a second pass: one per file, and a file's module is
-      ;; known from its own read.
+      ;; known from its own read. The programs are the same pass's, since a
+      ;; program's names are its modules' declarations (code-explorer
+      ;; chr-program).
       (make-chr-index chr-paths by-path by-module
                       (schema-modules-of chr-paths by-path)
+                      (build-programs chr-paths by-path)
                       (build-builtins root))))
 
   ;; One schema library per readable `.chr` file of the run, in path order: a
@@ -377,23 +395,11 @@
 
   ;;; Paths
 
-  ;; The directory part of path: what stands before its last slash, "" for a
-  ;; file at the root.
-  (define (dir-of path)
-    (let loop ([i (- (string-length path) 1)])
-      (cond
-        [(< i 0) ""]
-        [(char=? (string-ref path i) #\/) (substring path 0 i)]
-        [else (loop (- i 1))])))
-
-  ;; The file a module called name has (§6.3): `M.chr`.
+  ;; The file a module called name has (§6.3): `M.chr`. `dir-of` and `join` are
+  ;; (code-explorer note-lookup)'s, which holds the other two path pieces:
+  ;; one copy of them for the three files that need them.
   (define (file-name name)
     (string-append name ".chr"))
-
-  ;; dir and name joined by the one slash between them: a file at the root has
-  ;; no dir, and no path of the run starts with a slash.
-  (define (join dir name)
-    (if (string=? dir "") name (string-append dir "/" name)))
 
   ;;; The file a Scheme file's schema import lands on
 

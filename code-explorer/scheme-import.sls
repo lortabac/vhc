@@ -33,6 +33,7 @@
   (import (chezscheme) (vhc std) (vhc match)
           (code-explorer text) (code-explorer note-text)
           (code-explorer note-lookup) (code-explorer chr-index)
+          (code-explorer chr-program)
           (prefix (ychr ground-types cx_scheme) cs:)
           (prefix (ychr ground-types cx_chr) cr:))
 
@@ -134,12 +135,16 @@
   ;; fills it (scheme-index's index-add-schema-modules!): an env built by hand
   ;; has no schema module, and its `(ychr ground-types M)` is the open library
   ;; it was (§4.7). The seventh table is empty here, and import-env-of fills it.
+  ;; So is the program table, for the same reason and by the same pass
+  ;; (scheme-index's index-add-programs!): a program's names come from the chr
+  ;; index, and a hand-made env of interfaces has none (§6.5).
   (define (import-env-tables interfaces)
     (let ([by-path (make-hashtable string-hash string=?)]
           [schemas (make-hashtable string-hash string=?)]
           [notes (make-hashtable string-hash string=?)]
           [by-name (make-hashtable string-hash string=?)]
-          [file-notes (make-hashtable string-hash string=?)])
+          [file-notes (make-hashtable string-hash string=?)]
+          [programs (make-hashtable string-hash string=?)])
       (for-each (lambda (iface)
                   (hashtable-set! by-path (cs:interface-path iface) iface)
                   (let* ([path (cs:interface-path iface)]
@@ -156,7 +161,8 @@
                             (cs:interface-notes iface)))
                 interfaces)
       (cs:make-import_env by-path (empty-names) (empty-names) schemas notes
-                          by-name file-notes (make-hashtable string-hash string=?))))
+                          by-name file-notes (make-hashtable string-hash string=?)
+                          programs)))
 
   ;; The same env with its seventh table filled from the same interfaces: the
   ;; run's top-level definitions, which a `host:` call asks (§6.3).
@@ -489,13 +495,15 @@
 
   ;; The names a library brings in, in its own order, or none for a library
   ;; with no source here: the one place an import asks what a library offers
-  ;; (§5.4, §5.5). A `.sls` interface answers its export list; a schema module
-  ;; answers §6.4's names, each with the file §6.3 picks for this importing
-  ;; file and the words its tooltip opens with; anything else answers none, and
-  ;; then the form is the open library it always was (§4.7).
+  ;; (§5.4, §5.5, §6.5). A `.sls` interface answers its export list; a schema
+  ;; module answers §6.4's names, each with the file §6.3 picks for this
+  ;; importing file and the words its tooltip opens with; a program answers
+  ;; §6.5's, each with the file its own declaration is in; anything else answers
+  ;; none, and then the form is the open library it always was (§4.7).
   ;; The interface is asked first, and it is safe that it wins: a generated
   ;; library's `.sls` lives under `build/gen`, which no file list of the run
-  ;; names, so a schema module never has an interface to answer with.
+  ;; names, so neither a schema module nor a program has an interface to answer
+  ;; with.
   (define (library-bindings env path library)
     (let ([iface (library-interface env path library)])
       (if iface
@@ -504,18 +512,19 @@
                                                         (cs:export-path e)
                                                         (cs:export-anchor e)))
                      (cs:interface-exports iface)))
-          (schema-bindings env path library))))
+          (let ([schema (schema-bindings env path library)])
+            (if schema (some schema) (program-bindings env path library))))))
 
   ;; The file the run has for a library, from the importing file's place, or
-  ;; none when it has none: a `.sls` interface's own path, or the `.chr` file
-  ;; §6.3 picks — even a module whose file mints no name, whose page is its
-  ;; page all the same (§4.7, §5.5).
+  ;; none when it has none: a `.sls` interface's own path, the `.chr` file §6.3
+  ;; picks — even a module whose file mints no name, whose page is its page all
+  ;; the same (§4.7, §5.5) — or a program's maker file (§6.5).
   (define (library-source-file env path library)
     (let ([iface (library-interface env path library)])
       (if iface
           (some (cs:interface-path iface))
           (let ([file (schema-placed env path library)])
-            (if file (some (chr-placed-path file)) none)))))
+            (if file (some (chr-placed-path file)) (program-maker env path library))))))
 
   ;; The names a `(ychr ground-types M)` import brings in (§5.5, §6.4), or none
   ;; for a library that is no schema module of the run: the module's library
@@ -536,7 +545,7 @@
                 (some (map (lambda (name)
                              (cs:make-imported_generated
                               (cr:schema_name-name name) library chosen
-                              (cr:schema_name-anchor name)
+                              (some (cr:schema_name-anchor name))
                               (cr:schema_name-title name)
                               (chr-placed-guess file)))
                            (cr:schema_module-names module)))
@@ -567,6 +576,80 @@
   (define (schema-library-at libraries path)
     (find (lambda (module) (string=? (cr:schema_module-path module) path))
           libraries))
+
+  ;;; A program's names (spec §6.5)
+
+  ;; The names a `(ychr generated P)` import brings in (§6.5), or none for a
+  ;; library that is no program of the run: the maker `P`, each exported
+  ;; constraint of the program as `MOD:NAME/ARITY`, and the short names, which
+  ;; are plain text because the library exports them and no file uses them
+  ;; (Note [What a program's library exports] in (code-explorer chr-program)).
+  ;; No entry is a guess but the maker's: a constraint's file is the module's
+  ;; own, and no lookup chose it.
+  (define (program-bindings env path library)
+    (let-values ([(program guess) (program-placed env path library)])
+      (if program
+          (some (append (maker-entry library program guess)
+                        (constraint-entries library program)
+                        (map (lambda (name) (cs:make-imported_outside name library))
+                             (cr:program-short_names program))))
+          none)))
+
+  ;; The programs the env has under a library's program name, or none for a
+  ;; library that is no program of the run (§6.5).
+  (define (program-candidates env library)
+    (let ([name (program-name library)])
+      (if name (hashtable-lookup (cs:import_env-programs env) name) none)))
+
+  ;; The program a library means for the file at path, and why it is a guess
+  ;; (§6.5, §6.3): the directory §6.3's third step picks among the program's,
+  ;; and the program in it. Two nones for `(ychr generated h5)`, which is no
+  ;; program of the run and stays the open library it was (§4.7).
+  (define (program-placed env path library)
+    (let ([programs (program-candidates env library)])
+      (if programs
+          (find-program path programs)
+          (values none none))))
+
+  ;; The maker `P` of a program (§6.5): a link to `P.chr`'s page when the
+  ;; program has one, and the plain name of a library when it has none. Its
+  ;; anchor is none because a maker is no declaration of any file: §6.5 has it
+  ;; link to the page, and a whole page names no fragment (§4.4). The guess is
+  ;; the directory's, which is why it is the maker's alone.
+  (define (maker-entry library program guess)
+    (let ([path (cr:program-path program)]
+          [name (cr:program-name program)])
+      (if path
+          (list (cs:make-imported_generated
+                 name library path none
+                 (string-append "program " name) guess))
+          (list (cs:make-imported_outside name library)))))
+
+  ;; Each exported constraint of a program as `MOD:NAME/ARITY` (§6.5): the
+  ;; modules in path order, each module's names in its file's order. The file is
+  ;; the module's own and the anchor the one its declaration minted, so a name
+  ;; never leaves the page that holds it (§4.4) and none is a guess.
+  (define (constraint-entries library program)
+    (let loop ([rest (cr:program-modules program)] [done '()])
+      (cond
+        [(null? rest) done]
+        [else
+         (let* ([module (car rest)]
+                [path (cr:schema_module-path module)]
+                [entries (map (lambda (name)
+                                (cs:make-imported_generated
+                                 (cr:schema_name-name name) library path
+                                 (some (cr:schema_name-anchor name))
+                                 (cr:schema_name-title name) none))
+                              (cr:schema_module-names module))])
+           (loop (cdr rest) (append done entries)))])))
+
+  ;; The file a program's library name links to, or none: the maker's file
+  ;; (§6.5). `(ychr generated h5)` is no program of the run, and its name is
+  ;; plain text like any library's with no source here (§4.7).
+  (define (program-maker env path library)
+    (let-values ([(program guess) (program-placed env path library)])
+      (if program (cr:program-path program) none)))
 
   ;;; What the imports make of one name
 
@@ -669,8 +752,10 @@
           (match owner
             [(cs:imported_from _ _ path0 anchor)
              (some (cs:make-export name path0 anchor))]
+            ;; A name with no anchor declares nothing a re-export can follow: a
+            ;; program's maker is a whole page (§6.5).
             [(cs:imported_generated _ _ path0 anchor _ _)
-             (some (cs:make-export name path0 anchor))]
+             (if anchor (some (cs:make-export name path0 anchor)) none)]
             [(cs:imported_outside _ library) (export-of env path library name)])
           none)))
 

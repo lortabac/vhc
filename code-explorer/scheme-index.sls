@@ -13,10 +13,11 @@
     build-index
     ;; Asking it
     index-interface index-env index-top-level-name?
-    index-builtin-library?
+    index-builtin-library? index-judged-library? index-imported-programs
     ;; Adding the names another language's files declare, its schema
-    ;; libraries, and its Notes
-    index-add-top-level-names! index-add-schema-modules! index-add-notes!)
+    ;; libraries, its programs, and its Notes
+    index-add-top-level-names! index-add-schema-modules! index-add-programs!
+    index-add-notes!)
   (import (chezscheme) (vhc std) (vhc match)
           (code-explorer text) (code-explorer file-kind)
           (code-explorer scheme-read) (code-explorer scheme-import)
@@ -29,11 +30,15 @@
 
   ;; What the run knows about the repo's Scheme files (spec §5.2, §5.4): an
   ;; interface per path, those interfaces as the resolver's import_env, the
-  ;; names any file defines at the top level, and the schema libraries of the
-  ;; repo's `.chr` files, each under the module it declares (§5.5). The
-  ;; interfaces are the finished ones, the ones the pages resolve against.
+  ;; names any file defines at the top level, the schema libraries of the
+  ;; repo's `.chr` files, each under the module it declares (§5.5), the
+  ;; programs of its `.chr` groups, each under the program's name (§6.5), and
+  ;; the names of the programs its Scheme files import, which is what says which
+  ;; of those directories is a program at all. The interfaces are the finished
+  ;; ones, the ones the pages resolve against.
   (define-record-type index
-    (fields interfaces import-env builtin builtin-lists names schemas)
+    (fields interfaces import-env builtin builtin-lists names schemas programs
+            imported-programs)
     (sealed #t))
 
   ;; The resolver's env of the index: its finished interfaces, the names
@@ -53,7 +58,8 @@
                           (index-builtin index)
                           (index-builtin-lists index)
                           (index-schemas index)
-                          notes by-name file-notes top-level)))
+                          notes by-name file-notes top-level
+                          (index-programs index))))
 
   ;; The run's `.chr` half added to the env every page resolves against (§7,
   ;; Note [A citation is a use of a Note] in (ychr ground-types cx_scheme)):
@@ -69,10 +75,11 @@
                 notes)))
 
   ;; Is library one of the two the report has a list of names for (§4.7,
-  ;; D30)? The report's uncounted section asks this: a name of a library the
-  ;; explorer has a list of is no name it cannot judge, while a name of a
-  ;; library with neither a file nor a list is. The key is the one the two
-  ;; tables are built under, so this and the resolver cannot disagree.
+  ;; D30)? A name of a library the explorer has a list of is no name it cannot
+  ;; judge, while a name of a library with neither a file nor a list is. The
+  ;; key is the one the two tables are built under, so this and the resolver
+  ;; cannot disagree. The report asks index-judged-library?, which is this and
+  ;; the run's programs together.
   (define (index-builtin-library? index library)
     (hashtable-contains? (index-builtin-lists index) (builtin-key library)))
 
@@ -112,6 +119,39 @@
            (hashtable-set! table module (cons library (if old old '())))))
        (reverse libraries))))
 
+  ;; The run's programs added to the index's table (§6.5): one per directory of
+  ;; a program's name, under that name, in path order — the importing file
+  ;; decides which of them it gets (§6.3, Note [A program is a directory] in
+  ;; (ychr ground-types cx_chr)). Only the programs an import of the run names
+  ;; are kept: a directory nothing imports is no program, and the table would
+  ;; otherwise judge a library no build makes (§4.7, D29). The list arrives in
+  ;; path order and is walked backwards, so that a list built by consing comes
+  ;; out in path order too.
+  (define (index-add-programs! index programs imported)
+    (let ([table (index-programs index)])
+      (for-each
+       (lambda (program)
+         (let* ([name (cr:program-name program)]
+                [old (hashtable-lookup table name)])
+           (when (imported-program? imported name)
+             (hashtable-set! table name (cons program (if old old '()))))))
+       (reverse programs))))
+
+  ;; Is name a program some Scheme file of the run imports?
+  (define (imported-program? imported name)
+    (some? (memp (lambda (other) (string=? other name)) imported)))
+
+  ;; Is library one the explorer can judge every name of (§4.7)? The report's
+  ;; uncounted section asks it: a name of a library the explorer has a list of
+  ;; is no name it cannot judge, and so is a name of a program of the run —
+  ;; `(ychr generated checker)` exports what `checker/` declares, and a name
+  ;; that is none of them is a typo as much as a `.sls` library's. A library
+  ;; with neither a file, a list, nor a program is the one it cannot judge.
+  (define (index-judged-library? index library)
+    (or (index-builtin-library? index library)
+        (let ([name (program-name library)])
+          (if name (hashtable-contains? (index-programs index) name) #f))))
+
   ;;; Building it
 
   ;; The index of the Scheme files among paths, read from root: one read per
@@ -126,7 +166,10 @@
            [interfaces (make-hashtable string-hash string=?)]
            ;; The schema libraries the run's own pass adds (F9): an index built
            ;; alone has none, and index-add-schema-modules! fills this table.
-           [schemas (make-hashtable string-hash string=?)])
+           [schemas (make-hashtable string-hash string=?)]
+           ;; And the programs are the same: an index built alone has none, and
+           ;; index-add-programs! fills this one (§6.5).
+           [programs (make-hashtable string-hash string=?)])
       (for-each (lambda (iface)
                   (hashtable-set! interfaces (cs:interface-path iface) iface))
                 finished)
@@ -134,7 +177,51 @@
       ;; a hashtable's order cannot reach the output (§13).
       (let-values ([(builtin builtin-lists) (builtin-names root)])
         (make-index interfaces (import-env-of finished) builtin builtin-lists
-                    (top-level-names finished) schemas))))
+                    (top-level-names finished) schemas programs
+                    (imported-program-names files)))))
+
+  ;;; The programs the run's imports name
+
+  ;; The `P` of every `(ychr generated P)` the run's Scheme files import, each
+  ;; once, in path order of the file that imports it (spec §6.5). A program
+  ;; answers an import, so this is the list a program must be in: the run's
+  ;; `.chr` directories are candidates, and one no file imports is no program
+  ;; (Note [A program is a directory] in (ychr ground-types cx_chr)).
+  (define (imported-program-names files)
+    (let loop ([rest files] [done '()])
+      (cond
+        [(null? rest) (reverse done)]
+        [else
+         (loop (cdr rest)
+               (fold-left (lambda (acc spec)
+                            (let ([name (generated-program
+                                         (spec-library spec))])
+                              (if (and name (not (imported-program? acc name)))
+                                  (cons name acc)
+                                  acc)))
+                          done
+                          (raw-file-imports (car rest))))])))
+
+  ;; The library one import spec names, through the sets wrapped around it: a
+  ;; `(prefix (ychr generated P) p:)` is an import of P as much as a whole one.
+  (define (spec-library spec)
+    (match spec
+      [(cs:whole library) library]
+      [(cs:only_set inner _) (spec-library inner)]
+      [(cs:except_set inner _) (spec-library inner)]
+      [(cs:prefixed inner _) (spec-library inner)]
+      [(cs:renamed inner _) (spec-library inner)]))
+
+  ;; The program `(ychr generated P)` names, or none for any other library: the
+  ;; third part after the two the build spells, which is a group's directory
+  ;; name (§6.5).
+  (define (generated-program library)
+    (let ([parts (cs:library_name-parts library)])
+      (if (and (= 3 (length parts))
+               (string=? (car parts) "ychr")
+               (string=? (cadr parts) "generated"))
+          (some (car (cdr (cdr parts))))
+          none)))
 
   ;;; The names `(chezscheme)` and `(rnrs)` export
 

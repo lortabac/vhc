@@ -9,7 +9,10 @@
 ;;; Everything is local to the let: run.ss loads every test file into one
 ;;; process, so a top-level define here would shadow another file's.
 (import (chezscheme) (code-explorer refs) (code-explorer page)
-        (code-explorer tests harness) (prefix (ychr ground-types cx_page) cx:))
+        (code-explorer scheme-read) (code-explorer scheme-resolve)
+        (code-explorer scheme-index) (code-explorer chr-index)
+        (code-explorer text) (code-explorer tests harness) (vhc std)
+        (prefix (ychr ground-types cx_page) cx:))
 
 (let ()
 
@@ -341,4 +344,93 @@
             (contains? html
                        (string-append "<h2 id=\"def:bump\">bump "
                                       "<span class=\"kind\">definition</span></h2>"
-                                      "\n<p class=\"gap\">No use in the repo.</p>\n"))))))
+                                      "\n<p class=\"gap\">No use in the repo.</p>\n")))))
+  ;;; A program's names on the references pages (spec §6.5, §8)
+
+  (let ()
+    ;; The two files of the repo that use `checker/checker.chr`'s
+    ;; `check_library/4` through a `(ychr generated checker)` import: session.sls
+    ;; opens a session with it, and tests/unit/infer.ss calls it. The index is
+    ;; built here with the program's names added, as the run adds them
+    ;; (code-explorer main).
+    (define chr-index
+      (build-chr-index "."
+                       (list "checker/check_diag.chr" "checker/checker.chr"
+                             "checker/check_schema.chr" "checker/cli.chr"
+                             "checker/infer.chr" "checker/scope.chr"
+                             "checker/sigs.chr" "checker/sx.chr"
+                             "checker/syn.chr" "checker/ty.chr"
+                             "checker/ty_print.chr" "checker/unify.chr"
+                             "checker/xpat.chr" "chr/scheme.chr")))
+
+    (define index
+      (let ([built (build-index "." '("checker/session.sls" "tests/unit/infer.ss"))])
+        (index-add-programs! built (chr-programs chr-index)
+                             (index-imported-programs built))
+        built))
+
+    ;; One file's uses, as the page pass collects them: its text read and
+    ;; resolved against the run's env.
+    (define (uses-of path)
+      (let* ([text (read-file->string path)]
+             [result (read-scheme text)])
+        (file-uses path (split-lines text) (resolve-file (index-env index) path result))))
+
+    ;; The entries of `checker/checker.chr`'s page, and the uses of the two
+    ;; files joined to them as the references pass joins them: the file uses in
+    ;; reverse path order, so that a group's rows come out in path order.
+    (define items
+      (refs-items (chr-file-entries "checker/checker.chr"
+                                    (chr-index-info chr-index "checker/checker.chr"))
+                  (uses-by-definition (list (uses-of "tests/unit/infer.ss")
+                                            (uses-of "checker/session.sls")))))
+
+    ;; One item as the checks compare it: its anchor and the files its groups are
+    ;; written in, in order.
+    (define (item-files item)
+      (list (cx:refs_entry-anchor (cx:refs_item-entry item))
+            (map (lambda (group) (cx:refs_group-path group))
+                 (cx:refs_item-groups item))))
+
+    ;; How many rows of an item's groups have an empty anchor, which only a
+    ;; maker's do: it names no declaration, so its use has no entry to be a row
+    ;; under (§6.5).
+    (define (empty-anchor-rows item)
+      (fold-left (lambda (n group)
+                   (+ n (length (filter (lambda (u) (string=? (cx:use-anchor u) ""))
+                                        (cx:refs_group-uses group)))))
+                 0
+                 (cx:refs_item-groups item)))
+
+    ;; `def:check_library/4` lists the two files that use it, session.sls first:
+    ;; the names the program brings in are ordinary uses (spec §8).
+    (check-equal! "refs: a program's name lists the files that use it"
+                  (list "def:check_library/4"
+                        (list "checker/session.sls" "tests/unit/infer.ss"))
+                  (item-files (find (lambda (item)
+                                      (string=? (cx:refs_entry-anchor
+                                                 (cx:refs_item-entry item))
+                                                "def:check_library/4"))
+                                    items)))
+
+    ;; The maker is no declaration of any file (§6.5): its use names an anchor no
+    ;; entry holds, so no item lists it and the file whose page has no `checker`
+    ;; declaration gains no heading — the drop an `exp:` anchor gets (Note [A use
+    ;; with no entry is no row]).
+    (check-equal! "refs: a program's maker adds no row and no item"
+                  (list 0 0 #f)
+                  (list (fold-left (lambda (n item) (+ n (empty-anchor-rows item)))
+                                   0 items)
+                        (fold-left (lambda (n item)
+                                     (+ n (length (cx:refs_item-groups item))))
+                                   0
+                                   (filter (lambda (item)
+                                             (string=? (cx:refs_entry-name
+                                                        (cx:refs_item-entry item))
+                                                       "checker"))
+                                           items))
+                        (some? (memp (lambda (item)
+                                       (string=? (cx:refs_entry-name
+                                                  (cx:refs_item-entry item))
+                                                 "checker"))
+                                     items))))))
