@@ -72,8 +72,8 @@ ghc-internal modules they link against.
   called unsafe and safe (one %f define), srand (a void result, one
   value), a missing C symbol (loads, raises at the call), sin under an
   eta fun ($wccall), the stg_paniczh primcall (a panic),
-  the stg_vhcProbe primcall and popCnt# (stubs: the runtime lacks
-  them), and two writeCharArray# at one index then a read (order) or
+  the stg_vhcProbe primcall and closureSize# (stubs: the runtime
+  lacks them), and two writeCharArray# at one index then a read (order) or
   at two (both): the order of effects, and no eval dropped. The test
   passes the byte array in.
 - mismatch.vcore: module Mismatch, an importer of datalib.vcore whose

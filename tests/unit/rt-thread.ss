@@ -1,6 +1,7 @@
 ;;; Tests for (vhc runtime thread). An rt- test: make test runs it
 ;;; against both variants (it uses nothing from prims).
-(import (chezscheme) (tests harness) (tests rt-util) (vhc runtime thread))
+(import (chezscheme) (tests harness) (tests rt-util) (vhc runtime thread)
+        (only (vhc runtime thunk) make-thunk1 thunk-code))
 
 ;;; Exports
 
@@ -27,7 +28,12 @@
                  prim:myThreadId^ prim:threadStatus^ prim:labelThread^
                  prim:threadLabel^ prim:listThreads^ prim:isCurrentThreadBound^
                  prim:yield^ prim:noDuplicate^
-                 rts:rts_getThreadId rts:eq_thread rts:cmp_thread))
+                 prim:par^ prim:spark^ prim:getSpark^ prim:numSparks^
+                 prim:setThreadAllocationCounter^
+                 prim:setOtherThreadAllocationCounter^
+                 rts:rts_getThreadId rts:eq_thread rts:cmp_thread
+                 rts:stg_getThreadAllocationCounterzh
+                 rts:stg_getOtherThreadAllocationCounterzh))
               (sort-symbols exports))
 
 (check-equal! "no export is a (chezscheme) name" '()
@@ -61,7 +67,11 @@
 (check-equal! "main handlers" '() (thread-handlers main-thread))
 (check-equal! "main saved head" #f (thread-saved-head main-thread))
 (check-equal! "main errno" 0 (thread-errno main-thread))
-(check-equal! "main alloc counter" 0 (thread-alloc-counter main-thread))
+;; The field is an offset while main runs. It is seeded at load, but
+;; other test files in this process may have set it: so only the
+;; sign of the get is checked.
+(check! "main alloc counter: get is not positive"
+        (<= (rts:stg_getThreadAllocationCounterzh) 0))
 (check-equal! "main trec" #f (thread-trec main-thread))
 
 ;;; new-thread!
@@ -151,6 +161,83 @@
 (check-equal! "cmp_thread same" 0 (rts:cmp_thread t2 t2))
 (check-equal! "cmp_thread lower id" -1 (rts:cmp_thread main-thread t2))
 (check-equal! "cmp_thread higher id" 1 (rts:cmp_thread t3 t2))
+
+;;; Sparks
+
+;; No pool: nothing is forced, nothing is kept.
+(let ([th (make-thunk1 (lambda (self fv1) 1) 0)])
+  (check-equal! "par#" '(1) (results (lambda () (prim:par^ th))))
+  (check! "par#: not forced" (and (thunk-code th) #t))
+  (check! "spark#: the same object" (eq? th (prim:spark^ th)))
+  (check-equal! "spark#: one value" 1 (length (results (lambda () (prim:spark^ th)))))
+  (check! "spark#: not forced" (and (thunk-code th) #t)))
+(check-equal! "getSpark#: empty pool" '(0 0) (results prim:getSpark^))
+(check-equal! "numSparks#" '(0) (results prim:numSparks^))
+
+;;; The allocation counter
+
+(define (get) (rts:stg_getThreadAllocationCounterzh))
+
+;; Counts down: a live 1 MB bytevector takes about 1 MB.
+(let ([c 1000000000])
+  (prim:setThreadAllocationCounter^ c)
+  (check! "counter: just after set, close to c" (<= (- c 65536) (get) c))
+  (let ([bv (make-bytevector 1000000)])
+    (check! "counter: counts down"
+            (<= (- c 1500000) (get) (- c 1000000)))
+    (check! "keep bv" (bytevector? bv))))
+
+;; A GC never gives bytes back.
+(let ([c 1000000000])
+  (prim:setThreadAllocationCounter^ c)
+  (let* ([junk (let loop ([i 0] [acc '()])
+                   (if (< i 10) (loop (+ i 1) (cons (make-bytevector 1000000) acc)) acc))]
+         [g1 (get)])
+    ;; The junk is live until here: then the GC can free it.
+    (check-equal! "junk made" 10 (length junk))
+    (set! junk #f)
+    (gc!)
+    (check! "counter: not up after a GC" (<= (get) g1))
+    (check! "counter: GC garbage was counted" (<= (get) (- c 9000000)))))
+
+;; Set and get with the Other versions.
+(let ([c 1000000000])
+  (prim:setOtherThreadAllocationCounter^ c main-thread)
+  (check! "other on the running thread: set is the self set"
+          (<= (- c 65536) (get) c))
+  (check! "other on the running thread: get is the self get"
+          (<= (- c 65536) (rts:stg_getOtherThreadAllocationCounterzh main-thread) c))
+  (let ([bv (make-bytevector 1000000)])
+    (check! "other get counts down"
+            (<= (- c 1500000) (rts:stg_getOtherThreadAllocationCounterzh main-thread)
+                (- c 1000000)))
+    (check! "keep bv" (bytevector? bv))))
+
+;; Not the running thread: the raw value, no offset.
+(let ([t (new-thread!)])
+  (prim:setOtherThreadAllocationCounter^ 12345 t)
+  (check-equal! "other thread: the field is raw" 12345 (thread-alloc-counter t))
+  (check-equal! "other thread: get is raw" 12345
+                (rts:stg_getOtherThreadAllocationCounterzh t))
+  (let ([bv (make-bytevector 1000000)])
+    (check-equal! "other thread: no offset" 12345
+                  (rts:stg_getOtherThreadAllocationCounterzh t))
+    (check! "keep bv" (bytevector? bv)))
+  (check! "other thread: the running one is untouched"
+          (not (= (thread-alloc-counter t) (thread-alloc-counter main-thread)))))
+
+;; Int64 wrap.
+(prim:setThreadAllocationCounter^ (- (expt 2 63)))
+(let ([bv (make-bytevector 1000)])
+  (check! "counter: wraps to Int64" (<= 1 (get) (- (expt 2 63) 1)))
+  (check! "keep bv" (bytevector? bv)))
+
+(check-equal! "set gives one value" 1
+              (length (results (lambda () (prim:setThreadAllocationCounter^ 0)))))
+(check-equal! "set other gives one value" 1
+              (length (results (lambda ()
+                                 (prim:setOtherThreadAllocationCounter^ 0 main-thread)))))
+(thread-alloc-counter-set! main-thread 0)
 
 ;;; The mutable slots
 

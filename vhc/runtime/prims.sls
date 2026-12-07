@@ -25,10 +25,21 @@
 ;;; - The CAS may fail spuriously on weak-memory machines (Chez's
 ;;;   vector-cas! does): callers retry. No memory ordering (M12).
 ;;; - The address of a pinned bytevector is valid while it is alive.
+;;; - pinned-bytevector? is #t only for bytevectors from
+;;;   make-pinned-bytevector. In the portable variant a weak table
+;;;   remembers them: with one thread only (M12 adds a lock).
+;;; - bytevector-shrink! to 0 writes the bytevector's header (Note
+;;;   [Shrink to 0]): Chez layout knowledge, checked at load.
+;;;
+;;; Breaks of STYLE.md: the portable variant keeps a top-level weak
+;;; hashtable of pinned bytevectors (pinned-table). Chez has no
+;;; documented way to ask if a bytevector is immobile. M12 needs a
+;;; lock on it.
 (library (vhc runtime prims)
   (export prims-variant arity-mask
           record-ref/unchecked record-set!/unchecked record-cas!/unchecked
-          make-pinned-bytevector pinned-bytevector-address)
+          make-pinned-bytevector pinned-bytevector-address
+          pinned-bytevector? bytevector-shrink!)
   (import (chezscheme) (vhc runtime config))
 
   ;; Which variant this is: internal or portable.
@@ -59,7 +70,31 @@
      ;; returns #t. Else #f. Atomic, but may fail spuriously on
      ;; weak-memory machines.
      (define (record-cas!/unchecked r i old new)
-       (($primitive 3 $record-cas!) r i old new))]
+       (($primitive 3 $record-cas!) r i old new))
+
+     ;; The space number of the segment of x, or #f.
+     (define (space-of x)
+       (let ([si (($primitive 3 $maybe-seginfo) x)])
+         (and si (($primitive 3 $seginfo-space) si))))
+
+     ;; The space of immobile bytevectors, read from one.
+     (define immobile-space (space-of (make-immobile-bytevector 1)))
+
+     ;; Is bv in the immobile space?
+     (define (pinned-bytevector? bv)
+       (eqv? (space-of bv) immobile-space))
+
+     ;; Remembers a new pinned bytevector: nothing to do here, the
+     ;; segment says it.
+     (define (register-pinned! bv) (void))
+
+     ;; The header word of bv: its length times 8, plus type bits.
+     (define (header-ref bv)
+       (($primitive 3 $object-ref) 'uptr bv 1))
+
+     ;; Sets the header word of bv to h.
+     (define (header-set! bv h)
+       (($primitive 3 $object-set!) 'uptr bv 1 h))]
 
     [else
 
@@ -101,15 +136,94 @@
        (with-interrupts-disabled
         (if (eq? (record-ref/unchecked r i) old)
             (begin (record-set!/unchecked r i new) #t)
-            #f)))])
+            #f)))
 
-  ;;; The same in both variants: documented Chez 10.
+     ;; Every bytevector from make-pinned-bytevector. Weak: a dead
+     ;; one goes away.
+     (define pinned-table (make-weak-eq-hashtable))
 
-  ;; A bytevector the collector never moves.
+     ;; Is bv from make-pinned-bytevector?
+     (define (pinned-bytevector? bv)
+       (hashtable-contains? pinned-table bv))
+
+     ;; Remembers the new pinned bytevector bv.
+     (define (register-pinned! bv)
+       (hashtable-set! pinned-table bv #t))
+
+     ;; The header word of bv: its length times 8, plus type bits. It
+     ;; is the word before the data. It runs in a window (Note
+     ;; [Interrupt windows] in (vhc runtime primops-bytearray)).
+     (define (header-ref bv)
+       (disable-interrupts)
+       (let ([h (foreign-ref 'uptr (- (object->reference-address bv) 8) 0)])
+         (enable-interrupts)
+         h))
+
+     ;; Sets the header word of bv to h. A window, as header-ref.
+     (define (header-set! bv h)
+       (disable-interrupts)
+       (foreign-set! 'uptr (- (object->reference-address bv) 8) 0 h)
+       (enable-interrupts))])
+
+  ;;; Shrinking (both variants)
+
+  #| Note [Shrink to 0]
+
+  bytevector-truncate! shrinks in place, but not to length 0: then it
+  returns the shared #vu8() and leaves its argument as it was. base's
+  bignum code does shrink to 0, so bytevector-shrink! writes the
+  header itself in that case.
+
+  A bytevector's header is one word: the length times 8, plus 3 type
+  bits (1 for a mutable bytevector). truncate! for n > 0 writes the
+  same word, so a shorter header over a longer block is normal for
+  Chez. The collector only reads the new length. Internal: $object-ref
+  at offset 1. Portable: foreign-ref at the data address minus 8.
+
+  At load, header-layout-ok? checks this on bytevectors of 1 and 64
+  bytes. If it doesn't hold, shrinking to 0 raises.
+
+  make-pinned-bytevector 0 uses it: it makes 1 byte and shrinks it. So
+  the result is a fresh object with its own address, as in GHC, and
+  not the shared #vu8().
+  |#
+
+  ;; Is the header of an n-byte bytevector n times 8 plus 1, as Note
+  ;; [Shrink to 0] needs?
+  (define header-layout-ok?
+    (let ([a (make-immobile-bytevector 1)]
+          [b (make-immobile-bytevector 64)])
+      (and (= (header-ref a) 9) (= (header-ref b) 513))))
+
+  ;; Shrinks bv to n bytes, in place: the same object, the same
+  ;; address. bv must be mutable and n at most its length (checked at
+  ;; level 2, as truncate! does). One unspecified value.
+  (define (bytevector-shrink! bv n)
+    (cond
+      [(not (= n 0)) (bytevector-truncate! bv n) (void)]
+      [(not (mutable-bytevector? bv))
+       (error 'bytevector-shrink! "not a mutable bytevector" bv)]
+      [(fx= (bytevector-length bv) 0) (void)]
+      [header-layout-ok? (header-set! bv (fxlogand (header-ref bv) 7)) (void)]
+      [else (error 'bytevector-shrink! "shrink to 0 not supported by this Chez")]))
+
+  ;;; Pinned bytevectors: the same source in both variants, on top of
+  ;;; the helpers above.
+
+  ;; A bytevector the collector never moves. Length 0 gives a fresh
+  ;; one, not #vu8() (Note [Shrink to 0]).
   (define make-pinned-bytevector
     (case-lambda
-      [(n) (make-immobile-bytevector n)]
-      [(n fill) (make-immobile-bytevector n fill)]))
+      [(n) (finish-pinned! n (make-immobile-bytevector (if (= n 0) 1 n)))]
+      [(n fill)
+       (finish-pinned! n (make-immobile-bytevector (if (= n 0) 1 n) fill))]))
+
+  ;; bv, a new immobile bytevector for make-pinned-bytevector n:
+  ;; shrunk to 0 if n is 0, and remembered as pinned.
+  (define (finish-pinned! n bv)
+    (when (= n 0) (bytevector-shrink! bv 0))
+    (register-pinned! bv)
+    bv)
 
   ;; The address of the data of bv. Valid while bv is alive.
   (define (pinned-bytevector-address bv)

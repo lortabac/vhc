@@ -16,10 +16,19 @@
 --   L        the address of the literal P (read only)
 --   A        the address of a fresh pinned copy of P
 --   B        a fresh MutableByteArray# copy of P
+--   Aq, Bq   the same with Q, P with every byte complemented
+--   A+N      a fresh A, its address plus N. Aq+N: the same with Aq
+--   =A+N     no new buffer: the address of the line's latest A or Aq,
+--            plus N
+--   =B       no new buffer: the line's latest B or Bq itself (for
+--            overlaps)
 --   _        a write's result: no value, State# only
---   x:HEX64  last, on a line with an A or B arg: the buffer after
---            the call
--- The first line is pattern<TAB>HEX64, P itself.
+--   x:HEX64  last, one per fresh buffer, in arg order: the buffer
+--            after the call
+-- The first lines are pattern<TAB>HEX64 and patternq<TAB>HEX64, P
+-- and Q.
+-- Each element type has the element ops (indexes in elements) and the
+-- Word8As ops (byte offsets, odd ones too).
 --
 -- Built with -O0, and the inputs are NOINLINE, so GHC folds nothing:
 -- each result comes from the primop at run time. Inputs that GHC
@@ -28,20 +37,27 @@
 -- primops-narrow.sls, Note [Undefined float primops] in
 -- primops-float.sls); rt-primops.ss tests those.
 --
+-- An OCC that starts with rts: is an RTS entry that base calls by
+-- ccall (rintDouble, ...), not a primop.
+--
 -- One section per family. A new family is a new section and an entry
 -- in main.
 module Main (main) where
 
 import Control.Exception (evaluate)
 import Control.Monad (forM)
+import Data.Bits (complement, xor, (.&.))
 import Data.Char (ord)
-import Data.List (intercalate)
+import Data.List (intercalate, nub)
 import Foreign.Marshal.Alloc (allocaBytes)
 import Foreign.Marshal.Array (peekArray, pokeArray)
 import GHC.Exts
-import GHC.Float (castDoubleToWord64, castFloatToWord32)
+import GHC.Float
+  (castDoubleToWord64, castFloatToWord32, castWord32ToFloat, castWord64ToDouble)
 import GHC.IO (IO (..))
 import GHC.Int (Int16 (..), Int32 (..), Int64 (..), Int8 (..))
+-- GHC.Exts hides these four.
+import GHC.Prim (maxDouble#, maxFloat#, minDouble#, minFloat#)
 import GHC.Word (Word16 (..), Word32 (..), Word64 (..), Word8 (..))
 import Numeric (showHex)
 import Unsafe.Coerce (unsafeCoerceAddr)
@@ -57,8 +73,9 @@ main = do
   mapM_ putStrLn
     (concat
        [ intRows, wordRows, charRows, narrowRows, int64Rows, word64Rows
+       , carryRows, bitRows
        , int8Rows, word8Rows, int16Rows, word16Rows, int32Rows, word32Rows
-       , doubleRows, floatRows, convRows, addrRows ])
+       , doubleRows, floatRows, convRows, floatMathRows, addrRows ])
 
 -- Inputs ---------------------------------------------------------------
 
@@ -369,6 +386,156 @@ word64Rows =
     , vv_i "leWord64#" leWord64#
     , vv_i "ltWord64#" ltWord64#
     , vv_i "neWord64#" neWord64#
+    ]
+
+-- Carry and double-word -----------------------------------------------
+
+-- Products at the edge of 64 bits: 2^31 * 2^31 fits, 2^32 * 2^31 is
+-- 2^63 (too big), -2^32 * 2^31 is -2^63 (fits), 3037000499^2 is the
+-- biggest square that fits.
+{-# NOINLINE intMuls #-}
+intMuls :: [(Int, Int)]
+intMuls =
+  pairs ints2
+    ++ [ (p 31, p 31), (p 32, p 31), (-p 32, p 31), (3037000499, 3037000499)
+       , (3037000500, 3037000500), (minBound, -1), (-1, minBound), (minBound, 1)
+       , (minBound, 2) ]
+
+-- Word pairs for the carry ops: products at the edge of 64 bits too.
+{-# NOINLINE wordMuls #-}
+wordMuls :: [(Word, Word)]
+wordMuls = pairs words2 ++ [(pw 32, pw 32), (pw 32 - 1, pw 32 + 1), (pw 63, 2)]
+
+-- quotRemWord2# hi lo d: only hi < d. d = 0 and hi >= d are undefined
+-- (Note [Undefined primops]). (d - 1, maxBound, d) gives the biggest
+-- quotient.
+{-# NOINLINE wordDivs2 #-}
+wordDivs2 :: [(Word, Word, Word)]
+wordDivs2 =
+  [ (h, l, d)
+  | d <- filter (/= 0) words2
+  , h <- nub (filter (< d) [0, 1, d `div` 2, d - 1])
+  , l <- [0, 1, pw 63, maxBound] ]
+
+-- An op with three Int# results: timesInt2#.
+ii_iii
+  :: String -> (Int# -> Int# -> (# Int#, Int#, Int# #)) -> [(Int, Int)] -> [String]
+ii_iii occ f xs =
+  [ case f x y of (# c, h, l #) -> row occ [show a, show b] [showI c, showI h, showI l]
+  | (a@(I# x), b@(I# y)) <- xs ]
+
+-- An op with a Word# and an Int# result: addWordC#, subWordC#.
+ww_wi :: String -> (Word# -> Word# -> (# Word#, Int# #)) -> [(Word, Word)] -> [String]
+ww_wi occ f xs =
+  [ case f x y of (# r, c #) -> row occ [show a, show b] [showW r, showI c]
+  | (a@(W# x), b@(W# y)) <- xs ]
+
+-- An op on three Word#s with two results: quotRemWord2#.
+www_ww
+  :: String -> (Word# -> Word# -> Word# -> (# Word#, Word# #))
+  -> [(Word, Word, Word)] -> [String]
+www_ww occ f xs =
+  [ case f x y z of (# q, r #) -> row occ [show a, show b, show c] [showW q, showW r]
+  | (a@(W# x), b@(W# y), c@(W# z)) <- xs ]
+
+-- The carry and double-word ops.
+carryRows :: [String]
+carryRows =
+  concat
+    [ ii_ii "addIntC#" addIntC# intMuls
+    , ii_ii "subIntC#" subIntC# intMuls
+    , ii_iii "timesInt2#" timesInt2# intMuls
+    , ii_i "mulIntMayOflo#" mulIntMayOflo# intMuls
+    , ww_wi "addWordC#" addWordC# wordMuls
+    , ww_wi "subWordC#" subWordC# wordMuls
+    , ww_ww "plusWord2#" plusWord2# wordMuls
+    , ww_ww "timesWord2#" timesWord2# wordMuls
+    , www_ww "quotRemWord2#" quotRemWord2# wordDivs2
+    ]
+
+-- Bit ops --------------------------------------------------------------
+
+-- wordList, plus garbage above 8, 16 and 32 bits, and zero low parts
+-- (so clz and ctz give N).
+{-# NOINLINE bitWords #-}
+bitWords :: [Word]
+bitWords =
+  wordList
+    ++ [ 0x100, 0x1ff, 0xff00, 0x1ffff, 0xffff0000, 0x100000000, 0x1ffffffff
+       , 0x12345678abcdef01, 0xffffffff00000001, 0xa55ac33c5aa53cc3 ]
+
+-- bitWords as Word64#, for the 64 forms.
+{-# NOINLINE bitWords64 #-}
+bitWords64 :: [Word64]
+bitWords64 = map fromIntegral bitWords
+
+-- pdep and pext: full masks for each width, and masks with garbage.
+{-# NOINLINE depPairs #-}
+depPairs :: [(Word, Word)]
+depPairs =
+  [ (src, mask)
+  | src <- [0, 1, 0x1ff, 0xff00, 0x12345678abcdef01, pw 63, maxBound]
+  , mask <-
+      [ 0, 1, 0xff, 0x101, 0xf0f0, 0xffff, 0xffff0000, 0xffffffff
+      , 0x5555555555555555, 0xaaaaaaaaaaaaaaaa, 0x8000000000000001, maxBound ] ]
+
+-- depPairs as Word64#, for pdep64# and pext64#.
+{-# NOINLINE depPairs64 #-}
+depPairs64 :: [(Word64, Word64)]
+depPairs64 = [(fromIntegral a, fromIntegral b) | (a, b) <- depPairs]
+
+-- A Word64# op with a Word# result: popCnt64#, clz64#, ctz64#.
+v_w :: String -> (Word64# -> Word#) -> [Word64] -> [String]
+v_w occ f xs = [row occ [show a] [showW (f x)] | a@(W64# x) <- xs]
+
+-- A unary Word64# op: byteSwap64#, bitReverse64#.
+v_v :: String -> (Word64# -> Word64#) -> [Word64] -> [String]
+v_v occ f xs = [row occ [show a] [showV (f x)] | a@(W64# x) <- xs]
+
+-- byteSwap16/32# and bitReverse8/16/32#: GHC leaves the bits above N
+-- undefined, and the NCG does leave garbage there (bitReverse16#).
+-- We give 0 there, so the GHC side drops them with narrow.
+w_wn :: (Word# -> Word#) -> String -> (Word# -> Word#) -> [Word] -> [String]
+w_wn narrow occ f = w_w occ (\x -> narrow (f x))
+
+-- The bit ops.
+bitRows :: [String]
+bitRows =
+  concat
+    [ w_w "popCnt8#" popCnt8# bitWords
+    , w_w "popCnt16#" popCnt16# bitWords
+    , w_w "popCnt32#" popCnt32# bitWords
+    , v_w "popCnt64#" popCnt64# bitWords64
+    , w_w "popCnt#" popCnt# bitWords
+    , w_w "clz8#" clz8# bitWords
+    , w_w "clz16#" clz16# bitWords
+    , w_w "clz32#" clz32# bitWords
+    , v_w "clz64#" clz64# bitWords64
+    , w_w "clz#" clz# bitWords
+    , w_w "ctz8#" ctz8# bitWords
+    , w_w "ctz16#" ctz16# bitWords
+    , w_w "ctz32#" ctz32# bitWords
+    , v_w "ctz64#" ctz64# bitWords64
+    , w_w "ctz#" ctz# bitWords
+    , w_wn narrow16Word# "byteSwap16#" byteSwap16# bitWords
+    , w_wn narrow32Word# "byteSwap32#" byteSwap32# bitWords
+    , v_v "byteSwap64#" byteSwap64# bitWords64
+    , w_w "byteSwap#" byteSwap# bitWords
+    , w_wn narrow8Word# "bitReverse8#" bitReverse8# bitWords
+    , w_wn narrow16Word# "bitReverse16#" bitReverse16# bitWords
+    , w_wn narrow32Word# "bitReverse32#" bitReverse32# bitWords
+    , v_v "bitReverse64#" bitReverse64# bitWords64
+    , w_w "bitReverse#" bitReverse# bitWords
+    , ww_w "pdep8#" pdep8# depPairs
+    , ww_w "pdep16#" pdep16# depPairs
+    , ww_w "pdep32#" pdep32# depPairs
+    , vv_v "pdep64#" pdep64# depPairs64
+    , ww_w "pdep#" pdep# depPairs
+    , ww_w "pext8#" pext8# depPairs
+    , ww_w "pext16#" pext16# depPairs
+    , ww_w "pext32#" pext32# depPairs
+    , vv_v "pext64#" pext64# depPairs64
+    , ww_w "pext#" pext# depPairs
     ]
 
 -- IntN# and WordN# -----------------------------------------------------
@@ -880,6 +1047,258 @@ convRows =
     , [row "word2Float#" [show a] [showF (word2Float# x)] | a@(W# x) <- convWords]
     ]
 
+-- Float and Double math ------------------------------------------------
+
+-- The RTS entries base calls by ccall. Their lines have rts:NAME as
+-- the occ.
+
+-- Rounds to an integer, ties to even (ghc-internal's cbits).
+foreign import ccall unsafe "rintDouble" c_rintDouble :: Double -> Double
+
+-- The same for Float.
+foreign import ccall unsafe "rintFloat" c_rintFloat :: Float -> Float
+
+-- j * 2^e, as a Double (rts/StgPrimFloat.c).
+foreign import ccall unsafe "__int_encodeDouble"
+  c_intEncodeDouble :: Int -> Int -> Double
+
+-- The same for a Word mantissa.
+foreign import ccall unsafe "__word_encodeDouble"
+  c_wordEncodeDouble :: Word -> Int -> Double
+
+-- Inputs for the transcendentals: the edges of the domains of asin,
+-- acos, atanh, acosh and log1p (+-1, below -1), exp overflow and
+-- underflow, small x for expm1 and log1p, big x for the argument
+-- reduction.
+{-# NOINLINE transD #-}
+transD :: [Double]
+transD =
+  doubles
+    ++ [ 2, -2, 3, 10, -10, 20, 709.78, 709.79, 710, -708, -745.1, -745.2, 1e-5
+       , -1e-5, 1e-20, 1e-300, 0.999, -0.999, 1 - 1 / pd 53, 1 + 1 / pd 52
+       , negate (1 - 1 / pd 53), pi, pi / 2, 100, 1e5, 1e22 ]
+
+-- The same for Float#, at Float's edges.
+{-# NOINLINE transF #-}
+transF :: [Float]
+transF =
+  floats
+    ++ [ 2, -2, 3, 10, -10, 20, 88, 88.7, 89, -87, -103, -104, 1e-5, -1e-5, 1e-20
+       , 0.999, -0.999, 0.9999999, 1.0000001, 3.1415927, 1.5707964, 100, 1e5, 1e30
+       , -0.99999994 ]
+
+-- pow's special cases: (-1, +-inf), (-0, -3), (nan, 0), (1, nan),
+-- (-2, 1/3), and overflow and underflow.
+{-# NOINLINE powD #-}
+powD :: [Double]
+powD =
+  [ 0, negate 0, 1, -1, 2, -2, 0.5, 3, -3, 1 / 3, 10, inf, negate inf, nan, 1e308
+  , 5e-324, 1.1, 0.7, 25, -0.5 ]
+
+-- The same for powerFloat#.
+{-# NOINLINE powF #-}
+powF :: [Float]
+powF =
+  [ 0, negate 0, 1, -1, 2, -2, 0.5, 3, -3, 1 / 3, 10, infF, negate infF, nanF
+  , 3.4028235e38, 1.4e-45, 1.1, 0.7, 25, -0.5 ]
+
+-- Denormals, the largest fraction, a NaN payload and a signalling
+-- NaN (a double sNaN keeps its bits on our side).
+{-# NOINLINE decodeD #-}
+decodeD :: [Double]
+decodeD =
+  doubles
+    ++ [ -5e-324 ]
+    ++ map castWord64ToDouble
+         [0x000fffffffffffff, 0x0008000000000000, 0x7ff8000000000001, 0xfff0000000000001]
+
+-- No float sNaN: it turns quiet on our side, even as an arg (Note
+-- [Undefined float primops] in primops-float.sls).
+{-# NOINLINE decodeF #-}
+decodeF :: [Float]
+decodeF = floats ++ [-1.4e-45] ++ map castWord32ToFloat [0x007fffff, 0x7fc00001]
+
+-- Word64s for castWord64ToDouble#: inf, -0.0, the smallest denormal
+-- and a NaN payload.
+{-# NOINLINE castW64s #-}
+castW64s :: [Word64]
+castW64s =
+  words64
+    ++ [0x7ff0000000000000, 0x8000000000000000, 0x0000000000000001, 0x7ff8000000000001]
+
+-- Is w the bits of a binary32 signalling NaN?
+isSNaN32 :: Word32 -> Bool
+isSNaN32 w =
+  w .&. 0x7f800000 == 0x7f800000 && w .&. 0x007fffff /= 0 && w .&. 0x00400000 == 0
+
+{-# NOINLINE castW32s #-}
+castW32s :: [Word32]
+castW32s =
+  filter (not . isSNaN32)
+    (map fromIntegral word32s ++ [0x7f800000, 0x80000000, 1, 0x7fc00001])
+
+-- fma: every triple of a few values (signed zeros, inf, NaN, a
+-- denormal), plus cancellations, underflow to a signed zero, overflow
+-- against -inf, and a sum that rounds twice through double.
+fmaVals :: [Double]
+fmaVals = [0, negate 0, 1, -1, 0.1, 3, inf, nan, 5e-324]
+
+{-# NOINLINE fmaD #-}
+fmaD :: [(Double, Double, Double)]
+fmaD =
+  [(x, y, z) | x <- fmaVals, y <- fmaVals, z <- fmaVals]
+    ++ [ (1 + 1 / pd 52, 1 - 1 / pd 52, -1), (1 / pd 600, 1 / pd 600, 0)
+       , (negate (1 / pd 600), 1 / pd 600, 0), (1e300, 1e300, negate inf)
+       , (1e308, 10, negate inf), (0.1, 10, -1), (1 / pd 537, 1 / pd 537, 5e-324) ]
+
+-- fmaVals as Floats.
+fmaValsF :: [Float]
+fmaValsF = [0, negate 0, 1, -1, 0.1, 3, infF, nanF, 1.4e-45]
+
+-- The same for Float#, with a sum that rounds twice through double.
+{-# NOINLINE fmaF #-}
+fmaF :: [(Float, Float, Float)]
+fmaF =
+  [(x, y, z) | x <- fmaValsF, y <- fmaValsF, z <- fmaValsF]
+    ++ [ (1 + 1 / pf 23, 1 - 1 / pf 23, -1), (1 + 1 / pf 12, 1 + 1 / pf 12, 1 / pf 50)
+       , (3e38, 10, negate infF), (0.1, 10, -1) ]
+
+-- rint: ties go to even, |x| <= 0.5 gives +0.0.
+{-# NOINLINE rintD #-}
+rintD :: [Double]
+rintD =
+  doubles
+    ++ [ 0.49999999999999994, -0.3, -0.5, -0.7, 3.5, -2.5, pd 52 - 0.5
+       , negate (pd 52 - 0.5), pd 52 + 1 ]
+
+-- The same for rintFloat.
+{-# NOINLINE rintF #-}
+rintF :: [Float]
+rintF = floats ++ [-0.3, -0.7, -2.5, pf 23 - 0.5]
+
+-- encode: exponents at the edges of the double range and past a C
+-- int, mantissas that round when made a double.
+encodeEs :: [Int]
+encodeEs =
+  [ 0, 1, -1, 52, -52, 1023, 1024, 2000, -1074, -1075, -1076, -1100, -1130, maxBound
+  , minBound ]
+
+-- The Int mantissas for __int_encodeDouble.
+{-# NOINLINE encodeJs #-}
+encodeJs :: [Int]
+encodeJs = ints ++ [p 53 + 1, p 62 + p 9 + 1]
+
+-- The Word mantissas for __word_encodeDouble.
+{-# NOINLINE encodeWs #-}
+encodeWs :: [Word]
+encodeWs = wordList ++ [pw 63 + pw 10 + 1]
+
+-- A unary Double# op on an explicit list.
+d_d' :: String -> (Double# -> Double#) -> [Double] -> [String]
+d_d' occ f xs = [row occ [argD a] [showD (f x)] | a@(D# x) <- xs]
+
+-- A unary Float# op on an explicit list.
+f_f' :: String -> (Float# -> Float#) -> [Float] -> [String]
+f_f' occ f xs = [row occ [argF a] [showF (f x)] | a@(F# x) <- xs]
+
+-- An fma op of Double#, on fmaD.
+ddd_d :: String -> (Double# -> Double# -> Double# -> Double#) -> [String]
+ddd_d occ f =
+  [ row occ [argD a, argD b, argD c] [showD (f x y z)]
+  | (a@(D# x), b@(D# y), c@(D# z)) <- fmaD ]
+
+-- An fma op of Float#, on fmaF.
+fff_f :: String -> (Float# -> Float# -> Float# -> Float#) -> [String]
+fff_f occ f =
+  [ row occ [argF a, argF b, argF c] [showF (f x y z)]
+  | (a@(F# x), b@(F# y), c@(F# z)) <- fmaF ]
+
+-- The transcendentals, pow, min/max, decode, casts, fma and the
+-- float RTS entries.
+floatMathRows :: [String]
+floatMathRows =
+  concat
+    [ d_d' "expDouble#" expDouble# transD
+    , d_d' "logDouble#" logDouble# transD
+    , d_d' "sinDouble#" sinDouble# transD
+    , d_d' "cosDouble#" cosDouble# transD
+    , d_d' "tanDouble#" tanDouble# transD
+    , d_d' "asinDouble#" asinDouble# transD
+    , d_d' "acosDouble#" acosDouble# transD
+    , d_d' "atanDouble#" atanDouble# transD
+    , d_d' "sinhDouble#" sinhDouble# transD
+    , d_d' "coshDouble#" coshDouble# transD
+    , d_d' "tanhDouble#" tanhDouble# transD
+    , d_d' "asinhDouble#" asinhDouble# transD
+    , d_d' "acoshDouble#" acoshDouble# transD
+    , d_d' "atanhDouble#" atanhDouble# transD
+    , d_d' "expm1Double#" expm1Double# transD
+    , d_d' "log1pDouble#" log1pDouble# transD
+    , [ row "**##" [argD a, argD b] [showD (x **## y)]
+      | (a@(D# x), b@(D# y)) <- pairs powD ]
+    -- The Float# libm ops are compared within 1 ulp (Note [Float#] in
+    -- primops-float.sls).
+    , f_f' "expFloat#" expFloat# transF
+    , f_f' "logFloat#" logFloat# transF
+    , f_f' "sinFloat#" sinFloat# transF
+    , f_f' "cosFloat#" cosFloat# transF
+    , f_f' "tanFloat#" tanFloat# transF
+    , f_f' "asinFloat#" asinFloat# transF
+    , f_f' "acosFloat#" acosFloat# transF
+    , f_f' "atanFloat#" atanFloat# transF
+    , f_f' "sinhFloat#" sinhFloat# transF
+    , f_f' "coshFloat#" coshFloat# transF
+    , f_f' "tanhFloat#" tanhFloat# transF
+    , f_f' "asinhFloat#" asinhFloat# transF
+    , f_f' "acoshFloat#" acoshFloat# transF
+    , f_f' "atanhFloat#" atanhFloat# transF
+    , f_f' "expm1Float#" expm1Float# transF
+    , f_f' "log1pFloat#" log1pFloat# transF
+    , [ row "powerFloat#" [argF a, argF b] [showF (powerFloat# x y)]
+      | (a@(F# x), b@(F# y)) <- pairs powF ]
+    , dd_d "minDouble#" minDouble#
+    , dd_d "maxDouble#" maxDouble#
+    , ff_f "minFloat#" minFloat#
+    , ff_f "maxFloat#" maxFloat#
+    -- decodeDouble_2Int# of +-0.0 leaves the sign word unset: no zeros
+    -- (Note [Undefined float primops]).
+    , [ case decodeDouble_2Int# x of
+          (# s, h, l, e #) ->
+            row "decodeDouble_2Int#" [argD a] [showI s, showW h, showW l, showI e]
+      | a@(D# x) <- filter (/= 0) decodeD ]
+    , [ case decodeDouble_Int64# x of
+          (# m, e #) -> row "decodeDouble_Int64#" [argD a] [showJ m, showI e]
+      | a@(D# x) <- decodeD ]
+    , [ case decodeFloat_Int# x of
+          (# m, e #) -> row "decodeFloat_Int#" [argF a] [showI m, showI e]
+      | a@(F# x) <- decodeF ]
+    , [ row "castDoubleToWord64#" [argD a] [showV (castDoubleToWord64# x)]
+      | a@(D# x) <- decodeD ]
+    , [ row "castWord64ToDouble#" [show a] [showD (castWord64ToDouble# x)]
+      | a@(W64# x) <- castW64s ]
+    , [ row "castFloatToWord32#" [argF a] [show (W32# (castFloatToWord32# x))]
+      | a@(F# x) <- decodeF ]
+    , [ row "castWord32ToFloat#" [show a] [showF (castWord32ToFloat# x)]
+      | a@(W32# x) <- castW32s ]
+    , ddd_d "fmaddDouble#" fmaddDouble#
+    , ddd_d "fmsubDouble#" fmsubDouble#
+    , ddd_d "fnmaddDouble#" fnmaddDouble#
+    , ddd_d "fnmsubDouble#" fnmsubDouble#
+    , fff_f "fmaddFloat#" fmaddFloat#
+    , fff_f "fmsubFloat#" fmsubFloat#
+    , fff_f "fnmaddFloat#" fnmaddFloat#
+    , fff_f "fnmsubFloat#" fnmsubFloat#
+    , [row "rts:rintDouble" [argD a] [showD' (c_rintDouble a)] | a <- rintD]
+    , [row "rts:rintFloat" [argF a] [showF' (c_rintFloat a)] | a <- rintF]
+    , [ row "rts:__int_encodeDouble" [show j, show e] [showD' (c_intEncodeDouble j e)]
+      | j <- encodeJs, e <- encodeEs ]
+    , [ row "rts:__word_encodeDouble" [show w, show e] [showD' (c_wordEncodeDouble w e)]
+      | w <- encodeWs, e <- encodeEs ]
+    ]
+  where
+    showD' (D# x) = showD x
+    showF' (F# x) = showF x
+
 -- Addr# arithmetic -----------------------------------------------------
 
 -- An Addr# token is its value as a Word#.
@@ -938,26 +1357,49 @@ data A = A Addr#
 
 data SP = SP (StablePtr# ())
 
--- Runs k on the address of a fresh pinned copy of pat. Gives k's
--- tokens and x:HEX, the buffer after. k must evaluate what it reads
--- before it returns: the buffer is freed after.
-withA :: [Word8] -> (Addr# -> IO [String]) -> IO [String]
-withA pat k =
+-- A run on fresh buffers: the op's result tokens, and the x: tokens
+-- of the buffers in arg order.
+type Run = IO ([String], [String])
+
+-- The end of a run: result tokens r, no buffer of its own.
+done :: [String] -> Run
+done r = return (r, [])
+
+-- The tokens of a run: the results, then the x: tokens.
+flat :: Run -> IO [String]
+flat m = do
+  (r, xs) <- m
+  return (r ++ xs)
+
+-- Runs k on the address of a fresh pinned copy of pat. Puts x:HEX,
+-- the buffer after, in front of k's x: tokens, so they come in arg
+-- order when calls nest. k must evaluate what it reads before it
+-- returns: the buffer is freed after.
+withAddr :: [Word8] -> (Addr# -> Run) -> Run
+withAddr pat k =
   allocaBytes 32 $ \buf@(Ptr a) -> do
     pokeArray buf pat
-    r <- k a
+    (r, xs) <- k a
     bs <- peekArray 32 buf
-    return (r ++ ["x:" ++ hexBytes bs])
+    return (r, ("x:" ++ hexBytes bs) : xs)
 
 -- The same with a fresh MutableByteArray# copy of pat.
-withB :: [Word8] -> (MutableByteArray# RealWorld -> IO [String]) -> IO [String]
-withB pat k = do
+withMba :: [Word8] -> (MutableByteArray# RealWorld -> Run) -> Run
+withMba pat k = do
   MBA m <- IO (\s -> case newByteArray# 32# s of (# s1, m0 #) -> (# s1, MBA m0 #))
   mapM_ (\(I# i, W8# w) -> IO (\s -> (# writeWord8Array# m i w s, () #))) (zip [0 ..] pat)
-  r <- k m
+  (r, xs) <- k m
   bs <- forM [0 .. 31] $ \(I# i) ->
     IO (\s -> case readWord8Array# m i s of (# s1, w #) -> (# s1, W8# w #))
-  return (r ++ ["x:" ++ hexBytes bs])
+  return (r, ("x:" ++ hexBytes bs) : xs)
+
+-- One fresh pinned copy of pat: k's tokens, then x:HEX.
+withA :: [Word8] -> (Addr# -> IO [String]) -> IO [String]
+withA pat k = flat (withAddr pat (\a -> k a >>= done))
+
+-- One fresh MutableByteArray# copy of pat: k's tokens, then x:HEX.
+withB :: [Word8] -> (MutableByteArray# RealWorld -> IO [String]) -> IO [String]
+withB pat k = flat (withMba pat (\m -> k m >>= done))
 
 -- Runs k on the array frozen (the same memory).
 frozen :: MutableByteArray# RealWorld -> (ByteArray# -> IO a) -> IO a
@@ -1095,16 +1537,184 @@ elems =
       (\b i -> IO (\s -> case readWord64Array# b i s of (# s1, x #) -> (# s1, W64# x #)))
       (\b i (W64# x) -> IO (\s -> (# writeWord64Array# b i x s, () #)))
   ]
-  where
-    showC c = show (ord c)
-    showAB (A x) = showA x
-    showSP (SP x) = showA (unsafeCoerceAddr x)
+
+-- Show helpers for the Elem tables.
+showC :: Char -> String
+showC c = show (ord c)
+
+showAB :: A -> String
+showAB (A x) = showA x
+
+showSP :: SP -> String
+showSP (SP x) = showA (unsafeCoerceAddr x)
+
+-- The same types for the Word8As ops: a byte offset, no alignment.
+-- Int8 and Word8 have none. The values are the aligned ones.
+unalignedElems :: [Elem]
+unalignedElems =
+  [ Elem "Char" 1 showC showC [C# (chr# 0#), 'A', '\xff', '\x141']
+      (\a i -> C# (indexWord8OffAddrAsChar# a i))
+      (\a i -> IO (\s -> case readWord8OffAddrAsChar# a i s of
+          (# s1, x #) -> (# s1, C# x #)))
+      (\a i (C# x) -> IO (\s -> (# writeWord8OffAddrAsChar# a i x s, () #)))
+      (\b i -> C# (indexWord8ArrayAsChar# b i))
+      (\b i -> IO (\s -> case readWord8ArrayAsChar# b i s of
+          (# s1, x #) -> (# s1, C# x #)))
+      (\b i (C# x) -> IO (\s -> (# writeWord8ArrayAsChar# b i x s, () #)))
+  , Elem "WideChar" 4 showC showC [C# (chr# 0#), 'A', '\xd800', '\x10ffff']
+      (\a i -> C# (indexWord8OffAddrAsWideChar# a i))
+      (\a i -> IO (\s -> case readWord8OffAddrAsWideChar# a i s of
+          (# s1, x #) -> (# s1, C# x #)))
+      (\a i (C# x) -> IO (\s -> (# writeWord8OffAddrAsWideChar# a i x s, () #)))
+      (\b i -> C# (indexWord8ArrayAsWideChar# b i))
+      (\b i -> IO (\s -> case readWord8ArrayAsWideChar# b i s of
+          (# s1, x #) -> (# s1, C# x #)))
+      (\b i (C# x) -> IO (\s -> (# writeWord8ArrayAsWideChar# b i x s, () #)))
+  , Elem "Int" 8 show show [minBound, -1, 0, maxBound, 0x123456789abcdef :: Int]
+      (\a i -> I# (indexWord8OffAddrAsInt# a i))
+      (\a i -> IO (\s -> case readWord8OffAddrAsInt# a i s of
+          (# s1, x #) -> (# s1, I# x #)))
+      (\a i (I# x) -> IO (\s -> (# writeWord8OffAddrAsInt# a i x s, () #)))
+      (\b i -> I# (indexWord8ArrayAsInt# b i))
+      (\b i -> IO (\s -> case readWord8ArrayAsInt# b i s of
+          (# s1, x #) -> (# s1, I# x #)))
+      (\b i (I# x) -> IO (\s -> (# writeWord8ArrayAsInt# b i x s, () #)))
+  , Elem "Word" 8 show show [0, 1, pw 63, maxBound]
+      (\a i -> W# (indexWord8OffAddrAsWord# a i))
+      (\a i -> IO (\s -> case readWord8OffAddrAsWord# a i s of
+          (# s1, x #) -> (# s1, W# x #)))
+      (\a i (W# x) -> IO (\s -> (# writeWord8OffAddrAsWord# a i x s, () #)))
+      (\b i -> W# (indexWord8ArrayAsWord# b i))
+      (\b i -> IO (\s -> case readWord8ArrayAsWord# b i s of
+          (# s1, x #) -> (# s1, W# x #)))
+      (\b i (W# x) -> IO (\s -> (# writeWord8ArrayAsWord# b i x s, () #)))
+  , Elem "Addr" 8 showAB showAB
+      [A nullAddr#, A (int2Addr# -1#), A (int2Addr# 0x123456789abcdef#)]
+      (\a i -> A (indexWord8OffAddrAsAddr# a i))
+      (\a i -> IO (\s -> case readWord8OffAddrAsAddr# a i s of
+          (# s1, x #) -> (# s1, A x #)))
+      (\a i (A x) -> IO (\s -> (# writeWord8OffAddrAsAddr# a i x s, () #)))
+      (\b i -> A (indexWord8ArrayAsAddr# b i))
+      (\b i -> IO (\s -> case readWord8ArrayAsAddr# b i s of
+          (# s1, x #) -> (# s1, A x #)))
+      (\b i (A x) -> IO (\s -> (# writeWord8ArrayAsAddr# b i x s, () #)))
+  , Elem "StablePtr" 8 showSP showSP
+      [ SP (unsafeCoerceAddr nullAddr#), SP (unsafeCoerceAddr (int2Addr# 1#))
+      , SP (unsafeCoerceAddr (int2Addr# -1#)) ]
+      (\a i -> SP (indexWord8OffAddrAsStablePtr# a i))
+      (\a i -> IO (\s -> case readWord8OffAddrAsStablePtr# a i s of
+          (# s1, x #) -> (# s1, SP x #)))
+      (\a i (SP x) -> IO (\s -> (# writeWord8OffAddrAsStablePtr# a i x s, () #)))
+      (\b i -> SP (indexWord8ArrayAsStablePtr# b i))
+      (\b i -> IO (\s -> case readWord8ArrayAsStablePtr# b i s of
+          (# s1, x #) -> (# s1, SP x #)))
+      (\b i (SP x) -> IO (\s -> (# writeWord8ArrayAsStablePtr# b i x s, () #)))
+  , Elem "Float" 4 argF (\(F# x) -> showF x)
+      [0, negate 0, 1.5, negate infF, 1.4e-45, 3.4028235e38]
+      (\a i -> F# (indexWord8OffAddrAsFloat# a i))
+      (\a i -> IO (\s -> case readWord8OffAddrAsFloat# a i s of
+          (# s1, x #) -> (# s1, F# x #)))
+      (\a i (F# x) -> IO (\s -> (# writeWord8OffAddrAsFloat# a i x s, () #)))
+      (\b i -> F# (indexWord8ArrayAsFloat# b i))
+      (\b i -> IO (\s -> case readWord8ArrayAsFloat# b i s of
+          (# s1, x #) -> (# s1, F# x #)))
+      (\b i (F# x) -> IO (\s -> (# writeWord8ArrayAsFloat# b i x s, () #)))
+  , Elem "Double" 8 argD (\(D# x) -> showD x)
+      [0, negate 0, 1.5, inf, 5e-324, -1.7976931348623157e308]
+      (\a i -> D# (indexWord8OffAddrAsDouble# a i))
+      (\a i -> IO (\s -> case readWord8OffAddrAsDouble# a i s of
+          (# s1, x #) -> (# s1, D# x #)))
+      (\a i (D# x) -> IO (\s -> (# writeWord8OffAddrAsDouble# a i x s, () #)))
+      (\b i -> D# (indexWord8ArrayAsDouble# b i))
+      (\b i -> IO (\s -> case readWord8ArrayAsDouble# b i s of
+          (# s1, x #) -> (# s1, D# x #)))
+      (\b i (D# x) -> IO (\s -> (# writeWord8ArrayAsDouble# b i x s, () #)))
+  , Elem "Int16" 2 show show [minBound, -1, 1, maxBound :: Int16]
+      (\a i -> I16# (indexWord8OffAddrAsInt16# a i))
+      (\a i -> IO (\s -> case readWord8OffAddrAsInt16# a i s of
+          (# s1, x #) -> (# s1, I16# x #)))
+      (\a i (I16# x) -> IO (\s -> (# writeWord8OffAddrAsInt16# a i x s, () #)))
+      (\b i -> I16# (indexWord8ArrayAsInt16# b i))
+      (\b i -> IO (\s -> case readWord8ArrayAsInt16# b i s of
+          (# s1, x #) -> (# s1, I16# x #)))
+      (\b i (I16# x) -> IO (\s -> (# writeWord8ArrayAsInt16# b i x s, () #)))
+  , Elem "Word16" 2 show show [0, 0x1234, 0x8000, maxBound :: Word16]
+      (\a i -> W16# (indexWord8OffAddrAsWord16# a i))
+      (\a i -> IO (\s -> case readWord8OffAddrAsWord16# a i s of
+          (# s1, x #) -> (# s1, W16# x #)))
+      (\a i (W16# x) -> IO (\s -> (# writeWord8OffAddrAsWord16# a i x s, () #)))
+      (\b i -> W16# (indexWord8ArrayAsWord16# b i))
+      (\b i -> IO (\s -> case readWord8ArrayAsWord16# b i s of
+          (# s1, x #) -> (# s1, W16# x #)))
+      (\b i (W16# x) -> IO (\s -> (# writeWord8ArrayAsWord16# b i x s, () #)))
+  , Elem "Int32" 4 show show [minBound, -1, 1, maxBound :: Int32]
+      (\a i -> I32# (indexWord8OffAddrAsInt32# a i))
+      (\a i -> IO (\s -> case readWord8OffAddrAsInt32# a i s of
+          (# s1, x #) -> (# s1, I32# x #)))
+      (\a i (I32# x) -> IO (\s -> (# writeWord8OffAddrAsInt32# a i x s, () #)))
+      (\b i -> I32# (indexWord8ArrayAsInt32# b i))
+      (\b i -> IO (\s -> case readWord8ArrayAsInt32# b i s of
+          (# s1, x #) -> (# s1, I32# x #)))
+      (\b i (I32# x) -> IO (\s -> (# writeWord8ArrayAsInt32# b i x s, () #)))
+  , Elem "Word32" 4 show show [0, 0x12345678, 0x80000000, maxBound :: Word32]
+      (\a i -> W32# (indexWord8OffAddrAsWord32# a i))
+      (\a i -> IO (\s -> case readWord8OffAddrAsWord32# a i s of
+          (# s1, x #) -> (# s1, W32# x #)))
+      (\a i (W32# x) -> IO (\s -> (# writeWord8OffAddrAsWord32# a i x s, () #)))
+      (\b i -> W32# (indexWord8ArrayAsWord32# b i))
+      (\b i -> IO (\s -> case readWord8ArrayAsWord32# b i s of
+          (# s1, x #) -> (# s1, W32# x #)))
+      (\b i (W32# x) -> IO (\s -> (# writeWord8ArrayAsWord32# b i x s, () #)))
+  , Elem "Int64" 8 show show [minBound, -1, 0, maxBound, 0x123456789abcdef :: Int64]
+      (\a i -> I64# (indexWord8OffAddrAsInt64# a i))
+      (\a i -> IO (\s -> case readWord8OffAddrAsInt64# a i s of
+          (# s1, x #) -> (# s1, I64# x #)))
+      (\a i (I64# x) -> IO (\s -> (# writeWord8OffAddrAsInt64# a i x s, () #)))
+      (\b i -> I64# (indexWord8ArrayAsInt64# b i))
+      (\b i -> IO (\s -> case readWord8ArrayAsInt64# b i s of
+          (# s1, x #) -> (# s1, I64# x #)))
+      (\b i (I64# x) -> IO (\s -> (# writeWord8ArrayAsInt64# b i x s, () #)))
+  , Elem "Word64" 8 show show [0, 1, 2 ^ (63 :: Int), maxBound :: Word64]
+      (\a i -> W64# (indexWord8OffAddrAsWord64# a i))
+      (\a i -> IO (\s -> case readWord8OffAddrAsWord64# a i s of
+          (# s1, x #) -> (# s1, W64# x #)))
+      (\a i (W64# x) -> IO (\s -> (# writeWord8OffAddrAsWord64# a i x s, () #)))
+      (\b i -> W64# (indexWord8ArrayAsWord64# b i))
+      (\b i -> IO (\s -> case readWord8ArrayAsWord64# b i s of
+          (# s1, x #) -> (# s1, W64# x #)))
+      (\b i (W64# x) -> IO (\s -> (# writeWord8ArrayAsWord64# b i x s, () #)))
+  ]
+
+-- How an Elem's ops are named in the occs and which offsets to try.
+data Shape = Shape
+  { offAddrOcc :: String -> String -> String   -- op, type
+  , arrayOcc :: String -> String -> String
+  , offsets :: Int -> [Int]                    -- from the size
+  }
+
+-- The element ops: the offset counts elements, so every index in
+-- [0, 32/size).
+aligned :: Shape
+aligned = Shape
+  { offAddrOcc = \op t -> op ++ t ++ "OffAddr#"
+  , arrayOcc = \op t -> op ++ t ++ "Array#"
+  , offsets = \size -> [0 .. 32 `div` size - 1]
+  }
+
+-- The Word8As ops: a byte offset. 1, 3, 5 and 7 are odd, and some
+-- cross an 8-byte boundary; the last two are at the end of P.
+unaligned :: Shape
+unaligned = Shape
+  { offAddrOcc = \op t -> op ++ "Word8OffAddrAs" ++ t ++ "#"
+  , arrayOcc = \op t -> op ++ "Word8ArrayAs" ++ t ++ "#"
+  , offsets = \size -> nub [1, 3, 5, 7, 31 - size, 32 - size]
+  }
 
 -- The lines of one element type T: index on L (and the NUL at 32 for
 -- 1-byte types), index, read and write on A, the same on B. Every
--- index in [0, 32/size), every write value at each.
-elemRows :: [Word8] -> Elem -> IO [String]
-elemRows pat (Elem t size arg res vals idxA rdA wrA idxB rdB wrB) = do
+-- offset of the shape, every write value at each.
+elemRows :: Shape -> [Word8] -> Elem -> IO [String]
+elemRows shape pat (Elem t size arg res vals idxA rdA wrA idxB rdB wrB) = do
   aIdx <- forM is $ \i@(I# j) ->
     row (offAddr "index") ["A", show i]
       <$> withA pat (\a -> do v <- evaluate (idxA a j); return [res v])
@@ -1121,11 +1731,11 @@ elemRows pat (Elem t size arg res vals idxA rdA wrA idxB rdB wrB) = do
     row (array "write") ["B", show i, arg v] <$> withB pat (\m -> wrB m j v >> return ["_"])
   return (onL ++ aIdx ++ aRd ++ aWr ++ bIdx ++ bRd ++ bWr)
   where
-    is = [0 .. 32 `div` size - 1]
+    is = offsets shape size
     lis = if size == 1 then is ++ [32] else is
     writes = [(i, v) | i <- is, v <- vals]
-    offAddr op = op ++ t ++ "OffAddr#"
-    array op = op ++ t ++ "Array#"
+    offAddr op = offAddrOcc shape op t
+    array op = arrayOcc shape op t
     onL =
       [ case patternPtr of Ptr a -> row (offAddr "index") ["L", show i] [res (idxA a j)]
       | i@(I# j) <- lis ]
@@ -1143,9 +1753,338 @@ sizeRows pat = do
                       (# s1, n #) -> (# s1, [show (I# n)] #)))
   return [a, b, c]
 
+-- Copy, compare, set -------------------------------------------------
+
+-- A State#-only primop call as an IO action.
+st :: (State# RealWorld -> State# RealWorld) -> IO ()
+st f = IO (\s -> (# f s, () #))
+
+-- (src offset, dst offset, n) for the copies. n = 0 lines check that
+-- nothing is written.
+copyTriples :: [(Int, Int, Int)]
+copyTriples =
+  [(0, 0, 32), (0, 5, 8), (3, 0, 13), (31, 0, 1), (8, 24, 8), (0, 0, 0), (32, 32, 0)]
+
+-- Copies within one buffer: overlaps both ways, and onto itself.
+overlapTriples :: [(Int, Int, Int)]
+overlapTriples = [(0, 3, 20), (3, 0, 20), (5, 5, 10), (0, 1, 31)]
+
+-- A MutableByteArray# of the IO state thread.
+type Mba = MutableByteArray# RealWorld
+
+-- A copy between two arrays, as a function of the source array.
+type MbaCopy = Mba -> Int# -> Mba -> Int# -> Int# -> IO ()
+
+-- B so Bq d n for each triple, and B so =B d n for each overlap if
+-- overlaps is set.
+mbaCopyRows :: [Word8] -> [Word8] -> String -> Bool -> MbaCopy -> IO [String]
+mbaCopyRows pat patq occ overlaps f = do
+  two <- forM copyTriples $ \(so@(I# so#), d@(I# d#), n@(I# n#)) ->
+    row occ ["B", show so, "Bq", show d, show n]
+      <$> flat (withMba pat $ \m1 -> withMba patq $ \m2 ->
+                  f m1 so# m2 d# n# >> done ["_"])
+  one <- forM (if overlaps then overlapTriples else []) $
+    \(so@(I# so#), d@(I# d#), n@(I# n#)) ->
+      row occ ["B", show so, "=B", show d, show n]
+        <$> flat (withMba pat $ \m -> f m so# m d# n# >> done ["_"])
+  return (two ++ one)
+
+-- The copies to an address: B so Aq+d n.
+toAddrRows
+  :: [Word8] -> [Word8] -> String -> (ByteArray# -> Int# -> Addr# -> Int# -> IO ())
+  -> IO [String]
+toAddrRows pat patq occ f =
+  forM copyTriples $ \(so@(I# so#), d@(I# d#), n@(I# n#)) ->
+    row occ ["B", show so, "Aq+" ++ show d, show n]
+      <$> flat (withMba pat $ \m -> withAddr patq $ \a ->
+                  frozen m (\b -> f b so# (plusAddr# a d#) n#) >> done ["_"])
+
+-- The Addr# to Addr# copies: A+s Aq+d n, and A+s =A+d n for each
+-- overlap if overlaps is set.
+addrCopyRows :: [Word8] -> [Word8] -> String -> Bool -> (Addr# -> Addr# -> Int# -> IO ())
+             -> IO [String]
+addrCopyRows pat patq occ overlaps f = do
+  two <- forM copyTriples $ \(so@(I# so#), d@(I# d#), n@(I# n#)) ->
+    row occ ["A+" ++ show so, "Aq+" ++ show d, show n]
+      <$> flat (withAddr pat $ \a1 -> withAddr patq $ \a2 ->
+                  f (plusAddr# a1 so#) (plusAddr# a2 d#) n# >> done ["_"])
+  one <- forM (if overlaps then overlapTriples else []) $
+    \(so@(I# so#), d@(I# d#), n@(I# n#)) ->
+      row occ ["A+" ++ show so, "=A+" ++ show d, show n]
+        <$> flat (withAddr pat $ \a ->
+                    f (plusAddr# a so#) (plusAddr# a d#) n# >> done ["_"])
+  return (two ++ one)
+
+-- compareByteArrays#, printed as its sign: GHC gives memcmp's int,
+-- whose value is not promised, only its sign. Equal copies (B o1 B o2 n), byte pairs
+-- in one array (B o1 =B o2 n: 7f against 80 tests unsigned order), P
+-- against Q, and n = 0.
+compareRows :: [Word8] -> [Word8] -> IO [String]
+compareRows pat patq = do
+  let cmp b1 o1 b2 o2 n = show (I# (compareByteArrays# b1 o1 b2 o2 n))
+      sign r = show (signum (read r :: Int))
+  equalCopies <- forM [(0, 0, 32), (5, 5, 10), (8, 8, 1)] $
+    \(o1@(I# o1#), o2@(I# o2#), n@(I# n#)) ->
+      row "compareByteArrays#" ["B", show o1, "B", show o2, show n]
+        <$> flat (withMba pat $ \m1 -> withMba pat $ \m2 ->
+                    frozen m1 $ \b1 -> frozen m2 $ \b2 ->
+                      done [sign (cmp b1 o1# b2 o2# n#)])
+  oneArray <- forM [ (2, 3, 1), (3, 2, 1), (0, 1, 4), (1, 0, 4), (4, 5, 1), (5, 4, 1)
+                   , (0, 0, 32), (24, 25, 7) ] $
+    \(o1@(I# o1#), o2@(I# o2#), n@(I# n#)) ->
+      row "compareByteArrays#" ["B", show o1, "=B", show o2, show n]
+        <$> flat (withMba pat $ \m -> frozen m $ \b -> done [sign (cmp b o1# b o2# n#)])
+  pq <- forM [ ("B", "Bq", pat, patq, 0, 0, 1), ("B", "Bq", pat, patq, 0, 0, 32)
+             , ("Bq", "B", patq, pat, 0, 0, 32), ("B", "Bq", pat, patq, 4, 4, 1)
+             , ("B", "Bq", pat, patq, 3, 7, 0) ] $
+    \(t1, t2, pat1, pat2, o1@(I# o1#), o2@(I# o2#), n@(I# n#)) ->
+      row "compareByteArrays#" [t1, show o1, t2, show o2, show n]
+        <$> flat (withMba pat1 $ \m1 -> withMba pat2 $ \m2 ->
+                    frozen m1 $ \b1 -> frozen m2 $ \b2 ->
+                      done [sign (cmp b1 o1# b2 o2# n#)])
+  return (equalCopies ++ oneArray ++ pq)
+
+-- The (offset, n) ranges to set.
+setRanges :: [(Int, Int)]
+setRanges = [(0, 32), (5, 3), (31, 1), (0, 0)]
+
+-- The bytes c to set: only the low 8 bits count.
+setBytes :: [Int]
+setBytes = [0, 65, 255, 321, -1]
+
+-- setByteArray# B off n c and setAddrRange# A+off n c.
+setRows :: [Word8] -> IO [String]
+setRows pat = do
+  arr <- forM [(r, c) | r <- setRanges, c <- setBytes] $
+    \((off@(I# off#), n@(I# n#)), c@(I# c#)) ->
+      row "setByteArray#" ["B", show off, show n, show c]
+        <$> flat (withMba pat $ \m -> st (setByteArray# m off# n# c#) >> done ["_"])
+  addr <- forM [(r, c) | r <- setRanges, c <- setBytes] $
+    \((off@(I# off#), n@(I# n#)), c@(I# c#)) ->
+      row "setAddrRange#" ["A+" ++ show off, show n, show c]
+        <$> flat (withAddr pat $ \a ->
+                    st (setAddrRange# (plusAddr# a off#) n# c#) >> done ["_"])
+  return (arr ++ addr)
+
+-- The copy, compare and set lines.
+bulkRows :: [Word8] -> [Word8] -> IO [String]
+bulkRows pat patq =
+  concat
+    <$> sequence
+      [ mbaCopyRows pat patq "copyByteArray#" False $ \m1 so m2 d n ->
+          frozen m1 (\b -> st (copyByteArray# b so m2 d n))
+      , mbaCopyRows pat patq "copyMutableByteArray#" True $ \m1 so m2 d n ->
+          st (copyMutableByteArray# m1 so m2 d n)
+      , mbaCopyRows pat patq "copyMutableByteArrayNonOverlapping#" False $
+          \m1 so m2 d n -> st (copyMutableByteArrayNonOverlapping# m1 so m2 d n)
+      , toAddrRows pat patq "copyByteArrayToAddr#" $ \b so a n ->
+          st (copyByteArrayToAddr# b so a n)
+      , toAddrRows pat patq "copyMutableByteArrayToAddr#" $ \b so a n ->
+          IO (\s -> case unsafeThawByteArray# b s of
+                      (# s1, m #) -> (# copyMutableByteArrayToAddr# m so a n s1, () #))
+      , forM copyTriples $ \(s@(I# s#), d@(I# d#), n@(I# n#)) ->
+          row "copyAddrToByteArray#" ["A+" ++ show s, "Bq", show d, show n]
+            <$> flat (withAddr pat $ \a -> withMba patq $ \m ->
+                        st (copyAddrToByteArray# (plusAddr# a s#) m d# n#) >> done ["_"])
+      , addrCopyRows pat patq "copyAddrToAddr#" True $ \a1 a2 n ->
+          st (copyAddrToAddr# a1 a2 n)
+      , addrCopyRows pat patq "copyAddrToAddrNonOverlapping#" False $ \a1 a2 n ->
+          st (copyAddrToAddrNonOverlapping# a1 a2 n)
+      , compareRows pat patq
+      , setRows pat
+      ]
+
+-- Atomics -------------------------------------------------------------
+
+-- The unsigned element i of n bytes in pat, little endian.
+elemU :: [Word8] -> Int -> Int -> Integer
+elemU pat n i =
+  sum [ fromIntegral b * 256 ^ k
+      | (k, b) <- zip [0 :: Int ..] (take n (drop (i * n) pat)) ]
+
+-- The unsigned u as a signed n-byte value.
+signedN :: Int -> Integer -> Integer
+signedN n u = if u >= 2 ^ (8 * n - 1) then u - 2 ^ (8 * n) else u
+
+-- The cases of a cas op on elements of n bytes: (index, old, new). Per
+-- element two successes (new = lo, new = hi) and one failure (old is
+-- the element xor 1, new = lo).
+casCases :: [Word8] -> Int -> Bool -> (Integer, Integer) -> [(Int, Integer, Integer)]
+casCases pat n signed (lo, hi) =
+  [ (i, old, new)
+  | i <- [0 .. 32 `div` n - 1]
+  , let cur = elemU pat n i
+        fix = if signed then signedN n else id
+  , (old, new) <- [(fix cur, nw) | nw <- [lo, hi]] ++ [(fix (xor cur 1), lo)] ]
+
+-- The two edges of an n-byte type.
+signedEdges, unsignedEdges :: Int -> (Integer, Integer)
+signedEdges n = (negate (2 ^ (8 * n - 1)), 2 ^ (8 * n - 1) - 1)
+unsignedEdges n = (0, 2 ^ (8 * n) - 1)
+
+-- A cas on an array: B i old new.
+arrCas
+  :: [Word8] -> String -> Int -> (Mba -> Int# -> Integer -> Integer -> IO String)
+  -> IO [String]
+arrCas pat occ n f =
+  forM (casCases pat n True (signedEdges n)) $ \(i@(I# j), old, new) ->
+    row occ ["B", show i, show old, show new]
+      <$> withB pat (\m -> (: []) <$> f m j old new)
+
+-- A cas on an address: A+o old new.
+addrCas
+  :: [Word8] -> String -> Int -> (Addr# -> Integer -> Integer -> IO String)
+  -> IO [String]
+addrCas pat occ n f =
+  forM (casCases pat n False (unsignedEdges n)) $ \(i, old, new) ->
+    case i * n of
+      o@(I# o#) ->
+        row occ ["A+" ++ show o, show old, show new]
+          <$> withA pat (\a -> (: []) <$> f (plusAddr# a o#) old new)
+
+-- An Addr# as a Word, and back.
+addrWord :: Addr# -> Word
+addrWord a = W# (int2Word# (addr2Int# a))
+
+-- A Word as an Addr#.
+wordAddr :: Word -> Addr#
+wordAddr (W# w) = int2Addr# (word2Int# w)
+
+-- The result tokens of an op that gives one Int#, Word# or Addr#.
+ioInt :: (State# RealWorld -> (# State# RealWorld, Int# #)) -> IO [String]
+ioInt r = IO (\s -> case r s of (# s1, x #) -> (# s1, [show (I# x)] #))
+
+-- The same for a Word#.
+ioWord :: (State# RealWorld -> (# State# RealWorld, Word# #)) -> IO [String]
+ioWord r = IO (\s -> case r s of (# s1, x #) -> (# s1, [show (W# x)] #))
+
+-- The same for an Addr#.
+ioAddr :: (State# RealWorld -> (# State# RealWorld, Addr# #)) -> IO [String]
+ioAddr r = IO (\s -> case r s of (# s1, x #) -> (# s1, [show (addrWord x)] #))
+
+-- Word values: the edges and a mixed one.
+atomWords :: [Word]
+atomWords = [0, 1, 2 ^ (63 :: Int), maxBound, 0x123456789abcdef0]
+
+-- Int values: the edges and a mixed one.
+atomInts :: [Int]
+atomInts = [minBound, -1, 0, 1, maxBound, 0x123456789abcdef]
+
+-- The atomic ops: on B at every index, on A+o at every offset the width
+-- allows (0, 8, 16, 24 for the word ops).
+atomicRows :: [Word8] -> IO [String]
+atomicRows pat = do
+  let offs = [0, 8, 16, 24] :: [Int]
+  arrRead <- forM [0 .. 3] $ \i@(I# j) ->
+    row "atomicReadIntArray#" ["B", show i]
+      <$> withB pat (\m -> ioInt (atomicReadIntArray# m j))
+  arrWrite <- forM [(i, v) | i <- [0 .. 3 :: Int], v <- atomInts] $
+    \(i@(I# j), v@(I# v#)) ->
+      row "atomicWriteIntArray#" ["B", show i, show v]
+        <$> withB pat (\m -> st (atomicWriteIntArray# m j v#) >> return ["_"])
+  cas8 <- arrCas pat "casInt8Array#" 1 $ \m j old new ->
+    case (fromInteger old, fromInteger new) of
+      (I8# o, I8# n) ->
+        IO (\s -> case casInt8Array# m j o n s of
+                     (# s1, r #) -> (# s1, show (I8# r) #))
+  cas16 <- arrCas pat "casInt16Array#" 2 $ \m j old new ->
+    case (fromInteger old, fromInteger new) of
+      (I16# o, I16# n) ->
+        IO (\s -> case casInt16Array# m j o n s of
+                     (# s1, r #) -> (# s1, show (I16# r) #))
+  cas32 <- arrCas pat "casInt32Array#" 4 $ \m j old new ->
+    case (fromInteger old, fromInteger new) of
+      (I32# o, I32# n) ->
+        IO (\s -> case casInt32Array# m j o n s of
+                     (# s1, r #) -> (# s1, show (I32# r) #))
+  cas64 <- arrCas pat "casInt64Array#" 8 $ \m j old new ->
+    case (fromInteger old, fromInteger new) of
+      (I64# o, I64# n) ->
+        IO (\s -> case casInt64Array# m j o n s of
+                     (# s1, r #) -> (# s1, show (I64# r) #))
+  casInt <- arrCas pat "casIntArray#" 8 $ \m j old new ->
+    case (fromInteger old, fromInteger new) of
+      (I# o, I# n) ->
+        IO (\s -> case casIntArray# m j o n s of
+                     (# s1, r #) -> (# s1, show (I# r) #))
+  let fetchInt occ op =
+        forM [(i, v) | i <- [0 .. 3 :: Int], v <- atomInts] $ \(i@(I# j), v@(I# v#)) ->
+          row occ ["B", show i, show v]
+            <$> withB pat (\m -> ioInt (op m j v#))
+  fetchI <- sequence
+    [ fetchInt "fetchAddIntArray#" fetchAddIntArray#
+    , fetchInt "fetchSubIntArray#" fetchSubIntArray#
+    , fetchInt "fetchAndIntArray#" fetchAndIntArray#
+    , fetchInt "fetchNandIntArray#" fetchNandIntArray#
+    , fetchInt "fetchOrIntArray#" fetchOrIntArray#
+    , fetchInt "fetchXorIntArray#" fetchXorIntArray# ]
+  aRead <- forM offs $ \o@(I# o#) ->
+    row "atomicReadWordAddr#" ["A+" ++ show o]
+      <$> withA pat (\a -> ioWord (atomicReadWordAddr# (plusAddr# a o#)))
+  aWrite <- forM [(o, v) | o <- offs, v <- atomWords] $ \(o@(I# o#), v@(W# v#)) ->
+    row "atomicWriteWordAddr#" ["A+" ++ show o, show v]
+      <$> withA pat (\a -> st (atomicWriteWordAddr# (plusAddr# a o#) v#) >> return ["_"])
+  xchgW <- forM [(o, v) | o <- offs, v <- atomWords] $ \(o@(I# o#), v@(W# v#)) ->
+    row "atomicExchangeWordAddr#" ["A+" ++ show o, show v]
+      <$> withA pat (\a ->
+            ioWord (atomicExchangeWordAddr# (plusAddr# a o#) v#))
+  xchgA <- forM [(o, v) | o <- offs, v <- atomWords] $ \(o@(I# o#), v) ->
+    row "atomicExchangeAddrAddr#" ["A+" ++ show o, show v]
+      <$> withA pat (\a ->
+            ioAddr (atomicExchangeAddrAddr# (plusAddr# a o#) (wordAddr v)))
+  casW <- addrCas pat "atomicCasWordAddr#" 8 $ \a old new ->
+    case (fromInteger old, fromInteger new) of
+      (W# o, W# n) ->
+        IO (\s -> case atomicCasWordAddr# a o n s of (# s1, r #) -> (# s1, show (W# r) #))
+  casA <- addrCas pat "atomicCasAddrAddr#" 8 $ \a old new ->
+    IO (\s -> case atomicCasAddrAddr# a (wordAddr (fromInteger old))
+                                       (wordAddr (fromInteger new)) s of
+                 (# s1, r #) -> (# s1, show (addrWord r) #))
+  casW64 <- addrCas pat "atomicCasWord64Addr#" 8 $ \a old new ->
+    case (fromInteger old, fromInteger new) of
+      (W64# o, W64# n) ->
+        IO (\s -> case atomicCasWord64Addr# a o n s of
+                     (# s1, r #) -> (# s1, show (W64# r) #))
+  casW8 <- addrCas pat "atomicCasWord8Addr#" 1 $ \a old new ->
+    case (fromInteger old, fromInteger new) of
+      (W8# o, W8# n) ->
+        IO (\s -> case atomicCasWord8Addr# a o n s of
+                     (# s1, r #) -> (# s1, show (W8# r) #))
+  casW16 <- addrCas pat "atomicCasWord16Addr#" 2 $ \a old new ->
+    case (fromInteger old, fromInteger new) of
+      (W16# o, W16# n) ->
+        IO (\s -> case atomicCasWord16Addr# a o n s of
+                     (# s1, r #) -> (# s1, show (W16# r) #))
+  casW32 <- addrCas pat "atomicCasWord32Addr#" 4 $ \a old new ->
+    case (fromInteger old, fromInteger new) of
+      (W32# o, W32# n) ->
+        IO (\s -> case atomicCasWord32Addr# a o n s of
+                     (# s1, r #) -> (# s1, show (W32# r) #))
+  let fetchWord occ op =
+        forM [(o, v) | o <- offs, v <- atomWords] $ \(o@(I# o#), v@(W# v#)) ->
+          row occ ["A+" ++ show o, show v]
+            <$> withA pat (\a -> ioWord (op (plusAddr# a o#) v#))
+  fetchW <- sequence
+    [ fetchWord "fetchAddWordAddr#" fetchAddWordAddr#
+    , fetchWord "fetchSubWordAddr#" fetchSubWordAddr#
+    , fetchWord "fetchAndWordAddr#" fetchAndWordAddr#
+    , fetchWord "fetchNandWordAddr#" fetchNandWordAddr#
+    , fetchWord "fetchOrWordAddr#" fetchOrWordAddr#
+    , fetchWord "fetchXorWordAddr#" fetchXorWordAddr# ]
+  return
+    ( arrRead ++ arrWrite ++ cas8 ++ cas16 ++ cas32 ++ cas64 ++ casInt
+        ++ concat fetchI ++ aRead ++ aWrite ++ xchgW ++ xchgA ++ casW ++ casA
+        ++ casW64 ++ casW8 ++ casW16 ++ casW32 ++ concat fetchW )
+
 memRows :: IO [String]
 memRows = do
   pat <- peekArray 32 patternPtr
-  rows <- mapM (elemRows pat) elems
+  let patq = map complement pat
+  rows <- mapM (elemRows aligned pat) elems
+  urows <- mapM (elemRows unaligned pat) unalignedElems
   sizes <- sizeRows pat
-  return (("pattern\t" ++ hexBytes pat) : concat rows ++ sizes)
+  bulk <- bulkRows pat patq
+  atomics <- atomicRows pat
+  return
+    ( ("pattern\t" ++ hexBytes pat) : ("patternq\t" ++ hexBytes patq)
+        : concat rows ++ concat urows ++ sizes ++ bulk ++ atomics )

@@ -22,7 +22,8 @@
               (sort-symbols
                '(prims-variant arity-mask
                  record-ref/unchecked record-set!/unchecked record-cas!/unchecked
-                 make-pinned-bytevector pinned-bytevector-address))
+                 make-pinned-bytevector pinned-bytevector-address
+                 pinned-bytevector? bytevector-shrink!))
               (sort-symbols exports))
 
 ;; Importing it next to (chezscheme) gives no duplicate import.
@@ -108,6 +109,96 @@
     (collect (collect-maximum-generation))
     (check-equal! "pinned: address unchanged after a collect" addr
                   (pinned-bytevector-address bv))))
+
+;;; pinned-bytevector?
+
+(let ([small (make-pinned-bytevector 16)]
+      [big (make-pinned-bytevector 100000)]
+      [empty (make-pinned-bytevector 0)]
+      [filled-empty (make-pinned-bytevector 0 7)])
+  (check! "pinned?: a small pinned one" (pinned-bytevector? small))
+  (check! "pinned?: a 100 KB pinned one" (pinned-bytevector? big))
+  (check! "pinned?: a pinned one of size 0" (pinned-bytevector? empty))
+  (check-equal! "pinned: size 0 has length 0" 0 (bytevector-length empty))
+  (check-equal! "pinned: size 0 with a fill has length 0" 0
+                (bytevector-length filled-empty))
+  (check! "pinned: size 0 is not the shared #vu8()" (not (eq? empty #vu8())))
+  (check! "pinned: two of size 0 are two objects" (not (eq? empty filled-empty)))
+  (check! "pinned?: a movable one is not" (not (pinned-bytevector? (make-bytevector 16))))
+  (check! "pinned?: a 100 KB movable one is not"
+          (not (pinned-bytevector? (make-bytevector 100000))))
+  (check! "pinned?: #vu8() is not" (not (pinned-bytevector? #vu8())))
+  (check! "pinned?: (make-bytevector 0) is not"
+          (not (pinned-bytevector? (make-bytevector 0))))
+  (let ([old (make-bytevector 16)])
+    (collect (collect-maximum-generation))
+    (check! "pinned?: still after a full collection"
+            (and (pinned-bytevector? small) (pinned-bytevector? big)
+                 (pinned-bytevector? empty)))
+    (check! "pinned?: a promoted movable one is not" (not (pinned-bytevector? old))))
+  (keep-live big)
+  (keep-live filled-empty))
+
+;;; bytevector-shrink!
+
+;; A bytevector of n bytes 0, 1, 2, ...
+(define (counting n make)
+  (let ([bv (make n)])
+    (let loop ([i 0])
+      (when (< i n)
+        (bytevector-u8-set! bv i (mod i 256))
+        (loop (+ i 1))))
+    bv))
+
+(let ([bv (counting 64 make-bytevector)])
+  (bytevector-shrink! bv 10)
+  (check-equal! "shrink: length" 10 (bytevector-length bv))
+  (check-equal! "shrink: bytes kept" (counting 10 make-bytevector) bv)
+  (bytevector-shrink! bv 10)
+  (check-equal! "shrink: to the same length" 10 (bytevector-length bv))
+  (bytevector-shrink! bv 0)
+  (check-equal! "shrink to 0: length" 0 (bytevector-length bv))
+  (check! "shrink to 0: not #vu8()" (not (eq? bv #vu8())))
+  (check-equal! "shrink to 0: equal to #vu8()" #vu8() bv)
+  (collect (collect-maximum-generation))
+  (check-equal! "shrink to 0: length after a full collection" 0 (bytevector-length bv))
+  (check-equal! "shrink to 0: a copy" #vu8() (bytevector-copy bv))
+  (bytevector-shrink! bv 0)
+  (check-equal! "shrink to 0 again" 0 (bytevector-length bv)))
+
+(check-equal! "shrink: one value" 1
+              (length (call-with-values
+                       (lambda () (bytevector-shrink! (make-bytevector 4) 0))
+                       list)))
+(check-error! "shrink: past the length raises"
+              (lambda () (bytevector-shrink! (make-bytevector 4) 5)))
+(check-error! "shrink: a negative length raises"
+              (lambda () (bytevector-shrink! (make-bytevector 4) -1)))
+
+(let* ([bv (counting 100 make-pinned-bytevector)]
+       [addr (pinned-bytevector-address bv)])
+  (bytevector-shrink! bv 3)
+  (check-equal! "shrink pinned: address kept" addr (pinned-bytevector-address bv))
+  (check! "shrink pinned: still pinned" (pinned-bytevector? bv))
+  (bytevector-shrink! bv 0)
+  (collect (collect-maximum-generation))
+  (check-equal! "shrink pinned to 0: length" 0 (bytevector-length bv))
+  (check-equal! "shrink pinned to 0: address kept" addr (pinned-bytevector-address bv))
+  (check! "shrink pinned to 0: still pinned" (pinned-bytevector? bv)))
+
+;; Many shrinks to 0 under collections: the heap stays sound.
+(let ([kept (map (lambda (i)
+                   (let ([bv (if (even? i)
+                                 (make-bytevector (+ 1 (mod i 50)) 9)
+                                 (make-pinned-bytevector (+ 1 (mod i 50)) 9))])
+                     (bytevector-shrink! bv 0)
+                     bv))
+                 (iota 10000))])
+  (collect 1)
+  (for-each (lambda (i) (make-bytevector 100)) (iota 20000))
+  (collect (collect-maximum-generation))
+  (check! "shrink to 0: 10,000 stay length 0 after collections"
+          (for-all (lambda (bv) (= 0 (bytevector-length bv))) kept)))
 
 ;;; Inlining (internal only)
 

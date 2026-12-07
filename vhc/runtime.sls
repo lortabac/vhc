@@ -47,18 +47,26 @@
     rts:stg_absentErrorzh rts:stg_paniczh string-literal-address
     ;; (vhc runtime primops-int)
     prim:*^ prim:+^ prim:-^ prim:/=^ prim:<=^ prim:<^ prim:==^ prim:>=^ prim:>^
-    prim:and64^ prim:andI^ prim:and^ prim:chr^ prim:eqChar^ prim:eqInt64^ prim:eqWord64^
+    prim:addIntC^ prim:addWordC^ prim:and64^ prim:andI^ prim:and^ prim:bitReverse16^
+    prim:bitReverse32^ prim:bitReverse64^ prim:bitReverse8^ prim:bitReverse^
+    prim:byteSwap16^ prim:byteSwap32^ prim:byteSwap64^ prim:byteSwap^ prim:chr^
+    prim:clz16^ prim:clz32^ prim:clz64^ prim:clz8^ prim:clz^ prim:ctz16^ prim:ctz32^
+    prim:ctz64^ prim:ctz8^ prim:ctz^ prim:eqChar^ prim:eqInt64^ prim:eqWord64^
     prim:eqWord^ prim:geChar^ prim:geInt64^ prim:geWord64^ prim:geWord^ prim:gtChar^
     prim:gtInt64^ prim:gtWord64^ prim:gtWord^ prim:int2Word^ prim:int64ToInt^
     prim:int64ToWord64^ prim:intToInt64^ prim:leChar^ prim:leInt64^ prim:leWord64^
     prim:leWord^ prim:ltChar^ prim:ltInt64^ prim:ltWord64^ prim:ltWord^ prim:minusWord^
-    prim:narrow16Int^ prim:narrow16Word^ prim:narrow32Int^ prim:narrow32Word^
-    prim:narrow8Int^ prim:narrow8Word^ prim:neChar^ prim:neInt64^ prim:neWord64^
-    prim:neWord^ prim:negateInt64^ prim:negateInt^ prim:not64^ prim:notI^ prim:not^
-    prim:or64^ prim:orI^ prim:or^ prim:ord^ prim:plusInt64^ prim:plusWord64^
-    prim:plusWord^ prim:quotInt64^ prim:quotInt^ prim:quotRemInt^ prim:quotRemWord^
-    prim:quotWord64^ prim:quotWord^ prim:remInt64^ prim:remInt^ prim:remWord64^
-    prim:remWord^ prim:subInt64^ prim:subWord64^ prim:timesInt64^ prim:timesWord64^
+    prim:mulIntMayOflo^ prim:narrow16Int^ prim:narrow16Word^ prim:narrow32Int^
+    prim:narrow32Word^ prim:narrow8Int^ prim:narrow8Word^ prim:neChar^ prim:neInt64^
+    prim:neWord64^ prim:neWord^ prim:negateInt64^ prim:negateInt^ prim:not64^ prim:notI^
+    prim:not^ prim:or64^ prim:orI^ prim:or^ prim:ord^ prim:pdep16^ prim:pdep32^
+    prim:pdep64^ prim:pdep8^ prim:pdep^ prim:pext16^ prim:pext32^ prim:pext64^
+    prim:pext8^ prim:pext^ prim:plusInt64^ prim:plusWord2^ prim:plusWord64^
+    prim:plusWord^ prim:popCnt16^ prim:popCnt32^ prim:popCnt64^ prim:popCnt8^
+    prim:popCnt^ prim:quotInt64^ prim:quotInt^ prim:quotRemInt^ prim:quotRemWord2^
+    prim:quotRemWord^ prim:quotWord64^ prim:quotWord^ prim:remInt64^ prim:remInt^
+    prim:remWord64^ prim:remWord^ prim:subInt64^ prim:subIntC^ prim:subWord64^
+    prim:subWordC^ prim:timesInt2^ prim:timesInt64^ prim:timesWord2^ prim:timesWord64^
     prim:timesWord^ prim:uncheckedIShiftL64^ prim:uncheckedIShiftL^
     prim:uncheckedIShiftRA64^ prim:uncheckedIShiftRA^ prim:uncheckedIShiftRL64^
     prim:uncheckedIShiftRL^ prim:uncheckedShiftL64^ prim:uncheckedShiftL^
@@ -93,12 +101,26 @@
     prim:word8ToWord^ prim:wordToWord16^ prim:wordToWord32^ prim:wordToWord8^
     prim:xorWord16^ prim:xorWord32^ prim:xorWord8^
     ;; (vhc runtime primops-float)
-    prim:*^^ prim:+^^ prim:-^^ prim:/=^^ prim:/^^ prim:<=^^ prim:<^^ prim:==^^ prim:>=^^
-    prim:>^^ prim:divideFloat^ prim:double2Float^ prim:double2Int^ prim:eqFloat^
-    prim:fabsDouble^ prim:fabsFloat^ prim:float2Double^ prim:float2Int^ prim:geFloat^
-    prim:gtFloat^ prim:int2Double^ prim:int2Float^ prim:leFloat^ prim:ltFloat^
-    prim:minusFloat^ prim:neFloat^ prim:negateDouble^ prim:negateFloat^ prim:plusFloat^
-    prim:sqrtDouble^ prim:sqrtFloat^ prim:timesFloat^ prim:word2Double^ prim:word2Float^
+    prim:**^^ prim:*^^ prim:+^^ prim:-^^ prim:/=^^ prim:/^^ prim:<=^^ prim:<^^ prim:==^^
+    prim:>=^^ prim:>^^ prim:acosDouble^ prim:acosFloat^ prim:acoshDouble^
+    prim:acoshFloat^ prim:asinDouble^ prim:asinFloat^ prim:asinhDouble^ prim:asinhFloat^
+    prim:atanDouble^ prim:atanFloat^ prim:atanhDouble^ prim:atanhFloat^
+    prim:castDoubleToWord64^ prim:castFloatToWord32^ prim:castWord32ToFloat^
+    prim:castWord64ToDouble^ prim:cosDouble^ prim:cosFloat^ prim:coshDouble^
+    prim:coshFloat^ prim:decodeDouble_2Int^ prim:decodeDouble_Int64^
+    prim:decodeFloat_Int^ prim:divideFloat^ prim:double2Float^ prim:double2Int^
+    prim:eqFloat^ prim:expDouble^ prim:expFloat^ prim:expm1Double^ prim:expm1Float^
+    prim:fabsDouble^ prim:fabsFloat^ prim:float2Double^ prim:float2Int^
+    prim:fmaddDouble^ prim:fmaddFloat^ prim:fmsubDouble^ prim:fmsubFloat^
+    prim:fnmaddDouble^ prim:fnmaddFloat^ prim:fnmsubDouble^ prim:fnmsubFloat^
+    prim:geFloat^ prim:gtFloat^ prim:int2Double^ prim:int2Float^ prim:leFloat^
+    prim:log1pDouble^ prim:log1pFloat^ prim:logDouble^ prim:logFloat^ prim:ltFloat^
+    prim:maxDouble^ prim:maxFloat^ prim:minDouble^ prim:minFloat^ prim:minusFloat^
+    prim:neFloat^ prim:negateDouble^ prim:negateFloat^ prim:plusFloat^ prim:powerFloat^
+    prim:sinDouble^ prim:sinFloat^ prim:sinhDouble^ prim:sinhFloat^ prim:sqrtDouble^
+    prim:sqrtFloat^ prim:tanDouble^ prim:tanFloat^ prim:tanhDouble^ prim:tanhFloat^
+    prim:timesFloat^ prim:word2Double^ prim:word2Float^ rts:__int_encodeDouble
+    rts:__word_encodeDouble rts:rintDouble rts:rintFloat
     ;; (vhc runtime primops-addr)
     prim:addr2Int^ prim:eqAddr^ prim:geAddr^ prim:gtAddr^ prim:indexAddrOffAddr^
     prim:indexCharOffAddr^ prim:indexDoubleOffAddr^ prim:indexFloatOffAddr^
@@ -120,6 +142,34 @@
     prim:writeWideCharOffAddr^
     prim:writeWord16OffAddr^ prim:writeWord32OffAddr^ prim:writeWord64OffAddr^
     prim:writeWord8OffAddr^ prim:writeWordOffAddr^
+    prim:indexWord8OffAddrAsAddr^ prim:indexWord8OffAddrAsChar^
+    prim:indexWord8OffAddrAsDouble^ prim:indexWord8OffAddrAsFloat^
+    prim:indexWord8OffAddrAsInt16^ prim:indexWord8OffAddrAsInt32^
+    prim:indexWord8OffAddrAsInt64^ prim:indexWord8OffAddrAsInt^
+    prim:indexWord8OffAddrAsStablePtr^ prim:indexWord8OffAddrAsWideChar^
+    prim:indexWord8OffAddrAsWord16^ prim:indexWord8OffAddrAsWord32^
+    prim:indexWord8OffAddrAsWord64^ prim:indexWord8OffAddrAsWord^
+    prim:readWord8OffAddrAsAddr^ prim:readWord8OffAddrAsChar^
+    prim:readWord8OffAddrAsDouble^ prim:readWord8OffAddrAsFloat^
+    prim:readWord8OffAddrAsInt16^ prim:readWord8OffAddrAsInt32^
+    prim:readWord8OffAddrAsInt64^ prim:readWord8OffAddrAsInt^
+    prim:readWord8OffAddrAsStablePtr^ prim:readWord8OffAddrAsWideChar^
+    prim:readWord8OffAddrAsWord16^ prim:readWord8OffAddrAsWord32^
+    prim:readWord8OffAddrAsWord64^ prim:readWord8OffAddrAsWord^
+    prim:writeWord8OffAddrAsAddr^ prim:writeWord8OffAddrAsChar^
+    prim:writeWord8OffAddrAsDouble^ prim:writeWord8OffAddrAsFloat^
+    prim:writeWord8OffAddrAsInt16^ prim:writeWord8OffAddrAsInt32^
+    prim:writeWord8OffAddrAsInt64^ prim:writeWord8OffAddrAsInt^
+    prim:writeWord8OffAddrAsStablePtr^ prim:writeWord8OffAddrAsWideChar^
+    prim:writeWord8OffAddrAsWord16^ prim:writeWord8OffAddrAsWord32^
+    prim:writeWord8OffAddrAsWord64^ prim:writeWord8OffAddrAsWord^
+    prim:copyAddrToAddr^ prim:copyAddrToAddrNonOverlapping^ prim:setAddrRange^
+    prim:atomicReadWordAddr^ prim:atomicWriteWordAddr^
+    prim:atomicExchangeAddrAddr^ prim:atomicExchangeWordAddr^
+    prim:atomicCasAddrAddr^ prim:atomicCasWordAddr^ prim:atomicCasWord64Addr^
+    prim:atomicCasWord8Addr^ prim:atomicCasWord16Addr^ prim:atomicCasWord32Addr^
+    prim:fetchAddWordAddr^ prim:fetchSubWordAddr^ prim:fetchAndWordAddr^
+    prim:fetchNandWordAddr^ prim:fetchOrWordAddr^ prim:fetchXorWordAddr^
     ;; (vhc runtime primops-bytearray)
     prim:byteArrayContents^ prim:getSizeofMutableByteArray^ prim:indexAddrArray^
     prim:indexCharArray^ prim:indexDoubleArray^ prim:indexFloatArray^
@@ -141,15 +191,69 @@
     prim:writeStablePtrArray^
     prim:writeWideCharArray^ prim:writeWord16Array^ prim:writeWord32Array^
     prim:writeWord64Array^ prim:writeWord8Array^ prim:writeWordArray^
+    prim:indexWord8ArrayAsAddr^ prim:indexWord8ArrayAsChar^
+    prim:indexWord8ArrayAsDouble^ prim:indexWord8ArrayAsFloat^
+    prim:indexWord8ArrayAsInt16^ prim:indexWord8ArrayAsInt32^
+    prim:indexWord8ArrayAsInt64^ prim:indexWord8ArrayAsInt^
+    prim:indexWord8ArrayAsStablePtr^ prim:indexWord8ArrayAsWideChar^
+    prim:indexWord8ArrayAsWord16^ prim:indexWord8ArrayAsWord32^
+    prim:indexWord8ArrayAsWord64^ prim:indexWord8ArrayAsWord^ prim:readWord8ArrayAsAddr^
+    prim:readWord8ArrayAsChar^ prim:readWord8ArrayAsDouble^ prim:readWord8ArrayAsFloat^
+    prim:readWord8ArrayAsInt16^ prim:readWord8ArrayAsInt32^ prim:readWord8ArrayAsInt64^
+    prim:readWord8ArrayAsInt^ prim:readWord8ArrayAsStablePtr^
+    prim:readWord8ArrayAsWideChar^ prim:readWord8ArrayAsWord16^
+    prim:readWord8ArrayAsWord32^ prim:readWord8ArrayAsWord64^ prim:readWord8ArrayAsWord^
+    prim:writeWord8ArrayAsAddr^ prim:writeWord8ArrayAsChar^
+    prim:writeWord8ArrayAsDouble^ prim:writeWord8ArrayAsFloat^
+    prim:writeWord8ArrayAsInt16^ prim:writeWord8ArrayAsInt32^
+    prim:writeWord8ArrayAsInt64^ prim:writeWord8ArrayAsInt^
+    prim:writeWord8ArrayAsStablePtr^ prim:writeWord8ArrayAsWideChar^
+    prim:writeWord8ArrayAsWord16^ prim:writeWord8ArrayAsWord32^
+    prim:writeWord8ArrayAsWord64^ prim:writeWord8ArrayAsWord^
+    prim:compareByteArrays^ prim:copyAddrToByteArray^ prim:copyByteArray^
+    prim:copyByteArrayToAddr^ prim:copyMutableByteArray^
+    prim:copyMutableByteArrayNonOverlapping^ prim:copyMutableByteArrayToAddr^
+    prim:isByteArrayPinned^ prim:isByteArrayWeaklyPinned^
+    prim:isMutableByteArrayPinned^ prim:isMutableByteArrayWeaklyPinned^
+    prim:newAlignedPinnedByteArray^ prim:resizeMutableByteArray^
+    prim:setByteArray^ prim:shrinkMutableByteArray^
+    prim:atomicReadIntArray^ prim:atomicWriteIntArray^
+    prim:casIntArray^ prim:casInt8Array^ prim:casInt16Array^
+    prim:casInt32Array^ prim:casInt64Array^
+    prim:fetchAddIntArray^ prim:fetchSubIntArray^ prim:fetchAndIntArray^
+    prim:fetchNandIntArray^ prim:fetchOrIntArray^ prim:fetchXorIntArray^
+    ;; (vhc runtime primops-array)
+    prim:newArray^ prim:readArray^ prim:writeArray^ prim:sizeofArray^
+    prim:sizeofMutableArray^ prim:indexArray^ prim:unsafeFreezeArray^
+    prim:unsafeThawArray^ prim:copyArray^ prim:copyMutableArray^
+    prim:cloneArray^ prim:cloneMutableArray^ prim:freezeArray^ prim:thawArray^
+    prim:casArray^ prim:newSmallArray^ prim:readSmallArray^ prim:writeSmallArray^
+    prim:sizeofSmallArray^ prim:sizeofSmallMutableArray^
+    prim:getSizeofSmallMutableArray^ prim:indexSmallArray^
+    prim:unsafeFreezeSmallArray^ prim:unsafeThawSmallArray^ prim:copySmallArray^
+    prim:copySmallMutableArray^ prim:cloneSmallArray^ prim:cloneSmallMutableArray^
+    prim:freezeSmallArray^ prim:thawSmallArray^ prim:casSmallArray^
     ;; (vhc runtime primops-misc)
-    prim:dataToTagLarge^ prim:dataToTagSmall^ prim:raiseDivZero^ prim:raiseOverflow^
-    prim:raiseUnderflow^ prim:reallyUnsafePtrEquality^
+    prim:annotateStack^ prim:clearCCS^ prim:dataToTagLarge^ prim:dataToTagSmall^
+    prim:getCCSOf^ prim:getCurrentCCS^ prim:prefetchAddr0^ prim:prefetchAddr1^
+    prim:prefetchAddr2^ prim:prefetchAddr3^ prim:prefetchByteArray0^
+    prim:prefetchByteArray1^ prim:prefetchByteArray2^ prim:prefetchByteArray3^
+    prim:prefetchMutableByteArray0^ prim:prefetchMutableByteArray1^
+    prim:prefetchMutableByteArray2^ prim:prefetchMutableByteArray3^ prim:prefetchValue0^
+    prim:prefetchValue1^ prim:prefetchValue2^ prim:prefetchValue3^ prim:raiseDivZero^
+    prim:raiseOverflow^ prim:raiseUnderflow^ prim:reallyUnsafePtrEquality^
+    prim:traceBinaryEvent^ prim:traceEvent^ prim:traceMarker^ prim:whereFrom^
+    prim:delay^ prim:waitRead^ prim:waitWrite^
+    rts:reallyUnsafePtrEqualityUpToTag
     ;; (vhc runtime thread)
     current-thread handler-frame-escape handler-frame-handler handler-frame-head
     handler-frame-mask handler-frame? haskell-thread? make-handler-frame make-thrown
-    new-thread! prim:isCurrentThreadBound^ prim:labelThread^ prim:listThreads^
-    prim:myThreadId^ prim:noDuplicate^ prim:threadLabel^ prim:threadStatus^ prim:yield^
-    rts:cmp_thread rts:eq_thread rts:rts_getThreadId set-current-thread! status-died
+    new-thread! prim:getSpark^ prim:isCurrentThreadBound^ prim:labelThread^
+    prim:listThreads^ prim:myThreadId^ prim:noDuplicate^ prim:numSparks^ prim:par^
+    prim:setOtherThreadAllocationCounter^ prim:setThreadAllocationCounter^ prim:spark^
+    prim:threadLabel^ prim:threadStatus^ prim:yield^ rts:cmp_thread rts:eq_thread
+    rts:rts_getThreadId rts:stg_getOtherThreadAllocationCounterzh
+    rts:stg_getThreadAllocationCounterzh set-current-thread! status-died
     status-finished status-running thread-alloc-counter thread-alloc-counter-set!
     thread-errno thread-errno-set! thread-handlers thread-handlers-set! thread-id
     thread-label thread-label-set! thread-mask thread-mask-set! thread-saved-head
@@ -162,6 +266,9 @@
     ;; (vhc runtime mvar)
     prim:isEmptyMVar^ prim:newMVar^ prim:putMVar^ prim:readMVar^ prim:takeMVar^
     prim:tryPutMVar^ prim:tryReadMVar^ prim:tryTakeMVar^
+    ;; (vhc runtime mutvar)
+    prim:atomicModifyMutVar2^ prim:atomicModifyMutVar_^ prim:atomicSwapMutVar^
+    prim:casMutVar^ prim:newMutVar^ prim:readMutVar^ prim:writeMutVar^
     ;; (vhc runtime stm)
     prim:atomically^ prim:catchRetry^ prim:catchSTM^ prim:newTVar^ prim:readTVarIO^
     prim:readTVar^ prim:retry^ prim:writeTVar^
@@ -170,8 +277,8 @@
     prim:keepAlive^ prim:mkWeakNoFinalizer^ prim:mkWeak^ prim:touch^
     take-dead-weaks!
     ;; (vhc runtime stable)
-    prim:deRefStablePtr^ prim:eqStablePtr^ prim:makeStableName^ prim:makeStablePtr^
-    prim:stableNameToInt^ rts:hs_free_stable_ptr)
+    prim:addrToAny^ prim:anyToAddr^ prim:deRefStablePtr^ prim:eqStablePtr^
+    prim:makeStableName^ prim:makeStablePtr^ prim:stableNameToInt^ rts:hs_free_stable_ptr)
   (import (vhc runtime exception)
           (vhc runtime thunk)
           (vhc runtime apply)
@@ -182,10 +289,12 @@
           (vhc runtime primops-float)
           (vhc runtime primops-addr)
           (vhc runtime primops-bytearray)
+          (vhc runtime primops-array)
           (vhc runtime primops-misc)
           (vhc runtime thread)
           (vhc runtime control)
           (vhc runtime mvar)
+          (vhc runtime mutvar)
           (vhc runtime stm)
           (vhc runtime weak)
           (vhc runtime stable)))

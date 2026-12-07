@@ -1,12 +1,10 @@
 ;;; The primop libraries against the primop table (docs/runtime.md):
 ;;; each export is a table primop by Note [Primop names] in (vhc
 ;;; backend names), with the table's arity (State# args dropped) and
-;;; result count. (vhc runtime thread) also exports the records and
-;;; rts: entries, (vhc runtime control) reset-haskell-state! and three
-;;; helpers, (vhc runtime weak) haskell-weak? and take-dead-weaks!, and
-;;; (vhc runtime stable) rts:hs_free_stable_ptr:
-;;; only their prim: exports are checked. Not an rt- test:
-;;; it needs the backend, which the portable pass can't load.
+;;; result count. Only the prim: exports are checked: rts: entries and
+;;; helpers (thread's records, control's reset-haskell-state!, ...)
+;;; are skipped. Not an rt- test: it needs the backend, which the
+;;; portable pass can't load.
 (import (chezscheme) (tests harness)
         (vhc std)
         (vhc match)
@@ -14,11 +12,13 @@
         (vhc backend primops)
         (vhc runtime prims)
         (vhc runtime exception)
+        (only (vhc runtime ffi) foreign-call)
         (only (vhc runtime mvar) prim:newMVar^ prim:putMVar^)
         (only (vhc runtime stm) prim:atomically^ prim:newTVar^)
         (only (vhc runtime weak) prim:mkWeakNoFinalizer^ prim:finalizeWeak^)
         (only (vhc runtime stable) prim:makeStablePtr^ prim:makeStableName^)
-        (only (vhc runtime thread) current-thread thread-label-set!)
+        (only (vhc runtime thread) current-thread thread-label-set!
+              thread-alloc-counter-set!)
         (only (tests unit-util) starts-with?)
         (prefix (ychr ground-types core) core:)
         (prefix (ychr ground-types ir) ir:)
@@ -28,25 +28,21 @@
 (define libraries
   '((vhc runtime primops-int) (vhc runtime primops-narrow) (vhc runtime primops-float)
     (vhc runtime primops-addr) (vhc runtime primops-bytearray)
-    (vhc runtime primops-misc) (vhc runtime thread) (vhc runtime control)
-    (vhc runtime mvar) (vhc runtime stm) (vhc runtime weak)
-    (vhc runtime stable)))
+    (vhc runtime primops-array) (vhc runtime primops-misc) (vhc runtime thread)
+    (vhc runtime control)
+    (vhc runtime mvar) (vhc runtime mutvar) (vhc runtime stm)
+    (vhc runtime weak) (vhc runtime stable)))
 
 (define env (apply environment libraries))
 
 (define (exports-of lib) (environment-symbols (environment lib)))
 
-;; The exports checked here: all of the primops- libraries, and the
-;; prim: ones of thread, control, weak and stable (they have other names
-;; too).
+;; The exports checked here: the prim: ones of each library.
 (define exports
   (apply append
          (map (lambda (lib)
-                (if (member lib '((vhc runtime thread) (vhc runtime control)
-                                  (vhc runtime weak) (vhc runtime stable)))
-                    (filter (lambda (s) (starts-with? (symbol->string s) "prim:"))
-                            (exports-of lib))
-                    (exports-of lib)))
+                (filter (lambda (s) (starts-with? (symbol->string s) "prim:"))
+                        (exports-of lib)))
               libraries)))
 
 (define (sort-strings xs) (list-sort string<? xs))
@@ -87,6 +83,28 @@
     (prim:finalizeWeak^ w)
     w))
 
+;; A read-only fd of /dev/null: always ready. Closed after the loop.
+(define null-fd
+  ((foreign-call "open" '(unlifted int32) 'int32)
+   (bytevector 47 100 101 118 47 110 117 108 108 0) 0))
+
+(check! "open /dev/null" (>= null-fd 0))
+
+;; The Array# and SmallArray# primops: their unlifted args are vectors.
+;; Not matched by name: casIntArray# and Word8ArrayAs... have "Array#"
+;; too.
+(define array-occs
+  (append
+   '("newArray#" "readArray#" "writeArray#" "sizeofArray#" "sizeofMutableArray#"
+     "indexArray#" "unsafeFreezeArray#" "unsafeThawArray#" "copyArray#"
+     "copyMutableArray#" "cloneArray#" "cloneMutableArray#" "freezeArray#"
+     "thawArray#" "casArray#")
+   '("newSmallArray#" "readSmallArray#" "writeSmallArray#" "sizeofSmallArray#"
+     "sizeofSmallMutableArray#" "getSizeofSmallMutableArray#" "indexSmallArray#"
+     "unsafeFreezeSmallArray#" "unsafeThawSmallArray#" "copySmallArray#"
+     "copySmallMutableArray#" "cloneSmallArray#" "cloneSmallMutableArray#"
+     "freezeSmallArray#" "thawSmallArray#" "casSmallArray#")))
+
 ;; Sample args by occ, for primops whose unlifted args must be a
 ;; given kind of object. Else sample-arg below.
 (define special-args
@@ -95,6 +113,17 @@
         (cons "threadLabel#" (list (current-thread)))
         ;; io returns 1, the handler is never run.
         (cons "catch#" (list (lambda (s) 1) (lambda (e s) 0)))
+        ;; The action returns 1.
+        (cons "clearCCS#" (list (lambda (s) 1)))
+        (cons "annotateStack#" (list 0 (lambda (s) 1)))
+        ;; A live index: the sample Addr# is the buffer, not an index.
+        ;; Leaks a slot.
+        (cons "addrToAny#" (list (prim:makeStablePtr^ 0)))
+        ;; The sample fd 1 would be stdout. A ready fd.
+        (cons "waitRead#" (list null-fd))
+        (cons "waitWrite#" (list null-fd))
+        ;; ThreadId#'s sample would be a bytevector.
+        (cons "setOtherThreadAllocationCounter#" (list 1 (current-thread)))
         ;; io returns 1; the mask is restored after.
         (cons "maskAsyncExceptions#" (list (lambda (s) 1)))
         (cons "maskUninterruptible#" (list (lambda (s) 1)))
@@ -108,6 +137,14 @@
         (cons "tryReadMVar#" (list (full-mvar)))
         (cons "tryPutMVar#" (list (full-mvar) 0))
         (cons "isEmptyMVar#" (list (full-mvar)))
+        ;; A MutVar# is a box. f is never called: nothing forces the
+        ;; results.
+        (cons "readMutVar#" (list (box 0)))
+        (cons "writeMutVar#" (list (box 0) 0))
+        (cons "atomicSwapMutVar#" (list (box 0) 0))
+        (cons "casMutVar#" (list (box 0) 0 1))
+        (cons "atomicModifyMutVar2#" (list (box 0) 0))
+        (cons "atomicModifyMutVar_#" (list (box 0) 0))
         ;; The actions return 1, the handlers are never run.
         (cons "atomically#" (list (lambda (s) 1)))
         (cons "catchRetry#" (list (lambda (s) 1) (lambda (s) 1)))
@@ -127,6 +164,8 @@
               (let ([a (pinned-bytevector-address buffer)])
                 (list a a 0 a (dead-weak))))
         (cons "keepAlive#" (list 0 (lambda (s) 1)))
+        ;; hi < d: hi >= d is undefined (Note [Undefined primops]).
+        (cons "quotRemWord2#" (list 0 1 1))
         ;; The sample Addr# is the buffer address: not an index. A
         ;; fresh pointer and name. Making a pointer leaks one slot.
         (cons "deRefStablePtr#" (list (prim:makeStablePtr^ 0)))
@@ -143,12 +182,14 @@
       (prim:atomically^ (lambda (s) (apply f args)))
       (apply f args)))
 
-;; A sample argument of prep p: 1 for the integer reps, 1.0 for
-;; Double# and Float#, a fresh 64-byte bytevector for unlifted, the
-;; buffer's address for Addr#, 0 for a levity-polymorphic arg. Index
+;; A sample argument of prep p of the primop occ: 1 for the integer
+;; reps, 1.0 for Double# and Float#, a fresh 64-element vector for
+;; unlifted if occ is in array-occs, else a fresh 64-byte bytevector,
+;; the buffer's address for Addr#, 0 for lifted and for a
+;; levity-polymorphic arg (a lifted arg is never forced here). Index
 ;; 1 of any element type is inside 64 bytes. A new rep needs a case
 ;; here.
-(define (sample-arg p)
+(define (sample-arg occ p)
   (match p
     [(p:mono r)
      (cond
@@ -157,8 +198,10 @@
             (core:word32? r) (core:word64? r))
         1]
        [(or (core:double? r) (core:float? r)) 1.0]
-       [(core:unlifted? r) (make-bytevector 64 0)]
+       [(core:unlifted? r)
+        (if (memp (lambda (o) (string=? o occ)) array-occs) (make-vector 64 0) (make-bytevector 64 0))]
        [(core:addr? r) (pinned-bytevector-address buffer)]
+       [(core:lifted? r) 0]
        [else (error 'sample-arg "no sample for rep" r)])]
     [(p:levpoly _) 0]
     [else (error 'sample-arg "no sample for prep" p)]))
@@ -197,8 +240,11 @@
      (let* ([op (entry sym)]
             [f (eval sym env)]
             [preps (filter (lambda (p) (not (zero-prep? p))) (p:primop-args op))]
-            [special (assp (lambda (o) (string=? o (decode-primop sym))) special-args)]
-            [args (if special (cdr special) (map sample-arg preps))])
+            [occ (decode-primop sym)]
+            [special (assp (lambda (o) (string=? o occ)) special-args)]
+            [args (if special
+                      (cdr special)
+                      (map (lambda (p) (sample-arg occ p)) preps))])
        ;; The arity comes from the table, never from special-args.
        (check-equal! (format "~a: arity" sym) (expt 2 (length preps))
                      (procedure-arity-mask f))
@@ -216,24 +262,31 @@
                                   list)))))))
  exports)
 
+;; Close the /dev/null fd.
+((foreign-call "close" '(int32) 'int32) null-fd)
+
 ;; Addr# sample args point into buffer: keep it alive until here.
 (keep-live buffer)
 
 ;; labelThread# above labelled the main thread. Tests share one
 ;; process: clear it.
 (thread-label-set! (current-thread) #f)
+;; The two set primops changed the main thread's counter.
+(thread-alloc-counter-set! (current-thread) 0)
 
 ;;; The exports
 
 (define int-occs
   '("+#" "-#" "*#" "quotInt#" "remInt#" "quotRemInt#" "andI#" "orI#" "xorI#" "notI#"
     "negateInt#" ">#" ">=#" "==#" "/=#" "<#" "<=#" "chr#" "int2Word#"
-    "uncheckedIShiftL#" "uncheckedIShiftRA#" "uncheckedIShiftRL#"))
+    "uncheckedIShiftL#" "uncheckedIShiftRA#" "uncheckedIShiftRL#"
+    "timesInt2#" "mulIntMayOflo#" "addIntC#" "subIntC#"))
 
 (define word-occs
   '("plusWord#" "minusWord#" "timesWord#" "quotWord#" "remWord#" "quotRemWord#"
     "and#" "or#" "xor#" "not#" "uncheckedShiftL#" "uncheckedShiftRL#" "word2Int#"
-    "gtWord#" "geWord#" "eqWord#" "neWord#" "ltWord#" "leWord#"))
+    "gtWord#" "geWord#" "eqWord#" "neWord#" "ltWord#" "leWord#"
+    "addWordC#" "subWordC#" "plusWord2#" "timesWord2#" "quotRemWord2#"))
 
 (define char-occs
   '("ord#" "gtChar#" "geChar#" "eqChar#" "neChar#" "ltChar#" "leChar#"))
@@ -253,6 +306,16 @@
     "quotWord64#" "remWord64#" "and64#" "or64#" "xor64#" "not64#"
     "uncheckedShiftL64#" "uncheckedShiftRL64#" "word64ToInt64#" "eqWord64#"
     "geWord64#" "gtWord64#" "leWord64#" "ltWord64#" "neWord64#"))
+
+;; popCnt, clz, ctz, pdep, pext, byteSwap and bitReverse.
+(define bit-occs
+  (append
+   (apply append
+          (map (lambda (op) (map (lambda (n) (format "~a~a#" op n)) '(8 16 32 64 "")))
+               '("popCnt" "clz" "ctz" "pdep" "pext" "bitReverse")))
+   '("byteSwap16#" "byteSwap32#" "byteSwap64#" "byteSwap#")))
+
+(check-equal! "34 bit primops" 34 (length bit-occs))
 
 ;; The IntN# and WordN# occs of width n (8, 16 or 32).
 (define (intn-occs n)
@@ -280,19 +343,36 @@
 
 (check-equal! "120 IntN# and WordN# primops" 120 (length sized-occs))
 
+;; The transcendentals, the same for both widths.
+(define math-names
+  '("exp" "log" "sin" "cos" "tan" "asin" "acos" "atan" "sinh" "cosh" "tanh" "asinh"
+    "acosh" "atanh" "expm1" "log1p"))
+
 (define double-occs
-  '("==##" "/=##" "<##" "<=##" ">##" ">=##" "+##" "-##" "*##" "/##"
-    "negateDouble#" "fabsDouble#" "sqrtDouble#" "double2Int#" "double2Float#"))
+  (append
+   '("==##" "/=##" "<##" "<=##" ">##" ">=##" "+##" "-##" "*##" "/##"
+     "negateDouble#" "fabsDouble#" "sqrtDouble#" "double2Int#" "double2Float#"
+     "**##" "minDouble#" "maxDouble#" "decodeDouble_2Int#" "decodeDouble_Int64#"
+     "castDoubleToWord64#" "castWord64ToDouble#")
+   (map (lambda (n) (format "~aDouble#" n)) math-names)))
 
 (define float-occs
-  '("eqFloat#" "neFloat#" "ltFloat#" "leFloat#" "gtFloat#" "geFloat#"
-    "plusFloat#" "minusFloat#" "timesFloat#" "divideFloat#" "negateFloat#"
-    "fabsFloat#" "sqrtFloat#" "float2Int#" "float2Double#"))
+  (append
+   '("eqFloat#" "neFloat#" "ltFloat#" "leFloat#" "gtFloat#" "geFloat#"
+     "plusFloat#" "minusFloat#" "timesFloat#" "divideFloat#" "negateFloat#"
+     "fabsFloat#" "sqrtFloat#" "float2Int#" "float2Double#"
+     "powerFloat#" "minFloat#" "maxFloat#" "decodeFloat_Int#"
+     "castFloatToWord32#" "castWord32ToFloat#")
+   (map (lambda (n) (format "~aFloat#" n)) math-names)))
 
 (define conversion-occs '("int2Double#" "int2Float#" "word2Double#" "word2Float#"))
 
-(check-equal! "34 float primops" 34
-              (length (append double-occs float-occs conversion-occs)))
+(define fma-occs
+  '("fmaddDouble#" "fmsubDouble#" "fnmaddDouble#" "fnmsubDouble#"
+    "fmaddFloat#" "fmsubFloat#" "fnmaddFloat#" "fnmsubFloat#"))
+
+(check-equal! "87 float primops" 87
+              (length (append double-occs float-occs conversion-occs fma-occs)))
 
 ;; The element types of the index, read and write families.
 (define elem-types
@@ -306,25 +386,68 @@
          (map (lambda (op) (map (lambda (t) (format f op t)) elem-types))
               '("index" "read" "write"))))
 
+;; The Word8As ops have no Int8 and Word8.
+(define unaligned-types
+  (filter (lambda (t) (not (member t '("Int8" "Word8")))) elem-types))
+
+(define (unaligned-occs f)
+  (apply append
+         (map (lambda (op) (map (lambda (t) (format f op t)) unaligned-types))
+              '("index" "read" "write"))))
+
 (define addr-occs
   (append '("plusAddr#" "minusAddr#" "remAddr#" "addr2Int#" "int2Addr#"
             "gtAddr#" "geAddr#" "eqAddr#" "neAddr#" "ltAddr#" "leAddr#")
-          (elem-occs "~a~aOffAddr#")))
+          (elem-occs "~a~aOffAddr#")
+          (unaligned-occs "~aWord8OffAddrAs~a#")
+          '("copyAddrToAddr#" "copyAddrToAddrNonOverlapping#" "setAddrRange#"
+            "atomicReadWordAddr#" "atomicWriteWordAddr#" "atomicExchangeAddrAddr#"
+            "atomicExchangeWordAddr#" "atomicCasAddrAddr#" "atomicCasWordAddr#"
+            "atomicCasWord8Addr#" "atomicCasWord16Addr#" "atomicCasWord32Addr#"
+            "atomicCasWord64Addr#" "fetchAddWordAddr#" "fetchSubWordAddr#"
+            "fetchAndWordAddr#" "fetchNandWordAddr#" "fetchOrWordAddr#"
+            "fetchXorWordAddr#")))
 
 (define bytearray-occs
   (append '("newByteArray#" "newPinnedByteArray#" "byteArrayContents#"
             "mutableByteArrayContents#" "unsafeFreezeByteArray#"
             "unsafeThawByteArray#" "sizeofByteArray#" "sizeofMutableByteArray#"
             "getSizeofMutableByteArray#")
-          (elem-occs "~a~aArray#")))
+          (elem-occs "~a~aArray#")
+          (unaligned-occs "~aWord8ArrayAs~a#")
+          '("copyByteArray#" "copyMutableByteArray#"
+            "copyMutableByteArrayNonOverlapping#" "copyByteArrayToAddr#"
+            "copyMutableByteArrayToAddr#" "copyAddrToByteArray#" "compareByteArrays#"
+            "setByteArray#" "shrinkMutableByteArray#" "resizeMutableByteArray#"
+            "newAlignedPinnedByteArray#" "isByteArrayPinned#"
+            "isMutableByteArrayPinned#" "isByteArrayWeaklyPinned#"
+            "isMutableByteArrayWeaklyPinned#" "atomicReadIntArray#"
+            "atomicWriteIntArray#" "casIntArray#" "casInt8Array#" "casInt16Array#"
+            "casInt32Array#" "casInt64Array#" "fetchAddIntArray#" "fetchSubIntArray#"
+            "fetchAndIntArray#" "fetchNandIntArray#" "fetchOrIntArray#"
+            "fetchXorIntArray#")))
+
+;; prefetch{ByteArray,MutableByteArray,Addr,Value}{0..3}.
+(define prefetch-occs
+  (apply append
+         (map (lambda (kind)
+                (map (lambda (n) (format "prefetch~a~a#" kind n)) '(0 1 2 3)))
+              '("ByteArray" "MutableByteArray" "Addr" "Value"))))
+
+(check-equal! "16 prefetch primops" 16 (length prefetch-occs))
 
 (define misc-occs
-  '("raiseDivZero#" "raiseOverflow#" "raiseUnderflow#" "reallyUnsafePtrEquality#"
-    "dataToTagSmall#" "dataToTagLarge#"))
+  (append
+   '("raiseDivZero#" "raiseOverflow#" "raiseUnderflow#" "reallyUnsafePtrEquality#"
+     "dataToTagSmall#" "dataToTagLarge#" "getCCSOf#" "getCurrentCCS#" "clearCCS#"
+     "traceEvent#" "traceMarker#" "traceBinaryEvent#" "whereFrom#" "annotateStack#"
+     "delay#" "waitRead#" "waitWrite#")
+   prefetch-occs))
 
 (define thread-occs
   '("myThreadId#" "threadStatus#" "labelThread#" "threadLabel#" "listThreads#"
-    "isCurrentThreadBound#" "yield#" "noDuplicate#"))
+    "isCurrentThreadBound#" "yield#" "noDuplicate#" "par#" "spark#" "getSpark#"
+    "numSparks#" "setThreadAllocationCounter#" "setOtherThreadAllocationCounter#"))
 
 (define control-occs
   '("catch#" "raise#" "raiseIO#" "maskAsyncExceptions#" "maskUninterruptible#"
@@ -333,6 +456,10 @@
 (define mvar-occs
   '("newMVar#" "takeMVar#" "readMVar#" "putMVar#" "tryTakeMVar#" "tryPutMVar#"
     "tryReadMVar#" "isEmptyMVar#"))
+
+(define mutvar-occs
+  '("newMutVar#" "readMutVar#" "writeMutVar#" "atomicSwapMutVar#"
+    "atomicModifyMutVar2#" "atomicModifyMutVar_#" "casMutVar#"))
 
 (define stm-occs
   '("atomically#" "retry#" "catchRetry#" "catchSTM#" "newTVar#" "readTVar#"
@@ -344,22 +471,46 @@
 
 (define stable-occs
   '("makeStablePtr#" "deRefStablePtr#" "eqStablePtr#" "makeStableName#"
-    "stableNameToInt#"))
+    "stableNameToInt#" "anyToAddr#" "addrToAny#"))
 
-(check-equal! "59 Addr# primops" 59 (length addr-occs))
-(check-equal! "57 ByteArray# primops" 57 (length bytearray-occs))
+(check-equal! "120 Addr# primops" 120 (length addr-occs))
+(check-equal! "127 ByteArray# primops" 127 (length bytearray-occs))
+(check-equal! "31 Array# and SmallArray# primops" 31 (length array-occs))
 
 (define expected
-  (append int-occs word-occs char-occs narrow-occs int64-occs word64-occs
-          sized-occs double-occs float-occs conversion-occs addr-occs bytearray-occs
-          misc-occs thread-occs control-occs mvar-occs stm-occs weak-occs
-          stable-occs))
+  (append int-occs word-occs char-occs narrow-occs int64-occs word64-occs bit-occs
+          sized-occs double-occs float-occs conversion-occs fma-occs addr-occs
+          bytearray-occs array-occs misc-occs thread-occs control-occs mvar-occs
+          mutvar-occs stm-occs weak-occs stable-occs))
 
-(check-equal! "411 expected primops" 411 (length expected))
+(check-equal! "711 expected primops" 711 (length expected))
 
 (check-equal! "exports are the expected primops" (sort-strings expected)
               (sort-strings
                (map (lambda (s) (or (decode-primop s) "?")) exports)))
+
+;;; The primops with no export
+;;; The table minus the exports. docs/runtime.md, "Not in the runtime",
+;;; gives a reason for each.
+
+(define not-exported
+  '(;; M4
+    "fork#" "forkOn#" "killThread#" "newPromptTag#" "prompt#" "control0#"
+    ;; M5: Chez can't shorten a vector
+    "shrinkSmallMutableArray#"
+    ;; Left out on purpose
+    "mkApUpd0#" "newBCO#" "unpackClosure#" "closureSize#" "getApStackVal#"
+    "compactNew#" "compactResize#" "compactContains#" "compactContainsAny#"
+    "compactGetFirstBlock#" "compactGetNextBlock#" "compactAllocateBlock#"
+    "compactFixupPointers#" "compactAdd#" "compactAddWithSharing#" "compactSize#"
+    ;; Lowered
+    "tagToEnum#"))
+
+(check-equal! "the table minus the exports is the not-exported list"
+              (sort-strings not-exported)
+              (sort-strings
+               (filter (lambda (o) (not (memp (lambda (e) (string=? e o)) expected)))
+                       (map p:primop-occ all-primops))))
 
 ;; The primops that test programs use first.
 (define first-names

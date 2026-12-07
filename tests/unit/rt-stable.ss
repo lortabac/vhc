@@ -22,7 +22,8 @@
 (check-equal! "exports"
               (sort-symbols '(prim:makeStablePtr^ prim:deRefStablePtr^
                               prim:eqStablePtr^ prim:makeStableName^
-                              prim:stableNameToInt^ rts:hs_free_stable_ptr))
+                              prim:stableNameToInt^ prim:anyToAddr^
+                              prim:addrToAny^ rts:hs_free_stable_ptr))
               (sort-symbols exports))
 
 (check-equal! "no export is a (chezscheme) name" '()
@@ -108,6 +109,44 @@
 (check! "deref of a bignum"
         (chez-error? (lambda () (prim:deRefStablePtr^ (expt 2 64)))))
 (check! "free past the end" (chez-error? (lambda () (free! (expt 10 9)))))
+
+;;; anyToAddr# and addrToAny#
+
+(let* ([x (cons 1 2)]
+       [a (prim:anyToAddr^ x)])
+  (check! "anyToAddr#: a fixnum >= 1" (and (fixnum? a) (>= a 1)))
+  (check-equal! "anyToAddr#: one value" 1
+                (length (vals (lambda () (prim:anyToAddr^ x)))))
+  (check! "round trip: the same object" (eq? x (prim:addrToAny^ a)))
+  (check-equal! "addrToAny#: one value" 1
+                (length (vals (lambda () (prim:addrToAny^ a)))))
+  (let ([b (prim:anyToAddr^ x)])
+    (check! "two anyToAddr# of one object: different (the leak)" (not (= a b)))
+    (free! b))
+  (free! a))
+
+(let* ([forced? #f]
+       [t (make-thunk1 (lambda (self fv1) (set! forced? #t) 1) 0)]
+       [a (prim:anyToAddr^ t)])
+  (check! "thunk round trip" (eq? t (prim:addrToAny^ a)))
+  (check! "thunk: not forced" (not forced?))
+  (free! a))
+
+;; hs_spt_lookup (S05.T02) must give makeStablePtr#'s index.
+(let* ([v (box 7)]
+       [p (prim:makeStablePtr^ v)])
+  (check! "addrToAny# of a stable pointer" (eq? v (prim:addrToAny^ p)))
+  (free! p))
+
+(let* ([p (prim:anyToAddr^ (box 1))])
+  (free! p)
+  (check! "addrToAny# of a freed index: a Chez error"
+          (chez-error? (lambda () (prim:addrToAny^ p))))
+  (check! "addrToAny# of a freed index: through catch#"
+          (through-catch? (lambda () (prim:addrToAny^ p)))))
+(check! "addrToAny# of 0: a Chez error" (chez-error? (lambda () (prim:addrToAny^ 0))))
+(check! "addrToAny# of 0: through catch#"
+        (through-catch? (lambda () (prim:addrToAny^ 0))))
 
 ;;; Growth
 
