@@ -9,12 +9,15 @@ The checker runs `--no-types` on them
 
 `vhc/runtime.sls` is the one library generated code imports: each
 module starts with `(import (vhc runtime))` (spec §9.1). It
-re-exports exception, thunk, apply, data, ffi, thread, control, mvar,
-mutvar, stm, weak, stable, rts and every primops- library. Not prims (Chez
-internals, for the runtime only) and not version. R6RS has no "export all", so its export list is written
-out: `tests/unit/rt-umbrella.ss` checks that it is exactly the union
-of the parts, and that every runtime file but prims and version is a
-part. A new runtime export or library goes in there too.
+re-exports exception, thunk, apply, data, ffi, thread, control,
+mvar, mutvar, stm, weak, stable, rts and every primops- library. Not
+prims (Chez internals, for the runtime only), not version and not
+platform (the C constants, generated under build/gen; see (vhc
+runtime platform)). R6RS has no "export all", so its export list is
+written out: `tests/unit/rt-umbrella.ss` checks that it is exactly
+the union of the parts, and that every runtime file but prims and
+version is a part. A new runtime export or library goes in there
+too.
 
 It is a trusted library for the checker, like prims and exception:
 never checked (a checked library can't re-export). Its signature
@@ -1132,14 +1135,14 @@ primops-float keep their own). There is no C RTS: each one is a
 Scheme procedure `rts:L`, L the C label, and `foreign-call` finds it
 by name (see (vhc runtime ffi): foreign calls). It imports prims
 (pinned bytevectors), exception (`flush-std-handles-name`), control
-(`prim:catch^`) and ffi (`foreign-procedure-for`,
-`c-string->bytevector`); none of them imports it. The values are
-those of GHC's non-threaded RTS.
+(`prim:catch^`), ffi (`foreign-procedure-for`,
+`c-string->bytevector`) and platform (the C constants); none of them
+imports it. The values are those of GHC's non-threaded RTS.
 
 Args and results follow the ccall's reps: an `addr` is an integer
 address, a C `bool` result is 0 or 1, a `void` result is one
 unspecified value. The headers are in GHC 9.14.1's `rts/include`,
-except TopHandler.h (in `rts/`). The call sites are under
+except TopHandler.h and Arena.h (in `rts/`). The call sites are under
 `libraries/ghc-internal/src/GHC/Internal/`.
 
 The RTS entry table:
@@ -1183,6 +1186,13 @@ The RTS entry table:
 | `setNumCapabilities` | `void (uint32_t)` (rts/Threads.h) | Conc/Sync.hs | 1: nothing. Else GHC's non-threaded message on stderr: `<prog>: setNumCapabilities: not supported in the non-threaded RTS` |
 | `shutdownHaskellAndExit` | `void (int, int)` (RtsAPI.h) | TopHandler.hs | flushes unless fast, then `(exit code)`, see below |
 | `shutdownHaskellAndSignal` | `void (int, int)` (RtsAPI.h) | TopHandler.hs | flushes unless fast, then dies by the signal, see below |
+| `stg_sig_install` | `int (int, int, void*)` (Rts.h) | TopHandler.hs (`runMainIO`) | records the action, returns the old one. Nothing else until M4, see Signals |
+| `lockFile` | `int (StgWord64, StgWord64, StgWord64, int)` (rts/FileLock.h) | IO/FD.hs | GHC's reader/writer lock per (dev, ino): 0 or -1, see File locks |
+| `unlockFile` | `int (StgWord64)` (rts/FileLock.h) | IO/FD.hs (every close) | drops the id's newest lock: 0, or 1 if it has none |
+| `newArena` | `Arena* (void)` (Arena.h, in `rts/`) | Foreign/Marshal/Pool.hs | a new arena, see Arenas |
+| `arenaAlloc` | `void* (Arena*, size_t)` (Arena.h) | Foreign/Marshal/Pool.hs | 8-aligned memory from the arena, not zeroed |
+| `arenaFree` | `void (Arena*)` (Arena.h) | Foreign/Marshal/Pool.hs | frees all of the arena |
+| `freeHaskellFunctionPtr` | `void (void*)` (rts/Adjustor.h) | Foreign/Ptr.hs (base never calls it) | a Chez error: no `"wrapper"` imports before M4 |
 
 Two entries are data, not functions. `base` reads them through a
 label literal (`&RtsFlags`), so each is a pinned bytevector: its
@@ -1302,13 +1312,150 @@ SIGTTOU and SIGCONT stop or continue the process, so they give
 (`kill`). If that returns (the default is to ignore it), `(exit
 255)`. Before `kill`, Chez's console output port is flushed: `kill`
 skips Chez's own exit, which would flush it. (Haskell's output goes
-to the fd, so only tool output is in that port.) The signal numbers, `SIG_UNBLOCK` and the `sigset_t` size are
-x86_64 Linux values, written in rts.sls. T02's item 26 table
-replaces them.
+to the fd, so only tool output is in that port.) The signal numbers,
+`SIG_UNBLOCK` and the `sigset_t` size come from (vhc runtime
+platform).
+
+### Signals
+
+`stg_sig_install sig spi mask` (rts/posix/Signals.c) keeps a table of
+actions per signal and returns the old one. A signal not in the
+table has `STG_SIG_DFL` (-1), as in GHC. The other
+values are `IGN` -2, `ERR` -3, `HAN` -4, `RST` -5 (GHC's
+rts/include/rts/Signals.h, through platform).
+
+- A sig that libc's `sigaddset` refuses gives `STG_SIG_ERR`: below 1,
+  over 64, and 32 and 33 (glibc keeps them). This is GHC's own check.
+- So do SIGKILL and SIGSTOP: GHC's `sigaction` fails on them. Nothing
+  is recorded.
+- Then a bad spi (not DFL, IGN, HAN or RST) is a `&haskell-panic`
+  "stg_sig_install: bad spi": GHC `barf`s. Nothing is recorded.
+- `mask` is ignored.
+- Nothing is delivered and no OS disposition changes until M4
+  (D243). So `installHandler` has no effect yet. `base`'s own call is
+  `runMainIO`'s `stg_sig_install SIGINT STG_SIG_RST NULL`.
+
+`(install-default-signal-handlers!)` is the SIGPIPE part of GHC's
+`initDefaultHandlers`: a SIGPIPE handler that does nothing
+(`register-signal-handler`). A write to a closed pipe then returns
+`EPIPE` and the process lives. Chez already sets SIGPIPE to
+`SIG_IGN` at boot, which does the same for us, but `SIG_IGN` is kept
+across `exec`, so a program we start would get it too. A handler is
+not kept, so the child gets the default back, as with GHC. It is not
+run at load: `vhc-run --main` (T05) calls it at program start, as
+`hs_init` does. Calling it twice is fine. M4 adds SIGINT.
+
+`(reset-signals-for-tests!)` empties the table, for the tests only.
+
+### File locks
+
+GHC's rts/FileLock.c. `base` locks a file when it opens it (many
+readers or one writer per file, as Haskell 2010 wants) and unlocks
+on every close. Two tables:
+
+- (dev . ino) to its lock: a count, readers above 0, -1 for a writer;
+- id (the fd) to its locks, newest first. GHC's hash table keeps a
+  duplicate key and finds the newest first; the list does the same.
+
+`lockFile id dev ino for-writing`: with no lock on the file, it makes
+one (writer if `for-writing` is non-zero, as a C int), and returns 0.
+If the file is locked, a writer gets -1, and so does anyone while a
+writer holds it. Else the reader count goes up and it returns 0.
+`unlockFile id` takes the
+id's newest lock, moves its count toward 0 (and drops the lock at
+0) and returns 0. An id with no lock gives 1: normal, `base` calls it
+on every close. dev and ino go up to 2^64-1.
+
+`(reset-locks-for-tests!)` drops every lock, for the tests only.
+
+### Arenas
+
+GHC's rts/Arena.c, for `base`'s `Foreign.Marshal.Pool`.
+
+- `newArena`: the handle (GHC's `Arena*`) is a number from a
+  counter: non-zero, never given twice. `base` only passes it back
+  (`Foreign/Marshal/Pool.hs`), never reads through it. A table maps
+  it to the arena's blocks, `next` and `lim`. It starts with one
+  block, as GHC.
+- A block is a `foreign-alloc` of n * 4096 bytes (GHC's `BLOCK_SIZE`).
+  malloc aligns it to 16.
+- `arenaAlloc arena size`: size goes up to a multiple of 8 (GHC's
+  `MIN_ALIGN`). If `next + size < lim` (GHC's strict test) it returns
+  `next` and moves it on. Else it takes a new block of enough 4096s
+  (at least one); the old block's tail is wasted, as in GHC. So every
+  result is 8-aligned. The memory is not zeroed, as in GHC.
+- `arenaFree arena`: `foreign-free` on every block, and the table
+  entry goes.
+- An unknown or freed handle is always a Chez error, since no handle
+  is given twice (GHC: undefined). So is a failed `foreign-alloc`
+  (GHC `barf`s).
+
+Each test frees its own arenas, so there is no reset.
+
+### Wrappers
+
+`freeHaskellFunctionPtr` frees the `FunPtr` of a `"wrapper"` import.
+There are none before M4, so it is always a Chez error that names
+M4, not a Haskell exception. `base` never calls it; only user code
+can.
+
+### State
 
 The state (the main Weak#, the two flags, the fds, the slots, the
-argv images and their source) is in top-level variables, the RTS's
-own globals. M12 needs a lock on it.
+argv images and their source, the signal actions, the locks, the
+arenas and the last arena id) is in top-level variables and tables, the RTS's own globals.
+M3 has one thread, so nothing interleaves. M4 needs an interrupt
+window around them; M12 a lock.
+
+## (vhc runtime platform)
+
+The C constants the runtime itself uses (spec §14 item 26, D243). It
+is not in `vhc/runtime/`: `make build` writes it to
+`build/gen/vhc/runtime/platform.sls` with `tools/rts-platform.sh
+BOOT_DIR FILE`, and the portable test pass to
+`build/portable/gen/…`. The file is only rewritten when its text
+changes. The generated file is not in git: the runtime must agree
+with the store it runs.
+
+| Names | Value (x86_64 Linux) | From | Used by |
+|---|---|---|---|
+| `const-sigint` | 2 | HsBaseConfig.h `CONST_SIGINT` | M4's SIGINT handler. Nothing reads it in M3 |
+| `const-eintr` | 4 | HsBaseConfig.h `CONST_EINTR` | primops-misc's waits |
+| `stg-sig-dfl`, `-ign`, `-err`, `-han`, `-rst` | -1 to -5 | GHC's rts/include/rts/Signals.h | `stg_sig_install` |
+| `sigpipe` | 13 | `<signal.h>` | `install-default-signal-handlers!` |
+| `sigkill` | 9 | `<signal.h>` | `stg_sig_install` |
+| `sigstop`, `sigtstp`, `sigttin`, `sigttou`, `sigcont` | 19, 20, 21, 22, 18 | `<signal.h>` | `shutdownHaskellAndSignal`; `sigstop` also `stg_sig_install` |
+| `sig-dfl`, `sig-unblock` | 0, 1 | `<signal.h>` | `shutdownHaskellAndSignal` |
+| `sizeof-sigset` | 128 | `sizeof(sigset_t)` | `shutdownHaskellAndSignal`, `stg_sig_install` |
+| `pollin`, `pollout` | 1, 4 | `<poll.h>` | primops-misc's waits |
+
+- The `CONST_*` values come from
+  `$(BOOT_DIR)/dist/ghc-internal/build/include/HsBaseConfig.h` when
+  it is there. A missing name is an error; CRLF and spaces around
+  `#` are fine. With no store (`make ci`) they are the script's
+  fallback values (x86_64-linux). The file's header says which.
+- The rest are always fixed in the script: `make build` must not
+  need `cc`, and `$(BOOT_DIR)/src` may not hold GHC's tree
+  (`VHC_GHC_SRC`).
+- Sizes fixed by the pinned GHC (`RTS_FLAGS` 504, `RTSStats` 376) are
+  not here (D242 (3)).
+
+`tests/unit/rts-platform.ss` (not `rt-`: it runs shell commands)
+checks:
+
+- no store gives the script's fallback values;
+- a fake store gives its `CONST_SIGINT`;
+- a store with CRLF and spaces around `#` still works;
+- a store without `CONST_EINTR` exits 1;
+- a second run leaves the file alone;
+- a FILE outside build/, or with `..`, exits 2;
+- the script's values against the C headers, through a small C
+  program (skipped with no `cc`);
+- the `STG_SIG_*` against the installed GHC's `rts/Signals.h` (found
+  with `$GHC_PKG field rts include-dirs`);
+- the `CONST_*` against `$VHC_BOOT_DIR`'s HsBaseConfig.h when there
+  is one (a mismatch says to update the script's fallback);
+- the library in build/gen equals a fresh run.
 
 ### Tests
 
@@ -1348,6 +1495,30 @@ the name in messages but not the full argv; the exact text of the
 three messages; exit with no `flushStdHandles`, exit 3 after the
 flush; SIGTERM gives status 143 (flushed or fast), SIGTSTP and
 SIGSTOP give 255.
+
+Signals: the first call gets DFL, each call gets the old action, two
+signals are apart, 1 and 64 are signals, -1, 0, 32, 33 and 65 give
+ERR, SIGKILL and SIGSTOP give ERR for IGN and DFL, a bad spi is a panic and records nothing, a bad signal comes
+before a bad spi, the mask is ignored, and the reset. In a child:
+`stg_sig_install` leaves `SigIgn`/`SigCgt` in `/proc/self/status`
+as they were; at start SIGPIPE is ignored and a write to a closed
+pipe gives -1 and `EPIPE`; after `install-default-signal-handlers!`
+(twice) SIGPIPE is caught, the write still gives `EPIPE`, and an
+exec'd `grep` sees SIGPIPE not ignored.
+
+Locks: two readers then a writer refused; unlock both, then a writer
+gets it and readers don't; other inodes and devices are apart; an id
+with no lock gives 1; dev and ino of 2^64-1; one id on two files
+unlocks newest first; the reset. The test resets before and after.
+
+Arenas: non-NULL handles that differ; a freed handle is not given
+again and stays a Chez error after a `newArena`; sizes 1, 7, 8, 0 and 24 are
+8-aligned and don't overlap; 600 8-byte allocs cross a block and read
+back; 10000 bytes written end to end; a freed arena is a Chez error
+in `arenaAlloc` and `arenaFree`.
+
+`freeHaskellFunctionPtr`: a Chez error, not a Haskell exception, and
+the message names M4.
 
 ## (vhc runtime thread)
 
@@ -2666,7 +2837,8 @@ thread blocks and others run.
   `poll` error. GHC raises `blockedOnBadFD` (EBADF) or exits (other
   `select` errors, an fd out of range). A negative fd raises a Chez
   error here, where GHC exits.
-- The constants (`POLLIN` 1, `POLLOUT` 4, `EINTR` 4) are Linux's.
+- The constants (`POLLIN` 1, `POLLOUT` 4, `EINTR` 4) come from (vhc
+  runtime platform).
 - Not in the oracle. `tests/unit/rt-ffi.ss` tests them: `delay#` of
   20 ms takes at least 19 ms; the waits return at once on an fd of
   `/dev/null` and on an unused fd.
@@ -2742,7 +2914,7 @@ else is an error. A plain `make` afterwards goes back to internal.
 
 1. with the rest of the tests, against the variant of the build;
 2. when that is internal, against portable. This pass has its own
-   trees: `build/portable/gen` (the portable config) and
+   trees: `build/portable/gen` (the portable config and platform) and
    `build/portable/obj` (objects, via `VHC_OBJ_DIR` in
    `tools/build.ss`). It never writes into `build/obj`. Its library
    path has no `build/gen`, so an rt- test can't use the generated

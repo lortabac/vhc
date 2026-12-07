@@ -19,7 +19,8 @@
 ;;;
 ;;; delay#, waitRead# and waitWrite# are the one-thread versions: they
 ;;; block the whole process (M4's scheduler replaces them). The two
-;;; waits call libc poll through foreign-call.
+;;; waits call libc poll through foreign-call. POLLIN, POLLOUT and
+;;; EINTR come from (vhc runtime platform).
 ;;;
 ;;; The stubs by policy do what GHC's non-profiling, non-threaded RTS
 ;;; does: no cost centres, no eventlog, no IPE table. See the section
@@ -61,7 +62,8 @@
           (vhc runtime data)
           (only (vhc runtime ffi) foreign-call)
           (only (vhc runtime apply) apply1)
-          (only (vhc runtime thunk) whnf))
+          (only (vhc runtime thunk) whnf)
+          (only (vhc runtime platform) pollin pollout const-eintr))
 
   ;;; Raises
 
@@ -143,11 +145,6 @@
   (define c-poll (foreign-call "poll" '(unlifted word int32) 'int32))
   (define c-errno-location (foreign-call "__errno_location" '() 'addr))
 
-  ;; From <poll.h> and <errno.h>, Linux.
-  (define pollin 1)
-  (define pollout 4)
-  (define eintr 4)
-
   ;; Waits until fd is ready for events (POLLIN or POLLOUT). No
   ;; timeout. A negative fd raises a Chez error (GHC exits). Retries
   ;; on EINTR only. Any other error returns: poll can't wait on that
@@ -171,7 +168,7 @@
         (disable-interrupts)
         (let ([retry? (and (< (c-poll pfd 1 -1) 0)
                            (= (foreign-ref 'integer-32 (c-errno-location) 0)
-                              eintr))])
+                              const-eintr))])
           (enable-interrupts)
           (when retry? (loop))))))
 

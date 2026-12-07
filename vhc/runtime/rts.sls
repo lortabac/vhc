@@ -16,17 +16,22 @@
 ;;; STYLE rules, and does:
 ;;; - top-level variables that are set! (the main thread's Weak#, the
 ;;;   allocation-limit flags, the IO manager fds, the argv images and
-;;;   their source) and a top-level mutable vector (the five stores).
-;;;   They are the RTS's own globals. M12 needs a lock on them;
+;;;   their source, the last arena id), a top-level mutable vector
+;;;   (the five stores) and top-level hashtables (signal actions,
+;;;   file locks, arenas). They are the RTS's own globals. M3 has one thread, so nothing
+;;;   interleaves. M4: they need an interrupt window; M12 a lock;
 ;;; - unset values: the fds start at -1, the main Weak# and the argv
 ;;;   images at #f, as in the C RTS;
-;;; - reset-stores-for-tests!, reset-argv-for-tests! and
+;;; - reset-stores-for-tests!, reset-argv-for-tests!,
+;;;   reset-signals-for-tests!, reset-locks-for-tests! and
 ;;;   cmdline->argv, exports only the tests use;
 ;;; - guard, in read-cmdline: no /proc means the fallback;
-;;; - hard-coded x86_64 Linux constants (signal numbers, SIG_UNBLOCK,
-;;;   the sigset_t size). T02's item 26 table replaces them;
-;;; - the RTS_FLAGS size, fixed for GHC 9.14.1 on x86_64: it changes
-;;;   only with the pinned GHC;
+;;; - the C constants (signal numbers, SIG_UNBLOCK, the sigset_t
+;;;   size, STG_SIG_*) come from (vhc runtime platform), generated
+;;;   into build/gen by tools/rts-platform.sh (spec §14 item 26);
+;;; - the RTS_FLAGS size, the RTSStats size and the arena block size,
+;;;   fixed for GHC 9.14.1 on x86_64: they change only with the
+;;;   pinned GHC;
 ;;; - two exports that are bytevectors, not procedures (Data entries);
 ;;; - the rts: names are not kebab-case: they are the RTS labels;
 ;;; - most entries have no comment each: a section comment says what
@@ -63,13 +68,22 @@
     rts:reportStackOverflow rts:reportHeapOverflow rts:setNumCapabilities
     ;; Exit
     flush-std-handles! rts:shutdownHaskellAndExit rts:shutdownHaskellAndSignal
+    ;; Signals
+    rts:stg_sig_install install-default-signal-handlers! reset-signals-for-tests!
+    ;; File locks
+    rts:lockFile rts:unlockFile reset-locks-for-tests!
+    ;; Arenas
+    rts:newArena rts:arenaAlloc rts:arenaFree
+    ;; Wrappers
+    rts:freeHaskellFunctionPtr
     ;; Data entries
     rts:RtsFlags rts:enabled_capabilities)
   (import (chezscheme)
           (only (vhc runtime prims) make-pinned-bytevector pinned-bytevector-address)
-          (only (vhc runtime exception) flush-std-handles-name)
+          (only (vhc runtime exception) flush-std-handles-name raise-haskell-panic)
           (only (vhc runtime control) prim:catch^)
-          (only (vhc runtime ffi) foreign-procedure-for c-string->bytevector))
+          (only (vhc runtime ffi) foreign-procedure-for c-string->bytevector)
+          (vhc runtime platform))
 
   ;;; Constants
   ;;; No bound threads, not threaded, no stats (no +RTS -T), one
@@ -457,13 +471,9 @@
       (flush-std-handles!))
     (exit code))
 
-  ;; x86_64 Linux constants. T02's item 26 table replaces them.
   ;; The signals we can't die by, as they stop or continue the
-  ;; process: SIGSTOP, SIGTSTP, SIGTTIN, SIGTTOU, SIGCONT.
-  (define no-die-signals '(19 20 21 22 18))
-  (define sig-dfl 0)
-  (define sig-unblock 1)
-  (define sigset-size 128)
+  ;; process.
+  (define no-die-signals (list sigstop sigtstp sigttin sigttou sigcont))
 
   ;; shutdownHaskellAndSignal: flush unless fast, then die by signal
   ;; sig, as GHC's exitBySignal: default action, unblocked, kill
@@ -474,7 +484,7 @@
     (when (= fast 0)
       (flush-std-handles!))
     (unless (memv sig no-die-signals)
-      (let ([sigset (make-bytevector sigset-size 0)]
+      (let ([sigset (make-bytevector sizeof-sigset 0)]
             [c-signal (foreign-procedure-for "signal" '(int32 addr) 'addr)]
             [c-sigemptyset (foreign-procedure-for "sigemptyset" '(unlifted) 'int32)]
             [c-sigaddset (foreign-procedure-for "sigaddset" '(unlifted int32) 'int32)]
@@ -489,6 +499,185 @@
         (flush-output-port (console-output-port))
         (c-kill (c-getpid) sig)))
     (exit 255))
+
+  ;;; Signals
+  ;;; stg_sig_install (rts/posix/Signals.c) only records the action:
+  ;;; nothing is delivered and no OS disposition changes until M4
+  ;;; (D243). So installHandler has no effect yet. base's own call
+  ;;; is runMainIO's `stg_sig_install SIGINT STG_SIG_RST NULL`.
+
+  ;; The action of each signal that has one: signal -> STG_SIG_*.
+  ;; A signal not in it has STG_SIG_DFL, as in GHC.
+  (define signal-actions (make-eqv-hashtable))
+
+  ;; stg_sig_install: sets sig's action to spi and returns the old
+  ;; one. A sig that sigaddset refuses (< 1, glibc's 32 and 33, > 64)
+  ;; gives STG_SIG_ERR, as GHC's check. So do SIGKILL and SIGSTOP:
+  ;; GHC's sigaction fails on them. Then a bad spi is a panic: GHC
+  ;; barfs. mask is ignored: there is no handler to block it in.
+  (define (rts:stg_sig_install sig spi mask)
+    (cond
+      ;; sig < 0 first, as GHC: sigaddset also refuses it.
+      [(or (< sig 0) (not (valid-signal? sig))) stg-sig-err]
+      [(or (= sig sigkill) (= sig sigstop)) stg-sig-err]
+      [else
+       (unless (memv spi (list stg-sig-dfl stg-sig-ign stg-sig-han stg-sig-rst))
+         (raise-haskell-panic "stg_sig_install: bad spi"))
+       (let ([old (hashtable-ref signal-actions sig stg-sig-dfl)])
+         (hashtable-set! signal-actions sig spi)
+         old)]))
+
+  ;; True if libc takes sig in a sigset_t.
+  (define (valid-signal? sig)
+    (let ([set (make-bytevector sizeof-sigset 0)]
+          [c-sigemptyset (foreign-procedure-for "sigemptyset" '(unlifted) 'int32)]
+          [c-sigaddset (foreign-procedure-for "sigaddset" '(unlifted int32) 'int32)])
+      (and (= (c-sigemptyset set) 0)
+           (= (c-sigaddset set sig) 0))))
+
+  ;; Test only: forgets every action.
+  (define (reset-signals-for-tests!)
+    (hashtable-clear! signal-actions))
+
+  ;; The SIGPIPE part of GHC's initDefaultHandlers: a handler that
+  ;; does nothing. A write to a closed pipe then returns EPIPE and
+  ;; doesn't kill us. Chez boots with SIGPIPE ignored, which does the
+  ;; same, but SIG_IGN survives exec: a program we start would get it.
+  ;; A handler is reset on exec, so the child gets the default, as
+  ;; with GHC. Not run at load: vhc-run --main
+  ;; calls it at program start, as hs_init. Safe to call twice. M4
+  ;; adds SIGINT here.
+  (define (install-default-signal-handlers!)
+    (register-signal-handler sigpipe (lambda (sig) (void))))
+
+  ;;; File locks
+  ;;; GHC's rts/FileLock.c: base locks a file on open, as Haskell
+  ;;; 2010 wants (many readers or one writer per file), and unlocks on
+  ;;; every close. Two tables:
+  ;;; - locks: (dev . ino) -> its lock. readers: the reader count, or
+  ;;;   -1 for a writer;
+  ;;; - lock-ids: id (the fd) -> its locks, newest first. GHC's hash
+  ;;;   table keeps duplicate keys and finds the newest first; the
+  ;;;   list does the same.
+
+  (define-record-type file-lock
+    (fields key (mutable readers))
+    (sealed #t))
+
+  (define locks (make-hashtable equal-hash equal?))
+  (define lock-ids (make-eqv-hashtable))
+
+  ;; lockFile: 0 if id got the lock on (dev, ino), -1 if the file is
+  ;; locked against it. for-writing is a C int: non-zero is a writer.
+  (define (rts:lockFile id dev ino for-writing)
+    (let* ([key (cons dev ino)]
+           [lock (hashtable-ref locks key #f)]
+           [writer? (not (= for-writing 0))])
+      (cond
+        [(not lock)
+         (let ([new (make-file-lock key (if writer? -1 1))])
+           (hashtable-set! locks key new)
+           (push-lock! id new)
+           0)]
+        [(or writer? (< (file-lock-readers lock) 0)) -1]
+        [else
+         (push-lock! id lock)
+         (file-lock-readers-set! lock (+ (file-lock-readers lock) 1))
+         0])))
+
+  (define (push-lock! id lock)
+    (hashtable-update! lock-ids id (lambda (ls) (cons lock ls)) '()))
+
+  ;; unlockFile: drops id's newest lock and returns 0, or 1 if id has
+  ;; none. base calls it on every close, so 1 is normal.
+  (define (rts:unlockFile id)
+    (let ([ls (hashtable-ref lock-ids id '())])
+      (if (null? ls)
+          1
+          (let* ([lock (car ls)]
+                 [n (file-lock-readers lock)]
+                 [n2 (if (< n 0) (+ n 1) (- n 1))])
+            (file-lock-readers-set! lock n2)
+            (when (= n2 0)
+              (hashtable-delete! locks (file-lock-key lock)))
+            (if (null? (cdr ls))
+                (hashtable-delete! lock-ids id)
+                (hashtable-set! lock-ids id (cdr ls)))
+            0))))
+
+  ;; Test only: drops every lock.
+  (define (reset-locks-for-tests!)
+    (hashtable-clear! locks)
+    (hashtable-clear! lock-ids))
+
+  ;;; Arenas
+  ;;; GHC's rts/Arena.c, for base's Foreign.Marshal.Pool. An arena
+  ;;; hands out memory from blocks and frees them all at once. The
+  ;;; handle (GHC's Arena*) is a number from a counter: non-zero and
+  ;;; never used twice. base only passes it back, never reads through
+  ;;; it. So a freed or unknown handle is always a Chez error (GHC:
+  ;;; undefined). arenas maps it to its state. A block is a
+  ;;; foreign-alloc of n * 4096 bytes (GHC's BLOCK_SIZE); malloc aligns
+  ;;; it to 16. The memory is not zeroed, as in GHC.
+
+  ;; blocks: every block's address; next: the next free byte; lim:
+  ;; the end of the current block.
+  (define-record-type arena
+    (fields (mutable blocks) (mutable next) (mutable lim))
+    (sealed #t))
+
+  (define arenas (make-eqv-hashtable))
+
+  ;; The last handle given out.
+  (define last-arena-id 0)
+
+  (define block-size 4096)
+
+  ;; newArena: a new arena with one block, as GHC.
+  (define (rts:newArena)
+    (let ([block (foreign-alloc block-size)])
+      (set! last-arena-id (+ last-arena-id 1))
+      (hashtable-set! arenas last-arena-id
+                      (make-arena (list block) block (+ block block-size)))
+      last-arena-id))
+
+  ;; The state of handle, or a Chez error.
+  (define (arena-of who handle)
+    (or (hashtable-ref arenas handle #f)
+        (error who "not a live arena" handle)))
+
+  ;; arenaAlloc: size bytes, rounded up to 8 (GHC's MIN_ALIGN), so
+  ;; the address is 8-aligned. The current block if it fits (GHC's
+  ;; strict <), else a new one of enough blocks; the old block's tail
+  ;; is wasted, as in GHC.
+  (define (rts:arenaAlloc handle size)
+    (let* ([a (arena-of 'arenaAlloc handle)]
+           [n (* 8 (quotient (+ size 7) 8))]
+           [p (arena-next a)])
+      (if (< (+ p n) (arena-lim a))
+          (begin
+            (arena-next-set! a (+ p n))
+            p)
+          (let* ([len (* block-size (max 1 (quotient (+ n block-size -1) block-size)))]
+                 [block (foreign-alloc len)])
+            (arena-blocks-set! a (cons block (arena-blocks a)))
+            (arena-next-set! a (+ block n))
+            (arena-lim-set! a (+ block len))
+            block))))
+
+  ;; arenaFree: frees every block.
+  (define (rts:arenaFree handle)
+    (let ([a (arena-of 'arenaFree handle)])
+      (for-each foreign-free (arena-blocks a))
+      (hashtable-delete! arenas handle)))
+
+  ;;; Wrappers
+
+  ;; freeHaskellFunctionPtr: frees a "wrapper" import's FunPtr. There
+  ;; are none before M4, so any call is a Chez error. base never calls
+  ;; it; only user code can.
+  (define (rts:freeHaskellFunctionPtr addr)
+    (error 'freeHaskellFunctionPtr "no \"wrapper\" imports before M4" addr))
 
   ;;; Data entries
   ;;; RTS globals that base reads through a label literal (&S,

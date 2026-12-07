@@ -7,12 +7,17 @@
 ;;; (reset-stores-for-tests!), so they never see or leave fake
 ;;; pointers.
 ;;;
-;;; argv, the messages on stderr and the exits also run in a child
-;;; process (run-child): it has its own argv, stderr and exit status.
-;;; The argv tests end with reset-argv-for-tests!, so a later file
-;;; can still call set-program-arguments!.
+;;; The signal and lock tables are global too: their tests end with
+;;; reset-signals-for-tests! and reset-locks-for-tests!. Each arena
+;;; test frees its own arenas.
+;;;
+;;; argv, the messages on stderr, the exits and SIGPIPE also run in a
+;;; child process (run-child): it has its own argv, stderr, signal
+;;; dispositions and exit status. The argv tests end with
+;;; reset-argv-for-tests!, so a later file can still call
+;;; set-program-arguments!.
 (import (chezscheme) (tests harness) (tests rt-util)
-        (only (tests unit-util) run-capture scheme-command slurp)
+        (only (tests unit-util) run-capture scheme-command slurp contains?)
         (vhc runtime prims)
         (vhc runtime exception)
         (vhc runtime control)
@@ -48,6 +53,11 @@
                  rts:reportStackOverflow rts:reportHeapOverflow rts:setNumCapabilities
                  flush-std-handles! rts:shutdownHaskellAndExit
                  rts:shutdownHaskellAndSignal
+                 rts:stg_sig_install install-default-signal-handlers!
+                 reset-signals-for-tests!
+                 rts:lockFile rts:unlockFile reset-locks-for-tests!
+                 rts:newArena rts:arenaAlloc rts:arenaFree
+                 rts:freeHaskellFunctionPtr
                  rts:RtsFlags rts:enabled_capabilities))
               (sort-symbols exports))
 
@@ -329,6 +339,176 @@
               (cmdline->argv (string->utf8 "scheme\x0;-q\x0;--libexts\x0;.sls\x0;")
                              '("")))
 
+;;; Signals
+;;; STG_SIG_DFL -1, IGN -2, ERR -3, HAN -4, RST -5. The reps are
+;;; base's: int stg_sig_install(int, int, void *).
+
+(define sig-install (foreign-call "stg_sig_install" '(int32 int32 addr) 'int32))
+
+(reset-signals-for-tests!)
+(check-equal! "stg_sig_install: the first call gets DFL" -1 (sig-install 2 -5 0))
+(reset-signals-for-tests!)
+(check-equal! "stg_sig_install: each call gets the old action"
+              '(-1 -2 -4 -5 -1)
+              (let* ([a (sig-install 2 -2 0)]
+                     [b (sig-install 2 -4 0)]
+                     [c (sig-install 2 -5 0)]
+                     [d (sig-install 2 -1 0)]
+                     [e (sig-install 2 -1 0)])
+                (list a b c d e)))
+(check-equal! "stg_sig_install: two signals are apart" '(-1 -1 -2 -4)
+              (let* ([a (sig-install 10 -2 0)]
+                     [b (sig-install 12 -4 0)]
+                     [c (sig-install 10 -1 0)]
+                     [d (sig-install 12 -1 0)])
+                (list a b c d)))
+(check-equal! "stg_sig_install: 1 and 64 are signals" '(-1 -1)
+              (let* ([a (sig-install 1 -2 0)] [b (sig-install 64 -2 0)])
+                (list a b)))
+;; map has no order, but ERR records nothing, so it doesn't matter.
+(check-equal! "stg_sig_install: -1, 0, 32, 33 and 65 give ERR" '(-3 -3 -3 -3 -3)
+              (map (lambda (sig) (sig-install sig -2 0)) '(-1 0 32 33 65)))
+;; GHC's sigaction refuses SIGKILL and SIGSTOP, whatever the action,
+;; so nothing is ever recorded for them.
+(check-equal! "stg_sig_install: SIGKILL and SIGSTOP give ERR for IGN and DFL"
+              '(-3 -3 -3 -3)
+              (let* ([a (sig-install 9 -2 0)]
+                     [b (sig-install 19 -2 0)]
+                     [c (sig-install 9 -1 0)]
+                     [d (sig-install 19 -1 0)])
+                (list a b c d)))
+(check! "stg_sig_install: a bad spi is a panic, not a Haskell exception"
+        (haskell-panic? (raised (lambda () (sig-install 3 7 0)))))
+(check-equal! "stg_sig_install: a bad spi records nothing" -1 (sig-install 3 -1 0))
+(check-equal! "stg_sig_install: a bad signal comes before a bad spi" -3
+              (sig-install 0 7 0))
+(check-equal! "stg_sig_install: the mask is ignored" -1 (sig-install 4 -2 12345))
+(reset-signals-for-tests!)
+(check-equal! "reset-signals-for-tests!: back to DFL" -1 (sig-install 10 -1 0))
+(reset-signals-for-tests!)
+
+;;; File locks
+;;; base: lockFile(fd, dev, ino, for_writing), unlockFile(fd).
+
+(define lock-file (foreign-call "lockFile" '(word64 word64 word64 int32) 'int32))
+(define unlock-file (foreign-call "unlockFile" '(word64) 'int32))
+
+(reset-locks-for-tests!)
+(check-equal! "lockFile: two readers, then a writer is refused" '(0 0 -1)
+              (let* ([a (lock-file 3 1 100 0)]
+                     [b (lock-file 4 1 100 0)]
+                     [c (lock-file 5 1 100 1)])
+                (list a b c)))
+(check-equal! "unlockFile: both readers, then the writer gets it, a reader not"
+              '(0 0 0 -1 -1)
+              (let* ([a (unlock-file 3)]
+                     [b (unlock-file 4)]
+                     [c (lock-file 5 1 100 1)]
+                     [d (lock-file 6 1 100 0)]
+                     [e (lock-file 7 1 100 2)])
+                (list a b c d e)))
+(check-equal! "lockFile: another inode, another device are apart" '(0 0)
+              (let* ([a (lock-file 8 1 101 1)] [b (lock-file 9 2 100 1)])
+                (list a b)))
+(check-equal! "unlockFile: the writer; then a reader gets the file" '(0 0)
+              (let* ([a (unlock-file 5)] [b (lock-file 10 1 100 0)])
+                (list a b)))
+(check-equal! "unlockFile: an id with no lock gives 1" '(1 1)
+              (let* ([a (unlock-file 99)] [b (unlock-file 5)])
+                (list a b)))
+(let ([big (- (expt 2 64) 1)])
+  (check-equal! "lockFile: dev and ino up to 2^64-1" '(0 -1 0 0)
+                (let* ([a (lock-file big big big 1)]
+                       [b (lock-file 11 big big 0)]
+                       [c (unlock-file big)]
+                       [d (lock-file 11 big big 0)])
+                  (list a b c d))))
+;; One id on two files: the newest lock goes first, as GHC's hash
+;; table.
+(reset-locks-for-tests!)
+(check-equal! "unlockFile: the same id twice, newest first" '(0 0 0 -1 0 0 1)
+              (let* ([a (lock-file 20 5 1 1)]
+                     [b (lock-file 20 5 2 1)]
+                     [c (unlock-file 20)]
+                     [d (lock-file 21 5 1 1)]
+                     [e (lock-file 21 5 2 1)]
+                     [f (unlock-file 20)]
+                     [g (unlock-file 20)])
+                (list a b c d e f g)))
+(reset-locks-for-tests!)
+(check-equal! "reset-locks-for-tests!: every file is free" 0 (lock-file 21 5 1 1))
+(reset-locks-for-tests!)
+
+;;; Arenas
+
+(define new-arena (foreign-call "newArena" '() 'addr))
+(define arena-alloc (foreign-call "arenaAlloc" '(addr word64) 'addr))
+(define arena-free (foreign-call "arenaFree" '(addr) 'void))
+
+(define (aligned8? p) (= (remainder p 8) 0))
+
+(let* ([a (new-arena)] [b (new-arena)])
+  (check! "newArena: not NULL" (and (> a 0) (> b 0)))
+  (check! "newArena: two arenas differ" (not (= a b)))
+  (arena-free b)
+  ;; A handle is never used again: b stays dead after a newArena.
+  (let ([c (new-arena)])
+    (check! "newArena: a freed handle is not given again" (not (= c b)))
+    (check! "arenaAlloc: a freed handle stays a Chez error after a newArena"
+            (chez-error? (lambda () (arena-alloc b 8))))
+    (arena-free c))
+  ;; Each alloc is filled with its own byte. Overlap would show when
+  ;; they are read back.
+  (let* ([sizes '(1 7 8 0 24)]
+         [ps (let loop ([ns sizes] [acc '()])
+               (if (null? ns)
+                   (reverse acc)
+                   (loop (cdr ns) (cons (cons (arena-alloc a (car ns)) (car ns)) acc))))])
+    (check! "arenaAlloc: 8-aligned" (for-all (lambda (pn) (aligned8? (car pn))) ps))
+    (for-each (lambda (pn i)
+                (for-each (lambda (j) (foreign-set! 'unsigned-8 (car pn) j i))
+                          (iota (cdr pn))))
+              ps (iota (length ps)))
+    (check! "arenaAlloc: no overlap"
+            (for-all (lambda (pn i)
+                       (for-all (lambda (j) (= (foreign-ref 'unsigned-8 (car pn) j) i))
+                                (iota (cdr pn))))
+                     ps (iota (length ps)))))
+  ;; 600 * 8 bytes is more than a 4096-byte block.
+  (let ([ps (let loop ([i 0] [acc '()])
+              (if (= i 600)
+                  (reverse acc)
+                  (let ([p (arena-alloc a 8)]) (loop (+ i 1) (cons p acc)))))])
+    (for-each (lambda (p i) (foreign-set! 'unsigned-64 p 0 i)) ps (iota 600))
+    (check! "arenaAlloc: 600 allocs, 8-aligned, read back"
+            (and (for-all aligned8? ps)
+                 (for-all (lambda (p i) (= (foreign-ref 'unsigned-64 p 0) i))
+                          ps (iota 600))))
+    (check! "arenaAlloc: 600 allocs cross a block"
+            (exists (lambda (p q) (not (= q (+ p 8))))
+                    (reverse (cdr (reverse ps))) (cdr ps))))
+  ;; More than a block at once.
+  (let ([p (arena-alloc a 10000)])
+    (for-each (lambda (j) (foreign-set! 'unsigned-8 p j (remainder j 251))) (iota 10000))
+    (check! "arenaAlloc: 10000 bytes, written end to end"
+            (and (aligned8? p)
+                 (for-all (lambda (j) (= (foreign-ref 'unsigned-8 p j) (remainder j 251)))
+                          (iota 10000)))))
+  (check-equal! "arenaFree: one value" 1 (length (vals (lambda () (arena-free a)))))
+  (check! "arenaAlloc: a freed arena is a Chez error"
+          (chez-error? (lambda () (arena-alloc a 8))))
+  (check! "arenaFree: a freed arena is a Chez error"
+          (chez-error? (lambda () (arena-free a)))))
+
+;;; Wrappers
+
+(let ([c (raised (lambda ()
+                   ((foreign-call "freeHaskellFunctionPtr" '(addr) 'void) 4096)))])
+  (check! "freeHaskellFunctionPtr: a Chez error, not a Haskell exception"
+          (and (error? c) (not (haskell-exception? c))))
+  (check! "freeHaskellFunctionPtr: the message names M4"
+          (and (message-condition? c) (contains? (condition-message c) "M4"))))
+
 ;;; Exit, in this process: exit-handler is parameterized.
 
 ;; What thunk passes to exit, or 'returned.
@@ -424,6 +604,41 @@
             strs (iota (length strs)))
            (foreign-set! 'uptr table (* 8 (length strs)) 0)
            table))
+       ;; The mask on line name ("SigIgn:") of a /proc status file.
+       (define (status-mask name file)
+         (let ([p (open-input-file file)] [n (string-length name)])
+           (let loop ()
+             (let ([l (get-line p)])
+               (cond
+                 [(eof-object? l) (close-port p) (error 'status-mask "no line" name)]
+                 [(and (> (string-length l) n) (string=? (substring l 0 n) name))
+                  (close-port p)
+                  (string->number (substring l (+ n 1) (string-length l)) 16)]
+                 [else (loop)])))))
+       (define (masks)
+         (list (status-mask "SigIgn:" "/proc/self/status")
+               (status-mask "SigCgt:" "/proc/self/status")))
+       ;; SIGPIPE is 13: bit 12.
+       (define (pipe-bit? mask) (logbit? 12 mask))
+       ;; Writes a byte to a pipe whose read end is closed: write's
+       ;; result and errno. Then the SIGPIPE bits of us and of an
+       ;; exec'd grep.
+       (define (pipe-report)
+         (let ([fds (make-bytevector 8 0)]
+               [c-write (foreign-call "write" '(int32 unlifted word64) 'int64)]
+               [c-errno (foreign-call "__errno_location" '() 'addr)])
+           ;; Call it once, so its lookup is not between write and
+           ;; the errno read.
+           (c-errno)
+           (call "pipe" '(unlifted) 'int32 fds)
+           (call "close" '(int32) 'int32 (bytevector-s32-native-ref fds 0))
+           (disable-interrupts)
+           (let* ([r (c-write (bytevector-s32-native-ref fds 4) (bytevector 1) 1)]
+                  [e (foreign-ref 'int (c-errno) 0)])
+             (enable-interrupts)
+             (system "grep SigIgn /proc/self/status >build/test-rts-child/grep.txt")
+             (list (pipe-bit? (car (masks))) (pipe-bit? (cadr (masks))) r e
+                   (pipe-bit? (status-mask "SigIgn:" "build/test-rts-child/grep.txt"))))))
        (define (fake-flush!)
          (define-top-level-value flush-std-handles-name
            (lambda (s) (display "flushed") (flush-output-port) 0)))
@@ -454,6 +669,16 @@
           (call "shutdownHaskellAndSignal" '(int32 int32) 'void
                 (string->number (caddr (command-line)))
                 (string->number (cadddr (command-line))))]
+         [(string=? mode "sig-install")
+          (let* ([before (masks)]
+                 [r (call "stg_sig_install" '(int32 int32 addr) 'int32 2 -5 0)]
+                 [after (masks)])
+            (write (list r (equal? before after))))]
+         [(string=? mode "pipe") (write (pipe-report))]
+         [(string=? mode "pipe-handler")
+          (install-default-signal-handlers!)
+          (install-default-signal-handlers!)
+          (write (pipe-report))]
          [else (display "bad mode")]))))
   'replace)
 
@@ -521,6 +746,19 @@
               (run-child "signal 20 1"))
 (check-equal! "child shutdownHaskellAndSignal: SIGSTOP, exit 255" '(255 "" "")
               (run-child "signal 19 1"))
+
+;; stg_sig_install only records: the OS dispositions stay.
+(check-equal! "child stg_sig_install: SigIgn and SigCgt unchanged" '(0 "(-1 #t)" "")
+              (run-child "sig-install"))
+
+;; Each report: SIGPIPE ignored, SIGPIPE caught, write's result,
+;; errno (EPIPE is 32), SIGPIPE ignored in an exec'd grep.
+(check-equal! "child SIGPIPE at start: Chez ignores it, the write gets EPIPE"
+              '(0 "(#t #f -1 32 #t)" "")
+              (run-child "pipe"))
+(check-equal! "child install-default-signal-handlers!: caught, EPIPE, default after exec"
+              '(0 "(#f #t -1 32 #f)" "")
+              (run-child "pipe-handler"))
 
 (system "rm -rf build/test-rts-child")
 

@@ -5,7 +5,8 @@
 ;;; exports. A new export there must be added here too.
 ;;;
 ;;; Not here: (vhc runtime prims) (Chez internals, for the runtime
-;;; only) and (vhc runtime version).
+;;; only), (vhc runtime version) and (vhc runtime platform) (the C
+;;; constants, generated under build/gen).
 ;;;
 ;;; The checker treats it as trusted, like prims and exception: it is
 ;;; never checked (re-exports are not in the subset, D132). Its
@@ -300,7 +301,10 @@
     rts:getProgArgv rts:setProgArgv rts:getFullProgArgv set-program-arguments!
     cmdline->argv reset-argv-for-tests! rts:reportStackOverflow rts:reportHeapOverflow
     rts:setNumCapabilities flush-std-handles! rts:shutdownHaskellAndExit
-    rts:shutdownHaskellAndSignal rts:RtsFlags rts:enabled_capabilities)
+    rts:shutdownHaskellAndSignal rts:stg_sig_install install-default-signal-handlers!
+    reset-signals-for-tests! rts:lockFile rts:unlockFile reset-locks-for-tests!
+    rts:newArena rts:arenaAlloc rts:arenaFree rts:freeHaskellFunctionPtr
+    rts:RtsFlags rts:enabled_capabilities)
   (import (vhc runtime exception)
           (vhc runtime thunk)
           (vhc runtime apply)
