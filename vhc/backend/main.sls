@@ -33,11 +33,13 @@
           (vhc backend order)
           (only (vhc backend core-iface) vcore->iface)
           (only (vhc backend cross-check) cross-check)
+          (only (vhc backend statics) float-statics)
           (only (vhc backend ir-iface) ir->iface)
           (only (vhc backend lower) try-lower-vcore)
           (only (vhc backend ir-lint) vcore->lint-env lint-ir lint-problem->string)
           (only (vhc backend ir-print) for-each-ir-line)
           (only (vhc backend codegen) module->forms)
+          (only (vhc backend capi) capi-stub-text)
           (prefix (vhc backend timing) tm:)
           (prefix (ychr ground-types timing) timing:)
           (prefix (ychr ground-types core) core:)
@@ -223,9 +225,15 @@
                              (error 'core-only-iface
                                     (string-append "Core-only interface of " path ": "
                                                    (condition->string c)))])
-                    (some (vcore->iface v (input-hash in) rhash)))
+                    (some (vcore->iface (floated v) (input-hash in) rhash)))
                   none))]
         [else none])))
+
+  ;; v with its static forms floated (Note [Static forms] in (vhc
+  ;; backend statics)).
+  (define (floated v)
+    (let-values ([(fv origins) (float-statics v)])
+      fv))
 
   ;; What compile-file! gives for one file: its diags, a problem that
   ;; is no diag (an opt string, "PATH: …", for exit 2), and a note (an
@@ -265,7 +273,9 @@
 
   ;; The read phase is read-core of (vhc backend iface). Bad UTF-8
   ;; raises, with the port named path: run!'s guard prints it and
-  ;; stops (Note [One read per file]).
+  ;; stops (Note [One read per file]). Then the static forms are
+  ;; floated (Note [Lowering in compile]): every later step reads the
+  ;; floated module.
   (define (compile-body! opts timer runtime rhash finder path)
     (let* ([in (tm:with-phase! timer timing:read (lambda () (read-core path)))]
            [v (input-value in)]
@@ -289,8 +299,9 @@
                      [else
                       (file-problem diags path (string-append "internal error: "
                                                               (condition->string c)))])
-             (let ([r (tm:with-phase! timer timing:iface
-                                      (lambda () (load-imports v finder)))])
+             (let*-values ([(fv origins) (float-statics v)]
+                           [(r) (tm:with-phase! timer timing:iface
+                                                (lambda () (load-imports fv finder)))])
                (cond
                  [(import-result-problem r) => (lambda (p) (file-problem diags path p))]
                  [(import-result-failed r)
@@ -302,23 +313,25 @@
                  [(import-result-imports r)
                   => (lambda (imports)
                        (let ([ps (tm:with-phase! timer timing:iface
-                                                 (lambda () (cross-check v imports)))])
+                                                 (lambda () (cross-check fv imports)))])
                          (if (pair? ps)
                              (file-problem diags path (car ps))
-                             (compile-imported! opts timer runtime rhash finder path v
-                                                (input-hash in) diags imports))))]
+                             (compile-imported! opts timer runtime rhash finder path v fv
+                                                origins (input-hash in) diags imports))))]
                  [else (error 'compile-body! "no imports and no problem" path)]))))])))
 
   ;; Lowers, lints and compiles v, read from path with diags, against
-  ;; imports, then writes its .vbi and puts it in finder's cache. hash:
-  ;; the hash of the file (core_hash). The iface is built before the
-  ;; code, so a raise there leaves no new .so (Note [Lowering in
+  ;; imports, then writes its .vbi and puts it in finder's cache. fv: v
+  ;; floated; origins: the origin of each of its binds (float-statics).
+  ;; hash: the hash of the file (core_hash). The iface is built before
+  ;; the code, so a raise there leaves no new .so (Note [Lowering in
   ;; compile]).
-  (define (compile-imported! opts timer runtime rhash finder path v hash diags imports)
+  (define (compile-imported! opts timer runtime rhash finder path v fv origins hash diags
+                             imports)
     (let* ([h (cf:vcore-header v)]
            [unit (core:header-unit h)]
            [mname (core:header-module h)])
-      (let-values ([(m problem) (lower-and-lint! opts timer path v imports)])
+      (let-values ([(m problem) (lower-and-lint! opts timer path v fv origins imports)])
         (cond
           [problem
            => (lambda (o)
@@ -343,7 +356,7 @@
                      (make-outcome diags none none)])))]
           [else (error 'compile-imported! "no IR and no problem" path)]))))
 
-  ;; The first binder or tycon line where the Core-only iface of
+  ;; The first binder, tycon or static line where the Core-only iface of
   ;; unit:mname used in this run and x, its iface from the IR, differ,
   ;; or none. none too when no Core-only iface was used (Note
   ;; [Core-only check]).
@@ -353,17 +366,18 @@
           (first-difference (iface-entry-lines c) (iface-entry-lines x))
           none)))
 
-  ;; The binder and tycon lines of x, as print-iface writes them. The
-  ;; iface printed is x's binders and tycons under placeholder header
-  ;; fields ("u", "M", 0s) and no refs: only those lines are compared.
-  ;; print-iface writes 2 header lines first (the format line and the
-  ;; iface line), which are dropped.
+  ;; The binder, tycon and static lines of x, as print-iface writes
+  ;; them. The iface printed is x's binders, tycons and statics under
+  ;; placeholder header fields ("u", "M", 0s, #f) and no refs: only
+  ;; those lines are compared. print-iface writes 2 header lines first
+  ;; (the format line and the iface line), which are dropped.
   (define (iface-entry-lines x)
     (let ([text (call-with-string-output-port
                  (lambda (out)
                    (print-iface out (iface:make-iface "u" "M" 0 0 0
                                                       (iface:iface-binders x)
-                                                      (iface:iface-tycons x) '()))))])
+                                                      (iface:iface-tycons x) '()
+                                                      (iface:iface-statics x) #f))))])
       (list-tail (text-lines text) 2)))
 
   ;; The lines of text, each without its LF. (vhc core text)'s
@@ -387,17 +401,22 @@
       [(string=? (car as) (car bs)) (first-difference (cdr as) (cdr bs))]
       [else (some (car as))]))
 
-  ;; Writes the .so and .vbi of m, x its iface, and puts x in finder's
-  ;; cache. The .so goes to PATH.tmp, then is renamed; then the .vbi is
+  ;; Writes the .so, the capi stub and the .vbi of m, x its iface, and
+  ;; puts x in finder's cache. The stub text is made first. The .so
+  ;; goes to PATH.tmp, then is renamed; the stub likewise (unless it
+  ;; has the same bytes), or a stale one is deleted when m has no capi
+  ;; entries; then the .vbi is
   ;; written (write-iface! goes through its own .tmp and rename). A
-  ;; raise before the .so rename deletes the .tmp; a raise while the
-  ;; .vbi is written deletes the new .so. So a module that fails gets
-  ;; neither file. The paths come first, so a raise there leaves no
-  ;; empty dir.
+  ;; raise before a rename deletes that .tmp; a later raise deletes the
+  ;; new .so and the new stub. So a module that fails gets none of its
+  ;; files. The paths come first, so a raise there leaves no empty dir.
   (define (write-module! opts timer runtime finder m imports x unit mname)
     (let* ([so (object-path (options-out opts) unit mname)]
            [vbi (iface-path (options-out opts) unit mname)]
-           [so-tmp (string-append so ".tmp")])
+           [stub (capi-path (options-out opts) unit mname)]
+           [so-tmp (string-append so ".tmp")]
+           [stub-tmp (string-append stub ".tmp")]
+           [text (tm:with-phase! timer timing:codegen (lambda () (capi-stub-text m)))])
       (ensure-directory! (unit-dir (options-out opts) unit))
       (guard (c [else
                  (delete-if-there! so-tmp)
@@ -405,10 +424,27 @@
         (compile-module! opts timer runtime m imports so-tmp)
         (rename-file so-tmp so))
       (guard (c [else
+                 (delete-if-there! stub-tmp)
                  (delete-if-there! so)
+                 (raise c)])
+        (cond
+          [text (write-stub! stub stub-tmp (string->utf8 text))]
+          [else (delete-if-there! stub)]))
+      (guard (c [else
+                 (delete-if-there! so)
+                 (when text (delete-if-there! stub))
                  (raise c)])
         (tm:with-phase! timer timing:iface (lambda () (write-iface! vbi x))))
       (finder-add! finder vbi x)))
+
+  ;; Writes the bytes bv to the stub at path, through tmp and a
+  ;; rename. A stub with the same bytes is left alone, so its mtime
+  ;; stays and the C library need not be built again. equal? on two
+  ;; bytevectors: the checker has no bytevector=?.
+  (define (write-stub! path tmp bv)
+    (unless (and (file-exists? path) (equal? (read-file->bytevector path) bv))
+      (call-with-binary-output-file tmp (lambda (p) (put-bytevector p bv)))
+      (rename-file tmp path)))
 
   (define (delete-if-there! path)
     (when (file-exists? path)
@@ -417,14 +453,18 @@
   ;; Lowers v, read from path, prints its IR with --dump-ir, and lints
   ;; it. Gives the IR module and none if all went well, else none and
   ;; what to report (Note [Lowering in compile]). Lowering and the lint
-  ;; are timed as lower, the dump is not.
-  (define (lower-and-lint! opts timer path v imports)
-    (match (tm:with-phase! timer timing:lower (lambda () (try-lower-vcore v imports)))
+  ;; are timed as lower, the dump is not. fv: v floated, the module
+  ;; lowered; origins: the origin of each of its binds. A diag goes at
+  ;; the line of the entry of v that its bind comes from.
+  (define (lower-and-lint! opts timer path v fv origins imports)
+    (match (tm:with-phase! timer timing:lower
+                           (lambda () (try-lower-vcore fv imports)))
       [(lower:lowered m)
        (when (options-dump-ir? opts)
          (dump-ir! m))
        (let ([ps (tm:with-phase! timer timing:lower
-                                 (lambda () (lint-ir (vcore->lint-env v imports) m)))])
+                                 (lambda ()
+                                   (lint-ir (vcore->lint-env fv imports) m)))])
          (if (null? ps)
              (values (some m) none)
              (values none
@@ -433,7 +473,8 @@
                                           "internal error: "
                                           (lint-problem->string (car ps))))))))]
       [(lower:unsupported k message)
-       (let ([d (diag-at path (+ (binds-first-line v) k) 1 message)])
+       (let ([d (diag-at path (+ (binds-first-line v) (vector-ref origins k)) 1
+                         message)])
          (values none (some (make-outcome (list d) none none))))]))
 
   ;; Makes the code of the IR module m, prints it with --dump-scheme,
@@ -564,12 +605,23 @@
   iface (Note [Given modules] in (vhc backend imports)). Files
   compiled against it then trust it. So when the module itself
   compiles, its iface from the IR is compared with the Core-only one,
-  binder and tycon lines as print-iface writes them (refs left out:
-  the Core-only iface has none). D216 (2) says they agree, and the
-  tests check it over the fixtures. A difference is "PATH: internal
-  error: the Core-only interface disagrees with the IR one: LINE",
-  exit 2, and the module gets no files. It is cheap: only modules
-  whose Core-only iface was used.
+  binder, tycon and static lines as print-iface writes them (refs left
+  out: the Core-only iface has none). D216 (2) says they agree, and the
+  tests check it over the fixtures.
+
+  The capi flag is not compared. The Core-only iface says #f, the IR
+  one #t when lowering made a capi entry. That is fine:
+  - files compiled against a Core-only iface read only its binders,
+    tycons and statics. Nothing reads the capi flag at compile time;
+  - a Core-only iface is never written: the .vbi on disk always comes
+    from the IR;
+  - only lowering can tell: it may drop dead code (Note [String table]
+    in (vhc backend lower-env)), so a scan of the Core could say #t
+    where the IR says #f, and give a false internal error.
+
+  A difference is "PATH: internal error: the Core-only interface
+  disagrees with the IR one: LINE", exit 2, and the module gets no
+  files. It is cheap: only modules whose Core-only iface was used.
 
   If the module fails instead (a diag, say), the files already
   compiled against its Core-only iface keep their output, and no
@@ -578,6 +630,13 @@
 
   #| Note [Lowering in compile]
 
+  First, before the imports are read, compile floats the module's
+  static forms (float-statics, Note [Static forms] in (vhc backend
+  statics)), in the driver row of --timings (a module with no static
+  form costs one look at its extids). Every later step reads the floated
+  module: the imports and the cross-check, lowering, the lint and both
+  ifaces. A module with no makeStatic extid is left as it is.
+
   compile lowers each module (try-lower-vcore, with join points) and
   runs the IR lint on it, both timed as the lower phase. The .so and
   the .vbi are written only if both went well. What can go wrong:
@@ -585,10 +644,11 @@
   - a construct M2 does not lower (Note [Unsupported in M2] in (vhc
     backend lower)): a diag "unsupported in M2: …" at line LINE,
     column 1, LINE the line of the entry it is in (a rec entry is one
-    line). Exit 1. Only the first one of a module is reported.
+    line; a new $static top is at the line of the entry it came from).
+    Exit 1. Only the first one of a module is reported.
   - a lint problem: "PATH: internal error: IR lint: …", only the first
     one. Exit 2.
-  - any other raise while the file is lowered, its code made and
+  - any other raise while the file is floated, lowered, its code made and
     compiled (Note [Compiling the code]: a form codegen can't do yet
     is one), or its .vbi written: "PATH: internal error: TEXT" ("PATH:
     i/o error: TEXT" for an i/o error). Exit 2. compile-body!'s guard
@@ -603,9 +663,15 @@
   file]): that raise is in the read phase, outside the file's guard.
 
   The iface is built from the IR before the code. The .so goes to
-  PATH.tmp and is renamed, then the .vbi is written (write-module!).
-  A raise deletes the .tmp, or the new .so once renamed, so a failure
-  leaves neither file.
+  PATH.tmp and is renamed, then the capi stub (<Module>.capi.c, Note
+  [capi stubs] in (vhc backend capi)) the same way, then the .vbi is
+  written (write-module!). A stub with the same bytes as the one on
+  disk is not written again, so its mtime stays: the C library is
+  rebuilt only when a stub changed. A module with no capi entry gets
+  no stub: an old one at its path is deleted, so a stub never
+  outlives its capi calls. A raise deletes the .tmp, or the new files once
+  renamed, so a failure leaves none of them. A module that fails
+  before (a diag, a lint problem) keeps its old .so, .vbi and stub.
 
   --dump-ir prints the module's IR on stdout once it is lowered,
   before the lint, so a lint problem still shows the IR. The dump is
@@ -626,8 +692,12 @@
   (timed as chez), with optimize-level from --level (3 by default, 2
   for a checked build) and no inspector or source information (§9.1).
   compile-to-port, not compile-file: there is no source file to write.
+  The static forms' table inserts are among the forms (step 7 there).
   The object goes to PATH.tmp and is renamed to PATH at the end,
   before the .vbi is written (Note [Lowering in compile]).
+
+  The capi stub's text is made before any file is written, timed as
+  codegen. vhc-backend never runs cc on it: the package build does.
 
   (import (vhc runtime)) is resolved at compile time through
   library-directories, which bin/vhc-backend sets; the runtime must

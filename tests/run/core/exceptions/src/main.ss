@@ -4,7 +4,9 @@
 ;;; raise#, raiseIO#, a re-raise of a shared thunk, divZero and
 ;;; <<loop>> caught, a raise in a handler, a raise after a catch, the
 ;;; mask primops with getMaskingState#, an uncaught CAF forced twice
-;;; and a panic.
+;;; and a panic. Rep-polymorphic results: catch# at Int#, and the
+;;; shape of GHC.Internal.Err.error (raise# at a rep variable) called
+;;; at Int# and at a lifted type.
 ;;;
 ;;; Serials go up in text order in each top: fresh! gives them, and
 ;;; the builders call it in that order (let*).
@@ -132,6 +134,45 @@
 
 (define (io-plain) (io-lam (lambda (s) (ret s (ok (nn 1))))))
 
+;;; Int# results
+
+(define (types-t occ) `(tcon ,(types-name occ)))
+(define io-int-res (utup2-t zero-rr int-rr state-t int-u))
+
+;; (# s, i #), i :: Int#
+(define (ret-int s i)
+  (app (gvar (types-name "(#,#)"))
+       (tyarg zero-rr) (tyarg int-rr) (tyarg state-t) (tyarg int-u)
+       s i))
+
+;; catch# @IntRep @Lifted @Int# @N io h realWorld#, then
+;; case … of (# _, i #) -> N i
+(define (catch-int io h)
+  (let* ([io-e (io)]
+         [h-e (h)]
+         [t (fresh!)]
+         [s (fresh!)]
+         [i (fresh!)])
+    (case-of (app (gvar (prim-name "catch#"))
+                  (tyarg int-rr) (tyarg lifted-lev) (tyarg int-u) (tyarg n-t)
+                  io-e h-e (rw))
+             (id "t" t io-int-res '(tuple zero int)) n-t
+      (list (alt-con (types-name "(#,#)")
+                     (list (id "s" s state-t 'zero) (id "i" i int-u 'int))
+              (nn-of (loc "i" i)))))))
+
+;; \e s -> case e of N k -> (# s, k #)
+(define (h-int)
+  (h-lam (lambda (e s)
+           (let* ([e1 (fresh!)] [k (fresh!)])
+             (case-of e (id "e1" e1 n-t 'lifted) io-int-res
+               (list (alt-con (lib "N") (list (id "k" k int-u 'int))
+                       (ret-int s (loc "k" k)))))))))
+
+;; err @r @a e: the error shape, at the rep r (a type) and the type a
+(define (err-app r a e)
+  (app (gvar (me "err")) (tyarg r) (tyarg a) e))
+
 `((vhc-core 2)
   (header "main" "Main" (flags 1 () ()) ((dep "main" "Lib")) () #t)
   ,@(sorted-extids
@@ -242,6 +283,55 @@
   ,(top "maskAfterCatch" r-t
      (lambda ()
        (run-r (then-io (catch-app io-mask-raise h-caught (rw)) get-mask))))
+  ;; catchInt = catch# (\s -> (# s, 7# #)) (\e s -> case e of N k -> (# s, k #)):
+  ;; at Int#, not caught
+  ,(top "catchInt" n-t
+     (lambda ()
+       (catch-int (lambda () (io-lam (lambda (s) (ret-int s (int 7))))) h-int)))
+  ;; catchIntRaise: the io does case raise# (N 8#) of i -> (# s, i #), at
+  ;; Int#; caught, the handler gives back 8#
+  ,(top "catchIntRaise" n-t
+     (lambda ()
+       (catch-int (lambda ()
+                    (io-lam (lambda (s)
+                              (let* ([i (fresh!)])
+                                (case-of (app (gvar (prim-name "raise#"))
+                                              (tyarg lifted-lev) (tyarg int-rr)
+                                              (tyarg n-t) (tyarg int-u) (nn 8))
+                                         (id "i" i int-u 'int) io-int-res
+                                  (list (alt-default (ret-int s (loc "i" i)))))))))
+                  h-int)))
+  ;; err = \@r @(a :: TYPE r) (e :: N) -> raise# @Lifted @r @N @a e:
+  ;; the shape of GHC.Internal.Err.error
+  ,(top "err"
+     (forall "r" 0 (types-t "RuntimeRep")
+       (forall "a" 1 (prim-t "TYPE" (tv "r" 0)) (arr n-t (tv "a" 1))))
+     (lambda ()
+       ;; The TYPE's binders take serials 0 and 1.
+       (let* ([ty-r (fresh!)] [ty-a (fresh!)] [r (fresh!)] [a (fresh!)] [e (fresh!)])
+         (lam (list (tybndr "r" r (types-t "RuntimeRep"))
+                    (tybndr "a" a (prim-t "TYPE" (tv "r" r)))
+                    (id "e" e n-t 'lifted))
+              (app (gvar (prim-name "raise#"))
+                   (tyarg lifted-lev) (tyarg (tv "r" r)) (tyarg n-t) (tyarg (tv "a" a))
+                   (loc "e" e))))))
+  ;; errInt = catch (\s -> case err @IntRep @Int# (N 4#) of i -> (# s, Ok (N i) #)) h
+  ,(top "errInt" r-t
+     (lambda ()
+       (catch-r (lambda ()
+                  (io-lam (lambda (s)
+                            (let* ([i (fresh!)])
+                              (case-of (err-app int-rr int-u (nn 4))
+                                       (id "i" i int-u 'int) io-res
+                                (list (alt-default (ret s (ok (nn-of (loc "i" i)))))))))))
+                h-caught)))
+  ;; errLifted = catch (\s -> case err @LiftedRep @N (N 5#) of x -> (# s, Ok x #)) h
+  ,(top "errLifted" r-t
+     (lambda ()
+       (catch-r (lambda ()
+                  (io-lam (lambda (s)
+                            (force-ret (err-app lifted-rr n-t (nn 5)) n-t ok s))))
+                h-caught)))
   ;; boomCaf = divN 1 0: a CAF, uncaught
   ,(top "boomCaf" n-t (lambda () (div-n (nn 1) (nn 0))))
   ;; boomAgain = boomCaf: vhc-run gave the CAF the re-raise update, so

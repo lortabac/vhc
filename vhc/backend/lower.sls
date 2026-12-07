@@ -9,8 +9,11 @@
           (only (vhc backend join-points) join-points)
           (only (vhc backend rep) box-con? rep=? flat-reps rep-width leaf-slot sum-layout
                 peel value-bndr? bndr-rep)
-          (only (vhc backend primops) prep-rep primop-ok-for-speculation?)
+          (only (vhc backend primops) prep-rep primop-ok-for-speculation?
+                one-value-primop?)
           (only (vhc backend imports) prim-module?)
+          (only (vhc backend statics) makestatic-id?)
+          (only (vhc backend capi) capi-header-ok? c-identifier? c-leaves)
           (prefix (ychr ground-types core) core:)
           (prefix (ychr ground-types core_file) cf:)
           (prefix (ychr ground-types iface) iface:)
@@ -22,6 +25,10 @@
 
   lower-vcore walks each top-level entry once, in file order. Per
   entry begin-entry! resets the scope and the fresh serials.
+
+  The input has its static forms floated already (float-statics,
+  Note [Static forms] in (vhc backend statics)): a makeStatic call
+  left here is an internal error.
 
   - Erasure: type args, casts and type binders go. A coarg is the
     zero-width void, as an arg and as a body (D172); a cobndr is a
@@ -168,6 +175,17 @@
   - An unboxed tuple result: in tail position the prim stays as it is
     (the runtime returns values). Bound, it is a let-values (Note
     [Unboxed tuples]).
+  - A continuation-style primop (catch#, keepAlive#, …: Note
+    [One-value results] in (vhc backend primops)) returns one value,
+    as GHC. Its result rep comes from the TYPE and the type args. If it
+    has more than one non-zero leaf, it is unsupported, a diag that
+    names the op and #21868. GHC doesn't support it either, but
+    compiles it; we are stricter. (# State# s, Int# #) is one value.
+    A rep with an unknown part (a rep variable, even inside a tuple
+    that already has two leaves) passes here; the IR lint checks the
+    let-values that binds it. raise# and friends never return, so any
+    result is fine, also at a rep variable in the tail of a
+    rep-polymorphic function (GHC.Internal.Err.error).
   - tagToEnum# @T x is eval r = (atom x) in (atom r), r lifted: the
     rep-changing eval of ir.chr Note [eval of an atom]. T must be an
     enumeration: a data decl whose cons have no REPARG and no
@@ -177,6 +195,18 @@
     itself, with no tag: data->tag would give the field. So it is
     eval y = (atom x) in 0, no eval when x is no thunk (S02.T05). Else
     it is the prim, which forces x itself.
+    At a type variable T we can't tell if T is a box, so it is the
+    prim (D229). GHC gives 0 for a box. Here a box whose field is a
+    fixnum (Int, Char, a small Word or IntN) gives the field:
+    dataToTag# (I# 5) is 5. Any other box (Double, Float, an Int# or
+    Word# out of fixnum range, Addr#, an unlifted field) makes
+    data->tag raise. Only the two wrappers of
+    GHC.Internal.PrimopWrappers do this (\@a x -> dataToTagSmall#
+    @Lifted @a x, and Large). A type app headed by a variable (f Int)
+    still raises "type arg with no tycon head": GHC only solves
+    DataToTag at a concrete tycon, and the store has none. tagToEnum#
+    at a type variable stays an internal error: GHC's typechecker
+    rejects it.
   The op name is always the table's occ. A primop with no entry (a
   SIMD op) is unsupported in M2 (D162).
   |#
@@ -239,14 +269,53 @@
   State# out: $wccall = \ds -> fcall ds), more are a bug. The safety
   is Core's: M2's codegen runs every call as unsafe, M4 needs the
   real one (D191 (7) 6).
-  M2 lowers a ccall of a static function and any static primcall. The
-  runtime has entries for the two panics (stg_paniczh,
-  stg_absentErrorzh); for another label codegen makes a procedure
-  that raises when called, so the module still loads (as D116 for a
-  missing C symbol: Prim.Ext has stg_getThreadAllocationCounterzh).
-  Unsupported in M2, at the binding: capi, a dynamic target, a static
-  value (#f), and a label literal (a foreign import wrapper's stub,
-  an fwrapper label, or &sym).
+  Lowered: a ccall of a static function, any static primcall, and a
+  static capi call, which becomes a ccall of its C stub (Note [capi
+  calls]). The runtime has entries for the two panics (stg_paniczh,
+  stg_absentErrorzh); for another primcall label codegen makes a
+  procedure that raises when called, so the module still loads (as
+  D116 for a missing C symbol: Prim.Ext has
+  stg_getThreadAllocationCounterzh).
+  Unsupported in M2, at the binding: a dynamic target (ccall or
+  capi), a ccall of a static value (#f), a capi header that can't be
+  included or a capi label that is no C identifier (Note [capi
+  calls]), and a label literal (a foreign import
+  wrapper's stub, an fwrapper label, or &sym).
+  |#
+
+  #| Note [capi calls]
+
+  A capi fcall with a static target (label, isfun) and header H
+  becomes a ccall of a C function of the module's stub (Note [capi
+  stubs] in (vhc backend capi)), with the same arg and result reps
+  and the same safety:
+
+    prim (foreign ccall SAFETY (static "vhc_capi_<zU>_<zM>_<K>" #t)
+          ARG-REPS RES-REP) …
+
+  The stub is an entry of the IR module's capis (ir.chr): label,
+  header, isfun and the C signature. The C args are the non-zero
+  leaves of the flat ARG-REPS, the C result the non-zero leaf of the
+  flat RES-REP, if any. Calls with the same entry share it, so a safe
+  and an unsafe write of one header call one stub. The same label
+  with another header or other reps is another entry (fcntl has 2 and
+  3 args in the store). K counts from 0 in lowering order, so in
+  entry order. Names: Note [capi names] in (vhc backend names).
+
+  Checks:
+  - a value (isfun #f) with C args: internal error (GHC panics too);
+  - a lifted arg, a lifted or unlifted result, two results: internal
+    error. foreign-call can't take them (codegen's ccall-sig);
+  - a header that can't go in `#include "…"` (capi-header-ok?): a
+    diag. It is the user's text, and GHC would write broken C;
+  - a label that is not an ASCII C identifier (c-identifier?): a
+    diag. GHC's isCLabelString also takes unicode letters, `.` and
+    `@`; we don't, so such a label is unsupported, not an internal
+    error in the IR lint.
+
+  Until the stub is compiled and loaded (S05/S06), the module still
+  loads: the first call raises Chez's "unresolved foreign symbol
+  vhc_capi_…".
   |#
 
   #| Note [Unary class magic]
@@ -504,10 +573,12 @@
   What no M2 task lowers raises "unsupported in M2: …"
   (unsupported-m2 in (vhc backend lower-env)): a string alit, a SIMD
   primop, a con of a type whose kind gives no rep (a
-  levity-polymorphic data type), and the foreign calls and labels of
-  Note [Foreign calls]. Those are the user's code, so a diag (exit 1,
-  D191 (7) 6). Every other raise is an internal error (exit 2):
-  Lint-clean Core is the input, so it is a bug.
+  levity-polymorphic data type), a continuation-style primop with a
+  result of more than one value (Note [Primops]; GHC doesn't support
+  it, #21868), and the foreign calls and labels of Note [Foreign
+  calls]. Those are the user's code, so a diag (exit 1, D191 (7) 6).
+  Every other raise is an internal error (exit 2): Lint-clean Core is
+  the input, so it is a bug.
 
   These are raised, not returned as diags: they are found deep in the
   lowering of an expr, and passing a result back up every function
@@ -547,7 +618,8 @@
                        (core:header-exports h)
                        (cf:vcore-decls v)
                        tops
-                       (collected-strings env)))))
+                       (collected-strings env)
+                       (collected-capis env)))))
 
   ;; The tops of the entries bs, in order, k the index of the first.
   ;; at gets the index of the entry being lowered. let* keeps the
@@ -847,6 +919,8 @@
     (let ([cr (lookup-con env name)]
           [x (lookup-ext env name)])
       (cond
+        [(and x (makestatic-id? name))
+         (error 'lower-var-app "makeStatic not floated: run float-statics first" e)]
         [(and cr (erased-con? cr) (pair? args))
          ;; Note [Unary class magic]. The worker has no TYPE for slots.
          (lower-ucm-app env (car args) (cdr args) (unknown-slots (cdr args)))]
@@ -1113,6 +1187,8 @@
   ;; type args): the prim, an eta fun given to build, or the prim then
   ;; an apply of the rest.
   (define (lower-primop env op name full args build)
+    (when (one-value-primop? op)
+      (one-value! env op name full))
     (let* ([m (p:primop-arity op)]
            [n (length args)]
            [reps (prim-reps env op name full (max m n))]
@@ -1130,6 +1206,23 @@
                                    (lambda (rest)
                                      (apply-result env (prim-build env op full as)
                                                    rest)))))])))
+
+  ;; The result of the primop op (name its extid, full its args with
+  ;; the type args) must be one value: more than one non-zero leaf is
+  ;; unsupported. A rep with an unknown part passes: the IR lint
+  ;; checks it (Note [Primops]).
+  (define (one-value! env op name full)
+    (let* ([m (p:primop-arity op)]
+           [ty (or (type-of env name)
+                   (error 'one-value! "prim head with no TYPE" name))]
+           [r (list-ref (inst-reps env ty full m) m)])
+      (when r
+        (let ([n (length (filter (lambda (x) (not (core:zero? x))) (flat-reps r)))])
+          (when (> n 1)
+            (unsupported-m2
+             (string-append (p:primop-occ op)
+                            " with a result of more than one value (#21868)")
+             name))))))
 
   ;; The fun of an under-applied primop: a param per missing arg (reps,
   ;; which must be known), the prim of atoms and the params in its body.
@@ -1218,11 +1311,15 @@
       [else #f]))
 
   ;; dataToTag*# @l @T x: 0 when T's one con is a box (eval x first
-  ;; when it may be a thunk), else the prim (Note [Primops]).
+  ;; when it may be a thunk), else the prim. At a type variable it is
+  ;; the prim too (Note [Primops]).
   (define (data-to-tag env op full x)
-    (let ([d (type-arg-decl env full 1 op)]
-          [zero (ir:make-atom (ir:make-lit (core:make-num core:int 0)))])
-      (if (box-decl? d)
+    (let* ([t (type-arg full 1 op)]
+           [box? (match t
+                   [(core:tv _) #f]
+                   [else (box-decl? (type-decl env t op))])]
+           [zero (ir:make-atom (ir:make-lit (core:make-num core:int 0)))])
+      (if box?
           (match x
             [(ir:use v)
              (if (unforced? v)
@@ -1242,7 +1339,12 @@
   ;; The decl of the tycon at the head of the k-th (from 0) type arg
   ;; of the primop op among full.
   (define (type-arg-decl env full k op)
-    (match (type-arg full k op)
+    (type-decl env (type-arg full k op) op))
+
+  ;; The decl of the tycon at the head of the type t, a type arg of the
+  ;; primop op.
+  (define (type-decl env t op)
+    (match t
       [(core:tcon name _)
        (or (tycon-decl env name) (error 'type-arg-decl "tycon with no decl" name))]
       [else (error 'type-arg-decl "type arg with no tycon head" (p:primop-occ op))]))
@@ -1380,14 +1482,22 @@
   ;; prim, or an eta fun given to build.
   (define (lower-fcall-app env e head args build)
     (match head
-      [(core:fcall conv safety target _ ty)
+      [(core:fcall conv safety target header ty)
        (check-fcall conv target)
        (let* ([m (fcall-arity ty)]
               [n (length args)]
               [reps (known-reps (inst-reps env ty (full-args e) m)
                                 "foreign call of unknown rep" target)]
               [arg-reps (list-head reps m)]
-              [op (ir:make-foreign conv safety target arg-reps (list-ref reps m))]
+              [res-rep (list-ref reps m)]
+              [op (match conv
+                    [(core:capi)
+                     (ir:make-foreign core:ccall safety
+                                      (capi-target env target header arg-reps res-rep)
+                                      arg-reps res-rep)]
+                    [(core:ccall) (ir:make-foreign conv safety target arg-reps res-rep)]
+                    [(core:primcall)
+                     (ir:make-foreign conv safety target arg-reps res-rep)])]
               [node (lambda (as) (ir:make-prim op as ir:read_write_effect #t))]
               [slots (map lazy-slot (list-head arg-reps (min n m)))])
          (cond
@@ -1402,21 +1512,47 @@
       [else (error 'lower-fcall-app "no fcall" head)]))
 
   ;; Raises unless M2 lowers a call of conv to target: a ccall of a
-  ;; static function, or a static primcall.
+  ;; static function, a static capi call or a static primcall.
   (define (check-fcall conv target)
     (match target
       [(core:dynamic)
        (match conv
-         [(core:capi) (unsupported-m2 "capi foreign call" target)]
+         [(core:capi) (unsupported-m2 "dynamic capi foreign call" target)]
          [(core:ccall) (unsupported-m2 "dynamic foreign call" target)]
          [(core:primcall) (unsupported-m2 "dynamic primcall" target)])]
       [(core:static label fun?)
        (match conv
-         [(core:capi) (unsupported-m2 (string-append "capi foreign call " label) target)]
+         [(core:capi) (void)]
          [(core:ccall)
           (unless fun?
             (unsupported-m2 (string-append "foreign import of the value " label) target))]
          [(core:primcall) (void)])]))
+
+  ;; The static target of the C stub of a capi call of target with
+  ;; header and reps args and res. See Note [capi calls].
+  (define (capi-target env target header args res)
+    (match target
+      [(core:static label fun?)
+       (let ([cargs (c-leaves args)]
+             [cres (c-leaves (list res))])
+         (when (and (not fun?) (pair? cargs))
+           (error 'capi-target "capi value import with args" label))
+         (when (exists core:lifted? cargs)
+           (error 'capi-target "lifted capi arg" label))
+         (when (and (pair? cres) (pair? (cdr cres)))
+           (error 'capi-target "two capi results" label))
+         (when (and (pair? cres)
+                    (or (core:lifted? (car cres)) (core:unlifted? (car cres))))
+           (error 'capi-target "lifted or unlifted capi result" label))
+         (unless (c-identifier? label)
+           (unsupported-m2 (string-append "capi label " label) target))
+         (when header
+           (unless (capi-header-ok? header)
+             (unsupported-m2 (string-append "capi header " header) target)))
+         (let ([x (ir:make-capi_entry label header fun? cargs
+                                      (if (null? cres) none (some (car cres))))])
+           (core:make-static (capi-stub-name! env x) #t)))]
+      [(core:dynamic) (error 'capi-target "dynamic capi target")]))
 
   ;; The arity of a foreign call of TYPE ty: its arrows after the
   ;; foralls. else: Core types have many constructors, and none of the
@@ -2822,6 +2958,8 @@
   ;; primop, …: no-atom-name?). A local alias is its atom.
   (define (var-atom env name)
     (cond
+      [(and (makestatic-id? name) (some? (lookup-ext env name)))
+       (error 'var-atom "makeStatic not floated: run float-statics first" name)]
       ;; (##): a worker, but zero-width (Note [Unboxed tuples]).
       [(unit-worker? env name) (some ir:void)]
       [(no-atom-name? env name) none]

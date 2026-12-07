@@ -9,7 +9,7 @@
     ;; Lookups by name
     lookup-primop lookup-pseudoop lookup-primtype
     ;; Reps
-    prep-rep
+    prep-rep one-value-primop?
     ;; Effects
     primop-ok-to-discard? primop-ok-for-speculation?)
   (import (chezscheme)
@@ -74,6 +74,29 @@
       [(p:levpoly _) none]
       [(p:reppoly _) none]
       [(p:utup _) none]))
+
+  #| Note [One-value results]
+
+  GHC's continuation-style primops have a result whose rep is a
+  variable, but it must fit one machine word (primops.txt.pp,
+  "RuntimeRep polymorphism in continuation-style primops", #21868):
+  their return frames give back one value. So here too: one value, as
+  GHC. Zero-width leaves (State#) don't count. The ops are in
+  one-value-occs below. raise#, raiseIO#, raiseDivZero# and friends
+  are not: they never return, so their result can be any shape. Lowering rejects a wider
+  result (Note [Primops] in (vhc backend lower)), and the IR lint
+  checks it again (IR-P7 in (vhc backend ir-lint)).
+  |#
+
+  (define one-value-occs
+    '("catch#" "maskAsyncExceptions#" "maskUninterruptible#" "unmaskAsyncExceptions#"
+      "atomically#" "catchRetry#" "catchSTM#" "keepAlive#" "annotateStack#" "control0#"))
+
+  ;; Is op one of the primops whose result must be one value (Note
+  ;; [One-value results])?
+  (define (one-value-primop? op)
+    (let ([occ (p:primop-occ op)])
+      (some? (memp (lambda (o) (string=? o occ)) one-value-occs))))
 
   ;; GHC's primOpOkToDiscard: the op can be dropped if its result is
   ;; not used. Effect below ThrowsException.

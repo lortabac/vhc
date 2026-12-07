@@ -30,6 +30,7 @@
           (only (vhc backend lower) lower-vcore try-lower-vcore)
           (only (vhc backend lower-env) make-lower-env)
           (only (vhc backend ir-lint) vcore->lint-env)
+          (only (vhc backend statics) float-statics)
           (prefix (ychr ground-types core) core:)
           (prefix (ychr ground-types core_file) cf:)
           (prefix (ychr ground-types iface) iface:))
@@ -103,7 +104,7 @@
   (define (tycon-text t) (entry-text '() (list t)))
   (define (entry-text bs ts)
     (call-with-string-output-port
-     (lambda (out) (print-iface out (iface:make-iface "u" "M" 0 0 0 bs ts '())))))
+     (lambda (out) (print-iface out (iface:make-iface "u" "M" 0 0 0 bs ts '() '() #f)))))
 
   (define (stub->iface s)
     (iface:make-iface (stub-unit s) (stub-module s) 0 0 0
@@ -113,7 +114,7 @@
                       (list-sort (lambda (a b)
                                    (string<? (iface:tycon-occ a) (iface:tycon-occ b)))
                                  (vector->list (hashtable-values (stub-tycons s))))
-                      '()))
+                      '() '() #f))
 
   (define (e-occ name)
     (match name
@@ -148,13 +149,15 @@
     (and (string=? (iface:iface-unit a) (iface:iface-unit b))
          (string=? (iface:iface-module a) (iface:iface-module b))))
 
-  ;; The vcore at path, which must read. Not in (tests unit-util): that
-  ;; one is built for the portable runtime pass too, which has no Core
-  ;; reader.
+  ;; The vcore at path, which must read, with its static forms floated
+  ;; as compile does (Note [Static forms] in (vhc backend statics)). Not
+  ;; in (tests unit-util): that one is built for the portable runtime
+  ;; pass too, which has no Core reader.
   (define (read-vcore path)
     (let-values ([(v diags) (read-core-file path)])
       (unless v (error 'read-vcore "does not read" path))
-      v))
+      (let-values ([(fv origins) (float-statics v)])
+        fv)))
 
   ;; The path of the golden Core file of main module m.
   (define (golden-file m) (string-append "tests/core/golden/main/" m ".vcore"))

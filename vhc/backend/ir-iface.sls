@@ -8,6 +8,7 @@
           (only (vhc backend names) top-symbol root-main?)
           (only (vhc backend core-iface) exported-occs decls->tycons sort-binders e-occ)
           (only (vhc backend imports) prim-module?)
+          (only (vhc backend statics) static-entries)
           (prefix (ychr ground-types core) core:)
           (prefix (ychr ground-types iface) iface:)
           (prefix (ychr ground-types ir) ir:))
@@ -23,6 +24,11 @@
     flattened). f is an own fun top: lowering makes a top pap only
     for those (Note [Top kinds] in (vhc backend rep)).
   - thunk: caf. string: unlifted.
+
+  The statics come from the occs of the tops: each $static:K top is
+  one entry (static-entries, Note [Static forms] in (vhc backend
+  statics)). The capi flag is #t when the module has a capi entry, so
+  a C stub (Note [capi stubs] in (vhc backend capi)).
 
   The rep is the top var's, exported is the export list's
   (exported-occs). GHC's root main, :Main.main, gives no binder (Note
@@ -52,7 +58,12 @@
                         (sort-binders (map (lambda (t) (top->binder funs exported t))
                                            tops))
                         (decls->tycons (ir:module-decls m))
-                        (module-refs unit mname all))))
+                        (module-refs unit mname all)
+                        (static-entries unit mname
+                                        (map (lambda (t)
+                                               (e-occ (ir:var-name (ir:top-bndr t))))
+                                             tops))
+                        (pair? (ir:module-capis m)))))
 
   ;;; Binders
 

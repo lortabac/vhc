@@ -11,6 +11,8 @@
     lookup-prim-head tycon-decl no-atom-name? fwrapper-label? unboxed-worker
     ;; Strings (Note [String table])
     string-index collected-strings
+    ;; capi entries (Note [capi calls] in (vhc backend lower))
+    capi-stub-name! collected-capis
     ;; Errors
     unsupported-m2 unsupported-m2?
     ;; Locals of the current entry
@@ -33,7 +35,8 @@
   (import (chezscheme)
           (vhc std)
           (vhc match)
-          (only (vhc backend names) top-symbol)
+          (only (vhc backend names) top-symbol capi-c-name)
+          (only (vhc backend capi) same-capi?)
           (only (vhc backend rep) box-con? ex-co-count no-atom-var? nospec-name?
                 erased-decl? flat-reps rep-width
                 sum-slot-reps make-top-facts value-kind? new-kind-memo memo-kind!
@@ -156,11 +159,12 @@
   ;; table]). lazy: in the lazy-floats mode, the serials of the rec
   ;; group's value defs, else none (Note [Recursive lets] in (vhc backend
   ;; lower)). aliases: the target of each own alias top, by symbol
-  ;; (Note [Alias tops]).
+  ;; (Note [Alias tops]). capis: the module's capi entries, last first.
   (define-record-type env
     (fields unit module cons exts tops imports tycons
             (mutable scope) (mutable serial) (mutable tyvars) dictsels classes
-            decls wrappers strings (mutable string-list) (mutable lazy) aliases)
+            decls wrappers strings (mutable string-list) (mutable lazy) aliases
+            (mutable capis))
     (sealed #t))
 
   ;; A tycon: its TCBs, and its kind after them.
@@ -219,7 +223,7 @@
                           (make-eq-hashtable)
                           (map core:fwrapper-label (cf:vcore-fwrappers v))
                           (make-hashtable equal-hash equal?) '() none
-                          (make-eq-hashtable))])
+                          (make-eq-hashtable) '())])
       (for-each (lambda (d) (add-decl! env d)) (cf:vcore-decls v))
       (for-each (lambda (x) (add-decl! env (core:extdecl-decl x))) (cf:vcore-extdecls v))
       env))
@@ -796,6 +800,29 @@
   ;; The module's strings, in index order.
   (define (collected-strings env)
     (reverse (env-string-list env)))
+
+  ;;; capi entries
+
+  ;; The C name of the capi entry x of the module (Note [capi names] in
+  ;; (vhc backend names)). A new entry is added at the end.
+  (define (capi-stub-name! env x)
+    (capi-c-name (env-unit env) (env-module env) (capi-entry-index! env x)))
+
+  ;; The K of the capi entry x in the module. A new entry is added at
+  ;; the end. A linear search is fine: a module has a few entries.
+  (define (capi-entry-index! env x)
+    (let ([old (env-capis env)])
+      (let loop ([es old] [k (- (length old) 1)])
+        (cond
+          [(null? es)
+           (env-capis-set! env (cons x old))
+           (length old)]
+          [(same-capi? (car es) x) k]
+          [else (loop (cdr es) (- k 1))]))))
+
+  ;; The module's capi entries, in K order.
+  (define (collected-capis env)
+    (reverse (env-capis env)))
 
   ;;; Locals of the current entry
 

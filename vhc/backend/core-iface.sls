@@ -17,6 +17,7 @@
           (vhc match)
           (only (vhc backend iface) con-uid)
           (only (vhc backend names) top-symbol)
+          (only (vhc backend statics) static-entries)
           (vhc backend rep)
           (prefix (ychr ground-types core) core:)
           (prefix (ychr ground-types core_file) cf:)
@@ -43,6 +44,8 @@
     - exported: the module's export list names it (nsvar, nsfield,
       with this unit and module). See Note [Binder kinds] in
       iface.chr: it says nothing about who may use the binder.
+  - statics: static-entries over the occs of the tops (Note [Static
+    forms] in (vhc backend statics)), as ir->iface.
   - refs are '(). Lowering drops some references (seq, coerce, the
     magic ids) and adds others, so refs found in Core would be wrong.
     Only ir->iface has them.
@@ -80,7 +83,7 @@
                           (sort-binders
                            (map (lambda (t) (top->binder env exported t)) tops))
                           (decls->tycons (cf:vcore-decls v))
-                          '()))))
+                          '() (static-entries unit mname (map top-occ tops)) #f))))
 
   ;; bs sorted by occ (Note [Own names are occs] in iface.chr).
   (define (sort-binders bs)

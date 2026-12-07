@@ -6,6 +6,7 @@
 ;;; compiled at levels 3 and 2, loaded in this process and called, a
 ;;; lazy list in constant memory, joins that make no closure, then the
 ;;; same through bin/vhc-backend.
+;;; Last, static.vcore: the static table inserts.
 (import (chezscheme) (tests harness) (tests unit-util) (tests iface-stubs)
         (vhc core read)
         (only (vhc core text) diag->line)
@@ -17,6 +18,7 @@
         (only (vhc backend imports) tycons->imports ifaces->imports)
         (only (vhc backend names) decode-thunk-code decode-local top-symbol rtd-symbol)
         (only (vhc backend iface) con-uid)
+        (only (vhc backend statics) static-key)
         (only (vhc runtime apply) apply1)
         (only (vhc runtime thunk) whnf thunk-state update-list-head
               set-update-list-head! make-thunk1 thunk?)
@@ -66,7 +68,7 @@
 
 ;; The module main:M with the tops and the strings.
 (define (module-of tops strings)
-  (ir:make-module "main" "M" 1 '() '() tops strings))
+  (ir:make-module "main" "M" 1 '() '() tops strings '()))
 
 ;; The forms of a module with a top f, a fun with params and body,
 ;; then a top io that f may call.
@@ -185,7 +187,7 @@
                                              (list (iface:make-binder
                                                     "g" (iface:make-fun 3) core:lifted
                                                     #t))
-                                             '() '())))))
+                                             '() '() '() #f)))))
 
 ;; The define of main:M.f = fun params body, against o-imports.
 (define (imported-code params body)
@@ -839,7 +841,7 @@
 
 ;; The unwrapped forms of a module of the own types and the tops.
 (define (data-forms tops)
-  (unwrap (module->forms (ir:make-module "main" "M" 1 '() own-decls tops '())
+  (unwrap (module->forms (ir:make-module "main" "M" 1 '() own-decls tops '() '())
                          list-imports runtime-names)))
 
 ;; The body of f = fun params body, with the own types.
@@ -2079,3 +2081,100 @@
                   (read-datums o))
     (check-ccall! "cli foreign" (string-append out "/main/Ccall.so"))
     (check-lower-foreign! "cli lower foreign" (string-append out "/main/Foreign.so"))))
+
+;;; static.vcore: static forms (Note [Static forms] in (vhc backend
+;;; statics)). read-vcore floats them, as compile does.
+
+(define static-path "tests/codegen/static.vcore")
+(define static-v (read-vcore static-path))
+(define static-ir (lower-with-stubs static-v))
+(define static-imports (stub-imports static-v))
+
+(check-equal! "static: IR lint" '()
+              (map lint-problem->string
+                   (lint-ir (lint-env-with-stubs static-v) static-ir)))
+
+;; runtime-names with or without spt-insert!, so the tests hold when
+;; the runtime gets it.
+(define names-no-spt (filter (lambda (s) (not (eq? s 'spt-insert!))) runtime-names))
+(define names-spt (cons 'spt-insert! names-no-spt))
+
+;; The insert of form k of main:Static.
+(define (spt-form k)
+  (let-values ([(k1 k2) (static-key "main" "Static" k)])
+    (list 'spt-insert! k1 k2 (string->symbol (string-append "main:Static.$static:"
+                                                            (number->string k))))))
+
+(let* ([forms (unwrap (module->forms static-ir static-imports names-spt))]
+       [n (length forms)])
+  (check-equal! "static: the inserts come last, in K order"
+                (list (spt-form 0) (spt-form 1))
+                (list-tail forms (- n 2)))
+  (check! "static: before them, the defines and patches"
+          (not (eq? (car (list-ref forms (- n 3))) 'spt-insert!)))
+  (check! "static: the keys are the static-key of main:Static:K"
+          (equal? (cdr (spt-form 0))
+                  (list 6435540108448322637 7662443238932532518
+                        (string->symbol "main:Static.$static:0")))))
+
+(check-equal! "static: no spt-insert! in the runtime, no insert" '()
+              (filter (lambda (f) (and (pair? f) (eq? (car f) 'spt-insert!)))
+                      (unwrap (module->forms static-ir static-imports names-no-spt))))
+
+;; The calls of the recorder that stands in for spt-insert!, last
+;; first.
+(define spt-calls '())
+
+;; forms with the runtime's spt-insert! hidden, if it has one, so the
+;; recorder is called.
+(define (hide-runtime-spt forms)
+  (if (memq 'spt-insert! runtime-names)
+      (cons '(import (except (vhc runtime) spt-insert!)) (cdr forms))
+      forms))
+
+;; Loads the forms made with spt-insert! (the recorder stands in for
+;; the runtime's) and checks the table and the values. unpackCString#
+;; gets a stub: nothing forces the info here.
+(let ([so (string-append work "/Static.so")]
+      [unpack (string->symbol "ghc-internal:GHC.Internal.CString.unpackCString#")])
+  (define-top-level-value 'spt-insert!
+    (lambda (k1 k2 v) (set! spt-calls (cons (list k1 k2 v) spt-calls))))
+  (define-top-level-value unpack (lambda (a) '()))
+  (compile-forms! (hide-runtime-spt (module->forms static-ir static-imports names-spt))
+                  so 2)
+  (load so)
+  (let* ([top (lambda (occ) (top-level-value (string->symbol
+                                               (string-append "main:Static." occ))))]
+         [calls (reverse spt-calls)]
+         [field (lambda (r i) ((record-accessor (record-rtd r) i) r))])
+    (check-equal! "static load: two inserts" 2 (length calls))
+    (check! "static load: each inserts its $static top, not yet forced"
+            (and (eq? (caddr (car calls)) (top "$static:0"))
+                 (eq? (caddr (cadr calls)) (top "$static:1"))
+                 (eq? (thunk-state (top "$static:0")) 'unevaluated)))
+    (check-equal! "static load: the keys"
+                  (map (lambda (k) (list-head (cdr (spt-form k)) 2)) '(0 1))
+                  (map (lambda (c) (list (car c) (cadr c))) calls))
+    (let ([p (whnf (top "$static:0"))])
+      (check-equal! "static load: $static:0 is StaticPtr K1 K2 _ val"
+                    (list 6435540108448322637 7662443238932532518 (whnf (top "val")))
+                    (list (field p 0) (field p 1) (whnf (field p 3)))))
+    (check! "static load: $static:1 holds a function"
+            (procedure? (whnf (field (whnf (top "$static:1")) 3))))
+    (check-equal! "static load: deRef takes val out of ptr" (whnf (top "val"))
+                  (whnf (top "deRef")))))
+
+;; --dump-scheme of the same module through bin/vhc-backend: the forms
+;; of the floated module, as in process.
+(let ([out (string-append work "/cli-static")]
+      [stubs (write-stub-ifaces! (string-append work "/static-stubs") (list static-v))])
+  (let-values ([(status o e)
+                (run-capture (string-append "timeout 120 " (scheme-bin)
+                                            " --script bin/vhc-backend compile"
+                                            " --iface-dir " stubs " --out " out
+                                            " --dump-scheme " static-path))])
+    (check-equal! "cli static: status 0" 0 status)
+    (check-equal! "cli static: no stderr" "" e)
+    (check-equal! "cli static: --dump-scheme prints the forms"
+                  (module->forms static-ir static-imports runtime-names)
+                  (read-datums o))))

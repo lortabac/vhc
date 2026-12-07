@@ -20,6 +20,7 @@
         (only (vhc backend core-iface) vcore->iface)
         (only (vhc backend ir-iface) ir->iface)
         (only (vhc backend iface) print-iface)
+        (only (vhc backend statics) float-statics static-key)
         (prefix (ychr ground-types iface) iface:)
         (prefix (ychr ground-types core) core:)
         (prefix (ychr ground-types core_file) cf:)
@@ -1794,14 +1795,18 @@
                (eval-in (lt "w" 1) (use (lx "x" 0))
                         (list 'case (u (lt "w" 1))
                               (list (list 'alt 'default '() zero-lit))))))
-  (check-equal! "Prims: 24 tops" 24 (length prims-tops)))
+  ;; At a type var: the prim (Note [Primops]).
+  (let ([expect-prim (lambda (occ)
+                       (fun (list (lx "x" 2))
+                            (prim-ir occ (list (u (lx "x" 2))) 'throws_exception #f)))])
+    (check! 24 "dtv" (expect-prim "dataToTagSmall#"))
+    (check! 25 "dtw" (expect-prim "dataToTagLarge#")))
+  (check-equal! "Prims: 26 tops" 26 (length prims-tops)))
 
 ;; Errors of the primop builders, on prims.vcore with one more top.
 (let* ([pv (read-clean "tests/lower/prims.vcore")]
        [prim-var (lambda (occ) (ghc-var "GHC.Internal.Prim" occ))]
        [int-hash (core:make-tcon (ghc "GHC.Internal.Prim" "Int#") '())]
-       [lifted (core:make-tyarg
-                (core:make-tprom (ghc "GHC.Internal.Types" "Lifted") '()))]
        [msg (lambda (v body)
               (lower-message (cf:vcore-with-binds v (list (lam-top body core:int)))))])
   (check-equal! "tagToEnum# at Maybe Int" "tagToEnum# at a type that is no enumeration"
@@ -1811,11 +1816,11 @@
                                 (core:make-tcon (ghc "GHC.Internal.Maybe" "Maybe")
                                                 (list int-ty)))
                                x-var))))
-  ;; dataToTagSmall# @Lifted @a x, a a type var: no tycon.
-  (check-equal! "dataToTag at a type var" "type arg with no tycon head"
+  ;; tagToEnum# @a x, a is a type var: no tycon (GHC rejects it too).
+  (check-equal! "tagToEnum# at a type var" "type arg with no tycon head"
                 (msg pv (core:make-app
-                         (prim-var "dataToTagSmall#")
-                         (list lifted (core:make-tyarg (core:make-tv (core:make-l "a" 9)))
+                         (prim-var "tagToEnum#")
+                         (list (core:make-tyarg (core:make-tv (core:make-l "a" 9)))
                                x-var))))
   ;; A SIMD primop has no table entry (D162).
   (let* ([name (ghc "GHC.Internal.Prim" "plusInt8X16#")]
@@ -1964,16 +1969,19 @@
       [(string) 'unlifted]
       [else 'caf])))
 
-;; The binder and tycon lines of the iface x, as print-iface writes
-;; them. Its refs are left out: the Core-only iface has none.
+;; The binder, tycon and static lines of the iface x, as print-iface
+;; writes them. Its refs are left out: the Core-only iface has none.
 (define (iface-entries x)
-  (filter (lambda (l) (or (starts-with? l "(binder ") (starts-with? l "(tycon ")))
+  (filter (lambda (l)
+            (or (starts-with? l "(binder ") (starts-with? l "(tycon ")
+                (starts-with? l "(static ")))
           (split-lines (call-with-string-output-port
                         (lambda (out) (print-iface out x))))))
 
 ;; The iface from the IR m and the Core-only iface of v (m's vcore)
-;; agree: the same binders (kind, rep, exported) and the same tycons
-;; (D216, Note [Top kinds] in (vhc backend rep)).
+;; agree: the same binders (kind, rep, exported), the same tycons
+;; (D216, Note [Top kinds] in (vhc backend rep)) and the same static
+;; entries.
 (define (ifaces-agree! what v m)
   (check-equal! (string-append what ": the IR iface is the Core-only one")
                 (iface-entries (vcore->iface v 0 0))
@@ -2284,7 +2292,7 @@
 (let ([res (lower-each (read-clean "tests/lower/unsupported.vcore"))]
       [expect
        (list
-        (cons "fcap" "unsupported in M2: capi foreign call tan")
+        (cons "fcap" "unsupported in M2: dynamic capi foreign call")
         (cons "fdyn" "unsupported in M2: dynamic foreign call")
         (cons "fval" "unsupported in M2: foreign import of the value errno")
         (cons "flbl" "unsupported in M2: label literal free")
@@ -2293,6 +2301,67 @@
   (check-equal! "Unsupported: the tops" (map car expect) (map car res))
   (for-each (lambda (e r)
               (check-equal! (string-append "Unsupported: " (car e)) (cdr e) (cdr r)))
+            expect res))
+
+;; reppoly.vcore: rep-polymorphic primop results, one value, as GHC
+;; (#21868). Each top lowered with the others stubbed: cTwo gives the
+;; diag.
+(let* ([res (lower-each (read-clean "tests/lower/reppoly.vcore"))]
+       [m "Reppoly"]
+       [z (lambda (occ n) (var-l occ n 'zero #t))]
+       [i (lambda (occ n) (var-l occ n 'int #t))]
+       [a (lambda (n) (var-l "a" n 'lifted #t))]
+       [u (lambda (x) (list 'use x))]
+       [int (lambda (k) (list 'lit (list 'num 'int k)))]
+       [fun (lambda (ps body) (list 'fun ps body #f))]
+       [vals (lambda (s x) (list 'values (list (u s) x)))]
+       [prim (lambda (occ as eff ool) (list 'prim (list 'primop occ) as eff ool))]
+       ;; let a = \s -> (# s, k #) in body
+       [io-let (lambda (an sn k body)
+                 (list 'let (a an)
+                       (fun (list (z "s" sn)) (vals (z "s" sn) (int k)))
+                       body))]
+       ;; let a = \e s -> (# s, k #) in body
+       [h-let (lambda (an en sn k body)
+                (list 'let (a an)
+                      (fun (list (var-l "e" en 'lifted #f) (z "s" sn))
+                           (vals (z "s" sn) (int k)))
+                      body))]
+       ;; catch# a1 a2 s0, after the two lets
+       [catch (lambda (a1 a2)
+                (io-let a1 1 1
+                        (h-let a2 2 3 2
+                               (prim "catch#" (list (u (a a1)) (u (a a2)) (u (z "s" 0)))
+                                     'read_write_effect #t))))]
+       [keep (lambda (an)
+               (io-let an 2 3
+                       (prim "keepAlive#"
+                             (list (u (var-l "x" 0 'lifted #f)) (u (z "s" 1)) (u (a an)))
+                             'read_write_effect #t)))]
+       ;; let-values (s1, i) = rhs in eval a = i +# 1# in (# s1, a #)
+       [bump (lambda (s1 i1 an rhs)
+               (list 'let-values (list (z "s1" s1) (i "i" i1)) rhs
+                     (list 'eval (i "a" an)
+                           (prim "+#" (list (u (i "i" i1)) (int 1)) 'no_effect #f)
+                           (vals (z "s1" s1) (u (i "a" an))))))]
+       [x-s (list (var-l "x" 0 'lifted #f) (z "s" 1))]
+       [expect
+        (list
+         (cons "cInt" (list 'top (top m "cInt" #t) (fun (list (z "s" 0)) (catch 4 5))))
+         (cons "cBound" (list 'top (top m "cBound" #t)
+                              (fun (list (z "s" 0)) (bump 5 6 9 (catch 7 8)))))
+         (cons "kTup" (list 'top (top m "kTup" #t) (fun x-s (keep 3))))
+         (cons "kBound" (list 'top (top m "kBound" #t) (fun x-s (bump 4 5 7 (keep 6)))))
+         ;; raise# at a rep variable, in tail: the prim, no tail force.
+         (cons "err" (list 'top (top m "err" #t)
+                           (fun (list (var-l "e" 4 'lifted #f))
+                                (prim "raise#" (list (u (var-l "e" 4 'lifted #f)))
+                                      'throws_exception #t))))
+         (cons "cTwo" (string-append "unsupported in M2: catch# with a result of more "
+                                     "than one value (#21868)")))])
+  (check-equal! "Reppoly: the tops" (map car expect) (map car res))
+  (for-each (lambda (e r)
+              (check-equal! (string-append "Reppoly: " (car e)) (cdr e) (cdr r)))
             expect res))
 
 ;; FFI.vcore, real GHC output, binding by binding: the $wccall workers
@@ -2329,6 +2398,18 @@
                                                      (ghc-e "GHC.Internal.Types" "D#")
                                                      (u (ds 11 'double)))
                                                     (use (lt "r" 13))))))))]
+       ;; c_intMax: the capi value INT_MAX applied to realWorld#, boxed.
+       [c-int-max
+        (list 'top (top "FFI" "c_intMax" #f)
+              (thunk
+               (list 'let-values (list (ds 4 'zero) (ds 5 'int32))
+                     (list 'prim
+                           (foreign-op 'ccall 'safe "vhc_capi_main_FFI_0" '(zero)
+                                       '(tuple (zero int32)))
+                           '(void) 'read_write_effect #t)
+                     (let-in (lt "r" 6)
+                             (con-ir (ghc-e "GHC.Internal.Int" "I32#") (u (ds 5 'int32)))
+                             (use (lt "r" 6))))))]
        ;; callCb: an IO fun of ds16 (State#) returns values of the
        ;; zero leaf and an I32#.
        [call-cb
@@ -2374,8 +2455,9 @@
               (cons "$wccall_1" (wc "$wccall_1" 'double 'safe "cos"))
               (cons "$wccall_2" (wc "$wccall_2" 'word32 'interruptible "sleep"))
               (cons "$wccall_3" (wc "$wccall_3" 'double 'safe "cos"))
-              (cons "$wccall_4" (m2 "capi foreign call tan"))
-              (cons "c_intMax" (m2 "capi foreign call INT_MAX"))
+              ;; capi: each entry is lowered alone, so each stub is K 0.
+              (cons "$wccall_4" (wc "$wccall_4" 'double 'safe "vhc_capi_main_FFI_0"))
+              (cons "c_intMax" c-int-max)
               (cons "p_free" (m2 "label literal free"))
               (cons "p_environ" (m2 "label literal environ"))
               (cons "$wccall_5" (m2 "dynamic foreign call"))
@@ -2398,7 +2480,90 @@
                                   (pair? (lookup-occ occ res))))
             rest))
 
-;;; Unboxed tuples (Note [Unboxed tuples])
+;;; capi calls (Note [capi calls])
+
+;; The foreign ops in the datum d, in order.
+(define (foreign-ops d)
+  (cond
+    [(and (pair? d) (eq? (car d) 'foreign)) (list d)]
+    [(pair? d) (apply append (map foreign-ops d))]
+    [else '()]))
+
+;; capi.vcore: each capi call is a ccall of its stub; the entries in K
+;; order, one per distinct (label, header, isfun, C reps).
+(let* ([m (lowered-module "tests/lower/capi.vcore")]
+       [tops (map ir->datum (ir:module-binds m))]
+       [stub (lambda (k) (string-append "vhc_capi_main_Capi_" (number->string k)))]
+       [op (lambda (safety k args res)
+             (foreign-op 'ccall safety (stub k) args (list 'tuple (list 'zero res))))]
+       [expect
+        (list (cons "fcntl3" (op 'unsafe 0 '(int32 int32 int64 zero) 'int32))
+              (cons "fcntl2" (op 'unsafe 1 '(int32 int32 zero) 'int32))
+              (cons "writeU" (op 'unsafe 2 '(int32 addr word64 zero) 'int64))
+              (cons "writeS" (op 'safe 2 '(int32 addr word64 zero) 'int64))
+              (cons "readH" (op 'safe 3 '(int32 addr word64 zero) 'int64))
+              (cons "readU" (op 'unsafe 4 '(int32 addr word64 zero) 'int64))
+              (cons "isDir" (op 'unsafe 5 '(word32 zero) 'int32))
+              (cons "seekEnd" (op 'unsafe 6 '(zero) 'int32))
+              (cons "cpuClock" (op 'unsafe 7 '(zero) 'word64))
+              (cons "sigEmpty" (op 'unsafe 8 '(addr zero) 'int32))
+              (cons "lseekI" (op 'interruptible 9 '(int32 int64 int32 zero) 'int64))
+              (cons "isDirF" (op 'unsafe 5 '(word32 zero) 'int32)))])
+  (check-equal! "Capi: the tops" (map car expect)
+                (map (lambda (t) (cadddr (cadr (cadr t)))) tops))
+  (for-each (lambda (e t)
+              (check-equal! (string-append "Capi: " (car e)) (list (cdr e))
+                            (foreign-ops t)))
+            expect tops)
+  (check-equal! "Capi: the entries"
+                '((capi_entry "fcntl" "HsBase.h" #t (int32 int32 int64) int32)
+                  (capi_entry "fcntl" "HsBase.h" #t (int32 int32) int32)
+                  (capi_entry "write" "HsBase.h" #t (int32 addr word64) int64)
+                  (capi_entry "read" "HsBase.h" #t (int32 addr word64) int64)
+                  (capi_entry "read" "unistd.h" #t (int32 addr word64) int64)
+                  (capi_entry "S_ISDIR" "sys/stat.h" #t (word32) int32)
+                  (capi_entry "SEEK_END" "stdio.h" #f () int32)
+                  (capi_entry "CLOCK_PROCESS_CPUTIME_ID" "time.h" #f () word64)
+                  (capi_entry "sigemptyset" "signal.h" #t (addr) int32)
+                  (capi_entry "lseek" "unistd.h" #t (int32 int64 int32) int64))
+                (ir->datum (ir:module-capis m)))
+  (check-equal! "Capi: the iface's capi flag" #t
+                (iface:iface-capi (ir->iface m 0 0)))
+  (check-equal! "Capi: no capi flag without entries" #f
+                (iface:iface-capi (ir->iface (ir:module-with-capis m '()) 0 0))))
+
+;; b, a nonrec \xs -> fcall … xs, with f applied to its fcall.
+(define (map-fcall f b)
+  (let* ([rhs (core:nonrec-rhs b)]
+         [body (core:lam-body rhs)])
+    (core:nonrec-with-rhs
+     b (core:lam-with-body rhs (core:app-with-fn body (f (core:app-fn body)))))))
+
+;; A capi call that is not right: a bad header is a diag, a value with
+;; args an internal error. fcntl3 alone, its fcall changed.
+(let* ([v (read-clean "tests/lower/capi.vcore")]
+       [b (car (cf:vcore-binds v))]
+       [with-fcall
+        (lambda (f)
+          (cf:vcore-with-binds
+           v (list (map-fcall f b))))])
+  (check-equal! "Capi: a bad header" "unsupported in M2: capi header a\"b.h"
+                (lower-message
+                 (with-fcall (lambda (c) (core:fcall-with-header c "a\"b.h")))))
+  (check-equal! "Capi: an empty header" "unsupported in M2: capi header "
+                (lower-message (with-fcall (lambda (c) (core:fcall-with-header c "")))))
+  (check-equal! "Capi: no header is fine" "no error"
+                (lower-message (with-fcall (lambda (c) (core:fcall-with-header c #f)))))
+  (check-equal! "Capi: a label that is no C identifier"
+                "unsupported in M2: capi label a.b"
+                (lower-message
+                 (with-fcall (lambda (c)
+                               (core:fcall-with-target c (core:make-static "a.b" #t))))))
+  (check-equal! "Capi: a value with args" "capi value import with args"
+                (lower-message
+                 (with-fcall
+                  (lambda (c)
+                    (core:fcall-with-target c (core:make-static "fcntl" #f)))))))
 
 (define (vals . as) (list 'values as))
 (define (lv bs rhs body) (list 'let-values bs rhs body))
@@ -3739,7 +3904,7 @@
          (when (starts-with? path "tests/core/golden")
            (set! whole (+ whole 1))
            (lints-clean! path v m))
-         (note-heads! heads flags (ir:module-binds m)))))
+         (note-heads! heads flags (list (ir:module-binds m) (ir:module-capis m))))))
    (append (vcores-in "tests/lower") (vcores-in "tests/core/golden/main")))
   (check-equal! "goldens: 35 lower as a whole" 35 whole)
   (let* ([schema (call-with-input-file ir-schema-path read)]
@@ -4067,3 +4232,91 @@
                            (let ([k (ir->datum (iface:binder-kind b))])
                              (if (pair? k) k (list k)))))
                    (iface:iface-binders (ir->iface xcall-m 0 0))))
+
+;;; static-forms.vcore: lowered after float-statics (Note [Static
+;;; forms] in (vhc backend statics)).
+
+(let* ([v (read-clean "tests/lower/static-forms.vcore")]
+       [fv (let-values ([(fv origins) (float-statics v)]) fv)]
+       [m (lower-with-stubs fv)]
+       [tops (map ir->datum (ir:module-binds m))]
+       [me (lambda (occ) (list 'e "main" "StaticForms" occ))]
+       [sp (lambda (occ) (list 'e "ghc-internal" "GHC.Internal.StaticPtr" occ))]
+       [unpack
+        '(var (e "ghc-internal" "GHC.Internal.CString" "unpackCString#") lifted #f)]
+       [i-hash (list 'e "ghc-internal" "GHC.Internal.Types" "I#")]
+       [static-var (lambda (k)
+                     (list 'var (me (string-append "$static:" (number->string k)))
+                           'lifted #f))]
+       [w64 (lambda (n) (list 'lit (list 'num 'word64 n)))])
+  (check-equal! "static-forms: lowering without the float is an internal error"
+                "makeStatic not floated: run float-statics first"
+                (lower-message v))
+  (check-equal! "static-forms: a bare makeStatic in lowering is an internal error"
+                "makeStatic not floated: run float-statics first"
+                (lower-message
+                 (cf:vcore-with-binds
+                  v (list (core:make-nonrec
+                           (int-id (e-name "StaticForms" "bare"))
+                           (core:make-var
+                            (ghc "GHC.Internal.StaticPtr.Internal" "makeStatic")))))))
+  (lints-clean! "static-forms" fv m)
+  (idempotent! "static-forms" m)
+  (ifaces-agree! "static-forms" fv m)
+  (check-equal! "static-forms: the strings"
+                (list (string->utf8 "main") (string->utf8 "StaticForms"))
+                (ir:module-strings m))
+  ;; The site: p1 is a CAF that forces $static:0.
+  (check-equal! "static-forms: p1 forces $static:0"
+                (list 'top (top "StaticForms" "p1" #f)
+                      (thunk (eval-in (lt "y" 0) (list 'atom (list 'use (static-var 0)))
+                                      (use (lt "y" 0)))))
+                (list-ref tops 1))
+  ;; The new top: a CAF that builds StaticPtr K1 K2 (StaticPtrInfo …)
+  ;; val, the strings as thunks of unpackCString# (an imported caf
+  ;; with the stubs: eval then apply).
+  (let-values ([(k1 k2) (static-key "main" "StaticForms" 0)])
+    (let* ([unpack-thunk (lambda (h k)
+                           (thunk (eval-in h (list 'atom (list 'use unpack))
+                                           (apply-ir h (list 'str k)))))]
+           [tuple (list 'e "ghc-internal" "GHC.Internal.Tuple" "(,)")]
+           [ptr (let-in (lt "r" 8)
+                        (con-ir (sp "StaticPtr") (w64 k1) (w64 k2) (u (lt "a" 7))
+                                (u (top "StaticForms" "val" #t)))
+                        (use (lt "r" 8)))]
+           [info (let-in (lt "a" 7)
+                         (con-ir (sp "StaticPtrInfo") (u (lx "a" 1)) (u (lx "a" 3))
+                                 (u (lt "a" 6)))
+                         ptr)]
+           [loc (let-in (lt "a" 4) (con-ir i-hash (lit 1))
+                        (let-in (lt "a" 5) (con-ir i-hash (lit 2))
+                                (let-in (lt "a" 6)
+                                        (con-ir tuple (u (lt "a" 4)) (u (lt "a" 5)))
+                                        info)))])
+      (check-equal! "static-forms: $static:0"
+                    (list 'top (static-var 0)
+                          (thunk (let-in (lx "a" 1) (unpack-thunk (lt "h" 0) 0)
+                                         (let-in (lx "a" 3) (unpack-thunk (lt "h" 2) 1)
+                                                 loc))))
+                    (list-ref tops 7))))
+  ;; e a function: a fun value as the last field.
+  (check! "static-forms: $static:1's e is a fun"
+          (contains? (format "~s" (list-ref tops 8)) "(fun ((var (l \"y\" 1) lifted #f))"))
+  ;; Every new top is a caf, in both ifaces, and each is a static entry.
+  (check-equal! "static-forms: the new tops are cafs"
+                (map (lambda (k) (cons (string-append "$static:" (number->string k)) 'caf))
+                     (iota 8))
+                (filter (lambda (p) (char=? (string-ref (car p) 0) #\$)) (iface-kinds fv)))
+  (check-equal! "static-forms: the static entries"
+                (map (lambda (k) (string-append "$static:" (number->string k))) (iota 8))
+                (map iface:static-top (iface:iface-statics (ir->iface m 0 0)))))
+
+;; static-scope.vcore: floated (closed local lets copied into the new
+;; tops, sites under an alt and in a rec group), it lowers, lints and
+;; its two ifaces agree.
+(let* ([v (read-clean "tests/lower/static-scope.vcore")]
+       [fv (let-values ([(fv origins) (float-statics v)]) fv)]
+       [m (lower-with-stubs fv)])
+  (lints-clean! "static-scope" fv m)
+  (idempotent! "static-scope" m)
+  (ifaces-agree! "static-scope" fv m))

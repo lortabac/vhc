@@ -6,8 +6,8 @@ vhc-run loads the objects of a program and prints some of its
 binders. They are developer tools until `vhc` (M8). The file also
 has the object layout, the name mangling, the debug level, the
 portable runtime and a recipe for a Scheme REPL. Spec: §2.2,
-§9.1, §9.2, D191 (2), D195, D210, D216, D217, D218, D219, D220,
-D221 (6) and (7).
+§9.1, §9.2, D124, D191 (2), D195, D210, D216, D217, D218, D219,
+D220, D221 (6) and (7), D227, D228, D229.
 
 ## Commands
 
@@ -25,12 +25,13 @@ as `./-x`.
 
 Per module, `OUT` being compile's `--out` (or vhc-run's `--obj`):
 
-    OUT/<unit>/<Module>.so    the Chez object
-    OUT/<unit>/<Module>.vbi   the backend interface (fasl)
+    OUT/<unit>/<Module>.so      the Chez object
+    OUT/<unit>/<Module>.vbi     the backend interface (fasl)
+    OUT/<unit>/<Module>.capi.c  the C stub, only with capi calls
 
 The names come from the .vcore header, not the path (`A.B` is
-`A.B.so`, no subdirs). `object-path` and `iface-path` in `(vhc backend
-names)` build them.
+`A.B.so`, no subdirs). `object-path`, `iface-path` and `capi-path` in
+`(vhc backend names)` build them.
 
 ## Names
 
@@ -108,6 +109,10 @@ in.
 - Any other module: --out, then each --iface-dir in order, the first
   `<dir>/<unit>/<Module>.vbi` found.
 
+A module with static forms (see Static forms below) also needs the
+.vbi of `GHC.Internal.CString` and `GHC.Internal.StaticPtr`: the
+float adds their extids before the imports are read.
+
 ### Exit status
 
 0 every file compiled. 1 some file has a diag: a Core reader error,
@@ -147,7 +152,17 @@ no totals.
 ## iface
 
 Prints the .vbi as text, one s-expression per line. A bad file is
-exit 2 with the reader's message.
+exit 2 with the reader's message. The lines are the format line
+`(vhc-iface 3)`, the iface line (unit, module, level, core hash,
+runtime hash, capi flag), then each binder, tycon, ref and static
+entry. A static entry is `(static #xK1 #xK2 "TOP")`: the 128-bit key
+of one static form, as two 64-bit halves, and the binder that holds
+its `StaticPtr` (Note [Static entries] in `vhc/chr/iface.chr`), one
+per `$static:K` binder, in K order (see Static forms). The capi
+flag is `#t` when the module has a capi stub (see capi stubs). A
+.vbi of an older version is exit 2:
+"vhc-backend: PATH: backend interface version 2, this vhc-backend
+reads 3: compile the module again".
 
 ## vhc-run
 
@@ -324,6 +339,151 @@ exported again.
    (wired in, no binder). A module that has only a `.error` file shows
    up as a bad reference too. Not in `make ci`. The store before the
    unfoldings were stripped has 52 bad references in 33 modules.
+
+## dataToTag# at a type variable
+
+`dataToTagSmall# @l @T x` and `dataToTagLarge#` give 0 when T's one
+con is a transparent box (`I#`, `D#`, ...), as GHC: the box is the
+field itself, so the tag can't be read from it. When T is a type
+variable lowering can't tell, so it is always the prim (`data->tag`
+on the forced value, D229). GHC gives 0 for any box. Here:
+
+- a box whose field is a fixnum (`Int`, `Char`, a small `Word` or
+  `IntN`) gives the field: `dataToTag# (I# 5)` is 5;
+- any other box (`Double`, `Float`, an `Int#` or `Word#` out of
+  fixnum range, `Addr#`, an unlifted field) makes `data->tag` raise.
+
+Only the two wrappers of `GHC.Internal.PrimopWrappers` do this. A
+type app headed by a variable (`f Int`) is still an internal error
+("type arg with no tycon head"): GHC solves `DataToTag` only at a
+concrete tycon, and the store has none. `tagToEnum#` at a type
+variable is an internal error too (GHC rejects it). Note [Primops]
+in `(vhc backend lower)`.
+
+## Static forms
+
+`static e` (GHC's StaticPointers) reaches the Core as
+`makeStatic @a loc e`, an extid of
+`GHC.Internal.StaticPtr.Internal`. Before anything else reads the
+module, compile floats each such call, at any depth, to a new top
+(`float-statics`, Note [Static forms] in `(vhc backend statics)`):
+
+    $static:K = /\tvs. let LETS in
+                  StaticPtr @a K1 K2
+                    (StaticPtrInfo (unpackCString# "UNIT")
+                                   (unpackCString# "MODULE") loc)
+                    e
+
+and the site becomes `$static:K @tvs`. As in GHC, the top is the
+`StaticPtr` value itself, and the table holds it.
+
+- K counts the forms of the module from 0: entries in module order,
+  left to right, then the new tops (so a form inside e comes after
+  all the others).
+- tvs: every type binder in scope at the site (lams and alts), outer
+  first.
+- LETS: a copy of each local let group that `loc` and `e` use,
+  transitively, in its original group and order (GHC accepts a free
+  variable let-bound to something closed, GHC-88431, and floats the
+  let with the form). The let also stays where it was. Core is pure,
+  so the copy is safe; the binding may be evaluated twice. A copy is
+  a second object, so code that relies on sharing (unsafePerformIO,
+  pointer equality, StableName) can tell. Usually there is none.
+  A strict let, `let !x = rhs` (a case with one DEFAULT alt in Core,
+  also every variable binding under `Strict`), is copied as that case:
+  forcing the new top evaluates rhs first, as the original does before
+  the site (a lookup by key forces it too, without passing the site).
+  Note [Closed local lets].
+- The key is the FNV-1a 128 of `UNIT:MODULE:K` (UTF-8): K1 is its high
+  64 bits, K2 the low ones, two `Word64#` literals. Not GHC's MD5.
+- `$static:K` is a caf, not exported. Its .vbi gets a static entry
+  (see iface). The float adds the extids of `unpackCString#` and of
+  the two workers when they are missing.
+- At load, the module puts each entry in the static pointer table:
+  `(spt-insert! K1 K2 U:M.$static:K)`, after all its defines and
+  patches. Only when the runtime exports `spt-insert!` (checked at
+  compile time, like primops); without it nothing is emitted. The
+  runtime side (`spt-insert!`, `hs_spt_lookup` and friends) comes
+  with S05.T02.
+- Not done yet: a module with static entries is a root for
+  `vhc-link`.
+- Internal errors (exit 2): a free variable of `loc` or `e` bound by
+  a lambda, an alt or a case that is no strict let, or by a let that
+  needs one (the message names the form's variable). Also: an under-
+  or over-applied or bare `makeStatic`; no extdecl for `StaticPtr` or
+  `StaticPtrInfo`; a `makeStatic` that reaches lowering.
+- The module now needs `GHC.Internal.CString`, which its header deps
+  may not name, so the compile order may not put CString first. When
+  CString is given in the same run but not compiled yet, its Core-only
+  interface is used, as for any need the headers don't show.
+- A diag in a new top ("unsupported in M2: …") is at the line of the
+  entry the form came from.
+
+## capi stubs
+
+A `foreign import capi` call can't go to C directly: the label may
+be a macro (`S_ISDIR`, `SEEK_END`), and only the header knows the
+real prototype. Like GHC, compile writes a C wrapper per call shape,
+and the Haskell side calls the wrapper with a plain ccall.
+
+- Lowering turns each static capi call into a ccall of
+  `vhc_capi_<zU>_<zM>_<K>`. zU and zM are the unit and the module,
+  z-encoded as GHC does (`ghc-internal` is `ghczminternal`, `.` is
+  `zi`, `_` is `zu`; no tuple case, and a leading digit stays), so
+  the name is unique across units. K counts the module's entries
+  from 0. One entry per distinct (label, header, function or value,
+  arg reps, result rep): two calls of
+  `write` share one, `fcntl` with 2 and 3 args gets two. The safety
+  stays on the call (it is ignored until M4). Note [capi calls] in
+  `(vhc backend lower)`, Note [capi names] in `(vhc backend names)`.
+- A dynamic capi call is still "unsupported in M2" (exit 1). So is a
+  header that can't go inside `#include "…"` (empty, a `"`, a `\`,
+  not printable ASCII), and a label that is not an ASCII C
+  identifier (GHC also takes unicode letters, `.` and `@`).
+- A stub whose bytes did not change is not written again, so its
+  mtime stays. The C library must be rebuilt whenever a stub
+  changes: K has no hash, so an old library would call the wrong
+  wrapper with no error.
+- compile writes `OUT/<unit>/<Module>.capi.c` with the wrappers,
+  through a `.tmp` and a rename, as the `.so`. A module with no capi
+  call gets no stub, and an old one is deleted. `--dump-ir` shows the
+  entries as `(capi K LABEL HEADER ISFUN (REP …) RES)` lines.
+- The file: a comment, `#define _GNU_SOURCE 1` inside `#ifndef
+  _GNU_SOURCE … #endif` (HsBase.h needs it, and it must come before
+  any system header), `#include <stdint.h>`,
+  one `#include "H"` per distinct header, then the wrappers. Types
+  are `<stdint.h>` ones (`int32_t`, `uint64_t`, `void *` for `Addr#`
+  and unlifted args, `float`, `double`), matching what `foreign-call`
+  passes. A function is called with `a1 … an`, a value is read, and
+  the result is cast to its type. No `HsFFI.h`, so no GHC include dir
+  is needed unless a header asks for one (`HsBase.h` does). Note
+  [capi stubs] in `(vhc backend capi)`.
+- The .vbi's capi flag is `#t` when the module has a stub.
+- vhc-backend never runs cc. The package build compiles the stubs into
+  the unit's C library (S05/S06). Until then the module loads, and the
+  first call of a stub raises Chez's `foreign-call: unresolved foreign
+  symbol vhc_capi_…` (not a Haskell exception).
+
+## Rep-polymorphic primop results
+
+The result of a continuation-style primop (`catch#`, the `mask*#`
+ops, `atomically#`, `catchRetry#`, `catchSTM#`, `keepAlive#`,
+`annotateStack#`, `control0#`) has a rep variable. It is one value,
+as GHC: GHC's return frames give back one word (primops.txt.pp,
+"RuntimeRep polymorphism in continuation-style primops", #21868).
+Zero-width parts don't count, so `(# State# s, Int# #)` is fine.
+
+Lowering reads the result rep from the primop's TYPE and the type
+args. Two non-zero values or more, like `catch#` at `(# Int#, Int#
+#)`, is a diag (exit 1): "unsupported in M2: catch# with a result of
+more than one value (#21868)". GHC calls this shape unsupported but
+compiles it (at `-O0` it even runs), so VHC is stricter here. A rep
+with a part it can't read yet (a rep variable) passes, and the IR
+lint checks the let-values that binds it (IR-P7). `raise#`,
+`raiseIO#`, `raiseDivZero#` and friends are not checked: they never
+return, so any result is fine, also a rep variable in the tail of a
+rep-polymorphic function (the shape of `GHC.Internal.Err.error`).
+Note [One-value results] in `(vhc backend primops)`.
 
 ## Debug level
 

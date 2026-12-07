@@ -73,9 +73,11 @@
   (let ([r (try-lower-with-stubs v)])
     (if (lower:lowered? r) (lower:lowered-ir r) #f)))
 
-;; The binder and tycon lines of the iface x.
+;; The binder, tycon and static lines of the iface x.
 (define (iface-entries x)
-  (filter (lambda (l) (or (starts-with? l "(binder ") (starts-with? l "(tycon ")))
+  (filter (lambda (l)
+            (or (starts-with? l "(binder ") (starts-with? l "(tycon ")
+                (starts-with? l "(static ")))
           (split-lines (call-with-string-output-port
                         (lambda (out) (print-iface out x))))))
 

@@ -37,6 +37,12 @@
   family, abstract or axiom extdecls needs none: no fact is read from
   it.
 
+  Static forms need nothing here: the float runs first and adds the
+  extids of unpackCString# and of the StaticPtr and StaticPtrInfo
+  workers (Note [Static forms] in (vhc backend statics)). So such a
+  module needs GHC.Internal.CString and GHC.Internal.StaticPtr like
+  any other.
+
   A module given in this run comes only from this run, never from
   disk (Note [Given modules]). Any other module: --out first (what
   this build writes, like GHC's home package), then each --iface-dir
@@ -465,7 +471,7 @@
                                  (map prim-tycon
                                       (append (map p:primtype-name all-primtypes)
                                               wired-in-tycons)))
-                      '()))
+                      '() '() #f))
 
   ;; Prim's tycons that the table lacks.
   (define wired-in-tycons '("TYPE" "CONSTRAINT" "~#" "~R#"))
