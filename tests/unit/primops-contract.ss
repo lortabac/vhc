@@ -26,7 +26,8 @@
 (define libraries
   '((vhc runtime primops-int) (vhc runtime primops-narrow) (vhc runtime primops-float)
     (vhc runtime primops-addr) (vhc runtime primops-bytearray)
-    (vhc runtime primops-misc) (vhc runtime thread) (vhc runtime control)
+    (vhc runtime primops-array) (vhc runtime primops-misc) (vhc runtime thread)
+    (vhc runtime control)
     (vhc runtime mvar) (vhc runtime mutvar) (vhc runtime stm)
     (vhc runtime weak) (vhc runtime stable)))
 
@@ -79,6 +80,21 @@
   (let ([w (prim:mkWeakNoFinalizer^ 0 0)])
     (prim:finalizeWeak^ w)
     w))
+
+;; The Array# and SmallArray# primops: their unlifted args are vectors.
+;; Not matched by name: casIntArray# and Word8ArrayAs... have "Array#"
+;; too.
+(define array-occs
+  (append
+   '("newArray#" "readArray#" "writeArray#" "sizeofArray#" "sizeofMutableArray#"
+     "indexArray#" "unsafeFreezeArray#" "unsafeThawArray#" "copyArray#"
+     "copyMutableArray#" "cloneArray#" "cloneMutableArray#" "freezeArray#"
+     "thawArray#" "casArray#")
+   '("newSmallArray#" "readSmallArray#" "writeSmallArray#" "sizeofSmallArray#"
+     "sizeofSmallMutableArray#" "getSizeofSmallMutableArray#" "indexSmallArray#"
+     "unsafeFreezeSmallArray#" "unsafeThawSmallArray#" "copySmallArray#"
+     "copySmallMutableArray#" "cloneSmallArray#" "cloneSmallMutableArray#"
+     "freezeSmallArray#" "thawSmallArray#" "casSmallArray#")))
 
 ;; Sample args by occ, for primops whose unlifted args must be a
 ;; given kind of object. Else sample-arg below.
@@ -146,13 +162,14 @@
       (prim:atomically^ (lambda (s) (apply f args)))
       (apply f args)))
 
-;; A sample argument of prep p: 1 for the integer reps, 1.0 for
-;; Double# and Float#, a fresh 64-byte bytevector for unlifted, the
-;; buffer's address for Addr#, 0 for lifted and for a
+;; A sample argument of prep p of the primop occ: 1 for the integer
+;; reps, 1.0 for Double# and Float#, a fresh 64-element vector for
+;; unlifted if occ is in array-occs, else a fresh 64-byte bytevector,
+;; the buffer's address for Addr#, 0 for lifted and for a
 ;; levity-polymorphic arg (a lifted arg is never forced here). Index
 ;; 1 of any element type is inside 64 bytes. A new rep needs a case
 ;; here.
-(define (sample-arg p)
+(define (sample-arg occ p)
   (match p
     [(p:mono r)
      (cond
@@ -161,7 +178,8 @@
             (core:word32? r) (core:word64? r))
         1]
        [(or (core:double? r) (core:float? r)) 1.0]
-       [(core:unlifted? r) (make-bytevector 64 0)]
+       [(core:unlifted? r)
+        (if (memp (lambda (o) (string=? o occ)) array-occs) (make-vector 64 0) (make-bytevector 64 0))]
        [(core:addr? r) (pinned-bytevector-address buffer)]
        [(core:lifted? r) 0]
        [else (error 'sample-arg "no sample for rep" r)])]
@@ -202,8 +220,11 @@
      (let* ([op (entry sym)]
             [f (eval sym env)]
             [preps (filter (lambda (p) (not (zero-prep? p))) (p:primop-args op))]
-            [special (assp (lambda (o) (string=? o (decode-primop sym))) special-args)]
-            [args (if special (cdr special) (map sample-arg preps))])
+            [occ (decode-primop sym)]
+            [special (assp (lambda (o) (string=? o occ)) special-args)]
+            [args (if special
+                      (cdr special)
+                      (map (lambda (p) (sample-arg occ p)) preps))])
        ;; The arity comes from the table, never from special-args.
        (check-equal! (format "~a: arity" sym) (expt 2 (length preps))
                      (procedure-arity-mask f))
@@ -415,14 +436,15 @@
 
 (check-equal! "120 Addr# primops" 120 (length addr-occs))
 (check-equal! "127 ByteArray# primops" 127 (length bytearray-occs))
+(check-equal! "31 Array# and SmallArray# primops" 31 (length array-occs))
 
 (define expected
   (append int-occs word-occs char-occs narrow-occs int64-occs word64-occs bit-occs
           sized-occs double-occs float-occs conversion-occs fma-occs addr-occs
-          bytearray-occs misc-occs thread-occs control-occs mvar-occs mutvar-occs
-          stm-occs weak-occs stable-occs))
+          bytearray-occs array-occs misc-occs thread-occs control-occs mvar-occs
+          mutvar-occs stm-occs weak-occs stable-occs))
 
-(check-equal! "645 expected primops" 645 (length expected))
+(check-equal! "676 expected primops" 676 (length expected))
 
 (check-equal! "exports are the expected primops" (sort-strings expected)
               (sort-strings

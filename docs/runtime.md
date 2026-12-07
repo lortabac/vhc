@@ -2183,6 +2183,65 @@ pinned procedures; their interface is the same in both variants) and
 Left for M3: `anyToAddr#`/`addrToAny#`.
 `touch#` and `keepAlive#` are in (vhc runtime weak).
 
+## (vhc runtime primops-array)
+
+`vhc/runtime/primops-array.sls` holds the 31 `Array#` and
+`SmallArray#` primops: 15 for `Array#` and 16 for `SmallArray#` (the
+same, plus `getSizeofSmallMutableArray#`). It imports only
+`(chezscheme)`. The source is the same in both variants.
+
+| Type | Value |
+|---|---|
+| `Array#`, `MutableArray#`, `SmallArray#`, `SmallMutableArray#` | a Chez vector |
+
+Each `SmallArray#` op is an alias of the `Array#` one. The elements
+are stored as they are: never forced, unlifted ones too.
+
+| Primop | Procedure | Returns |
+|---|---|---|
+| `newArray#` | `(prim:newArray^ n x)` | a vector of `n` slots holding `x` |
+| `readArray#` | `(prim:readArray^ v i)` | the element |
+| `writeArray#` | `(prim:writeArray^ v i x)` | one unspecified value; stores `x` |
+| `indexArray#` | `(prim:indexArray^ v i)` | the element: one value (the `(# a #)` rule) |
+| `sizeofArray#`, `sizeofMutableArray#` | `(prim:sizeofArray^ v)` | `vector-length` |
+| `unsafeFreezeArray#`, `unsafeThawArray#` | `(prim:unsafeFreezeArray^ v)` | `v` itself |
+| `freezeArray#`, `thawArray#`, `cloneArray#`, `cloneMutableArray#` | `(prim:freezeArray^ v off n)` | a new vector with `n` elements from `off` |
+| `copyArray#`, `copyMutableArray#` | `(prim:copyArray^ src so dst do n)` | one unspecified value; right on overlap |
+| `casArray#` | `(prim:casArray^ v i old new)` | `(values 0 new)` and stores `new` if the slot holds `old` (`eq?`), else `(values 1 cur)` |
+| `getSizeofSmallMutableArray#` | `(prim:getSizeofSmallMutableArray^ v)` | `vector-length` |
+
+- The bounds are checked at level 2: read, write, index, cas, and a
+  copy with `n > 0` raise a Chez error. GHC checks nothing, except
+  with `-fcheck-prim-bounds`.
+- A slice (freeze, thaw, clone) with `n = 0` checks nothing, and a
+  copy with `n = 0` does nothing (`vector-copy!` would check the
+  offsets). `vector-copy` takes a start and a count, not an end.
+- `casArray#` retries when the slot still holds `old` after a
+  failure (a spurious failure). `vector-cas!` is one operation, so
+  no interrupt window is needed (Note [Atomics] in
+  primops-bytearray).
+- `shrinkSmallMutableArray#` is not in the runtime: Chez cannot
+  shorten a vector, and base never calls it. It comes in M5: it
+  needs a header write.
+
+Differences from GHC:
+
+- Chez shares the empty vector `#()`, so two fresh empty arrays are
+  `eq?`. GHC's are distinct. Pointer equality sees it:
+  `reallyUnsafePtrEquality#`, `sameMutableArray#` and
+  `sameSmallMutableArray#`, so `==` on two empty `STArray`s or
+  `IOArray`s is `True`. Stable names see it too (one name for both).
+  A weak key on one may never fire: `#()` is a static object.
+  Nothing can write into one.
+- `casArray#` compares with `eq?`: equal fixnums succeed, equal
+  bignums that are distinct objects fail.
+
+Tests: `tests/unit/rt-primops-array.ss` (run once for each type: the
+ops, bounds, a slice's count, freeze and thaw copy, unsafe ones
+share, overlap both ways, cas success, failure, `eq?` and fixnums,
+no forcing, a collection). The contract test checks the 31 primops'
+arity and result count, with vectors as the array args.
+
 ## (vhc runtime primops-misc)
 
 `vhc/runtime/primops-misc.sls` holds 6 primops with no other home.

@@ -222,6 +222,17 @@
     prim:casInt32Array^ prim:casInt64Array^
     prim:fetchAddIntArray^ prim:fetchSubIntArray^ prim:fetchAndIntArray^
     prim:fetchNandIntArray^ prim:fetchOrIntArray^ prim:fetchXorIntArray^
+    ;; (vhc runtime primops-array)
+    prim:newArray^ prim:readArray^ prim:writeArray^ prim:sizeofArray^
+    prim:sizeofMutableArray^ prim:indexArray^ prim:unsafeFreezeArray^
+    prim:unsafeThawArray^ prim:copyArray^ prim:copyMutableArray^
+    prim:cloneArray^ prim:cloneMutableArray^ prim:freezeArray^ prim:thawArray^
+    prim:casArray^ prim:newSmallArray^ prim:readSmallArray^ prim:writeSmallArray^
+    prim:sizeofSmallArray^ prim:sizeofSmallMutableArray^
+    prim:getSizeofSmallMutableArray^ prim:indexSmallArray^
+    prim:unsafeFreezeSmallArray^ prim:unsafeThawSmallArray^ prim:copySmallArray^
+    prim:copySmallMutableArray^ prim:cloneSmallArray^ prim:cloneSmallMutableArray^
+    prim:freezeSmallArray^ prim:thawSmallArray^ prim:casSmallArray^
     ;; (vhc runtime primops-misc)
     prim:dataToTagLarge^ prim:dataToTagSmall^ prim:raiseDivZero^ prim:raiseOverflow^
     prim:raiseUnderflow^ prim:reallyUnsafePtrEquality^
@@ -266,6 +277,7 @@
           (vhc runtime primops-float)
           (vhc runtime primops-addr)
           (vhc runtime primops-bytearray)
+          (vhc runtime primops-array)
           (vhc runtime primops-misc)
           (vhc runtime thread)
           (vhc runtime control)
