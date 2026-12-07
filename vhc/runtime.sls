@@ -232,6 +232,9 @@
     ;; (vhc runtime mvar)
     prim:isEmptyMVar^ prim:newMVar^ prim:putMVar^ prim:readMVar^ prim:takeMVar^
     prim:tryPutMVar^ prim:tryReadMVar^ prim:tryTakeMVar^
+    ;; (vhc runtime mutvar)
+    prim:atomicModifyMutVar2^ prim:atomicModifyMutVar_^ prim:atomicSwapMutVar^
+    prim:casMutVar^ prim:newMutVar^ prim:readMutVar^ prim:writeMutVar^
     ;; (vhc runtime stm)
     prim:atomically^ prim:catchRetry^ prim:catchSTM^ prim:newTVar^ prim:readTVarIO^
     prim:readTVar^ prim:retry^ prim:writeTVar^
@@ -256,6 +259,7 @@
           (vhc runtime thread)
           (vhc runtime control)
           (vhc runtime mvar)
+          (vhc runtime mutvar)
           (vhc runtime stm)
           (vhc runtime weak)
           (vhc runtime stable)))

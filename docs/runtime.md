@@ -10,7 +10,7 @@ The checker runs `--no-types` on them
 `vhc/runtime.sls` is the one library generated code imports: each
 module starts with `(import (vhc runtime))` (spec §9.1). It
 re-exports exception, thunk, apply, data, ffi, thread, control, mvar,
-stm, weak, stable and every primops- library. Not prims (Chez internals, for the runtime only) and not
+mutvar, stm, weak, stable and every primops- library. Not prims (Chez internals, for the runtime only) and not
 version. R6RS has no "export all", so its export list is written
 out: `tests/unit/rt-umbrella.ss` checks that it is exactly the union
 of the parts, and that every runtime file but prims and version is a
@@ -1465,6 +1465,103 @@ unchanged after, and `withHandle'`'s shape: a re-entrant take under
 `mask`, caught outside). `tests/run/core/mvar/` runs compiled Core
 (checked against GHC 9.14.1 at `-O0`). The contract test checks the
 eight primops' arity and result count.
+
+## (vhc runtime mutvar)
+
+`vhc/runtime/mutvar.sls` holds the seven `MutVar#` primops. It
+imports thunk, apply (`apply1`) and data (`force-field!`,
+`force-car!`). The source is the same in both variants.
+
+A `MutVar#` is a Chez box. The contents are stored as they are:
+never forced, unlifted ones too. The box has identity, so
+`sameMutVar#` (`reallyUnsafePtrEquality#`) works.
+
+| Primop | Procedure | Returns |
+|---|---|---|
+| `newMutVar#` | `(prim:newMutVar^ v)` | a new box holding `v` |
+| `readMutVar#` | `(prim:readMutVar^ mv)` | the contents |
+| `writeMutVar#` | `(prim:writeMutVar^ mv v)` | one unspecified value; stores `v` |
+| `atomicSwapMutVar#` | `(prim:atomicSwapMutVar^ mv v)` | the old contents; stores `v` |
+| `casMutVar#` | `(prim:casMutVar^ mv old new)` | `(values 0 new)` and stores `new` if the box holds `old` (`eq?`), else `(values 1 cur)` |
+| `atomicModifyMutVar2#` | `(prim:atomicModifyMutVar2^ mv f)` | `(values x z)`, below |
+| `atomicModifyMutVar_#` | `(prim:atomicModifyMutVar_^ mv f)` | `(values x z)`, below |
+
+Every read-modify-write is a `box-cas!` loop, as in GHC's threaded
+RTS. So no interrupt window is needed, with M4's threads too (D109's
+tier 2 says `with-interrupts-disabled`; a CAS loop does the same job
+here). With one thread a CAS fails only spuriously, and the loop
+retries. `casMutVar#` retries too when the box still holds `old`
+after a failure.
+
+### atomicModifyMutVar2#
+
+As GHC's `stg_atomicModifyMutVar2zh`. With `x` the old contents:
+
+- `z` is a thunk of `f x` (a `thunk2`: s1 is `f`, s2 is `x`);
+- `y` is a thunk of `sel_0 z` (a `thunk1`: s1 is `z`);
+- the new contents is `y`, and the result is `(values x z)`.
+
+`atomicModifyMutVar_#` is the same without `y`: the new contents is
+`z`.
+
+Nothing is forced by the op: not `f`, not `x`. `x` may be a thunk
+(the `y` of an earlier call) and comes back as it is. `f` runs once,
+when `z` or `y` is first forced. `f` may be a thunk: `z` forces it,
+then applies it with `apply1`.
+
+The two code procedures follow the contract of (vhc runtime thunk):
+`z`'s code clears s2 before it calls anything, neither reads s1 or
+`code`, and both give a value in WHNF. So if `f` raises, `catch#`'s
+re-raise update heals `z` (and `y`, if `y` was forcing `z`): forced
+again they raise the same payload, and `f` does not run again.
+
+`sel_0` forces `z`, then gives field 0 of a record or the car of a
+pair, in WHNF and written back (`force-field!`, `force-car!`). In
+base, `f` always gives a tuple or another constructor.
+
+Differences from GHC:
+
+- GHC's `sel_0` takes the first payload word of any closure: the
+  first pointer field, as GHC puts pointers first. Ours takes field 0
+  of a record or the car of a pair. They differ only when the first
+  field is unlifted or unpacked, and the primop forbids that (its
+  first field must be lifted).
+- A value that is neither a record nor a pair (a fixnum, a function)
+  is a Chez error: `y` stays blackholed, and a later force says
+  `<<loop>>`. A record with no stored field (all fields zero-width)
+  is not caught: `force-field!` reads an unchecked slot and gives
+  garbage. base never does either.
+- GHC's `y` is a selector thunk: once `z` is evaluated, the GC
+  replaces `y` by the field, and the rest of `z` can die. Ours is a
+  plain `thunk1` (selector thunks are M5, spec §8.2). Until `y` is
+  forced it keeps `z`, so the whole result, alive. That is at most one
+  result per `MutVar#`. Example: after `atomicModifyIORef'` the
+  IORef keeps the `res` alive until the contents is read and forced.
+- `casMutVar#` compares with `eq?`: equal fixnums succeed, equal
+  bignums that are distinct objects fail.
+- A forced ticket: once a variable is forced, generated code uses the
+  value, not the thunk. A CAS with that value fails against a box that
+  still holds the thunk. The value the failure returns then works as
+  the ticket. GHC can do the same (it depends on whether a GC has
+  run).
+
+### Tests
+
+`tests/unit/rt-mutvar.ss`: the exports; new, read and write (a thunk
+stored unforced and back `eq?`, an unlifted payload); the laziness
+of `atomicModifyMutVar2#` (f not run by the op, `x` back `eq?` and
+unforced, `y` in the box, f run once whatever is forced first, a
+thunk in field 0 forced once and written back, a pair result, two
+calls in a row); the code contract (s2 cleared before `f` runs, a
+thunk `f`, an arity-2 `f` giving a PAP); the re-raise (`z` first and
+`y` first, the same payload, `f` run once, then `check-clean!`);
+`sel_0` on a fixnum (a Chez error, then `<<loop>>`);
+`atomicModifyMutVar_#`; base's `atomicModifyIORef'` and
+`atomicModifyIORef'_` shapes; `casMutVar#` (success, failure, the
+failure's value as the next ticket, bignums, fixnums);
+`atomicSwapMutVar#`. The contract test checks the seven primops'
+arity and result count, with boxes as `MutVar#` args. No compiled
+Core test yet.
 
 ## (vhc runtime stm)
 

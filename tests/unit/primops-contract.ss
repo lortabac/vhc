@@ -27,8 +27,8 @@
   '((vhc runtime primops-int) (vhc runtime primops-narrow) (vhc runtime primops-float)
     (vhc runtime primops-addr) (vhc runtime primops-bytearray)
     (vhc runtime primops-misc) (vhc runtime thread) (vhc runtime control)
-    (vhc runtime mvar) (vhc runtime stm) (vhc runtime weak)
-    (vhc runtime stable)))
+    (vhc runtime mvar) (vhc runtime mutvar) (vhc runtime stm)
+    (vhc runtime weak) (vhc runtime stable)))
 
 (define env (apply environment libraries))
 
@@ -101,6 +101,14 @@
         (cons "tryReadMVar#" (list (full-mvar)))
         (cons "tryPutMVar#" (list (full-mvar) 0))
         (cons "isEmptyMVar#" (list (full-mvar)))
+        ;; A MutVar# is a box. f is never called: nothing forces the
+        ;; results.
+        (cons "readMutVar#" (list (box 0)))
+        (cons "writeMutVar#" (list (box 0) 0))
+        (cons "atomicSwapMutVar#" (list (box 0) 0))
+        (cons "casMutVar#" (list (box 0) 0 1))
+        (cons "atomicModifyMutVar2#" (list (box 0) 0))
+        (cons "atomicModifyMutVar_#" (list (box 0) 0))
         ;; The actions return 1, the handlers are never run.
         (cons "atomically#" (list (lambda (s) 1)))
         (cons "catchRetry#" (list (lambda (s) 1) (lambda (s) 1)))
@@ -140,7 +148,8 @@
 
 ;; A sample argument of prep p: 1 for the integer reps, 1.0 for
 ;; Double# and Float#, a fresh 64-byte bytevector for unlifted, the
-;; buffer's address for Addr#, 0 for a levity-polymorphic arg. Index
+;; buffer's address for Addr#, 0 for lifted and for a
+;; levity-polymorphic arg (a lifted arg is never forced here). Index
 ;; 1 of any element type is inside 64 bytes. A new rep needs a case
 ;; here.
 (define (sample-arg p)
@@ -154,6 +163,7 @@
        [(or (core:double? r) (core:float? r)) 1.0]
        [(core:unlifted? r) (make-bytevector 64 0)]
        [(core:addr? r) (pinned-bytevector-address buffer)]
+       [(core:lifted? r) 0]
        [else (error 'sample-arg "no sample for rep" r)])]
     [(p:levpoly _) 0]
     [else (error 'sample-arg "no sample for prep" p)]))
@@ -377,6 +387,10 @@
   '("newMVar#" "takeMVar#" "readMVar#" "putMVar#" "tryTakeMVar#" "tryPutMVar#"
     "tryReadMVar#" "isEmptyMVar#"))
 
+(define mutvar-occs
+  '("newMutVar#" "readMutVar#" "writeMutVar#" "atomicSwapMutVar#"
+    "atomicModifyMutVar2#" "atomicModifyMutVar_#" "casMutVar#"))
+
 (define stm-occs
   '("atomically#" "retry#" "catchRetry#" "catchSTM#" "newTVar#" "readTVar#"
     "readTVarIO#" "writeTVar#"))
@@ -395,10 +409,10 @@
 (define expected
   (append int-occs word-occs char-occs narrow-occs int64-occs word64-occs bit-occs
           sized-occs double-occs float-occs conversion-occs fma-occs addr-occs
-          bytearray-occs misc-occs thread-occs control-occs mvar-occs stm-occs
-          weak-occs stable-occs))
+          bytearray-occs misc-occs thread-occs control-occs mvar-occs mutvar-occs
+          stm-occs weak-occs stable-occs))
 
-(check-equal! "609 expected primops" 609 (length expected))
+(check-equal! "616 expected primops" 616 (length expected))
 
 (check-equal! "exports are the expected primops" (sort-strings expected)
               (sort-strings
