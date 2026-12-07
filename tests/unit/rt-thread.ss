@@ -19,6 +19,7 @@
                  thread-errno thread-errno-set!
                  thread-alloc-counter thread-alloc-counter-set!
                  thread-trec thread-trec-set!
+                 thread-alloc-limit?
                  new-thread!
                  make-handler-frame handler-frame? handler-frame-handler
                  handler-frame-head handler-frame-mask handler-frame-escape
@@ -33,7 +34,9 @@
                  prim:setOtherThreadAllocationCounter^
                  rts:rts_getThreadId rts:eq_thread rts:cmp_thread
                  rts:stg_getThreadAllocationCounterzh
-                 rts:stg_getOtherThreadAllocationCounterzh))
+                 rts:stg_getOtherThreadAllocationCounterzh
+                 rts:rts_enableThreadAllocationLimit
+                 rts:rts_disableThreadAllocationLimit))
               (sort-symbols exports))
 
 (check-equal! "no export is a (chezscheme) name" '()
@@ -161,6 +164,17 @@
 (check-equal! "cmp_thread same" 0 (rts:cmp_thread t2 t2))
 (check-equal! "cmp_thread lower id" -1 (rts:cmp_thread main-thread t2))
 (check-equal! "cmp_thread higher id" 1 (rts:cmp_thread t3 t2))
+
+;; The allocation-limit flag: kept, never enforced.
+(let ([t (new-thread!)])
+  (check-equal! "alloc limit: a new thread has none" #f (thread-alloc-limit? t))
+  (check-equal! "alloc limit: enable gives one value" 1
+                (length (results (lambda () (rts:rts_enableThreadAllocationLimit t)))))
+  (check-equal! "alloc limit: enable sets it" #t (thread-alloc-limit? t))
+  (rts:rts_disableThreadAllocationLimit t)
+  (check-equal! "alloc limit: disable clears it" #f (thread-alloc-limit? t))
+  (check-equal! "alloc limit: other threads untouched" #f
+                (thread-alloc-limit? main-thread)))
 
 ;;; Sparks
 

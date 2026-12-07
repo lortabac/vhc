@@ -10,7 +10,7 @@ The checker runs `--no-types` on them
 `vhc/runtime.sls` is the one library generated code imports: each
 module starts with `(import (vhc runtime))` (spec §9.1). It
 re-exports exception, thunk, apply, data, ffi, thread, control, mvar,
-mutvar, stm, weak, stable and every primops- library. Not prims (Chez
+mutvar, stm, weak, stable, rts and every primops- library. Not prims (Chez
 internals, for the runtime only) and not version. R6RS has no "export all", so its export list is written
 out: `tests/unit/rt-umbrella.ss` checks that it is exactly the union
 of the parts, and that every runtime file but prims and version is a
@@ -75,8 +75,12 @@ Contracts:
 - The internal CAS is Chez's `$record-cas!`, like `vector-cas!`: it
   may fail spuriously on weak-memory machines (not on x86_64), and has
   no memory ordering. Callers retry.
-- The portable CAS disables interrupts. It is correct with one
-  capability only (M12 revisits it, with memory ordering).
+- The portable CAS disables interrupts. The checks run before the
+  window: it finds the field's accessor and mutator first (an
+  immutable field raises there, with interrupts on), then compares
+  and sets in a window (Note [Interrupt windows] in (vhc runtime
+  primops-bytearray)). It is correct with one capability only (M12
+  revisits it, with memory ordering).
 - The address of a pinned bytevector is valid while the bytevector is
   alive. Pinned bytevectors are Chez's immobile ones: their data is
   8-byte aligned, never 16 (the header is 8 bytes, objects are
@@ -432,8 +436,16 @@ to tag. `register-tag-table!` fills it:
 - an empty list (an empty data type) is fine. `List` never has one.
 
 `data->tag` forces its argument (GHC does too), then: a fixnum is
-itself, `'()` is 0, a pair is 1, a record is its registered tag. A
-record with no table, or anything else, raises. It serves
+itself, `'()` is 0, a pair is 1, a record is its registered tag.
+Anything else gives 0, as GHC: it is a box's payload (a flonum, a
+bignum, a bytevector, a thread, a Weak#...), and a box type has one
+constructor. Two cases stay internal errors: a constructor record
+with no table, and a procedure (never a box payload). A constructor
+record is told by its rtd's uid, which has a `%` (`RTD%HASH`, Note
+[Record uids] in `(vhc backend iface)`); the runtime's own record
+types have `vhc:NAME` uids, with no `%`. The uid works on an rtd
+from a compiled module, which comes from the `.so` as a fasl
+constant: that process never calls `make-con-rtd`. It serves
 `dataToTag#`, `dataToTagSmall#` and `dataToTagLarge#`:
 `prim:dataToTagSmall^` and `prim:dataToTagLarge^` in primops-misc are
 aliases of it.
@@ -441,11 +453,12 @@ aliases of it.
 `tagToEnum#` has no export: it is the identity, and lowering drops it.
 An out-of-range tag is undefined, as in GHC.
 
-A box type (`Int`, `Char`, `Word`…: one constructor, class `box`) must
-never reach `data->tag`: its value is the number itself, so the answer
-would be wrong. Lowering (S03, `box-con?`) turns `dataToTag#` on a
-type whose one constructor is a box into the literal `0` after an
-`eval`.
+A box type (`Int`, `Char`, `Word`…: one constructor, class `box`)
+should not reach `data->tag`: its value is the payload itself.
+Lowering (S03, `box-con?`) turns `dataToTag#` on a type whose one
+constructor is a box into the literal `0` after an `eval`. Only
+`GHC.Internal.PrimopWrappers`' wrappers can still pass one: a fixnum
+payload (`Int`, `Char`) then gives the fixnum, any other gives 0.
 
 - Any other one-constructor type is a record, or a fixnum when it is
   nullary. It goes to `data->tag`, so it needs its tag table too.
@@ -858,9 +871,8 @@ against the primop table.
 `rintDouble` and `rintFloat` come from ghc-internal's
 `cbits/primFloat.c` (`RealFracMethods`), the encodes from
 `rts/StgPrimFloat.c` (`integerEncodeDouble#`, and `Float` through
-`double2Float#`). As with thread's entries, compiled code reaches
-them only from S05.T01's `rts:` dispatch in `foreign-call`. The
-tests call them directly.
+`double2Float#`). Compiled code reaches them through the `rts:`
+dispatch in `foreign-call` (Note [RTS dispatch] in ffi.sls).
 
 ### Undefined cases
 
@@ -950,8 +962,9 @@ A safe and an unsafe call share one (M2 runs all calls unsafe).
 
 | Export | What it does |
 |---|---|
-| `(foreign-call name arg-reps res-rep)` | a procedure that calls C function `name` (a string): one arg per rep of `arg-reps`, the result as `res-rep`. The reps are checked now, `name` is looked up at the first call |
+| `(foreign-call name arg-reps res-rep)` | a procedure that calls label `name` (a string): one arg per rep of `arg-reps`, the result as `res-rep`. The reps are checked now. At the first call it finds `rts:name` in `(vhc runtime)`, else the C function |
 | `(foreign-procedure-for name arg-reps res-rep)` | the Chez foreign procedure of that signature, made once per process. `foreign-call` uses it |
+| `(c-string->bytevector addr)` | the bytes of the NUL-terminated C string at `addr`, without the NUL, in a new bytevector. No bound: a bad address kills the process |
 
 - `arg-reps` is a list of rep symbols: the args codegen passes, so
   the `zero` ones (`State#`) are already dropped. `res-rep` is a rep
@@ -974,6 +987,32 @@ A safe and an unsafe call share one (M2 runs all calls unsafe).
   Any other rep (`zero`, `lifted`, `tuple`, `sum`, an `unlifted`
   result) raises when the call is made, at module load. Codegen never
   emits one: it rejects such a signature at compile time.
+- The `rts:` dispatch (Note [RTS dispatch] in ffi.sls, D240). At the
+  first call, `foreign-call` looks up `rts:NAME` in `(vhc runtime)`,
+  by name: `(environment '(vhc runtime))`, made once, then
+  `top-level-bound?` and `top-level-value`. ffi can't import the
+  libraries with `rts:` entries (they import ffi), and the umbrella
+  already has them all. If the entry is there, the call site keeps
+  it and C is never touched: no `foreign-entry?`, no
+  `load-shared-object`, no `eval`, so it works under petite too.
+  - An `rts:` entry wins over a C function of the same name.
+  - The rep list is checked when `foreign-call` is called, as for C.
+    The arg values go to the entry as they are, unchecked: integers
+    for int, word and addr reps (an addr is an address), flonums for
+    float and double. An `unlifted` arg is the Scheme object itself
+    (a thread, a Weak#). The entry returns one value: an integer in
+    range for the result rep (not checked), or `(void)`.
+  - If `(vhc runtime)` can't be loaded (a tool with only some runtime
+    libraries), the lookup remembers it and every call goes to C:
+    libc calls work, an `rts:`-only label is "unresolved foreign
+    symbol".
+  - If `rts:NAME` is not a procedure of `(length arg-reps)` args, the
+    first call raises the Chez error "rts:NAME does not take N args",
+    a link failure like "unresolved foreign symbol".
+  - Rule: an `rts:` export is named after an RTS or cbits label,
+    never a libc function: the runtime's own libc calls (`poll`,
+    `sinh`, …) go through `foreign-call` too. `rt-ffi.ss` checks that
+    no `rts:` export names a C symbol of the process.
 - Lookup at the first call (D116): a module that imports a symbol
   this process lacks (`debugLn`, …) still loads. If
   `(foreign-entry? name)` is false, `(load-shared-object #f)` runs
@@ -1015,10 +1054,9 @@ thread entries (see (vhc runtime thread)); primops-misc has
 `reallyUnsafePtrEqualityUpToTag` (see (vhc runtime primops-misc)); stable has
 `hs_free_stable_ptr` (see (vhc runtime stable)); primops-float has
 `rintDouble`, `rintFloat`, `__int_encodeDouble` and
-`__word_encodeDouble` (see (vhc runtime primops-float)). A `ccall`
-(not a primcall) reaches an `rts:` entry only from S05.T01, which
-adds the `rts:` dispatch to `foreign-call`. Until then the tests call
-them directly.
+`__word_encodeDouble` (see (vhc runtime primops-float)); rts has the
+rest (see (vhc runtime rts)). A `ccall` (not a primcall) reaches any
+of them through the `rts:` dispatch of `foreign-call`.
 
 | Export | What it does |
 |---|---|
@@ -1036,11 +1074,96 @@ error functions] in GHC.Prim.Panic). Neither can ours by `catch#`: a
 
 `tests/unit/rt-ffi.ss`: libc calls (`strlen` on a literal and on a
 bytevector, `abs`, `labs`, `atof`, `strtoul` with a NULL end pointer,
-a 5-arg `select` with a zero timeout, a `void` result), a missing symbol and `debugLn` that fail only when
-called, bad reps, arities 0 to 9, the cache, `call-c-finalizer` with
-both flags (two locked `foreign-callable`s), both panic entries, and
-primops-misc. Only good addresses are passed: literals, or NULL where
-C allows it.
+a 5-arg `select` with a zero timeout, a `void` result), the `rts:`
+dispatch (`rtsSupportsBoundThreads` with no C lookup, a thread passed
+as an object to `rts_getThreadId` and `eq_thread`, `rintDouble`, a
+`void` result, a wrong arg count, `strlen` still in C, no `rts:`
+export named after a C symbol, and a child process without the
+umbrella where every call goes to C), `c-string->bytevector`, a
+missing symbol and `debugLn` that fail only when called, bad reps,
+arities 0 to 9, the cache, `call-c-finalizer` with both flags (two
+locked `foreign-callable`s), both panic entries, and primops-misc.
+Only good addresses are passed: literals, or NULL where C allows it.
+
+## (vhc runtime rts)
+
+`vhc/runtime/rts.sls` has the RTS functions that `base` calls by
+`ccall` and that have no better home (thread, stable and
+primops-float keep their own). There is no C RTS: each one is a
+Scheme procedure `rts:L`, L the C label, and `foreign-call` finds it
+by name (see (vhc runtime ffi): foreign calls). It imports only
+`(chezscheme)`. The values are those of GHC's non-threaded RTS.
+
+Args and results follow the ccall's reps: an `addr` is an integer
+address, a C `bool` result is 0 or 1, a `void` result is one
+unspecified value. The headers are in GHC 9.14.1's `rts/include`,
+except TopHandler.h (in `rts/`). The call sites are under
+`libraries/ghc-internal/src/GHC/Internal/`.
+
+The RTS entry table:
+
+| RTS entry | C type (GHC header) | base call site | What it does |
+|---|---|---|---|
+| `rtsSupportsBoundThreads` | `HsBool (void)` (rts/Threads.h) | Conc/Bound.hs, Event/Thread.hs, IO/FD | 0 |
+| `rts_isThreaded` | `int (void)` (Rts.h) | System/Posix/Internals.hs | 0 |
+| `getNumberOfProcessors` | `uint32_t (void)` (rts/OSThreads.h) | Conc/Sync.hs | 1, as GHC's non-threaded RTS |
+| `getRTSStatsEnabled` | `int (void)` (RtsAPI.h) | Stats.hsc | 0: no `+RTS -T` |
+| `rts_setMainThread` | `void (StgWeak*)` (TopHandler.h) | TopHandler.hs | keeps the Weak# (an object), as GHC's `topHandlerPtr`. M4's deadlock check reads it |
+| `setAllocLimitKill` | `void (bool, bool)` (rts/storage/GC.h) | AllocationLimitHandler.hs | keeps the two flags. Nothing reads them: no allocation limit |
+| `forkOS_createThread` | `int (HsStablePtr)` (rts/OSThreads.h) | Conc/Bound.hs | -1, as GHC's non-threaded RTS. Unreachable: `forkOS` checks `rtsSupportsBoundThreads` first |
+| `getMonotonicNSec` | `StgWord64 (void)` (rts/GetTime.h) | Clock.hsc | `(current-time 'time-monotonic)` in ns. GHC uses `CLOCK_MONOTONIC`; `delay#` uses the same clock |
+| `performGC` | `void (void)` (rts/storage/GC.h) | System/Mem.hs (`performMinorGC`) | `(collect 0)` |
+| `performMajorGC`, `performBlockingMajorGC` | `void (void)` (rts/storage/GC.h) | System/Mem.hs | `(collect (collect-maximum-generation))` |
+| `getRTSStats` | `void (RTSStats*)` (RtsAPI.h) | Stats.hsc | writes 376 zero bytes (`sizeof(RTSStats)`). Unreachable while `getRTSStatsEnabled` is 0 |
+| `getOrSetGHCConcSignalSignalHandlerStore` | `StgStablePtr (StgStablePtr)` (rts/Globals.h) | Conc/Signal.hs | a slot, see below |
+| `getOrSetSystemEventThreadEventManagerStore` | the same | Event/Thread.hs | a slot |
+| `getOrSetSystemEventThreadIOManagerThreadStore` | the same | Event/Thread.hs | a slot |
+| `getOrSetSystemTimerThreadEventManagerStore` | the same | Event/Thread.hs | a slot |
+| `getOrSetSystemTimerThreadIOManagerThreadStore` | the same | Event/Thread.hs | a slot |
+| `setIOManagerControlFd` | `void (uint32_t, int)` (rts/IOInterface.h) | Event/Thread.hs | keeps the fd |
+| `setTimerManagerControlFd` | `void (int)` (rts/IOInterface.h) | Event/Thread.hs | keeps the fd |
+| `setIOManagerWakeupFd` | `void (int)` (rts/IOInterface.h) | Event/Control.hs | keeps the fd |
+| `startProfTimer`, `stopProfTimer` | `void (void)` (rts/prof/CCS.h) | Profiling.hs | no-op |
+| `startHeapProfTimer`, `stopHeapProfTimer`, `requestHeapCensus` | `void (void)` (rts/prof/Heap.h) | Profiling.hs | no-op |
+| `requestTickyCounterSamples` | `void (void)` (rts/Ticky.h) | Profiling.hs | no-op |
+| `flushEventLog` | `void (Capability**)` (rts/EventLogWriter.h) | Debug/Trace.hs | no-op |
+| `lookupIPE` | `bool (const StgInfoTable*, InfoProvEnt*)` (rts/IPE.h) | InfoProv/Types.hsc | 0: not found |
+| `libdwGetBacktrace` | `Backtrace* (LibdwSession*)` (rts/Libdw.h) | ExecutionStack/Internal.hsc | 0 (NULL), as GHC without libdw |
+| `libdwLookupLocation` | `int (LibdwSession*, Location*, StgPtr)` (rts/Libdw.h) | ExecutionStack/Internal.hsc | 1, GHC's stub |
+| `libdwPoolTake` | `LibdwSession* (void)` (rts/LibdwPool.h) | ExecutionStack/Internal.hsc | 0 (NULL) |
+| `libdwPoolClear` | `void (void)` (rts/LibdwPool.h) | ExecutionStack/Internal.hsc | no-op |
+| `libdwPoolRelease`, `backtraceFree` | `void (LibdwSession*)`, `void (Backtrace*)` | ExecutionStack/Internal.hsc, as labels (`&…`) | no-op. T01c binds their labels |
+
+The five stores (rts/Globals.c `getOrSetKey`): `base` keeps a few CAFs
+once per process in them (`sharedCAF`, Conc/Sync.hs). Each slot holds
+a StablePtr# (an integer), 0 when empty. A call with `ptr` on an
+empty slot stores it; every call returns what the slot holds. So the
+first non-0 writer wins, and `base` frees its own pointer when it
+gets another back.
+
+`(reset-stores-for-tests!)` empties the five slots. It is for the
+tests only: one that fills the slots resets them before and after.
+
+The GC entries call `collect` directly. M4 routes them through the
+`collect-request-handler`'s poll of dead weaks (`take-dead-weaks!`),
+so finalizers get scheduled as after GHC's `performGC`.
+
+The state (the main Weak#, the two flags, the fds, the slots) is in
+top-level variables, the RTS's own globals. M12 needs a lock on it.
+
+### Tests
+
+`tests/unit/rt-rts.ss` calls each entry through `foreign-call` with
+the reps of `base`'s ccall, so the dispatch is tested too: the export
+list, the constants, `getMonotonicNSec` (never goes back, moves on
+across a 1 ms sleep to a monotonic deadline), the three GC entries
+(`(collections)` grows; an old object held by a weak pair survives
+`performGC` and dies in the major ones),
+`getRTSStats` (376 zero bytes, the 8 after them untouched), the five
+slots (reset before and after; 0 leaves one empty, the first set
+wins, each slot on its own),
+one value from each `void` entry, and the IPE, libdw and `forkOS`
+results.
 
 ## (vhc runtime thread)
 
@@ -1068,6 +1191,7 @@ blocks or switches.
 | `errno` | the thread's errno (D115) while it is not running; 0 at start | nobody (M4) | `saved_errno` |
 | `alloc-counter` | an exact integer, the bytes left. Other threads start at 0. The main thread runs from the start, so its field is seeded with the bytes allocated at load, and its first get gives about 0 | `setThreadAllocationCounter#`, `setOtherThreadAllocationCounter#` | `alloc_limit` |
 | `trec` | `#f` outside a transaction; stm's `trec` record while `atomically#` runs | `atomically#`, `reset-haskell-state!` | `trec` |
+| `alloc-limit?` | `#t` if the allocation limit is on; `#f` at start. Nothing reads it | `rts_enableThreadAllocationLimit`, `rts_disableThreadAllocationLimit` | `flags` (TSO_ALLOC_LIMIT) |
 
 - `status` holds GHC's number, not a symbol: it is what `base`
   decodes. Constants: `status-running` (0, NotBlocked),
@@ -1111,8 +1235,8 @@ collected (§8.6, D103).
 
 | Export | What it is |
 |---|---|
-| `haskell-thread?`, `thread-id`, `thread-FIELD`, `thread-FIELD-set!` | the record. The predicate is not `thread?`: `(chezscheme)` has that name. No `make-thread` |
-| `(new-thread!)` | a fresh thread: next id, no label, running, unmasked, no handlers, errno 0, counter 0, no transaction. For M4's `fork#` and the tests |
+| `haskell-thread?`, `thread-id`, `thread-FIELD`, `thread-FIELD-set!` | the record. The predicate is not `thread?`: `(chezscheme)` has that name. No `make-thread`. `alloc-limit?` has only the reader, `thread-alloc-limit?`: the RTS entries set it |
+| `(new-thread!)` | a fresh thread: next id, no label, running, unmasked, no handlers, errno 0, counter 0, no transaction, no limit. For M4's `fork#` and the tests |
 | `status-running`, `status-finished`, `status-died` | the status codes |
 | `make-handler-frame`, `handler-frame?`, `handler-frame-handler`, `-head`, `-mask`, `-escape` | a `catch#` frame: the handler, the update-list head and the mask at the push, the `call/1cc` escape. The handler is `#f` in `atomically#`'s frame, which only passes exceptions on. Sealed, uid `vhc:handler-frame`. M4 adds the metacontinuation depth (D57) |
 | `make-thrown`, `thrown?`, `thrown-frame`, `-payload`, `-message` | what an escape gets: the frame it aims at, the Haskell exception value, the message. Sealed, uid `vhc:thrown` |
@@ -1147,13 +1271,15 @@ unspecified value.
 | `(rts:cmp_thread a b)` | `int (StgPtr, StgPtr)` | 0 if `eq?`, else -1 or 1 by id (`rts/Threads.c`) |
 | `(rts:stg_getThreadAllocationCounterzh)` | `I64 ()` | the field minus the bytes allocated so far, wrapped to Int64 |
 | `(rts:stg_getOtherThreadAllocationCounterzh t)` | `I64 (gcptr)` | the self version if `t` runs, else the raw field |
+| `(rts:rts_enableThreadAllocationLimit t)` | `void (StgPtr)` | sets `t`'s `alloc-limit?` |
+| `(rts:rts_disableThreadAllocationLimit t)` | `void (StgPtr)` | clears it |
 
-`base` calls the first three by `ccall unsafe` (GHC.Internal.Conc.Sync).
-Compiled code reaches them only from S05.T01, which must dispatch
-`rts:` names before it builds a `foreign-procedure`, and pass the
-`ThreadId#` args as Scheme objects. The two counter entries are
-primcalls (`GHC.Internal.Prim.Ext`, `AllocationLimitHandler`), so
-codegen reaches them now: they do not wait for S05.T01.
+`base` calls `rts_getThreadId`, `eq_thread`, `cmp_thread` and the two
+limit entries by `ccall unsafe` (GHC.Internal.Conc.Sync,
+AllocationLimitHandler). Compiled code reaches them through the
+`rts:` dispatch of `foreign-call`, which passes the `ThreadId#` args
+as Scheme objects. The two counter entries are primcalls
+(`GHC.Internal.Prim.Ext`, `AllocationLimitHandler`).
 
 Differences from GHC, all from "one thread":
 
@@ -1162,8 +1288,7 @@ Differences from GHC, all from "one thread":
   detection).
 - `threadStatus#`'s capability is always 0, locked always 0.
 - No allocation limit: `AllocationLimitExceeded` is never raised.
-  Enabling the limit is a `ccall` (`rts_enableThreadAllocationLimit`),
-  left for S05.
+  `rts_enableThreadAllocationLimit` only sets a flag (D236 (9)).
 - `setOtherThreadAllocationCounter#` on the running thread ignores
   the nursery, as the self version (GHC's is off by up to a block).
 - No spark pool: `par#` and `spark#` drop the spark, `getSpark#` is
@@ -1179,12 +1304,12 @@ catches it. M4 adds them. See "Not in the runtime".
 
 `tests/unit/rt-thread.ss`: the export list, the main thread's fields,
 `new-thread!` ids, `set-current-thread!` and `myThreadId#`, the two
-handler-stack records, each
-primop's values, labels kept by reference, `listThreads#` fresh each
-call, the RTS entries, the sparks, the allocation counters (counts
-down, never up across a GC, raw on another thread, Int64 wrap, "Other"
-on the running thread), and the mutable slots round-trip (a
-bignum alloc counter). `tests/unit/primops-contract.ss` checks the
+handler-stack records, each primop's values, labels kept by
+reference, `listThreads#` fresh each call, the RTS entries, the limit
+flag, the sparks, the allocation counters (counts down, never up
+across a GC, raw on another thread, Int64 wrap, "Other" on the
+running thread), and the mutable slots round-trip (a bignum alloc
+counter). `tests/unit/primops-contract.ss` checks the
 arity and result count of the 14 primops against the table: its
 `special-args` gives them a thread where they need one.
 `tests/run/core/control/` runs `myThreadId#` and `threadStatus#` as
@@ -2450,7 +2575,8 @@ An rt- test may import `(tests harness)`, `(tests unit-util)` and
 rt-util)` holds the helpers the runtime tests share: `raised`,
 `catch`, `vals`, `gc!`, `sort-symbols`, and the handler stack's
 `check-clean!` (no frame, the head back, unmasked, no transaction),
-`reset!` (the tool rule, then the head back) and `through-catch?`.
+`reset!` (the tool rule, then the head back), `through-catch?`, and
+`interrupts-on?`.
 
 `tests/unit/rt-names.ss` checks that no `(vhc runtime …)` export has a
 `%`, or a `:` followed later by a `.` (Note [Mangled names] in

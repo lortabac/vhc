@@ -1,10 +1,11 @@
 ;;; Helpers shared by the rt- tests (tests/unit/rt-*.ss): the export
-;;; check's sort, raises, the handler stack's clean state, and resets.
+;;; check's sort, raises, the handler stack's clean state, resets, and
+;;; the interrupt check.
 ;;; All tests/unit files share one process: the state here is the
 ;;; main thread's.
 (library (tests rt-util)
   (export sort-symbols raised catch vals gc! me base-head check-clean! reset!
-          chez-error? through-catch?)
+          chez-error? through-catch? interrupts-on?)
   (import (chezscheme) (tests harness)
           (vhc runtime control)
           (vhc runtime exception)
@@ -53,6 +54,13 @@
   (define (reset!)
     (reset-haskell-state!)
     (set-update-list-head! base-head))
+
+  ;; Are interrupts on? disable-interrupts gives the new count: 1 if
+  ;; they were on. An op that left them off would show here.
+  (define (interrupts-on?)
+    (let ([n (disable-interrupts)])
+      (enable-interrupts)
+      (= n 1)))
 
   ;; Does f raise a Chez error (not a Haskell exception)?
   (define (chez-error? f)

@@ -6,17 +6,22 @@
 ;;; data. Literals never die: make-string-literal keeps each one in a
 ;;; runtime-wide list (Note [Literal registry]).
 ;;;
-;;; A ccall is a procedure from foreign-call. It finds the C function
-;;; at its first call, not before (Note [Foreign calls]).
+;;; A ccall is a procedure from foreign-call. It finds its target at
+;;; its first call, not before: an rts: entry of the runtime if there
+;;; is one (Note [RTS dispatch]), else the C function (Note [Foreign
+;;; calls]).
 ;;;
 ;;; A primcall of RTS label L is a call of rts:L (rts-symbol in (vhc
-;;; backend names)). M2 has the two panic entries.
+;;; backend names)). This library has the two panic entries.
 ;;;
 ;;; The runtime is checked --no-types, so this library can break a
 ;;; checker-only STYLE rule, and does:
 ;;; - top-level mutable variables: the literal registry, the foreign
-;;;   procedure cache, the libc flag and the C finalizer makers. M12
-;;;   needs a lock on them;
+;;;   procedure cache, the libc flag, the C finalizer makers and the
+;;;   (vhc runtime) environment of the rts: lookup (with its flag).
+;;;   M12 needs a lock on them;
+;;; - guard in rts-entry, so a missing (vhc runtime) leaves the C path
+;;;   (Note [RTS dispatch]);
 ;;; - eval, to build a foreign-procedure form (Note [Foreign calls]);
 ;;; - reps are symbols, not a sum type: codegen writes them as quoted
 ;;;   data;
@@ -27,6 +32,8 @@
     make-string-literal string-literal-address
     ;; Foreign calls
     foreign-call foreign-procedure-for call-c-finalizer
+    ;; C strings
+    c-string->bytevector
     ;; RTS primcall entries
     rts:stg_paniczh rts:stg_absentErrorzh)
   (import (chezscheme) (vhc runtime prims) (vhc runtime exception))
@@ -77,7 +84,8 @@
   per rep. Nothing is looked up yet, so a module with an import that
   this process can't resolve (debugBelch, say) still loads (D116).
 
-  At the first call it asks foreign-procedure-for for the C function.
+  At the first call it looks for an rts: entry (Note [RTS dispatch]).
+  If there is none, it asks foreign-procedure-for for the C function.
   That one:
   - checks the symbol with foreign-entry?. If it is missing, it calls
     (load-shared-object #f) once, so libc's symbols are seen, and
@@ -185,19 +193,96 @@
               (hashtable-set! foreign-procedures key p)
               p)))))
 
-  ;; A procedure that calls C function name: one arg per rep of
-  ;; arg-reps (zero reps dropped by codegen), the result as res-rep
-  ;; (void: one unspecified value). Checks the reps now and looks up
-  ;; name at the first call (Note [Foreign calls]).
+  #| Note [RTS dispatch]
+
+  base calls some RTS functions by ccall: rtsSupportsBoundThreads,
+  getMonotonicNSec, rts_getThreadId... There is no C RTS, so the
+  runtime has them as Scheme procedures named rts:L. At its first
+  call, a foreign-call of label L looks up rts:L in (vhc runtime),
+  the umbrella. If it is there, the call site keeps that procedure
+  and never touches C: no foreign-entry?, no load-shared-object, no
+  eval. Else it goes to C (Note [Foreign calls]). Codegen is the same
+  either way.
+
+  - The umbrella exports every rts: entry, so it's the one place to
+    look. The entries live in several libraries (thread, stable,
+    primops-float, rts...), and ffi can't import them: several of
+    them import ffi. So the lookup is by name, through
+    (environment '(vhc runtime)), made once at the first lookup and
+    kept in rts-env.
+  - If (vhc runtime) can't be loaded (a tool that has only some
+    runtime libraries), the lookup remembers that and every call
+    goes to C. libc calls still work; an rts:-only label then fails
+    as "unresolved foreign symbol".
+  - It runs at the first call, not when foreign-call is called. So a
+    module still loads with anything missing (D116), and nothing asks
+    for the umbrella while the runtime libraries are still loading
+    (primops-float calls foreign-call in its body).
+  - It needs no compiler: a program whose ccalls are all rts: works
+    under petite.
+  - rts:L wins over a C function L. When a package's C library has
+    its own rintDouble, ours is still used.
+  - The rep list is checked when foreign-call is called, as for C.
+    The arg values go to the entry as they are, unchecked: integers
+    for int, word and addr reps (an addr is an address, read with
+    foreign-ref), flonums for float and double. An unlifted arg is
+    the Scheme object itself (a thread, a Weak#): that is why
+    ThreadId# and Weak# entries need this. The entry returns one
+    value: an integer in range for the result rep (nothing checks
+    it), or (void) for a void result.
+  - If rts:L is not a procedure that takes as many args as the ccall
+    has, the first call raises a Chez error. A link failure, like
+    "unresolved foreign symbol".
+
+  Rule: an rts: export is named after an RTS or cbits label, never
+  after a libc function. The runtime's own libc calls (poll, sinh,
+  ...) go through foreign-call too, and an rts:poll would steal them.
+  rt-ffi.ss checks this.
+  |#
+
+  ;; (environment '(vhc runtime)), made at the first lookup. #f
+  ;; before it, and if (vhc runtime) could not be loaded.
+  (define rts-env #f)
+
+  ;; Has the first lookup run?
+  (define rts-env-tried? #f)
+
+  ;; The rts: entry for label name, called with n args, or #f if
+  ;; (vhc runtime) has none or can't be loaded. Raises if there is
+  ;; one, but it is not a procedure of n args (Note [RTS dispatch]).
+  ;; The guard catches any error of the load: then C is the only
+  ;; target, as it was before the dispatch existed.
+  (define (rts-entry name n)
+    (unless rts-env-tried?
+      (set! rts-env-tried? #t)
+      ;; A missing library is an assertion violation; a broken one
+      ;; may raise an error.
+      (set! rts-env (guard (e [(or (assertion-violation? e) (error? e)) #f])
+                      (environment '(vhc runtime)))))
+    (let ([sym (string->symbol (string-append "rts:" name))])
+      (and rts-env
+           (top-level-bound? sym rts-env)
+           (let ([p (top-level-value sym rts-env)])
+             (unless (and (procedure? p) (bitwise-bit-set? (arity-mask p) n))
+               (errorf 'foreign-call "rts:~a does not take ~a args" name n))
+             p))))
+
+  ;; A procedure that calls label name: one arg per rep of arg-reps
+  ;; (zero reps dropped by codegen), the result as res-rep (void: one
+  ;; unspecified value). Checks the reps now. At the first call it
+  ;; finds the rts: entry (Note [RTS dispatch]) or the C function
+  ;; (Note [Foreign calls]).
   (define (foreign-call name arg-reps res-rep)
     (check-name 'foreign-call name)
     (arg-types 'foreign-call arg-reps)
     (check-result-type 'foreign-call res-rep)
     (let ([proc #f])
-      ;; The foreign procedure, found at the first call.
+      ;; The rts: entry or the foreign procedure, found at the first
+      ;; call.
       (define (get)
         (or proc
-            (let ([p (foreign-procedure-for name arg-reps res-rep)])
+            (let ([p (or (rts-entry name (length arg-reps))
+                         (foreign-procedure-for name arg-reps res-rep))])
               (set! proc p)
               p)))
       (let ([n (length arg-reps)])
@@ -234,12 +319,12 @@
         ((c-finalizer-1 fptr) ptr)
         ((c-finalizer-2 fptr) eptr ptr)))
 
-  ;;; RTS primcall entries
+  ;;; C strings
 
-  ;; The string in the NUL-terminated UTF-8 bytes at addr. A bad
-  ;; byte becomes U+FFFD. It reads until a NUL, with no bound: only
-  ;; literals come here, and a bad address kills the process.
-  (define (c-string->string addr)
+  ;; The bytes of the NUL-terminated C string at addr, without the
+  ;; NUL, in a new bytevector. It reads until a NUL, with no bound: a
+  ;; bad address kills the process.
+  (define (c-string->bytevector addr)
     (let* ([n (let find-nul ([i 0])
                 (if (= (foreign-ref 'unsigned-8 addr i) 0) i (find-nul (+ i 1))))]
            [bv (make-bytevector n)])
@@ -247,7 +332,14 @@
         (when (< i n)
           (bytevector-u8-set! bv i (foreign-ref 'unsigned-8 addr i))
           (copy (+ i 1))))
-      (utf8->string bv)))
+      bv))
+
+  ;;; RTS primcall entries
+
+  ;; The string in the NUL-terminated UTF-8 bytes at addr. A bad
+  ;; byte becomes U+FFFD. Only literals come here.
+  (define (c-string->string addr)
+    (utf8->string (c-string->bytevector addr)))
 
   ;; stg_paniczh: raises a &haskell-panic whose message is the C
   ;; string at addr. GHC's barf aborts the process and can't be

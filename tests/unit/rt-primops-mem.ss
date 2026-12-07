@@ -17,7 +17,8 @@
         (vhc runtime primops-int)
         (vhc runtime primops-addr)
         (vhc runtime primops-bytearray)
-        (only (tests unit-util) run-capture scheme-command))
+        (only (tests unit-util) run-capture scheme-command)
+        (only (tests rt-util) interrupts-on?))
 
 (define word-max (- (expt 2 64) 1))
 (define int-min (- (expt 2 63)))
@@ -312,13 +313,6 @@
               (prim:indexWord8OffAddrAsWord16^ (prim:plusAddr^ pinned2-addr 3) -2))
 
 ;;; Bulk ops: copy, compare, set
-
-;; Are interrupts on? disable-interrupts gives the new count: 1 if
-;; they were on. A bulk op that left them off would show here.
-(define (interrupts-on?)
-  (let ([n (disable-interrupts)])
-    (enable-interrupts)
-    (= n 1)))
 
 ;; A fresh bytevector of n bytes: 0, 1, 2, ... (mod 256).
 (define (counting n)

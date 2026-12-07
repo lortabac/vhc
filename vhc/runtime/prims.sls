@@ -130,13 +130,20 @@
 
      ;; If the flat field i of r is eq? to old, sets it to new and
      ;; returns #t. Else #f. Atomic with one thread only (M12 revisits).
-     ;; An immutable field raises with interrupts still off: a contract
-     ;; violation, so left as is.
+     ;; The lookups run first, so an immutable field raises with
+     ;; interrupts on. Then a window (Note [Interrupt windows] in (vhc
+     ;; runtime primops-bytearray)): the accessor and mutator of the
+     ;; right rtd can't raise there.
      (define (record-cas!/unchecked r i old new)
-       (with-interrupts-disabled
-        (if (eq? (record-ref/unchecked r i) old)
-            (begin (record-set!/unchecked r i new) #t)
-            #f)))
+       (owner (record-rtd r) i
+              (lambda (rtd j)
+                (let ([ref (record-accessor rtd j)]
+                      [set (record-mutator rtd j)])
+                  (disable-interrupts)
+                  (let ([ok? (eq? (ref r) old)])
+                    (when ok? (set r new))
+                    (enable-interrupts)
+                    ok?)))))
 
      ;; Every bytevector from make-pinned-bytevector. Weak: a dead
      ;; one goes away.

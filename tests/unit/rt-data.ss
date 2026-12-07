@@ -2,7 +2,8 @@
 ;;; against both variants (only prims' record ops differ, so both must
 ;;; give the same results).
 (import (chezscheme) (tests harness) (only (tests unit-util) contains?)
-        (vhc runtime prims) (vhc runtime thunk) (vhc runtime data))
+        (vhc runtime prims) (vhc runtime thunk) (vhc runtime data)
+        (only (vhc runtime thread) current-thread))
 
 (printf "prims-variant: ~a\n" prims-variant)
 
@@ -251,17 +252,43 @@
   (register-tag-table! 'Re (list (cons 0 0) (cons r 1)))
   (check-equal! "tag: after reorder" 1 (data->tag ((record-constructor r) 1))))
 
-(let ([r (make-con-rtd "main:M.Unreg#1" 'Unreg 1)])
+(let ([r (make-con-rtd "main:M.Unreg%rtd%1" 'Unreg 1)])
   (check! "tag: unregistered record raises"
           (error-with? (lambda () (data->tag ((record-constructor r) 1)))
                        "no tag table")))
-(check! "tag: flonum raises"
-        (error-with? (lambda () (data->tag 1.5)) "not a constructor value"))
+
+;; A con rtd is told by its uid (it has a %), not by make-con-rtd:
+;; in compiled code the rtd comes from the .so as a fasl constant.
+;; This one is made by hand, with make-con-rtd's layout, and its
+;; record goes through fasl.
+(let* ([r (make-record-type-descriptor 'Fasl #f 'main:M.Fasl%rtd%1 #t #f '(1 . 1))]
+       [x ((record-constructor r) 1)]
+       [y (let-values ([(port get) (open-bytevector-output-port)])
+            (fasl-write x port)
+            (fasl-read (open-bytevector-input-port (get))))])
+  (check! "tag: fasl: the same rtd" (eq? r (record-rtd y)))
+  (check! "tag: a con rtd not from make-con-rtd raises"
+          (error-with? (lambda () (data->tag y)) "no tag table")))
+
+;; A runtime record type: a vhc: uid, no %.
+(let ([r (make-record-type-descriptor 'pay #f 'vhc:test-payload #t #f '(1 . 0))])
+  (check-equal! "tag: a vhc: record is 0" 0 (data->tag ((record-constructor r) 1))))
+;; Any other value is a box's payload: 0, as GHC (one constructor).
+(for-each
+ (lambda (c)
+   (check-equal! (string-append "tag: " (car c) " is 0") 0 (data->tag (cdr c))))
+ (list (cons "flonum" 1.5)
+       (cons "bignum" (expt 2 100))
+       (cons "bytevector" (bytevector 1 2))
+       (cons "vector" (vector 1))
+       (cons "box" (box 1))
+       (cons "runtime record" (current-thread))
+       (cons "string" "s")))
 (check! "tag: procedure raises"
         (error-with? (lambda () (data->tag car)) "not a constructor value"))
 
 ;; Bad tables register nothing.
-(let ([r (make-con-rtd "main:M.Bad#1" 'Bad 1)])
+(let ([r (make-con-rtd "main:M.Bad%rtd%1" 'Bad 1)])
   (check-error! "register: nullary key is not its tag"
                 (lambda () (register-tag-table! 'Bad (list (cons r 0) (cons 2 1)))))
   (check-error! "register: tag twice"

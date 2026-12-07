@@ -43,7 +43,8 @@
     data->tag force-car! force-cdr! force-field! make-con-rtd register-tag-table!
     value->number
     ;; (vhc runtime ffi)
-    call-c-finalizer foreign-call foreign-procedure-for make-string-literal
+    c-string->bytevector call-c-finalizer foreign-call foreign-procedure-for
+    make-string-literal
     rts:stg_absentErrorzh rts:stg_paniczh string-literal-address
     ;; (vhc runtime primops-int)
     prim:*^ prim:+^ prim:-^ prim:/=^ prim:<=^ prim:<^ prim:==^ prim:>=^ prim:>^
@@ -252,9 +253,11 @@
     prim:listThreads^ prim:myThreadId^ prim:noDuplicate^ prim:numSparks^ prim:par^
     prim:setOtherThreadAllocationCounter^ prim:setThreadAllocationCounter^ prim:spark^
     prim:threadLabel^ prim:threadStatus^ prim:yield^ rts:cmp_thread rts:eq_thread
+    rts:rts_disableThreadAllocationLimit rts:rts_enableThreadAllocationLimit
     rts:rts_getThreadId rts:stg_getOtherThreadAllocationCounterzh
     rts:stg_getThreadAllocationCounterzh set-current-thread! status-died
     status-finished status-running thread-alloc-counter thread-alloc-counter-set!
+    thread-alloc-limit?
     thread-errno thread-errno-set! thread-handlers thread-handlers-set! thread-id
     thread-label thread-label-set! thread-mask thread-mask-set! thread-saved-head
     thread-saved-head-set! thread-status thread-status-set! thread-trec thread-trec-set!
@@ -278,7 +281,21 @@
     take-dead-weaks!
     ;; (vhc runtime stable)
     prim:addrToAny^ prim:anyToAddr^ prim:deRefStablePtr^ prim:eqStablePtr^
-    prim:makeStableName^ prim:makeStablePtr^ prim:stableNameToInt^ rts:hs_free_stable_ptr)
+    prim:makeStableName^ prim:makeStablePtr^ prim:stableNameToInt^ rts:hs_free_stable_ptr
+    ;; (vhc runtime rts)
+    rts:backtraceFree rts:flushEventLog rts:forkOS_createThread rts:getMonotonicNSec
+    rts:getNumberOfProcessors rts:getOrSetGHCConcSignalSignalHandlerStore
+    rts:getOrSetSystemEventThreadEventManagerStore
+    rts:getOrSetSystemEventThreadIOManagerThreadStore
+    rts:getOrSetSystemTimerThreadEventManagerStore
+    rts:getOrSetSystemTimerThreadIOManagerThreadStore rts:getRTSStats
+    rts:getRTSStatsEnabled rts:libdwGetBacktrace rts:libdwLookupLocation
+    rts:libdwPoolClear rts:libdwPoolRelease rts:libdwPoolTake rts:lookupIPE
+    rts:performBlockingMajorGC rts:performGC rts:performMajorGC rts:requestHeapCensus
+    rts:requestTickyCounterSamples rts:rtsSupportsBoundThreads rts:rts_isThreaded
+    rts:rts_setMainThread rts:setAllocLimitKill rts:setIOManagerControlFd
+    rts:setIOManagerWakeupFd rts:setTimerManagerControlFd rts:startHeapProfTimer
+    rts:startProfTimer rts:stopHeapProfTimer rts:stopProfTimer reset-stores-for-tests!)
   (import (vhc runtime exception)
           (vhc runtime thunk)
           (vhc runtime apply)
@@ -297,4 +314,5 @@
           (vhc runtime mutvar)
           (vhc runtime stm)
           (vhc runtime weak)
-          (vhc runtime stable)))
+          (vhc runtime stable)
+          (vhc runtime rts)))

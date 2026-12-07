@@ -1,15 +1,19 @@
-;;; Tests for foreign calls, the RTS panic entries and primops-misc
-;;; (docs/runtime.md). An rt- test: it runs against both variants.
+;;; Tests for foreign calls, the rts: dispatch, the RTS panic entries
+;;; and primops-misc (docs/runtime.md). An rt- test: it runs against
+;;; both variants.
 ;;;
 ;;; Only libc functions with good args are called. Every address is
 ;;; a string literal (the registry keeps it alive) or NULL where C
 ;;; allows it.
-(import (chezscheme) (tests harness) (only (tests unit-util) contains?)
+(import (chezscheme) (tests harness)
+        (only (tests unit-util) contains? run-capture scheme-bin)
+        (only (tests rt-util) vals)
         (vhc runtime exception)
         (vhc runtime thunk)
         (vhc runtime data)
         (vhc runtime ffi)
-        (vhc runtime primops-misc))
+        (vhc runtime primops-misc)
+        (only (vhc runtime thread) current-thread new-thread! thread-id))
 
 (define (sort-symbols xs)
   (list-sort (lambda (a b) (string<? (symbol->string a) (symbol->string b)))
@@ -36,8 +40,8 @@
 (check-equal! "ffi exports"
               (sort-symbols
                '(make-string-literal string-literal-address foreign-call
-                 foreign-procedure-for call-c-finalizer rts:stg_paniczh
-                 rts:stg_absentErrorzh))
+                 foreign-procedure-for call-c-finalizer c-string->bytevector
+                 rts:stg_paniczh rts:stg_absentErrorzh))
               (sort-symbols (environment-symbols (environment '(vhc runtime ffi)))))
 
 (check-equal! "primops-misc exports"
@@ -87,6 +91,95 @@
               (length (call-with-values
                        (lambda () ((foreign-call "srand" '(word32) 'void) 1))
                        list)))
+
+;;; The rts: dispatch (Note [RTS dispatch])
+
+(check-equal! "rts: rtsSupportsBoundThreads gives 0" 0
+              ((foreign-call "rtsSupportsBoundThreads" '() 'int)))
+;; Load libc so foreign-entry? sees C symbols.
+(load-shared-object #f)
+;; Not a C symbol: the C path would have raised.
+(check! "rts: rtsSupportsBoundThreads is not in C"
+        (not (foreign-entry? "rtsSupportsBoundThreads")))
+(check-equal! "rts: an unlifted arg is the object (rts_getThreadId)"
+              (thread-id (current-thread))
+              ((foreign-call "rts_getThreadId" '(unlifted) 'word64) (current-thread)))
+(check-equal! "rts: eq_thread" 1
+              ((foreign-call "eq_thread" '(unlifted unlifted) 'int32)
+               (current-thread) (current-thread)))
+(check-equal! "rts: eq_thread, another thread" 0
+              ((foreign-call "eq_thread" '(unlifted unlifted) 'int32)
+               (current-thread) (new-thread!)))
+(check-equal! "rts: rintDouble" 2.0 ((foreign-call "rintDouble" '(double) 'double) 2.5))
+(check-equal! "rts: a void result is one value" 1
+              (length (vals (lambda () ((foreign-call "performGC" '() 'void))))))
+
+;; A wrong arg count: a Chez error at the first call, naming rts:L.
+(define bad-count (foreign-call "rts_getThreadId" '() 'word64))
+
+(check! "rts: a wrong count still makes the procedure" (procedure? bad-count))
+(let ([c (raised bad-count)])
+  (check! "rts: a wrong count raises" (condition? c))
+  (check! "rts: not a haskell exception" (not (haskell-exception? c)))
+  (check-equal! "rts: a wrong count, message" "rts:rts_getThreadId does not take 0 args"
+                (apply format (condition-message c) (condition-irritants c))))
+(check! "rts: a wrong count raises again" (condition? (raised bad-count)))
+
+;; A libc name has no rts: entry: it still goes to C.
+(check-equal! "rts: strlen still goes to C" 2
+              ((foreign-call "strlen" '(unlifted) 'int) (bytevector 104 105 0)))
+
+;; The rule of Note [RTS dispatch]: no rts: export of (vhc runtime) is
+;; named after a C symbol of the process (libc and friends), or it
+;; would steal the runtime's own calls to it. libc is loaded above.
+;; library-exports needs the library loaded: load it here, not only
+;; through the dispatch above.
+(environment '(vhc runtime))
+(check-equal! "rts: no entry is named after a C symbol" '()
+              (filter
+               (lambda (sym)
+                 (let ([s (symbol->string sym)])
+                   (and (> (string-length s) 4)
+                        (string=? (substring s 0 4) "rts:")
+                        (foreign-entry? (substring s 4 (string-length s))))))
+               (library-exports '(vhc runtime))))
+
+;; Without (vhc runtime), every call goes to C: libc works, an rts:
+;; name is an unresolved symbol. A child process gets only the
+;; runtime's own libraries (a link to the variant's objects), not the
+;; umbrella.
+(let* ([portable? (equal? (getenv "VHC_RTS_VARIANT") "portable")]
+       [obj (if portable? "build/portable/obj" "build/obj")]
+       [gen (if portable? "build/portable/gen" "build/gen")]
+       [dir "build/test-rts-no-umbrella"]
+       [script (string-append dir "/t.ss")])
+  (system (string-append "rm -rf " dir " && mkdir -p " dir "/vhc && ln -s "
+                         (current-directory) "/" obj "/vhc/runtime " dir "/vhc/runtime"))
+  (with-output-to-file script
+    (lambda ()
+      (write '(import (chezscheme) (vhc runtime ffi)))
+      (write '(printf "~a|~a"
+                      ((foreign-call "strlen" '(unlifted) 'int) (bytevector 104 105 0))
+                      (guard (c [#t (apply format (condition-message c)
+                                           (condition-irritants c))])
+                        ((foreign-call "rtsSupportsBoundThreads" '() 'int))))))
+    'replace)
+  (let-values ([(status out err)
+                (run-capture (string-append (scheme-bin) " --libdirs '" dir ":" gen
+                                            "' --libexts .sls --script " script))])
+    (check-equal! "rts: no umbrella: libc works, rts: names are C's"
+                  '(0 "2|unresolved foreign symbol rtsSupportsBoundThreads")
+                  (list status out))))
+
+;;; c-string->bytevector
+
+(check-equal! "c-string->bytevector" (string->utf8 "é λ")
+              (c-string->bytevector (literal-address "é λ")))
+(check-equal! "c-string->bytevector, empty" (bytevector)
+              (c-string->bytevector (literal-address "")))
+(check-equal! "c-string->bytevector, raw bytes" (bytevector 255 65)
+              (c-string->bytevector
+               (string-literal-address (make-string-literal (bytevector 255 65)))))
 
 ;;; delay#, waitRead#, waitWrite#
 

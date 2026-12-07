@@ -130,10 +130,31 @@
              (error 'register-tag-table! "key is not a tag or a constructor rtd"
                     name key)])))))
 
+  ;; Is rtd a constructor's? Its uid is RTD%HASH (Note [Record uids]
+  ;; in (vhc backend iface)), so it has a %. The runtime's own record
+  ;; types have vhc:NAME uids, with no %. The uid is the one test that
+  ;; works on an rtd from a compiled module: the .so holds the rtd as
+  ;; a fasl constant, and that process never calls make-con-rtd.
+  (define (con-rtd? rtd)
+    (and (not (record-type-generative? rtd))
+         (has-percent? (symbol->string (record-type-uid rtd)))))
+
+  ;; Does str have a %?
+  (define (has-percent? str)
+    (let loop ([i 0])
+      (cond
+        [(= i (string-length str)) #f]
+        [(char=? (string-ref str i) #\%) #t]
+        [else (loop (+ i 1))])))
+
   ;; The 0-based tag of x, forced first (GHC forces too). A fixnum is
   ;; its own tag, '() is 0, a pair 1, a record the registered tag.
-  ;; Never give it a box type's value (Int, Char...): that is the
-  ;; number itself. Lowering handles those.
+  ;; Anything else is a box's payload (Double, a big Integer, a
+  ;; ThreadId, ...): 0, as GHC gives for a one-constructor type. A
+  ;; box whose payload is a fixnum (Int, Char) gives the fixnum, but
+  ;; only PrimopWrappers' dataToTag# wrappers can pass one.
+  ;; Internal errors: a constructor record (con-rtd?) with no tag table, and a
+  ;; procedure (a function is never a box payload).
   (define (data->tag x)
     (let ([v (whnf x)])
       (cond
@@ -141,11 +162,16 @@
         [(null? v) 0]
         [(pair? v) 1]
         [(record? v)
-         (let ([rtd (record-rtd v)])
-           (or (eq-hashtable-ref tags rtd #f)
-               (error 'data->tag "constructor record with no tag table"
-                      (record-type-name rtd))))]
-        [else (error 'data->tag "not a constructor value" v)])))
+         (let* ([rtd (record-rtd v)]
+                [tag (eq-hashtable-ref tags rtd #f)])
+           (cond
+             [tag tag]
+             [(con-rtd? rtd)
+              (error 'data->tag "constructor record with no tag table"
+                     (record-type-name rtd))]
+             [else 0]))]
+        [(procedure? v) (error 'data->tag "not a constructor value" v)]
+        [else 0])))
 
   ;;; Write-back
 
