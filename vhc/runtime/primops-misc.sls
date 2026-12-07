@@ -154,11 +154,11 @@
   ;; fd, and the next read or write reports it.
   ;;
   ;; errno is read right after poll, so nothing can change it between
-  ;; the two. (c-errno-location) is called once first, so its lazy
-  ;; lookup is done. Then poll and the read run between
-  ;; disable-interrupts and enable-interrupts, so no handler runs in
-  ;; between. Nothing in the window can raise. The loop is outside, so
-  ;; handlers run between two tries.
+  ;; the two. poll and the read run in a window (Note [Interrupt
+  ;; windows] in (vhc runtime primops-bytearray)). Both lazy lookups
+  ;; are done first: (c-errno-location), and a poll of no fds that
+  ;; returns at once. The loop is outside the window, so handlers run
+  ;; between two tries.
   (define (wait-fd fd events)
     (when (< fd 0)
       (assertion-violation 'wait-fd "negative file descriptor" fd))
@@ -166,6 +166,7 @@
       (bytevector-s32-native-set! pfd 0 fd)
       (bytevector-u16-native-set! pfd 4 events)
       (c-errno-location)
+      (c-poll pfd 0 0)
       (let loop ()
         (disable-interrupts)
         (let ([retry? (and (< (c-poll pfd 1 -1) 0)

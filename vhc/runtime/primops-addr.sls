@@ -134,11 +134,10 @@
 
   #| Note [Addr# atomics]
 
-  See Note [Atomics] in (vhc runtime primops-bytearray): every
-  read-modify-write op runs between disable-interrupts and
-  enable-interrupts, the narrow cas ops too. Nothing in a window can
-  raise: the args are canonical, and a bad address is undefined
-  behaviour, as for every Addr# op. The address is the cell itself,
+  See Note [Atomics] and Note [Interrupt windows] in (vhc runtime
+  primops-bytearray): every read-modify-write op runs in a window, the
+  narrow cas ops too. A bad address is undefined behaviour, as for
+  every Addr# op. The address is the cell itself,
   aligned to the width. Every cas, exchange and fetch op gives the old
   value, zero-extended. A failed cas does not write. Add and sub wrap
   mod 2^64; nand stores ~(old & v) mod 2^64.

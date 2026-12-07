@@ -10,8 +10,8 @@ The checker runs `--no-types` on them
 `vhc/runtime.sls` is the one library generated code imports: each
 module starts with `(import (vhc runtime))` (spec §9.1). It
 re-exports exception, thunk, apply, data, ffi, thread, control, mvar,
-mutvar, stm, weak, stable and every primops- library. Not prims (Chez internals, for the runtime only) and not
-version. R6RS has no "export all", so its export list is written
+mutvar, stm, weak, stable and every primops- library. Not prims (Chez
+internals, for the runtime only) and not version. R6RS has no "export all", so its export list is written
 out: `tests/unit/rt-umbrella.ss` checks that it is exactly the union
 of the parts, and that every runtime file but prims and version is a
 part. A new runtime export or library goes in there too.
@@ -692,9 +692,13 @@ probe at level 3: `==#` of `+#` is one inline `+`, the wrap and an
   arity is the number of non-zero args, its result count the number
   of non-zero parts (at least 1), and the list of exports. A primop
   with a rep-polymorphic result (`raise#`…) must raise a
-  `&haskell-exception` instead. Sample args: 1, 1.0, a 64-byte
-  bytevector for `unlifted`, the address of a pinned 64-byte buffer
-  for `addr`, 0 for a levity-polymorphic arg.
+  `&haskell-exception` instead. Sample args: 1 for the integer
+  reps, 1.0 for `Double#` and `Float#`, a 64-byte bytevector for
+  `unlifted` (a 64-element vector for the `Array#` families), the
+  address of a pinned 64-byte buffer for `addr`, 0 for a lifted or
+  levity-polymorphic arg. Some primops need a given kind of object:
+  the test has its own args for them (a thread, an MVar, a box, a
+  TVar, a weak, a stable pointer, an fd of `/dev/null`, ...).
 
 A new primop library adds a section to `Oracle.hs`, a token kind if
 its values are not integers (in `token->value` and `value->token`),
@@ -1157,6 +1161,11 @@ Differences from GHC, all from "one thread":
   its registry (weak, D103: a strong list would defeat deadlock
   detection).
 - `threadStatus#`'s capability is always 0, locked always 0.
+- No allocation limit: `AllocationLimitExceeded` is never raised.
+  Enabling the limit is a `ccall` (`rts_enableThreadAllocationLimit`),
+  left for S05.
+- `setOtherThreadAllocationCounter#` on the running thread ignores
+  the nursery, as the self version (GHC's is off by up to a block).
 - No spark pool: `par#` and `spark#` drop the spark, `getSpark#` is
   `(values 0 0)`, `numSparks#` is 0. Sparks are optional work.
 
@@ -2026,11 +2035,9 @@ ffi, and the source is the same in both variants.
   optimize level 2 `foreign-ref`, `foreign-set!` and the generic
   arithmetic are calls. Even an inlined body can have its event check
   after the first read. So every read-modify-write op (exchange, cas
-  of every width, fetch) runs between `disable-interrupts` and
-  `enable-interrupts` (not `with-interrupts-disabled`, a
-  `dynamic-wind`). Nothing in a window can raise: the args are
-  canonical and a bad address is undefined behaviour, as for every
-  `Addr#` op. A test writes the cell from a timer interrupt and
+  of every width, fetch) runs in a window (see "Interrupt windows"
+  in the primops-bytearray section). A bad address is undefined
+  behaviour, as for every `Addr#` op. A test writes the cell from a timer interrupt and
   checks that no update is lost. No memory ordering (M12).
 - Inlining: all inline but `remAddr#` (it calls `raise-div-zero`),
   the three libc ops (cold calls) and the cas, exchange and fetch ops
@@ -2052,6 +2059,24 @@ pinned procedures; their interface is the same in both variants) and
 |---|---|
 | `ByteArray#`, `MutableByteArray#` | a bytevector. A pinned one is immobile |
 
+- Interrupt windows. Chez collects, and runs timer handlers, only
+  from an interrupt check. A window is code between
+  `disable-interrupts` and `enable-interrupts` (never
+  `with-interrupts-disabled`, a `dynamic-wind`). The rule, for every
+  library:
+  - a single Chez CAS (`box-cas!`, `vector-cas!`) is one operation
+    and needs no window;
+  - a read then a write, or taking the address of an unpinned object
+    and using it, needs a window;
+  - nothing in a window may raise, or interrupts would stay off. So
+    every check and every lazy lookup (the first call of a
+    `foreign-call` procedure `eval`s) runs before it;
+  - the args are assumed canonical, so the arithmetic in the window
+    cannot raise.
+
+  The `Addr#` atomics, `wait-fd` (`poll` and the errno read) and
+  `header-ref`/`header-set!` in prims follow it. It is Note
+  [Interrupt windows] in the source.
 - `newByteArray#` is `make-bytevector`: the contents are garbage, as
   in GHC. `newPinnedByteArray#` is `make-pinned-bytevector`.
 - `unsafeFreezeByteArray#` and `unsafeThawByteArray#` are the
@@ -2088,12 +2113,9 @@ pinned procedures; their interface is the same in both variants) and
   procedures come from `foreign-procedure-for`, fetched at the first
   use (that one `eval`s) and kept in the library.
 - The address of an unpinned array is good only until the next
-  collection, and Chez collects only from an interrupt. So interrupts
-  are off from taking the address to the end of the C call
-  (`disable-interrupts`/`enable-interrupts`; not
-  `with-interrupts-disabled`, a `dynamic-wind`). Nothing in that
-  window can raise: the range, the `Addr#` and the byte to set are
-  checked before, and the libc procedure is fetched before.
+  collection. So it is taken and used in a window (see "Interrupt
+  windows" below). The range, the `Addr#` and the byte to set are
+  checked before it, and the libc procedure is fetched before it.
 - Bounds follow GHC's `-fcheck-prim-bounds`: with `n ≠ 0`, `0 ≤ off`,
   `0 ≤ n` and `off + n ≤ size`, else a Chez `assertion-violation`.
   With `n = 0` nothing is checked and nothing happens. The libc-backed
@@ -2117,10 +2139,8 @@ pinned procedures; their interface is the same in both variants) and
   counts elements. They give the old value (the narrow cas ops
   sign-extended). A failed cas writes nothing. Add and sub wrap to 64
   bits, nand stores `~(old & v)`. As for `Addr#`, every
-  read-modify-write op (all the cas ops and the fetch ops) runs
-  between `disable-interrupts` and `enable-interrupts`.
-  `check-elem` runs before the window,
-  at every build level: out of range is an `assertion-violation`, and
+  read-modify-write op (all the cas ops and the fetch ops) runs in a
+  window. `check-elem` runs before it, at every build level: out of range is an `assertion-violation`, and
   interrupts stay on. (GHC checks only with `-fcheck-prim-bounds`.)
   No memory ordering (M12).
 - Inlining: all inline but the 15 ops above (libc or helpers: cold
@@ -2325,12 +2345,13 @@ thread blocks and others run.
   `poll`.
 - A `poll` result of -1 is retried when errno is `EINTR`. Any other
   error returns. errno is read through libc's `__errno_location`
-  (also a `foreign-call`) and `foreign-ref`. `wait-fd` calls
-  `__errno_location` once before the loop, so its lazy lookup is
-  done. Then `poll` and the errno read run between
-  `disable-interrupts` and `enable-interrupts`, so no handler runs
-  in between, and nothing in the window can raise. The loop is
-  outside, so handlers run between two tries. It is the real errno:
+  (also a `foreign-call`) and `foreign-ref`. `poll` and the errno
+  read run in a window (see "Interrupt windows" in the
+  primops-bytearray section), so no handler runs in between. Both
+  lazy lookups are done before: `__errno_location` is called once,
+  and `poll` is called with no fds and no timeout, which returns at
+  once. The loop is outside the window, so handlers run between two
+  tries. It is the real errno:
   it is not virtualized yet (§8.7, D115). S05.T03 replaces this.
 - Differences from GHC: the waits return on a bad fd and on any
   `poll` error. GHC raises `blockedOnBadFD` (EBADF) or exits (other

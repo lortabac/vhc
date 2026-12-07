@@ -136,6 +136,28 @@
   op (size 1), StablePtr is the Addr one. A read is the index op.
   |#
 
+  #| Note [Interrupt windows]
+
+  Chez collects, and runs timer handlers, only from an interrupt
+  check. A window is a stretch of code between disable-interrupts and
+  enable-interrupts. This is the one rule for all of them (Addr#
+  atomics, wait-fd in primops-misc and header-ref in prims follow it):
+  - A single Chez CAS (box-cas!, vector-cas!) is one operation and
+    needs no window.
+  - A read followed by a write, or taking the address of an unpinned
+    object and using it, needs a window: the address is good only
+    until the next collection, and a handler can run between the read
+    and the write. Use disable-interrupts and enable-interrupts, never
+    with-interrupts-disabled (that is a dynamic-wind).
+  - Nothing in a window may raise, or interrupts would stay off for
+    good. So every check runs before it: ranges, addresses, elements.
+    Every lazy lookup too: the first call of a foreign-call procedure
+    evals (Note [Foreign calls] in ffi.sls), so it is called once
+    before the window.
+  - The args are assumed canonical (a Word# in range, ...): the
+    arithmetic in the window cannot raise.
+  |#
+
   #| Note [Bulk ops]
 
   The copies between two arrays are bytevector-copy!. The copies that
@@ -145,14 +167,10 @@
   overlap: the NonOverlapping copies too.
 
   The address of an unpinned array is good only until the next
-  collection. Chez collects only from an interrupt, so interrupts are
-  off from the address to the end of the C call
-  (disable-interrupts/enable-interrupts, not with-interrupts-disabled:
-  that is a dynamic-wind). Nothing in that window may raise, or
-  interrupts would stay off for good. So every check runs before it:
-  the ranges, the address, the byte to set. The libc procedure is
-  fetched before too: the first fetch evals (Note [Foreign calls] in
-  ffi.sls).
+  collection: interrupts are off from the address to the end of the C
+  call (Note [Interrupt windows]). The checks run before it: the
+  ranges, the address, the byte to set. So does the fetch of the libc
+  procedure.
 
   The range rule is GHC's (-fcheck-prim-bounds): when n is not 0,
   0 <= off, 0 <= n and off + n <= size. With n = 0 nothing is checked
@@ -199,17 +217,14 @@
   level 2 more things are calls than it seems. The 16 and 32-bit
   bytevector refs and foreign-ref/foreign-set! are library calls, and
   the event check of even an inlined body can come after its first
-  read. So every read-modify-write op runs between disable-interrupts
-  and enable-interrupts: the cas ops (all widths) and the fetch ops,
-  here and on Addr#. We don't use with-interrupts-disabled, which is
-  a dynamic-wind.
+  read. So every read-modify-write op runs in a window (Note
+  [Interrupt windows]): the cas ops (all widths) and the fetch ops,
+  here and on Addr#.
 
-  Nothing in a window may raise, or interrupts would stay off. So
-  check-elem runs before it, at every build level (GHC checks only
-  with -fcheck-prim-bounds). The args are canonical, so the arithmetic
-  and the writes in the window cannot raise. The race test in
-  rt-primops-mem.ss writes the cell from a timer interrupt and shows
-  that no update is lost.
+  check-elem runs before the window, at every build level (GHC checks
+  only with -fcheck-prim-bounds). The race test in rt-primops-mem.ss
+  writes the cell from a timer interrupt and shows that no update is
+  lost.
 
   The index counts elements. Every cas and fetch op gives the old
   value. A failed cas does not write. Add and sub wrap to 64 bits;
@@ -367,7 +382,9 @@
                  (fx<= off (fx- (bytevector-length b) n)))
       (assertion-violation who "range out of bounds" off n (bytevector-length b))))
 
-  (define two64 18446744073709551616)  ; 2^64
+  (define two64 18446744073709551616)      ; 2^64
+  (define two63 9223372036854775808)       ; 2^63
+  (define word-mask 18446744073709551615)  ; 2^64 - 1
 
   ;; Raises unless a is an Addr#: an exact integer in [0, 2^64).
   (define (check-addr who a)
@@ -469,9 +486,6 @@
   (define prim:isMutableByteArrayWeaklyPinned^ prim:isByteArrayPinned^)
 
   ;;; atomic, cas, fetch (Note [Atomics])
-
-  (define two63 9223372036854775808)       ; 2^63
-  (define word-mask 18446744073709551615)  ; 2^64 - 1
 
   ;; Raises unless element k, of size bytes, is inside b.
   (define (check-elem who b k size)

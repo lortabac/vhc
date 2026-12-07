@@ -151,16 +151,15 @@
        (hashtable-set! pinned-table bv #t))
 
      ;; The header word of bv: its length times 8, plus type bits. It
-     ;; is the word before the data. Interrupts are off, so no
-     ;; collection moves bv between the address and the read.
+     ;; is the word before the data. It runs in a window (Note
+     ;; [Interrupt windows] in (vhc runtime primops-bytearray)).
      (define (header-ref bv)
        (disable-interrupts)
        (let ([h (foreign-ref 'uptr (- (object->reference-address bv) 8) 0)])
          (enable-interrupts)
          h))
 
-     ;; Sets the header word of bv to h. As header-ref: nothing between
-     ;; disable and enable can raise.
+     ;; Sets the header word of bv to h. A window, as header-ref.
      (define (header-set! bv h)
        (disable-interrupts)
        (foreign-set! 'uptr (- (object->reference-address bv) 8) 0 h)
