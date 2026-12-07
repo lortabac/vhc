@@ -46,7 +46,7 @@ module Main (main) where
 
 import Control.Exception (evaluate)
 import Control.Monad (forM)
-import Data.Bits (complement, (.&.))
+import Data.Bits (complement, xor, (.&.))
 import Data.Char (ord)
 import Data.List (intercalate, nub)
 import Foreign.Marshal.Alloc (allocaBytes)
@@ -1894,6 +1894,188 @@ bulkRows pat patq =
       , setRows pat
       ]
 
+-- Atomics -------------------------------------------------------------
+
+-- The unsigned element i of n bytes in pat, little endian.
+elemU :: [Word8] -> Int -> Int -> Integer
+elemU pat n i =
+  sum [ fromIntegral b * 256 ^ k
+      | (k, b) <- zip [0 :: Int ..] (take n (drop (i * n) pat)) ]
+
+-- The unsigned u as a signed n-byte value.
+signedN :: Int -> Integer -> Integer
+signedN n u = if u >= 2 ^ (8 * n - 1) then u - 2 ^ (8 * n) else u
+
+-- The cases of a cas op on elements of n bytes: (index, old, new). Per
+-- element two successes (new = lo, new = hi) and one failure (old is
+-- the element xor 1, new = lo).
+casCases :: [Word8] -> Int -> Bool -> (Integer, Integer) -> [(Int, Integer, Integer)]
+casCases pat n signed (lo, hi) =
+  [ (i, old, new)
+  | i <- [0 .. 32 `div` n - 1]
+  , let cur = elemU pat n i
+        fix = if signed then signedN n else id
+  , (old, new) <- [(fix cur, nw) | nw <- [lo, hi]] ++ [(fix (xor cur 1), lo)] ]
+
+-- The two edges of an n-byte type.
+signedEdges, unsignedEdges :: Int -> (Integer, Integer)
+signedEdges n = (negate (2 ^ (8 * n - 1)), 2 ^ (8 * n - 1) - 1)
+unsignedEdges n = (0, 2 ^ (8 * n) - 1)
+
+-- A cas on an array: B i old new.
+arrCas
+  :: [Word8] -> String -> Int -> (Mba -> Int# -> Integer -> Integer -> IO String)
+  -> IO [String]
+arrCas pat occ n f =
+  forM (casCases pat n True (signedEdges n)) $ \(i@(I# j), old, new) ->
+    row occ ["B", show i, show old, show new]
+      <$> withB pat (\m -> (: []) <$> f m j old new)
+
+-- A cas on an address: A+o old new.
+addrCas
+  :: [Word8] -> String -> Int -> (Addr# -> Integer -> Integer -> IO String)
+  -> IO [String]
+addrCas pat occ n f =
+  forM (casCases pat n False (unsignedEdges n)) $ \(i, old, new) ->
+    case i * n of
+      o@(I# o#) ->
+        row occ ["A+" ++ show o, show old, show new]
+          <$> withA pat (\a -> (: []) <$> f (plusAddr# a o#) old new)
+
+-- An Addr# as a Word, and back.
+addrWord :: Addr# -> Word
+addrWord a = W# (int2Word# (addr2Int# a))
+
+-- A Word as an Addr#.
+wordAddr :: Word -> Addr#
+wordAddr (W# w) = int2Addr# (word2Int# w)
+
+-- The result tokens of an op that gives one Int#, Word# or Addr#.
+ioInt :: (State# RealWorld -> (# State# RealWorld, Int# #)) -> IO [String]
+ioInt r = IO (\s -> case r s of (# s1, x #) -> (# s1, [show (I# x)] #))
+
+-- The same for a Word#.
+ioWord :: (State# RealWorld -> (# State# RealWorld, Word# #)) -> IO [String]
+ioWord r = IO (\s -> case r s of (# s1, x #) -> (# s1, [show (W# x)] #))
+
+-- The same for an Addr#.
+ioAddr :: (State# RealWorld -> (# State# RealWorld, Addr# #)) -> IO [String]
+ioAddr r = IO (\s -> case r s of (# s1, x #) -> (# s1, [show (addrWord x)] #))
+
+-- Word values: the edges and a mixed one.
+atomWords :: [Word]
+atomWords = [0, 1, 2 ^ (63 :: Int), maxBound, 0x123456789abcdef0]
+
+-- Int values: the edges and a mixed one.
+atomInts :: [Int]
+atomInts = [minBound, -1, 0, 1, maxBound, 0x123456789abcdef]
+
+-- The atomic ops: on B at every index, on A+o at every offset the width
+-- allows (0, 8, 16, 24 for the word ops).
+atomicRows :: [Word8] -> IO [String]
+atomicRows pat = do
+  let offs = [0, 8, 16, 24] :: [Int]
+  arrRead <- forM [0 .. 3] $ \i@(I# j) ->
+    row "atomicReadIntArray#" ["B", show i]
+      <$> withB pat (\m -> ioInt (atomicReadIntArray# m j))
+  arrWrite <- forM [(i, v) | i <- [0 .. 3 :: Int], v <- atomInts] $
+    \(i@(I# j), v@(I# v#)) ->
+      row "atomicWriteIntArray#" ["B", show i, show v]
+        <$> withB pat (\m -> st (atomicWriteIntArray# m j v#) >> return ["_"])
+  cas8 <- arrCas pat "casInt8Array#" 1 $ \m j old new ->
+    case (fromInteger old, fromInteger new) of
+      (I8# o, I8# n) ->
+        IO (\s -> case casInt8Array# m j o n s of
+                     (# s1, r #) -> (# s1, show (I8# r) #))
+  cas16 <- arrCas pat "casInt16Array#" 2 $ \m j old new ->
+    case (fromInteger old, fromInteger new) of
+      (I16# o, I16# n) ->
+        IO (\s -> case casInt16Array# m j o n s of
+                     (# s1, r #) -> (# s1, show (I16# r) #))
+  cas32 <- arrCas pat "casInt32Array#" 4 $ \m j old new ->
+    case (fromInteger old, fromInteger new) of
+      (I32# o, I32# n) ->
+        IO (\s -> case casInt32Array# m j o n s of
+                     (# s1, r #) -> (# s1, show (I32# r) #))
+  cas64 <- arrCas pat "casInt64Array#" 8 $ \m j old new ->
+    case (fromInteger old, fromInteger new) of
+      (I64# o, I64# n) ->
+        IO (\s -> case casInt64Array# m j o n s of
+                     (# s1, r #) -> (# s1, show (I64# r) #))
+  casInt <- arrCas pat "casIntArray#" 8 $ \m j old new ->
+    case (fromInteger old, fromInteger new) of
+      (I# o, I# n) ->
+        IO (\s -> case casIntArray# m j o n s of
+                     (# s1, r #) -> (# s1, show (I# r) #))
+  let fetchInt occ op =
+        forM [(i, v) | i <- [0 .. 3 :: Int], v <- atomInts] $ \(i@(I# j), v@(I# v#)) ->
+          row occ ["B", show i, show v]
+            <$> withB pat (\m -> ioInt (op m j v#))
+  fetchI <- sequence
+    [ fetchInt "fetchAddIntArray#" fetchAddIntArray#
+    , fetchInt "fetchSubIntArray#" fetchSubIntArray#
+    , fetchInt "fetchAndIntArray#" fetchAndIntArray#
+    , fetchInt "fetchNandIntArray#" fetchNandIntArray#
+    , fetchInt "fetchOrIntArray#" fetchOrIntArray#
+    , fetchInt "fetchXorIntArray#" fetchXorIntArray# ]
+  aRead <- forM offs $ \o@(I# o#) ->
+    row "atomicReadWordAddr#" ["A+" ++ show o]
+      <$> withA pat (\a -> ioWord (atomicReadWordAddr# (plusAddr# a o#)))
+  aWrite <- forM [(o, v) | o <- offs, v <- atomWords] $ \(o@(I# o#), v@(W# v#)) ->
+    row "atomicWriteWordAddr#" ["A+" ++ show o, show v]
+      <$> withA pat (\a -> st (atomicWriteWordAddr# (plusAddr# a o#) v#) >> return ["_"])
+  xchgW <- forM [(o, v) | o <- offs, v <- atomWords] $ \(o@(I# o#), v@(W# v#)) ->
+    row "atomicExchangeWordAddr#" ["A+" ++ show o, show v]
+      <$> withA pat (\a ->
+            ioWord (atomicExchangeWordAddr# (plusAddr# a o#) v#))
+  xchgA <- forM [(o, v) | o <- offs, v <- atomWords] $ \(o@(I# o#), v) ->
+    row "atomicExchangeAddrAddr#" ["A+" ++ show o, show v]
+      <$> withA pat (\a ->
+            ioAddr (atomicExchangeAddrAddr# (plusAddr# a o#) (wordAddr v)))
+  casW <- addrCas pat "atomicCasWordAddr#" 8 $ \a old new ->
+    case (fromInteger old, fromInteger new) of
+      (W# o, W# n) ->
+        IO (\s -> case atomicCasWordAddr# a o n s of (# s1, r #) -> (# s1, show (W# r) #))
+  casA <- addrCas pat "atomicCasAddrAddr#" 8 $ \a old new ->
+    IO (\s -> case atomicCasAddrAddr# a (wordAddr (fromInteger old))
+                                       (wordAddr (fromInteger new)) s of
+                 (# s1, r #) -> (# s1, show (addrWord r) #))
+  casW64 <- addrCas pat "atomicCasWord64Addr#" 8 $ \a old new ->
+    case (fromInteger old, fromInteger new) of
+      (W64# o, W64# n) ->
+        IO (\s -> case atomicCasWord64Addr# a o n s of
+                     (# s1, r #) -> (# s1, show (W64# r) #))
+  casW8 <- addrCas pat "atomicCasWord8Addr#" 1 $ \a old new ->
+    case (fromInteger old, fromInteger new) of
+      (W8# o, W8# n) ->
+        IO (\s -> case atomicCasWord8Addr# a o n s of
+                     (# s1, r #) -> (# s1, show (W8# r) #))
+  casW16 <- addrCas pat "atomicCasWord16Addr#" 2 $ \a old new ->
+    case (fromInteger old, fromInteger new) of
+      (W16# o, W16# n) ->
+        IO (\s -> case atomicCasWord16Addr# a o n s of
+                     (# s1, r #) -> (# s1, show (W16# r) #))
+  casW32 <- addrCas pat "atomicCasWord32Addr#" 4 $ \a old new ->
+    case (fromInteger old, fromInteger new) of
+      (W32# o, W32# n) ->
+        IO (\s -> case atomicCasWord32Addr# a o n s of
+                     (# s1, r #) -> (# s1, show (W32# r) #))
+  let fetchWord occ op =
+        forM [(o, v) | o <- offs, v <- atomWords] $ \(o@(I# o#), v@(W# v#)) ->
+          row occ ["A+" ++ show o, show v]
+            <$> withA pat (\a -> ioWord (op (plusAddr# a o#) v#))
+  fetchW <- sequence
+    [ fetchWord "fetchAddWordAddr#" fetchAddWordAddr#
+    , fetchWord "fetchSubWordAddr#" fetchSubWordAddr#
+    , fetchWord "fetchAndWordAddr#" fetchAndWordAddr#
+    , fetchWord "fetchNandWordAddr#" fetchNandWordAddr#
+    , fetchWord "fetchOrWordAddr#" fetchOrWordAddr#
+    , fetchWord "fetchXorWordAddr#" fetchXorWordAddr# ]
+  return
+    ( arrRead ++ arrWrite ++ cas8 ++ cas16 ++ cas32 ++ cas64 ++ casInt
+        ++ concat fetchI ++ aRead ++ aWrite ++ xchgW ++ xchgA ++ casW ++ casA
+        ++ casW64 ++ casW8 ++ casW16 ++ casW32 ++ concat fetchW )
+
 memRows :: IO [String]
 memRows = do
   pat <- peekArray 32 patternPtr
@@ -1902,6 +2084,7 @@ memRows = do
   urows <- mapM (elemRows unaligned pat) unalignedElems
   sizes <- sizeRows pat
   bulk <- bulkRows pat patq
+  atomics <- atomicRows pat
   return
     ( ("pattern\t" ++ hexBytes pat) : ("patternq\t" ++ hexBytes patq)
-        : concat rows ++ concat urows ++ sizes ++ bulk )
+        : concat rows ++ concat urows ++ sizes ++ bulk ++ atomics )

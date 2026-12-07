@@ -354,7 +354,13 @@
             "gtAddr#" "geAddr#" "eqAddr#" "neAddr#" "ltAddr#" "leAddr#")
           (elem-occs "~a~aOffAddr#")
           (unaligned-occs "~aWord8OffAddrAs~a#")
-          '("copyAddrToAddr#" "copyAddrToAddrNonOverlapping#" "setAddrRange#")))
+          '("copyAddrToAddr#" "copyAddrToAddrNonOverlapping#" "setAddrRange#"
+            "atomicReadWordAddr#" "atomicWriteWordAddr#" "atomicExchangeAddrAddr#"
+            "atomicExchangeWordAddr#" "atomicCasAddrAddr#" "atomicCasWordAddr#"
+            "atomicCasWord8Addr#" "atomicCasWord16Addr#" "atomicCasWord32Addr#"
+            "atomicCasWord64Addr#" "fetchAddWordAddr#" "fetchSubWordAddr#"
+            "fetchAndWordAddr#" "fetchNandWordAddr#" "fetchOrWordAddr#"
+            "fetchXorWordAddr#")))
 
 (define bytearray-occs
   (append '("newByteArray#" "newPinnedByteArray#" "byteArrayContents#"
@@ -369,7 +375,11 @@
             "setByteArray#" "shrinkMutableByteArray#" "resizeMutableByteArray#"
             "newAlignedPinnedByteArray#" "isByteArrayPinned#"
             "isMutableByteArrayPinned#" "isByteArrayWeaklyPinned#"
-            "isMutableByteArrayWeaklyPinned#")))
+            "isMutableByteArrayWeaklyPinned#" "atomicReadIntArray#"
+            "atomicWriteIntArray#" "casIntArray#" "casInt8Array#" "casInt16Array#"
+            "casInt32Array#" "casInt64Array#" "fetchAddIntArray#" "fetchSubIntArray#"
+            "fetchAndIntArray#" "fetchNandIntArray#" "fetchOrIntArray#"
+            "fetchXorIntArray#")))
 
 (define misc-occs
   '("raiseDivZero#" "raiseOverflow#" "raiseUnderflow#" "reallyUnsafePtrEquality#"
@@ -403,8 +413,8 @@
   '("makeStablePtr#" "deRefStablePtr#" "eqStablePtr#" "makeStableName#"
     "stableNameToInt#"))
 
-(check-equal! "104 Addr# primops" 104 (length addr-occs))
-(check-equal! "114 ByteArray# primops" 114 (length bytearray-occs))
+(check-equal! "120 Addr# primops" 120 (length addr-occs))
+(check-equal! "127 ByteArray# primops" 127 (length bytearray-occs))
 
 (define expected
   (append int-occs word-occs char-occs narrow-occs int64-occs word64-occs bit-occs
@@ -412,7 +422,7 @@
           bytearray-occs misc-occs thread-occs control-occs mvar-occs mutvar-occs
           stm-occs weak-occs stable-occs))
 
-(check-equal! "616 expected primops" 616 (length expected))
+(check-equal! "645 expected primops" 645 (length expected))
 
 (check-equal! "exports are the expected primops" (sort-strings expected)
               (sort-strings

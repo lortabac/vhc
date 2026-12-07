@@ -7,7 +7,8 @@
 ;;; A ByteArray# and a MutableByteArray# are both a bytevector. A
 ;;; pinned one is immobile (make-pinned-bytevector). Arguments are
 ;;; never checked, but the bytevector ops check the index at level 2:
-;;; out of range raises a Chez error (GHC would corrupt memory).
+;;; out of range raises a Chez error (GHC would corrupt memory). The
+;;; cas and fetch ops check it at every level (Note [Atomics]).
 ;;;
 ;;; State# is erased (docs/runtime.md, The contract): newByteArray# n
 ;;; gives one value, the bytevector; a read gives one value; a write
@@ -15,8 +16,8 @@
 ;;;
 ;;; The bodies are small and use only Chez primitives and constants,
 ;;; so Chez inlines them (rt-primops.ss checks a hot set). Keep them
-;;; so. The copy, compare, set, size and pinned ops are the exception:
-;;; they call libc or helpers and stay cold calls.
+;;; so. The copy, compare, set, size, pinned, cas and fetch ops are the
+;;; exception: they call libc or helpers and stay cold calls.
 ;;;
 ;;; Breaks of STYLE.md:
 ;;; - the procedures have no comment each, and the one-liners have no
@@ -25,7 +26,9 @@
 ;;; - the names are not kebab-case and have `:` and `^` (Note [Primop
 ;;;   names] in (vhc backend names));
 ;;; - fx ops: fx* for the offsets and fxlogand in the Char write (a
-;;;   bytevector index and a Char# are fixnums). These are hot;
+;;;   bytevector index and a Char# are fixnums). These are hot. Also
+;;;   fx= in the narrow cas ops, and fx>=, fx< and fxquotient in
+;;;   check-elem (Note [Atomics]);
 ;;; - top-level mutable variables: the cached libc procedures (Note
 ;;;   [Bulk ops]). M12 needs a lock on them.
 ;;;
@@ -94,7 +97,13 @@
     ;; pinned
     prim:newAlignedPinnedByteArray^
     prim:isByteArrayPinned^ prim:isMutableByteArrayPinned^
-    prim:isByteArrayWeaklyPinned^ prim:isMutableByteArrayWeaklyPinned^)
+    prim:isByteArrayWeaklyPinned^ prim:isMutableByteArrayWeaklyPinned^
+    ;; atomic, cas, fetch
+    prim:atomicReadIntArray^ prim:atomicWriteIntArray^
+    prim:casIntArray^ prim:casInt8Array^ prim:casInt16Array^
+    prim:casInt32Array^ prim:casInt64Array^
+    prim:fetchAddIntArray^ prim:fetchSubIntArray^ prim:fetchAndIntArray^
+    prim:fetchNandIntArray^ prim:fetchOrIntArray^ prim:fetchXorIntArray^)
   (import (chezscheme)
           (vhc runtime prims)
           (only (vhc runtime ffi) foreign-procedure-for))
@@ -181,6 +190,33 @@
   Chez error above 8. base's own Storable instances never ask for more
   than 8. newPinnedByteArray# is 8-aligned too, where GHC gives 16.
   |#
+
+  #| Note [Atomics]
+
+  There is one capability and nothing preempts a running procedure
+  (D58), so a read followed by a write is atomic, with one catch: a
+  timer interrupt. Chez checks for events at a call, and at optimize
+  level 2 more things are calls than it seems. The 16 and 32-bit
+  bytevector refs and foreign-ref/foreign-set! are library calls, and
+  the event check of even an inlined body can come after its first
+  read. So every read-modify-write op runs between disable-interrupts
+  and enable-interrupts: the cas ops (all widths) and the fetch ops,
+  here and on Addr#. We don't use with-interrupts-disabled, which is
+  a dynamic-wind.
+
+  Nothing in a window may raise, or interrupts would stay off. So
+  check-elem runs before it, at every build level (GHC checks only
+  with -fcheck-prim-bounds). The args are canonical, so the arithmetic
+  and the writes in the window cannot raise. The race test in
+  rt-primops-mem.ss writes the cell from a timer interrupt and shows
+  that no update is lost.
+
+  The index counts elements. Every cas and fetch op gives the old
+  value. A failed cas does not write. Add and sub wrap to 64 bits;
+  nand stores ~(old & v). The narrow cas ops give the old element,
+  sign-extended. There is no memory ordering: M12 adds real atomics.
+  |#
+
 
   ;;; Arrays (Note [ByteArray# access])
 
@@ -430,4 +466,82 @@
   (define (prim:isByteArrayPinned^ b) (if (pinned-bytevector? b) 1 0))
   (define prim:isMutableByteArrayPinned^ prim:isByteArrayPinned^)
   (define prim:isByteArrayWeaklyPinned^ prim:isByteArrayPinned^)
-  (define prim:isMutableByteArrayWeaklyPinned^ prim:isByteArrayPinned^))
+  (define prim:isMutableByteArrayWeaklyPinned^ prim:isByteArrayPinned^)
+
+  ;;; atomic, cas, fetch (Note [Atomics])
+
+  (define two63 9223372036854775808)       ; 2^63
+  (define word-mask 18446744073709551615)  ; 2^64 - 1
+
+  ;; Raises unless element k, of size bytes, is inside b.
+  (define (check-elem who b k size)
+    (unless (and (fixnum? k) (fx>= k 0)
+                 (fx< k (fxquotient (bytevector-length b) size)))
+      (assertion-violation who "index out of bounds" k (bytevector-length b))))
+
+  ;; An exact integer as an Int#.
+  (define (wrap-int r)
+    (if (fixnum? r) r (- (logand (+ r two63) word-mask) two63)))
+
+  ;; Sets Int element k to (f old) and gives old. Interrupts are off
+  ;; from the read to the write.
+  (define (fetch-op! who b k f)
+    (check-elem who b k 8)
+    (let ([off (fx* k 8)])
+      (disable-interrupts)
+      (let ([old (bytevector-s64-native-ref b off)])
+        (bytevector-s64-native-set! b off (f old))
+        (enable-interrupts)
+        old)))
+
+  (define prim:atomicReadIntArray^ prim:readIntArray^)
+  (define prim:atomicWriteIntArray^ prim:writeIntArray^)
+
+  (define (prim:casIntArray^ b k old new)
+    (check-elem 'prim:casIntArray^ b k 8)
+    (let ([off (fx* k 8)])
+      (disable-interrupts)
+      (let ([cur (bytevector-s64-native-ref b off)])
+        (when (= cur old) (bytevector-s64-native-set! b off new))
+        (enable-interrupts)
+        cur)))
+  (define prim:casInt64Array^ prim:casIntArray^)
+
+  (define (prim:casInt8Array^ b k old new)
+    (check-elem 'prim:casInt8Array^ b k 1)
+    (disable-interrupts)
+    (let ([cur (bytevector-s8-ref b k)])
+      (when (fx= cur old) (bytevector-s8-set! b k new))
+      (enable-interrupts)
+      cur))
+
+  (define (prim:casInt16Array^ b k old new)
+    (check-elem 'prim:casInt16Array^ b k 2)
+    (let ([off (fx* k 2)])
+      (disable-interrupts)
+      (let ([cur (bytevector-s16-native-ref b off)])
+        (when (fx= cur old) (bytevector-s16-native-set! b off new))
+        (enable-interrupts)
+        cur)))
+
+  (define (prim:casInt32Array^ b k old new)
+    (check-elem 'prim:casInt32Array^ b k 4)
+    (let ([off (fx* k 4)])
+      (disable-interrupts)
+      (let ([cur (bytevector-s32-native-ref b off)])
+        (when (fx= cur old) (bytevector-s32-native-set! b off new))
+        (enable-interrupts)
+        cur)))
+
+  (define (prim:fetchAddIntArray^ b k v)
+    (fetch-op! 'prim:fetchAddIntArray^ b k (lambda (old) (wrap-int (+ old v)))))
+  (define (prim:fetchSubIntArray^ b k v)
+    (fetch-op! 'prim:fetchSubIntArray^ b k (lambda (old) (wrap-int (- old v)))))
+  (define (prim:fetchAndIntArray^ b k v)
+    (fetch-op! 'prim:fetchAndIntArray^ b k (lambda (old) (logand old v))))
+  (define (prim:fetchNandIntArray^ b k v)
+    (fetch-op! 'prim:fetchNandIntArray^ b k (lambda (old) (lognot (logand old v)))))
+  (define (prim:fetchOrIntArray^ b k v)
+    (fetch-op! 'prim:fetchOrIntArray^ b k (lambda (old) (logor old v))))
+  (define (prim:fetchXorIntArray^ b k v)
+    (fetch-op! 'prim:fetchXorIntArray^ b k (lambda (old) (logxor old v)))))

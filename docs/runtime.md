@@ -1925,10 +1925,10 @@ name. The oracle has a `StablePtr` element type.
 
 `vhc/runtime/primops-addr.sls` holds the `Addr#` primops: 11
 arithmetic and comparison ops, and index, read and write of 16
-element types, the 42 unaligned ones, and copy and set (3), 104 in
-all. Names and the contract are as for primops-int. It imports
-exception and `foreign-call` from ffi, and the source is the same in
-both variants.
+element types, the 42 unaligned ones, copy and set (3), and the
+atomic, CAS and fetch ops (16), 120 in all. Names and the contract
+are as for primops-int. It imports exception and `foreign-call` from
+ffi, and the source is the same in both variants.
 
 | Type | Value |
 |---|---|
@@ -1977,10 +1977,28 @@ both variants.
   `foreign-call`s: looked up at the first call. The
   addresses are not checked. A negative `n` raises (GHC would crash):
   Chez would pass -1 to `size_t` as a huge size.
-- Inlining: all inline but `remAddr#` (it calls `raise-div-zero`) and
-  the three libc ops (cold calls). The hot set has `indexCharOffAddr#
-  plusAddr# minusAddr# eqAddr# neAddr#`. The `Word8As` ops inline
-  too.
+- Atomics: `atomicReadWordAddr# a`, `atomicWriteWordAddr# a v`,
+  `atomicExchange{Addr,Word}Addr# a v`,
+  `atomicCas{Addr,Word,Word8,Word16,Word32,Word64}Addr# a old new`,
+  `fetch{Add,Sub,And,Nand,Or,Xor}WordAddr# a v`. The address itself,
+  no index, aligned to the width. Exchange, cas and fetch give the old
+  value, zero-extended. A failed cas writes nothing. Add and sub wrap
+  mod 2^64, nand stores `~(old & v)` mod 2^64. One capability and no
+  preemption (D58), so a plain read and write is atomic, with one
+  catch: a timer interrupt. Chez runs events at a call, and at
+  optimize level 2 `foreign-ref`, `foreign-set!` and the generic
+  arithmetic are calls. Even an inlined body can have its event check
+  after the first read. So every read-modify-write op (exchange, cas
+  of every width, fetch) runs between `disable-interrupts` and
+  `enable-interrupts` (not `with-interrupts-disabled`, a
+  `dynamic-wind`). Nothing in a window can raise: the args are
+  canonical and a bad address is undefined behaviour, as for every
+  `Addr#` op. A test writes the cell from a timer interrupt and
+  checks that no update is lost. No memory ordering (M12).
+- Inlining: all inline but `remAddr#` (it calls `raise-div-zero`),
+  the three libc ops (cold calls) and the cas, exchange and fetch ops
+  (helpers). The hot set has `indexCharOffAddr# plusAddr# minusAddr#
+  eqAddr# neAddr#`. The `Word8As` ops inline too.
 
 ## (vhc runtime primops-bytearray)
 
@@ -1988,9 +2006,10 @@ both variants.
 `MutableByteArray#` primops: new, newPinned, the two contents ops,
 freeze, thaw, the three sizeof ops, and index, read and write of the
 same 16 element types, the 42 unaligned ones, and 15 for copy,
-compare, set, shrink, resize, aligned pinned and the pinned tests, 114
-in all. It imports prims (the pinned procedures; their interface is
-the same in both variants) and `foreign-procedure-for` from ffi.
+compare, set, shrink, resize, aligned pinned and the pinned tests,
+and 13 atomic, CAS and fetch ops, 127 in all. It imports prims (the
+pinned procedures; their interface is the same in both variants) and
+`foreign-procedure-for` from ffi.
 
 | Type | Value |
 |---|---|
@@ -2055,10 +2074,23 @@ the same in both variants) and `foreign-procedure-for` from ffi.
 - `is{,Mutable}ByteArray{,Weakly}Pinned#`: 1 exactly for arrays from
   `newPinnedByteArray#` and `newAlignedPinnedByteArray#`
   (`pinned-bytevector?`), else 0. Weakly pinned gives the same answer.
+- Atomics: `atomicReadIntArray# b i`, `atomicWriteIntArray# b i v`
+  (aliases of read and write), `casInt{,8,16,32,64}Array# b i old
+  new` and `fetch{Add,Sub,And,Nand,Or,Xor}IntArray# b i v`. The index
+  counts elements. They give the old value (the narrow cas ops
+  sign-extended). A failed cas writes nothing. Add and sub wrap to 64
+  bits, nand stores `~(old & v)`. As for `Addr#`, every
+  read-modify-write op (all the cas ops and the fetch ops) runs
+  between `disable-interrupts` and `enable-interrupts`.
+  `check-elem` runs before the window,
+  at every build level: out of range is an `assertion-violation`, and
+  interrupts stay on. (GHC checks only with `-fcheck-prim-bounds`.)
+  No memory ordering (M12).
 - Inlining: all inline but the 15 ops above (libc or helpers: cold
-  calls). The hot set has `indexCharArray# readCharArray#
-  writeCharArray# sizeofByteArray#` and `indexWord8ArrayAsWord#
-  writeWord8ArrayAsWord#` (bignum code uses them).
+  calls) and the cas and fetch ops (helpers). The hot set has
+  `indexCharArray# readCharArray# writeCharArray# sizeofByteArray#`
+  and `indexWord8ArrayAsWord# writeWord8ArrayAsWord#` (bignum code
+  uses them).
 
 ### Differences from GHC
 
@@ -2148,7 +2180,7 @@ the same in both variants) and `foreign-procedure-for` from ffi.
   changes the size, which `x:` can't show. The four pinned tests:
   their answer depends on how the array was made.
 
-Left for M3: the atomic, CAS and fetch ops, `anyToAddr#`/`addrToAny#`.
+Left for M3: `anyToAddr#`/`addrToAny#`.
 `touch#` and `keepAlive#` are in (vhc runtime weak).
 
 ## (vhc runtime primops-misc)

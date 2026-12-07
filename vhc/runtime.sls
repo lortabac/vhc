@@ -164,6 +164,12 @@
     prim:writeWord8OffAddrAsWord16^ prim:writeWord8OffAddrAsWord32^
     prim:writeWord8OffAddrAsWord64^ prim:writeWord8OffAddrAsWord^
     prim:copyAddrToAddr^ prim:copyAddrToAddrNonOverlapping^ prim:setAddrRange^
+    prim:atomicReadWordAddr^ prim:atomicWriteWordAddr^
+    prim:atomicExchangeAddrAddr^ prim:atomicExchangeWordAddr^
+    prim:atomicCasAddrAddr^ prim:atomicCasWordAddr^ prim:atomicCasWord64Addr^
+    prim:atomicCasWord8Addr^ prim:atomicCasWord16Addr^ prim:atomicCasWord32Addr^
+    prim:fetchAddWordAddr^ prim:fetchSubWordAddr^ prim:fetchAndWordAddr^
+    prim:fetchNandWordAddr^ prim:fetchOrWordAddr^ prim:fetchXorWordAddr^
     ;; (vhc runtime primops-bytearray)
     prim:byteArrayContents^ prim:getSizeofMutableByteArray^ prim:indexAddrArray^
     prim:indexCharArray^ prim:indexDoubleArray^ prim:indexFloatArray^
@@ -211,6 +217,11 @@
     prim:isMutableByteArrayPinned^ prim:isMutableByteArrayWeaklyPinned^
     prim:newAlignedPinnedByteArray^ prim:resizeMutableByteArray^
     prim:setByteArray^ prim:shrinkMutableByteArray^
+    prim:atomicReadIntArray^ prim:atomicWriteIntArray^
+    prim:casIntArray^ prim:casInt8Array^ prim:casInt16Array^
+    prim:casInt32Array^ prim:casInt64Array^
+    prim:fetchAddIntArray^ prim:fetchSubIntArray^ prim:fetchAndIntArray^
+    prim:fetchNandIntArray^ prim:fetchOrIntArray^ prim:fetchXorIntArray^
     ;; (vhc runtime primops-misc)
     prim:dataToTagLarge^ prim:dataToTagSmall^ prim:raiseDivZero^ prim:raiseOverflow^
     prim:raiseUnderflow^ prim:reallyUnsafePtrEquality^

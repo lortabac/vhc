@@ -1,7 +1,7 @@
-;;; The Addr# primops: arithmetic, comparisons, and index/read/write of
-;;; each element type (spec §8.3, docs/runtime.md). One procedure per
-;;; primop, named by Note [Primop names] in (vhc backend names):
-;;; plusAddr# is prim:plusAddr^.
+;;; The Addr# primops: arithmetic, comparisons, index/read/write of
+;;; each element type, and the atomic, cas and fetch ops (spec §8.3,
+;;; docs/runtime.md). One procedure per primop, named by Note [Primop
+;;; names] in (vhc backend names): plusAddr# is prim:plusAddr^.
 ;;;
 ;;; Addr# is an exact integer in [0, 2^64), like Word# (a fixnum in
 ;;; practice). nullAddr# has no procedure: lowering makes it the
@@ -24,9 +24,11 @@
 ;;;   names] in (vhc backend names));
 ;;; - fx ops: fx* for the offsets and fxlogand in the Char write (a
 ;;;   valid index and a Char# are fixnums), fixnum? and fx>= on the
-;;;   fast path of plusAddr# (as in primops-int). These are hot.
+;;;   fast path of plusAddr# (as in primops-int). These are hot. Also
+;;;   fx= in the narrow cas ops (Note [Addr# atomics]).
 ;;;
-;;; The copy and set ops call libc and stay cold calls.
+;;; The copy and set ops call libc, and the cas, exchange and fetch ops
+;;; are helpers: all stay cold calls.
 ;;;
 ;;; The source is the same in both variants: it uses nothing from
 ;;; prims.
@@ -81,7 +83,14 @@
     prim:writeWord8OffAddrAsInt32^ prim:writeWord8OffAddrAsWord32^
     prim:writeWord8OffAddrAsInt64^ prim:writeWord8OffAddrAsWord64^
     ;; copy, set
-    prim:copyAddrToAddr^ prim:copyAddrToAddrNonOverlapping^ prim:setAddrRange^)
+    prim:copyAddrToAddr^ prim:copyAddrToAddrNonOverlapping^ prim:setAddrRange^
+    ;; atomic, cas, fetch
+    prim:atomicReadWordAddr^ prim:atomicWriteWordAddr^
+    prim:atomicExchangeAddrAddr^ prim:atomicExchangeWordAddr^
+    prim:atomicCasAddrAddr^ prim:atomicCasWordAddr^ prim:atomicCasWord64Addr^
+    prim:atomicCasWord8Addr^ prim:atomicCasWord16Addr^ prim:atomicCasWord32Addr^
+    prim:fetchAddWordAddr^ prim:fetchSubWordAddr^ prim:fetchAndWordAddr^
+    prim:fetchNandWordAddr^ prim:fetchOrWordAddr^ prim:fetchXorWordAddr^)
   (import (chezscheme)
           (vhc runtime exception)
           (only (vhc runtime ffi) foreign-call))
@@ -122,6 +131,19 @@
   raises (GHC would crash): memmove takes a size_t, and Chez would
   pass -1 as a huge one.
   |#
+
+  #| Note [Addr# atomics]
+
+  See Note [Atomics] in (vhc runtime primops-bytearray): every
+  read-modify-write op runs between disable-interrupts and
+  enable-interrupts, the narrow cas ops too. Nothing in a window can
+  raise: the args are canonical, and a bad address is undefined
+  behaviour, as for every Addr# op. The address is the cell itself,
+  aligned to the width. Every cas, exchange and fetch op gives the old
+  value, zero-extended. A failed cas does not write. Add and sub wrap
+  mod 2^64; nand stores ~(old & v) mod 2^64.
+  |#
+
 
   (define two64 18446744073709551616)      ; 2^64
   (define two63 9223372036854775808)       ; 2^63
@@ -283,4 +305,61 @@
 
   (define (prim:setAddrRange^ a n c)
     (check-size 'prim:setAddrRange^ n)
-    (c-memset a (logand c 255) n)))
+    (c-memset a (logand c 255) n))
+
+  ;;; atomic, cas, fetch (Note [Addr# atomics])
+
+  ;; Sets the word at a to (f old) and gives old. Interrupts are off
+  ;; from the read to the write.
+  (define (fetch-op! a f)
+    (disable-interrupts)
+    (let ([old (foreign-ref 'unsigned-64 a 0)])
+      (foreign-set! 'unsigned-64 a 0 (f old))
+      (enable-interrupts)
+      old))
+
+  (define (prim:atomicReadWordAddr^ a) (foreign-ref 'unsigned-64 a 0))
+  (define (prim:atomicWriteWordAddr^ a v) (foreign-set! 'unsigned-64 a 0 v))
+
+  (define (prim:atomicExchangeWordAddr^ a v) (fetch-op! a (lambda (old) v)))
+  (define prim:atomicExchangeAddrAddr^ prim:atomicExchangeWordAddr^)
+
+  (define (prim:atomicCasWordAddr^ a old new)
+    (disable-interrupts)
+    (let ([cur (foreign-ref 'unsigned-64 a 0)])
+      (when (= cur old) (foreign-set! 'unsigned-64 a 0 new))
+      (enable-interrupts)
+      cur))
+  (define prim:atomicCasAddrAddr^ prim:atomicCasWordAddr^)
+  (define prim:atomicCasWord64Addr^ prim:atomicCasWordAddr^)
+
+  (define (prim:atomicCasWord8Addr^ a old new)
+    (disable-interrupts)
+    (let ([cur (foreign-ref 'unsigned-8 a 0)])
+      (when (fx= cur old) (foreign-set! 'unsigned-8 a 0 new))
+      (enable-interrupts)
+      cur))
+
+  (define (prim:atomicCasWord16Addr^ a old new)
+    (disable-interrupts)
+    (let ([cur (foreign-ref 'unsigned-16 a 0)])
+      (when (fx= cur old) (foreign-set! 'unsigned-16 a 0 new))
+      (enable-interrupts)
+      cur))
+
+  (define (prim:atomicCasWord32Addr^ a old new)
+    (disable-interrupts)
+    (let ([cur (foreign-ref 'unsigned-32 a 0)])
+      (when (fx= cur old) (foreign-set! 'unsigned-32 a 0 new))
+      (enable-interrupts)
+      cur))
+
+  (define (prim:fetchAddWordAddr^ a v)
+    (fetch-op! a (lambda (old) (logand (+ old v) word-mask))))
+  (define (prim:fetchSubWordAddr^ a v)
+    (fetch-op! a (lambda (old) (logand (- old v) word-mask))))
+  (define (prim:fetchAndWordAddr^ a v) (fetch-op! a (lambda (old) (logand old v))))
+  (define (prim:fetchNandWordAddr^ a v)
+    (fetch-op! a (lambda (old) (logxor (logand old v) word-mask))))
+  (define (prim:fetchOrWordAddr^ a v) (fetch-op! a (lambda (old) (logor old v))))
+  (define (prim:fetchXorWordAddr^ a v) (fetch-op! a (lambda (old) (logxor old v)))))
