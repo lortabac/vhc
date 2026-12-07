@@ -6,8 +6,8 @@ vhc-run loads the objects of a program and prints some of its
 binders. They are developer tools until `vhc` (M8). The file also
 has the object layout, the name mangling, the debug level, the
 portable runtime and a recipe for a Scheme REPL. Spec: §2.2,
-§9.1, §9.2, D191 (2), D195, D210, D216, D217, D218, D219, D220,
-D221 (6) and (7), D229.
+§9.1, §9.2, D124, D191 (2), D195, D210, D216, D217, D218, D219,
+D220, D221 (6) and (7), D227, D228, D229.
 
 ## Commands
 
@@ -448,8 +448,9 @@ and the Haskell side calls the wrapper with a plain ccall.
   through a `.tmp` and a rename, as the `.so`. A module with no capi
   call gets no stub, and an old one is deleted. `--dump-ir` shows the
   entries as `(capi K LABEL HEADER ISFUN (REP …) RES)` lines.
-- The file: a comment, `#define _GNU_SOURCE 1` (HsBase.h needs it,
-  and it must come before any system header), `#include <stdint.h>`,
+- The file: a comment, `#define _GNU_SOURCE 1` inside `#ifndef
+  _GNU_SOURCE … #endif` (HsBase.h needs it, and it must come before
+  any system header), `#include <stdint.h>`,
   one `#include "H"` per distinct header, then the wrappers. Types
   are `<stdint.h>` ones (`int32_t`, `uint64_t`, `void *` for `Addr#`
   and unlifted args, `float`, `double`), matching what `foreign-call`
@@ -479,10 +480,10 @@ more than one value (#21868)". GHC calls this shape unsupported but
 compiles it (at `-O0` it even runs), so VHC is stricter here. A rep
 with a part it can't read yet (a rep variable) passes, and the IR
 lint checks the let-values that binds it (IR-P7). `raise#`,
-`raiseIO#`, `raiseDivZero#` and friends are not checked: they never return, so any result is fine, also a rep
-variable in the tail of a rep-polymorphic function (the shape of
-`GHC.Internal.Err.error`). Note [One-value results] in `(vhc backend
-primops)`.
+`raiseIO#`, `raiseDivZero#` and friends are not checked: they never
+return, so any result is fine, also a rep variable in the tail of a
+rep-polymorphic function (the shape of `GHC.Internal.Err.error`).
+Note [One-value results] in `(vhc backend primops)`.
 
 ## Debug level
 
