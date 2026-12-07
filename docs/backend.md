@@ -403,8 +403,8 @@ and the site becomes `$static:K @tvs`. As in GHC, the top is the
   `(spt-insert! K1 K2 U:M.$static:K)`, after all its defines and
   patches. Only when the runtime exports `spt-insert!` (checked at
   compile time, like primops); without it nothing is emitted. The
-  runtime side (`spt-insert!`, `hs_spt_lookup` and friends) comes
-  with S05.T02.
+  runtime side (`spt-insert!`, `hs_spt_lookup` and friends) is `(vhc
+  runtime spt)` (`docs/runtime.md`).
 - Not done yet: a module with static entries is a root for
   `vhc-link`.
 - Internal errors (exit 2): a free variable of `loc` or `e` bound by

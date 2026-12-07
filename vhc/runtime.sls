@@ -284,6 +284,9 @@
     ;; (vhc runtime stable)
     prim:addrToAny^ prim:anyToAddr^ prim:deRefStablePtr^ prim:eqStablePtr^
     prim:makeStableName^ prim:makeStablePtr^ prim:stableNameToInt^ rts:hs_free_stable_ptr
+    ;; (vhc runtime spt)
+    spt-insert! rts:hs_spt_lookup rts:hs_spt_keys rts:hs_spt_key_count
+    reset-spt-for-tests!
     ;; (vhc runtime rts)
     rts:backtraceFree rts:flushEventLog rts:forkOS_createThread rts:getMonotonicNSec
     rts:getNumberOfProcessors rts:getOrSetGHCConcSignalSignalHandlerStore
@@ -324,4 +327,5 @@
           (vhc runtime stm)
           (vhc runtime weak)
           (vhc runtime stable)
+          (vhc runtime spt)
           (vhc runtime rts)))

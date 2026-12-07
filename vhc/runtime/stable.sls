@@ -78,11 +78,11 @@
   - addrToAny# of anything but a live index (0, a freed slot, a real
     address) is the Chez error of deRefStablePtr#.
 
-  rts:hs_spt_lookup must return such an index, or 0 for a missing key
-  (base checks for NULL before addrToAny#). Indices start at 1, so a
-  real entry is never NULL. spt-insert! (S05.T02) must call makeStablePtr# once per
-  entry and keeps the index. A call per lookup would leak a slot each
-  time.
+  rts:hs_spt_lookup in (vhc runtime spt) returns such an index, or 0
+  for a missing key (base checks for NULL before addrToAny#). Indices
+  start at 1, so a real entry is never NULL. spt-insert! calls
+  makeStablePtr# once per entry and keeps the index: a call per
+  lookup would leak a slot each time.
   |#
 
   #| Note [Stable names]

@@ -132,7 +132,7 @@
   (check! "thunk: not forced" (not forced?))
   (free! a))
 
-;; hs_spt_lookup (S05.T02) must give makeStablePtr#'s index.
+;; hs_spt_lookup gives makeStablePtr#'s index (tests/unit/rt-spt.ss).
 (let* ([v (box 7)]
        [p (prim:makeStablePtr^ v)])
   (check! "addrToAny# of a stable pointer" (eq? v (prim:addrToAny^ p)))

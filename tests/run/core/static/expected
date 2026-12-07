@@ -1,0 +1,9 @@
+byLiteral = Ok (N 42#)
+count = N 2#
+found = Ok (N 42#)
+missing = Dflt
+sameIndex = N 1#
+keys = Ok (N 2#)
+val = N 42#
+ptr = StaticPtr 2652063200975054946#Word64 3625731518685484021#Word64 (StaticPtrInfo "main" "Main" (1,2)) (N 42#)
+inc = StaticPtr 2652063200958277730#Word64 3625731518685483706#Word64 (StaticPtrInfo "main" "Main" (3,4)) <function>

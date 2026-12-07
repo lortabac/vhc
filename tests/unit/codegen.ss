@@ -2208,8 +2208,8 @@
               (map lint-problem->string
                    (lint-ir (lint-env-with-stubs static-v) static-ir)))
 
-;; runtime-names with or without spt-insert!, so the tests hold when
-;; the runtime gets it.
+;; runtime-names with and without spt-insert!: the runtime has it;
+;; names-no-spt checks the other case.
 (define names-no-spt (filter (lambda (s) (not (eq? s 'spt-insert!))) runtime-names))
 (define names-spt (cons 'spt-insert! names-no-spt))
 

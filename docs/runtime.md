@@ -10,14 +10,14 @@ The checker runs `--no-types` on them
 `vhc/runtime.sls` is the one library generated code imports: each
 module starts with `(import (vhc runtime))` (spec §9.1). It
 re-exports exception, thunk, apply, data, ffi, thread, control,
-mvar, mutvar, stm, weak, stable, rts and every primops- library. Not
-prims (Chez internals, for the runtime only), not version and not
-platform (the C constants, generated under build/gen; see (vhc
-runtime platform)). R6RS has no "export all", so its export list is
-written out: `tests/unit/rt-umbrella.ss` checks that it is exactly
-the union of the parts, and that every runtime file but prims and
-version is a part. A new runtime export or library goes in there
-too.
+mvar, mutvar, stm, weak, stable, spt, rts and every primops-
+library. Not prims (Chez internals, for the runtime only), not
+version and not platform (the C constants, generated under
+build/gen; see (vhc runtime platform)). R6RS has no "export all",
+so its export list is written out: `tests/unit/rt-umbrella.ss`
+checks that it is exactly the union of the parts, and that every
+runtime file but prims and version is a part. A new runtime export
+or library goes in there too.
 
 It is a trusted library for the checker, like prims and exception:
 never checked (a checked library can't re-export). Its signature
@@ -1094,7 +1094,9 @@ A primcall (`foreign import prim`) of RTS label L calls `rts:L`.
 [RTS names]). ffi has the two panic entries; thread has the five
 thread entries (see (vhc runtime thread)); primops-misc has
 `reallyUnsafePtrEqualityUpToTag` (see (vhc runtime primops-misc)); stable has
-`hs_free_stable_ptr` (see (vhc runtime stable)); primops-float has
+`hs_free_stable_ptr` (see (vhc runtime stable)); spt has
+`hs_spt_lookup`, `hs_spt_keys` and `hs_spt_key_count` (see (vhc
+runtime spt)); primops-float has
 `rintDouble`, `rintFloat`, `__int_encodeDouble` and
 `__word_encodeDouble` (see (vhc runtime primops-float)); rts has the
 rest (see (vhc runtime rts)). A `ccall` (not a primcall) reaches any
@@ -2382,9 +2384,9 @@ gives `q`'s object, as in GHC.
 ### Addr# of any value
 
 `addrToAny#` reads a stable-pointer index. `rts:hs_spt_lookup`
-(S05.T02) must return such an index, made once per entry at
-`spt-insert!`, or 0 for a missing key (base checks NULL before
-`addrToAny#`). Indices start at 1, so an entry is never NULL.
+returns such an index, made once per entry at `spt-insert!`, or 0
+for a missing key (base checks NULL before `addrToAny#`; see (vhc
+runtime spt)). Indices start at 1, so an entry is never NULL.
 `anyToAddr#` takes a new slot per call and nothing frees it: a leak
 of one slot per call, and the object stays alive. Only ghc-compact
 uses it.
@@ -2446,6 +2448,85 @@ on a freed index and 0. The contract test checks the 7 primops; its
 name. The oracle has a `StablePtr` element type.
 `tests/run/core/control/` runs `makeStablePtr#` and
 `deRefStablePtr#` as compiled Core.
+
+## (vhc runtime spt)
+
+`vhc/runtime/spt.sls` is the static pointer table (spec §7.3,
+D244): `spt-insert!`, which codegen emits at module load, and the
+RTS entries `base` reads it with (GHC's `rts/StaticPtrTable.c`). It
+imports prims (pinned bytevectors) and stable. The source is the
+same in both variants.
+
+| Export | What it does |
+|---|---|
+| `(spt-insert! k1 k2 v)` | puts `v` under the key (k1, k2), two exact integers in [0, 2⁶⁴); else a Chez error. `v` is not forced. One unspecified value |
+| `(rts:hs_spt_lookup addr)` | reads k1 at `addr` and k2 at `addr+8` (native-endian u64) and returns the entry's stable-pointer index, or 0 |
+| `(rts:hs_spt_keys keys n)` | writes up to n key block addresses at `keys`, `keys+8`, …, in insertion order, and returns how many: n or the count if smaller, 0 if n < 0 |
+| `(rts:hs_spt_key_count)` | the number of keys |
+| `(reset-spt-for-tests!)` | empties the table and frees its stable pointers |
+
+### The table
+
+An equal hashtable maps `(k1 . k2)` to an entry: a pinned 16-byte
+key block (k1 at 0, k2 at 8) and a stable-pointer index. A list next
+to it keeps the insertion order, for `hs_spt_keys`: hashtable order
+can change from run to run.
+
+- `v` is the CAF thunk of a `$static:K` top (D238 (7)). `spt-insert!`
+  makes its stable pointer once, so a lookup takes no slot and gives
+  the same index every time. `addrToAny#` turns it into the thunk
+  (see (vhc runtime stable), "Addr# of any value"). Indices start at
+  1, so a found entry is never NULL.
+- An entry keeps its block alive and a pinned block never moves, so
+  the addresses `hs_spt_keys` writes stay valid (`base` reads them
+  with `peekArray 2`).
+- A key inserted again (a module loaded again) replaces the value:
+  a new stable pointer, then the old one freed (in that order: the
+  free list is LIFO). The entry keeps its block and its place, and
+  the count does not change.
+
+### Differences from GHC
+
+- `hs_spt_lookup` gives a stable-pointer index, not the closure's
+  address (D236 (9)). Only `addrToAny#` can read it.
+- A key inserted twice: GHC keeps both and finds the newest. There a
+  duplicate only comes from loading a module twice without unloading
+  it: each module's C destructor calls `hs_spt_remove` when it is
+  unloaded.
+- `hs_spt_keys` gives insertion order; GHC's order is unspecified.
+- The value is a thunk behind a stable pointer, not a static con
+  (D238 (8)).
+- M4: insert and reset need `disable-interrupts`. M12: a mutex.
+  Lookup can stay lock-free.
+
+### Tests
+
+`tests/unit/rt-spt.ss` calls each entry through `foreign-call` with
+the store's reps. It checks:
+
+- the exports;
+- an insert leaves its thunk unforced;
+- a lookup gives the index that derefs to the value, the same index
+  twice, one slot per insert and none per lookup;
+- 2⁶⁴-1 in either half;
+- a missing key gives 0;
+- `hs_spt_keys` with n = count, count - 1, count + 3, 0 and -1:
+  nothing written past the result, the keys in insertion order, still
+  readable after a full collection;
+- a key inserted again: a new index, the old one freed, the count and
+  the place kept;
+- bad keys: -1, 2⁶⁴, 1.5, a symbol;
+- the reset.
+
+The test resets the table first and last: all unit files share one
+process.
+
+`tests/run/core/static/` runs two static forms as compiled Core and
+reads the table through the three ccalls, as `base` does (`withArray`,
+`addrToAny#`, `peekArray`). It needs small `GHC.Internal.CString`
+and `GHC.Internal.StaticPtr` modules in `tests/run/core/ghc-internal/`
+at run time, and `GHC.Internal.StaticPtr.Internal`'s interface (for
+`makeStatic`) at compile time only.
 
 ## (vhc runtime primops-addr)
 

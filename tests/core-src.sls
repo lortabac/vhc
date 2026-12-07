@@ -9,8 +9,8 @@
     ;; Names
     prim-name types-name tuple-name main-name
     ;; Types
-    tv forall arr arrs prim-t
-    lifted-rr unlifted-rr int-rr addr-rr zero-rr type-lifted constraint-lifted
+    tv forall arr arrs prim-t prom
+    lifted-rr unlifted-rr int-rr addr-rr int32-rr zero-rr type-lifted constraint-lifted
     int-u char-u int-t char-t bool-t list-t tup2-t state-t mba-t utup2-t utup3-t
     utup4-t utup2-rr mvar-t tvar-t thread-t weak-t sptr-t
     ;; Binders and exprs
@@ -22,8 +22,11 @@
     ;; Extids and extdecls
     ghc-extids ghc-extdecls vanilla-extid worker-extid sorted-extids sorted-extdecls
     as-extdecls
-    ;; The ghc-internal modules
-    prim-decls types-decls tuple-decls)
+    ;; GHC.Internal.Prim, Types and Tuple
+    prim-decls types-decls tuple-decls
+    ;; Static pointers (tests/run/core/static)
+    addr-t word64-u int32-u sp-name sp-t info-t loc-t
+    static-prim-decls staticptr-decls static-extdecls)
   (import (chezscheme))
 
   ;;; Names
@@ -51,6 +54,7 @@
   (define int-rr (prom "IntRep"))
   (define word-rr (prom "WordRep"))
   (define addr-rr (prom "AddrRep"))
+  (define int32-rr (prom "Int32Rep"))
   ;; TupleRep '[]: State# and (# #)
   (define zero-rr (prom "TupleRep" (prom "[]" (types-t "RuntimeRep"))))
 
@@ -88,6 +92,9 @@
   (define (weak-t lev a) (prim-t "Weak#" lev a))
   ;; StablePtr# @{lev} a
   (define (sptr-t lev a) (prim-t "StablePtr#" lev a))
+  (define addr-t (prim-t "Addr#"))
+  (define word64-u (prim-t "Word64#"))
+  (define int32-u (prim-t "Int32#"))
 
   ;;; Binders and exprs
 
@@ -226,6 +233,11 @@
                                "Word8ElemRep" "Word16ElemRep" "Word32ElemRep" "Word64ElemRep"
                                "FloatElemRep" "DoubleElemRep"))
        `(prim ,(types-name "Unit#") () ,(prim-t "TYPE" zero-rr))
+       ;; (# a #): addrToAny#'s result
+       `(prim ,(types-name "Solo#")
+          ((tcb (tybndr (l "k" 0) ,rr) (named specified))
+           (tcb (tybndr (l "a" 1) ,(prim-t "TYPE" (tv "k" 0))) anon))
+          ,(prim-t "TYPE" (prom "TupleRep" (prom ":" rr (tv "k" 0) (prom "[]" rr)))))
        `(prim ,(types-name "Tuple2#")
           ((tcb (tybndr (l "k0" 0) ,rr) (named specified))
            (tcb (tybndr (l "k1" 1) ,rr) (named specified))
@@ -268,6 +280,36 @@
           (data (tuple-name "Tuple2") (list (tcb "a" 0) (tcb "b" 1))
                 (list (con (tuple-name "(,)") 1 (tup2-t a0 (tv "b" 1))
                            `((,a0 lifted) (,(tv "b" 1) lifted)))))))
+
+  ;;; Static pointers
+
+  (define (sp-name occ) `(e "ghc-internal" "GHC.Internal.StaticPtr" ,occ))
+  ;; StaticPtr a
+  (define (sp-t a) `(tcon ,(sp-name "StaticPtr") ,a))
+  (define info-t `(tcon ,(sp-name "StaticPtrInfo")))
+  ;; (Int, Int): makeStatic's loc
+  (define loc-t (tup2-t int-t int-t))
+
+  ;; More prims, for the static program and its ghc-internal modules
+  ;; only: Addr#, Word64# and Int32#. Not in prim-decls, so the other
+  ;; fixtures stay as they are.
+  (define static-prim-decls
+    `((prim ,(prim-name "Addr#") () ,(prim-t "TYPE" addr-rr))
+      (prim ,(prim-name "Word64#") () ,(prim-t "TYPE" (prom "Word64Rep")))
+      (prim ,(prim-name "Int32#") () ,(prim-t "TYPE" (prom "Int32Rep")))))
+
+  ;; GHC.Internal.StaticPtr, small: the two data decls, as the
+  ;; plugin's externals give them.
+  (define staticptr-decls
+    (list
+     (data (sp-name "StaticPtr") (list (tcb "a" 0))
+           (list (con (sp-name "StaticPtr") 1 (sp-t a0)
+                      `((,word64-u word64) (,word64-u word64) (,info-t lifted)
+                        (,a0 lifted)))))
+     (data (sp-name "StaticPtrInfo") '()
+           (list (con (sp-name "StaticPtrInfo") 1 info-t
+                      `((,(list-t char-t) lifted) (,(list-t char-t) lifted)
+                        (,loc-t lifted)))))))
 
   ;;; Extids and extdecls
 
@@ -410,6 +452,39 @@
                    (forall-d (lambda (d)
                                (arrs (prim-t "MutableByteArray#" d) int-u int-u
                                      (prim-t "State#" d) (prim-t "State#" d)))))
+           (primop "indexCharOffAddr#" (arrs addr-t int-u char-u))
+           (primop "indexWord64OffAddr#" (arrs addr-t int-u word64-u))
+           (primop "eqWord64#" (arrs word64-u word64-u int-u))
+           (primop "eqAddr#" (arrs addr-t addr-t int-u))
+           (primop "intToInt32#" (arr int-u int32-u))
+           (primop "int32ToInt#" (arr int32-u int-u))
+           `(extid ,(prim-name "nullAddr#") ,addr-t addr vanilla)
+           (primop "newPinnedByteArray#"
+                   (forall-d (lambda (d)
+                               (arrs int-u (prim-t "State#" d)
+                                     (utup2-t zero-rr unlifted-rr (prim-t "State#" d)
+                                              (prim-t "MutableByteArray#" d))))))
+           (primop "writeWord64Array#"
+                   (forall-d (lambda (d)
+                               (arrs (prim-t "MutableByteArray#" d) int-u word64-u
+                                     (prim-t "State#" d) (prim-t "State#" d)))))
+           (primop "readAddrArray#"
+                   (forall-d (lambda (d)
+                               (arrs (prim-t "MutableByteArray#" d) int-u (prim-t "State#" d)
+                                     (utup2-t zero-rr addr-rr (prim-t "State#" d) addr-t)))))
+           (primop "mutableByteArrayContents#"
+                   (forall-d (lambda (d) (arr (prim-t "MutableByteArray#" d) addr-t))))
+           ;; forall {l} (a :: TYPE (BoxedRep l)). Addr# -> (# a #)
+           (primop "addrToAny#"
+                   (lev-op-t (lambda (a)
+                               (arr addr-t (types-t "Solo#" boxed-a-rr a)))))
+           ;; forall {l} (a :: TYPE (BoxedRep l)) d. a -> State# d -> State# d
+           (primop "touch#"
+                   (forall-inf "l" 0 (types-t "Levity")
+                     (forall "a" 1 (boxed-kind (tv "l" 0))
+                       (forall "d" 2 type-lifted
+                         (arrs (tv "a" 1) (prim-t "State#" (tv "d" 2))
+                               (prim-t "State#" (tv "d" 2)))))))
            (primop "newMVar#"
                    (mvar-op-t (lambda (mv a sd)
                                 (arr sd (utup2-t zero-rr unlifted-rr sd mv)))))
@@ -511,6 +586,11 @@
                                      (arr (prim-t "State#" d) b)
                                      b))))))))
            `(extid ,(types-name "(##)") ,(types-t "Unit#") zero worker)
+           `(extid ,(types-name "MkSolo#")
+              (forall (tybndr (l "k" 0) ,(types-t "RuntimeRep")) specified
+                (forall (tybndr (l "a" 1) ,(prim-t "TYPE" (tv "k" 0))) specified
+                  ,(arr (tv "a" 1) (types-t "Solo#" (tv "k" 0) (tv "a" 1)))))
+              lifted worker)
            `(extid ,(types-name "(#,#)")
               (forall (tybndr (l "k0" 0) ,(types-t "RuntimeRep")) inferred
                 (forall (tybndr (l "k1" 1) ,(types-t "RuntimeRep")) inferred
@@ -565,6 +645,11 @@
   ;; The decls ds as extdecls, sorted.
   (define (as-extdecls ds) (sorted-extdecls (map (lambda (d) `(extdecl ,d)) ds)))
 
-  ;; Every decl of the three ghc-internal modules as an extdecl,
+  ;; Every decl of GHC.Internal.Prim, Types and Tuple as an extdecl,
   ;; sorted. A program takes them all: an unused one costs nothing.
-  (define ghc-extdecls (as-extdecls (append prim-decls types-decls tuple-decls))))
+  (define ghc-extdecls (as-extdecls (append prim-decls types-decls tuple-decls)))
+
+  ;; ghc-extdecls with the static decls too, sorted.
+  (define static-extdecls
+    (as-extdecls (append prim-decls static-prim-decls types-decls tuple-decls
+                         staticptr-decls))))
