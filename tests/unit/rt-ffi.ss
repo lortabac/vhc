@@ -1,5 +1,5 @@
-;;; Tests for foreign calls, the rts: dispatch, label literals, the RTS
-;;; panic entries and primops-misc (docs/runtime.md). An rt- test: it
+;;; Tests for foreign calls, the rts: dispatch, errno, label literals,
+;;; the RTS panic entries and primops-misc (docs/runtime.md). An rt- test: it
 ;;; runs against both variants.
 ;;;
 ;;; Only libc functions with good args are called. Every address is
@@ -15,6 +15,7 @@
         (vhc runtime primops-misc)
         (only (vhc runtime thread) current-thread new-thread! thread-id)
         (only (vhc runtime rts) rts:RtsFlags)
+        (only (vhc runtime platform) sigpipe)
         (only (vhc runtime prims) pinned-bytevector-address))
 
 (define (sort-symbols xs)
@@ -43,7 +44,9 @@
               (sort-symbols
                '(make-string-literal string-literal-address foreign-call
                  foreign-procedure-for call-c-finalizer foreign-label c-string->bytevector
-                 rts:stg_paniczh rts:stg_absentErrorzh))
+                 current-errno set-current-errno!
+                 rts:stg_paniczh rts:stg_absentErrorzh
+                 rts:__hscore_get_errno rts:__hscore_set_errno))
               (sort-symbols (environment-symbols (environment '(vhc runtime ffi)))))
 
 (check-equal! "primops-misc exports"
@@ -180,6 +183,135 @@
                            "|#t|unresolved foreign symbol RtsFlags"))
                   (list status out))))
 
+;;; errno (Note [errno] in ffi.sls)
+
+;; base's getErrno and setErrno, as base calls them.
+(define get-errno (foreign-call "__hscore_get_errno" '() 'int32))
+(define set-errno (foreign-call "__hscore_set_errno" '(int32) 'void))
+
+;; Writes v to the real errno, behind the cache's back.
+(define (real-errno-set! v)
+  (foreign-set! 'int ((foreign-procedure-for "__errno_location" '() 'addr)) 0 v))
+
+;; The errno that a direct __errno call of read(-1) gives: EBADF.
+(define ebadf
+  (let ([p (eval '(foreign-procedure __errno "read" (int uptr size_t) ssize_t)
+                 (scheme-environment))])
+    (let-values ([(r e) (p -1 0 0)]) e)))
+
+;; As Chez's allocator may: leave ENOMEM (12) in the real errno, then
+;; allocate a lot and collect.
+(define (clobber-errno!)
+  (real-errno-set! 12)
+  (let loop ([i 0])
+    (when (< i 1000)
+      (make-bytevector 100000)
+      (loop (+ i 1))))
+  (collect (collect-maximum-generation)))
+
+(define c-read (foreign-call "read" '(int32 addr word64) 'int64))
+(define c-getpid (foreign-call "getpid" '() 'int32))
+
+(check! "errno: EBADF probe" (> ebadf 0))
+(check-equal! "errno: a failed read gives -1" -1 (c-read -1 0 0))
+(clobber-errno!)
+(check-equal! "errno: getErrno after a failed read and allocation" ebadf (get-errno))
+(check-equal! "errno: current-errno is the cache" ebadf (current-errno))
+
+(for-each
+ (lambda (v)
+   (set-errno v)
+   (check-equal! (format "errno: set then get ~a" v) v (get-errno)))
+ '(7 0 -1))
+(set-current-errno! 3)
+(check-equal! "errno: set-current-errno!" 3 (get-errno))
+(check-equal! "errno: a void entry gives one value" 1
+              (length (vals (lambda () (set-errno 0)))))
+
+;; D115's bug: a stale real errno must not show up after a call
+;; that doesn't set it.
+(set-errno 0)
+(real-errno-set! 12)
+(c-getpid)
+(check-equal! "errno: a call that doesn't set it keeps the cache" 0 (get-errno))
+
+;; The cache goes to the real errno before the call.
+(set-errno 12345)
+(c-getpid)
+(check-equal! "errno: kept across getpid" 12345 (get-errno))
+(let ([buf (make-bytevector 64 0)])
+  (set-errno 12345)
+  ((foreign-call "snprintf" '(unlifted word addr) 'int32) buf 64 (literal-address "%m"))
+  (let* ([n (let loop ([i 0]) (if (= (bytevector-u8-ref buf i) 0) i (loop (+ i 1))))]
+         [s (utf8->string (bytevector-truncate! buf n))])
+    ;; glibc only: %m is strerror(errno).
+    (when (and (>= (string-length s) 13) (string=? (substring s 0 13) "Unknown error"))
+      (check-equal! "errno: C sees the cache (snprintf %m)" "Unknown error 12345" s))))
+
+;; rts: entries and the raw path leave the cache alone.
+(set-errno 42)
+((foreign-call "getMonotonicNSec" '() 'word64))
+(check-equal! "errno: an rts: entry keeps the cache" 42 (get-errno))
+(set-errno 5)
+(check-equal! "errno: a raw read fails" -1
+              ((foreign-procedure-for "read" '(int32 addr word64) 'int64) -1 0 0))
+(check-equal! "errno: foreign-procedure-for keeps the cache" 5 (get-errno))
+
+;; The arity 5 path: select with a zero timeout succeeds.
+(set-errno 9)
+((foreign-call "select" '(int32 addr addr addr unlifted) 'int32)
+ 0 0 0 0 (make-bytevector 16 0))
+(check-equal! "errno: kept across select (5 args)" 9 (get-errno))
+
+;; EPIPE with a SIGPIPE handler on: the signal is queued, and the
+;; handler runs at a later event check, after the capture. A test
+;; handler sets a flag, so we see it ran.
+(let* ([c-pipe (foreign-call "pipe" '(unlifted) 'int32)]
+       [c-write (foreign-call "write" '(int32 unlifted word64) 'int64)]
+       [c-close (foreign-call "close" '(int32) 'int32)]
+       [raw-write (eval '(foreign-procedure __errno "write" (int u8* size_t) ssize_t)
+                        (scheme-environment))]
+       [fds '()]
+       [ran? #f]
+       ;; A new pipe with its read end closed. Returns the write end.
+       [broken (lambda ()
+                 (let ([bv (make-bytevector 8 0)])
+                   (unless (= (c-pipe bv) 0)
+                     (error 'rt-ffi "pipe failed"))
+                   (c-close (bytevector-s32-native-ref bv 0))
+                   (set! fds (cons (bytevector-s32-native-ref bv 4) fds))
+                   (car fds)))])
+  (dynamic-wind
+   (lambda () (register-signal-handler sigpipe (lambda (sig) (set! ran? #t))))
+   (lambda ()
+     (let* ([w1 (broken)]
+            [w2 (broken)]
+            [epipe (let-values ([(r e) (raw-write w1 (bytevector 1) 1)]) e)])
+       ;; Let the probe's handler run first.
+       (clobber-errno!)
+       (set! ran? #f)
+       (set-errno 0)
+       (check-equal! "errno: write to a broken pipe fails" -1
+                     (c-write w2 (bytevector 1) 1))
+       (check-equal! "errno: EPIPE" epipe (get-errno))
+       (clobber-errno!)
+       (check! "errno: the SIGPIPE handler ran" ran?)
+       (check-equal! "errno: EPIPE after the handler ran" epipe (get-errno))))
+   (lambda ()
+     (for-each c-close fds)
+     ;; Back to Chez's start: SIGPIPE ignored (SIG_IGN is 1).
+     ((foreign-procedure-for "signal" '(int32 addr) 'addr) sigpipe 1))))
+
+;; Both entries are in the umbrella, so the dispatch finds them.
+(check-equal! "errno: the umbrella has the entries"
+              '(rts:__hscore_get_errno rts:__hscore_set_errno)
+              (filter (lambda (s) (memq s '(rts:__hscore_get_errno rts:__hscore_set_errno)))
+                      (sort-symbols (library-exports '(vhc runtime)))))
+
+;; Leave a clean state for later tests and files.
+(set-errno 0)
+(real-errno-set! 0)
+
 ;;; Label literals (Note [Label literals])
 
 ;; The message of what thunk raises, or #f.
@@ -262,6 +394,12 @@
                 (length (call-with-values (lambda () (prim:waitRead^ fd)) list)))
   (check-equal! "waitWrite# on a ready fd returns" 1
                 (length (call-with-values (lambda () (prim:waitWrite^ fd)) list)))
+  ;; poll succeeds here, so this doesn't test the restore after EINTR
+  ;; (no cheap way to make poll fail with EINTR).
+  (set-errno 77)
+  (prim:waitRead^ fd)
+  (check-equal! "waitRead# on a ready fd leaves errno as it was" 77 (get-errno))
+  (set-errno 0)
   (c-close fd))
 
 ;; An unused fd: poll gives POLLNVAL, not an error: it returns.

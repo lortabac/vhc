@@ -14,18 +14,28 @@
 ;;; A label literal (&S) is a procedure from foreign-label. It finds
 ;;; the address at its first call (Note [Label literals]).
 ;;;
+;;; A ccall to C carries the thread's errno (Note [errno]).
+;;;
 ;;; A primcall of RTS label L is a call of rts:L (rts-symbol in (vhc
-;;; backend names)). This library has the two panic entries.
+;;; backend names)). This library has the two panic entries and the
+;;; two errno entries.
 ;;;
 ;;; The runtime is checked --no-types, so this library can break a
 ;;; checker-only STYLE rule, and does:
 ;;; - top-level mutable variables: the literal registry, the foreign
-;;;   procedure cache, the libc flag, the C finalizer makers and the
-;;;   (vhc runtime) environment of the rts: lookup (with its flag).
-;;;   M12 needs a lock on them;
+;;;   procedure caches, the libc flag, the C finalizer makers, the
+;;;   (vhc runtime) environment of the rts: lookup (with its flag),
+;;;   the errno cache and the errno address. M12 needs a lock on them,
+;;;   one errno address per OS thread and one errno cache per
+;;;   capability;
 ;;; - guard in rts-value, so a missing (vhc runtime) leaves the C path
 ;;;   (Note [RTS dispatch]);
 ;;; - eval, to build a foreign-procedure form (Note [Foreign calls]);
+;;; - ($primitive 3 foreign-set!) in the eval'd errno wrapper, an
+;;;   unsafe op by hand. The wrapper is compiled at run time at the
+;;;   caller's optimize level, so the build's safety setting doesn't
+;;;   reach it, and the checked version costs about 13 ns per C call.
+;;;   The check can't fail (Note [errno]);
 ;;; - reps and label kinds are symbols, not a sum type: codegen writes
 ;;;   them as quoted data;
 ;;; - the rts: names are not kebab-case: they are the RTS labels.
@@ -35,12 +45,15 @@
     make-string-literal string-literal-address
     ;; Foreign calls
     foreign-call foreign-procedure-for call-c-finalizer
+    ;; errno
+    current-errno set-current-errno!
     ;; Label literals
     foreign-label
     ;; C strings
     c-string->bytevector
     ;; RTS primcall entries
-    rts:stg_paniczh rts:stg_absentErrorzh)
+    rts:stg_paniczh rts:stg_absentErrorzh
+    rts:__hscore_get_errno rts:__hscore_set_errno)
   (import (chezscheme) (vhc runtime prims) (vhc runtime exception))
 
   #| Note [Literal registry]
@@ -90,8 +103,9 @@
   this process can't resolve (debugBelch, say) still loads (D116).
 
   At the first call it looks for an rts: entry (Note [RTS dispatch]).
-  If there is none, it asks foreign-procedure-for for the C function.
-  That one:
+  If there is none, it asks errno-procedure-for for the C function
+  (Note [errno]). Both errno-procedure-for and foreign-procedure-for
+  (raw, for the runtime's own calls), each with its own cache:
   - checks the symbol with foreign-entry?. If it is missing, it calls
     (load-shared-object #f) once, so libc's symbols are seen, and
     checks again. Still missing: a Chez error "unresolved foreign
@@ -198,6 +212,148 @@
               (hashtable-set! foreign-procedures key p)
               p)))))
 
+  #| Note [errno]
+
+  errno is per Haskell thread, as in GHC (spec §8.7, D115, D230,
+  D245). The real errno is only a transport: Chez's allocator may
+  change it at any allocation (mmap with MAP_32BIT, then a fallback,
+  leaving ENOMEM), so a value read later, by getErrno, would be
+  wrong.
+
+  The live value is errno-cell, a box: the per-capability cache. The
+  thread record's errno field holds it while the thread is not
+  running. M3 never switches threads, so that field stays 0. M4's
+  context switch moves the value between the two. A box, not a
+  variable: the eval'd wrappers close over it.
+
+  A C call of foreign-call (errno-procedure-for) does:
+  1. write the cache to the real errno (foreign-set! at
+     errno-address, level 3: see below). Code like unix's readDirStream resets errno,
+     calls, then tests it; and a call that doesn't touch errno leaves
+     the cache as it was. GHC does the same: the scheduler restores
+     saved_errno when a thread runs (rts/Schedule.c);
+  2. call through Chez's __errno convention (10.4.0+). It gives two
+     values: the result and errno right after the call;
+  3. store that errno in the cache, return the result.
+
+  Why nothing can run between the C return and the capture (Chez
+  10.4.1): the save-errno C entry (S_save_errno, c/schsig.c) is
+  called right after the C call, in the same machine code
+  (add-deactivate/errno in s/x86_64.ss). Under __collect_safe too,
+  before the thread is activated again. Event checks are placed by
+  np-insert-trap-check and np-place-overflow-and-trap
+  (s/cpnanopass.ss): at procedure entries, loops and some branches
+  that make a call, never inside that sequence. So no Scheme handler
+  (the SIGPIPE one, say) runs in between. After that the value is a
+  Scheme local.
+
+  The gap before the call is wider. cp0 moves the foreign
+  procedure's arg checks after our write. With fixnum args nothing
+  runs there; a bignum arg (a word64 >= 2^60) calls a library
+  compare, which may have an event check. Under __collect_safe (M4),
+  deactivate-thread, a C call, also runs between the write and the
+  C function, so the write must survive it. GHC writes errno right
+  before the call too, with the same kind of gap.
+
+  errno-address is __errno_location() (__error() on macOS), fetched
+  at the first build. It is per OS thread: fine for M3's one OS
+  thread. M12 and callbacks from foreign OS threads need one per OS
+  thread, and a cache per capability.
+
+  Which calls carry errno: the Haskell ones. That is foreign-call's
+  C path: every codegen ccall, the capi stubs, primops-float's libm
+  calls, primops-addr's memmove and memset, wait-fd's poll. The
+  runtime's own work leaves the cache alone, as GHC's RTS runs with
+  errno saved in the TSO:
+  - foreign-procedure-for is raw (one value, no cache). rts.sls and
+    primops-bytearray use it. They may change the real errno: that
+    no longer matters, as the next Haskell call writes it first.
+    primops-bytearray's memmove, memset and memcmp stay raw: they
+    never set errno, so it makes no difference;
+  - call-c-finalizer is raw (GHC runs C finalizers in the RTS);
+  - an rts: entry makes no C call and leaves the cache alone, except
+    the two errno entries. Rule: an rts: entry that models a C
+    function documented to set errno sets the cache. Today none does;
+  - foreign-label makes no call.
+
+  __hscore_get_errno and __hscore_set_errno (base's getErrno and
+  setErrno, INLINE C in GHC's HsBase.h) are rts: entries on the
+  cache.
+
+  The write is ($primitive 3 foreign-set!), with no checks. The
+  wrapper is eval'd at run time at the caller's optimize level, not
+  the build's, so "safety is a build setting" doesn't reach it. Below
+  level 3 foreign-set! is a checked library call: about 13 ns per C
+  call. The check can't fail: the address is the fetched errno
+  address, and the value is an int32 from the cache, which only the
+  int32 set entry and C's errno write.
+
+  Cost: about 3 ns per call on the sandbox (spikes/s05-errno). S11
+  measures again under M4.
+
+  M4: an interrupt handler that runs Haskell code (a signal handler
+  thread, a finalizer) must run on its own thread's errno, or save
+  and restore the cache. Else it can change the cache between a
+  ccall and getErrno, or between our write and the C call (above).
+  In M3 none does: SIGPIPE's handler is a no-op. Under
+  __collect_safe, deactivate-thread must leave the real errno alone.
+  |#
+
+  ;; The errno cache (Note [errno]). Starts at 0, as GHC's
+  ;; saved_errno.
+  (define errno-cell (box 0))
+
+  ;; The running thread's errno.
+  (define (current-errno) (unbox errno-cell))
+
+  ;; Sets the running thread's errno to e, an int.
+  (define (set-current-errno! e) (set-box! errno-cell e))
+
+  ;; The address of the real errno, or #f before the first build.
+  (define errno-address #f)
+
+  ;; The address of the real errno: __errno_location(), or __error()
+  ;; on macOS. Fetched once (Note [errno]).
+  (define (get-errno-address)
+    (or errno-address
+        (let* ([name (cond
+                       [(ensure-entry! "__errno_location") "__errno_location"]
+                       [(ensure-entry! "__error") "__error"]
+                       [else (error 'foreign-call
+                                    "no __errno_location or __error in this process")])]
+               [a ((foreign-procedure-for name '() 'addr))])
+          (set! errno-address a)
+          a)))
+
+  ;; Signature (name res . types) -> procedure that carries errno.
+  (define errno-procedures (make-hashtable equal-hash equal?))
+
+  ;; As foreign-procedure-for, but the procedure carries the cached
+  ;; errno across the call (Note [errno]). It returns one value.
+  (define (errno-procedure-for name arg-reps res-rep)
+    (check-name 'foreign-call name)
+    (let* ([types (arg-types 'foreign-call arg-reps)]
+           [res (check-result-type 'foreign-call res-rep)]
+           [key (cons name (cons res types))])
+      (or (hashtable-ref errno-procedures key #f)
+          (begin
+            (unless (ensure-entry! name)
+              (errorf 'foreign-call "unresolved foreign symbol ~a" name))
+            (let* ([args (map (lambda (i) (string->symbol (format "a~a" i)))
+                              (iota (length types)))]
+                   [maker (eval `(lambda (cell addr)
+                                   (let ([p (foreign-procedure __errno ,name ,types ,res)])
+                                     (lambda ,args
+                                       (($primitive 3 foreign-set!) 'int addr 0
+                                                                    (unbox cell))
+                                       (let-values ([(r e) (p ,@args)])
+                                         (set-box! cell e)
+                                         r))))
+                                (scheme-environment))]
+                   [p (maker errno-cell (get-errno-address))])
+              (hashtable-set! errno-procedures key p)
+              p)))))
+
   #| Note [RTS dispatch]
 
   base calls some RTS functions by ccall: rtsSupportsBoundThreads,
@@ -293,7 +449,7 @@
       (define (get)
         (or proc
             (let ([p (or (rts-entry name (length arg-reps))
-                         (foreign-procedure-for name arg-reps res-rep))])
+                         (errno-procedure-for name arg-reps res-rep))])
               (set! proc p)
               p)))
       (let ([n (length arg-reps)])
@@ -418,4 +574,11 @@
   ;; (rts/Exception.cmm).
   (define (rts:stg_absentErrorzh addr)
     (let ([s (string-append "Oops!  Entered absent arg " (c-string->string addr))])
-      (raise-haskell-panic s))))
+      (raise-haskell-panic s)))
+
+  ;; __hscore_get_errno: the running thread's errno, an Int32#
+  ;; (Note [errno]).
+  (define (rts:__hscore_get_errno) (unbox errno-cell))
+
+  ;; __hscore_set_errno: sets the running thread's errno to e. Void.
+  (define (rts:__hscore_set_errno e) (set-box! errno-cell e)))

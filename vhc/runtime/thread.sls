@@ -91,8 +91,8 @@
   ;;   running. While it runs, thunk's head is the live one (§8.2).
   ;;   M3 never switches, so it stays #f;
   ;; - errno: the thread's errno (D115) while it is not running. While
-  ;;   it runs, the live value is a per-capability cache, like the
-  ;;   update-list head. M3 never switches, so it stays 0;
+  ;;   it runs, the live value is ffi's errno-cell (Note [errno] in
+  ;;   (vhc runtime ffi)). M3 never switches, so it stays 0;
   ;; - alloc-counter: GHC's alloc_limit, the bytes left. It counts
   ;;   down. While the thread is not running it holds the raw value
   ;;   left. While it runs it is an offset: setThreadAllocationCounter#

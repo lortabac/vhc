@@ -968,7 +968,8 @@ A safe and an unsafe call share one (M2 runs all calls unsafe).
 | Export | What it does |
 |---|---|
 | `(foreign-call name arg-reps res-rep)` | a procedure that calls label `name` (a string): one arg per rep of `arg-reps`, the result as `res-rep`. The reps are checked now. At the first call it finds `rts:name` in `(vhc runtime)`, else the C function |
-| `(foreign-procedure-for name arg-reps res-rep)` | the Chez foreign procedure of that signature, made once per process. `foreign-call` uses it |
+| `(foreign-procedure-for name arg-reps res-rep)` | the raw Chez foreign procedure of that signature, made once per process. No errno: for the runtime's own C calls |
+| `(current-errno)`, `(set-current-errno! e)` | read and write the running thread's errno, the cache (see errno below) |
 | `(c-string->bytevector addr)` | the bytes of the NUL-terminated C string at `addr`, without the NUL, in a new bytevector. No bound: a bad address kills the process |
 
 - `arg-reps` is a list of rep symbols: the args codegen passes, so
@@ -1043,12 +1044,67 @@ A safe and an unsafe call share one (M2 runs all calls unsafe).
   unpinned bytevector may go to C: no collection runs until the call
   returns. C must not keep the pointer. M4's `__collect_safe` calls
   need GHC's rule (pinned arrays only).
-- `errno` is not virtualized in M2 (§8.7, D115).
+- A C call of `foreign-call` carries the thread's `errno` (see errno
+  below, §8.7, D245).
 - `(call-c-finalizer fptr ptr flag eptr)` calls the C function at
   address `fptr` as GHC's `runCFinalizers`: flag 0 is `fptr(ptr)`,
   else `fptr(eptr, ptr)`, all args `uptr`, result `void`. Two makers
   `(lambda (f) (foreign-procedure f …))` are built by `eval` at the
   first call. Used by (vhc runtime weak).
+
+## (vhc runtime ffi): errno
+
+`errno` is per Haskell thread, as in GHC (§8.7, D115, D230, D245; Note
+[errno] in ffi.sls). Chez's allocator may change the real `errno` at
+any allocation, so the real one is only a transport.
+
+- The live value is a box, `errno-cell`, the per-capability cache,
+  0 at start. `current-errno` and `set-current-errno!` read and
+  write it. The thread record's `errno` field holds the value while
+  the thread is not running; M3 never switches, so it stays 0. M4's
+  context switch moves the value between the two.
+- A C call of `foreign-call` writes the cache to the real `errno`,
+  calls through Chez's `__errno` convention (two values: the result
+  and `errno` right after the call), and stores that `errno` back.
+  The call site still gets one value. The write before matters: code
+  like `unix`'s `readDirStream` resets `errno`, calls, then tests it.
+  A call that doesn't touch `errno` leaves the cache as it was.
+- The wrapper is built by `eval`, as the plain procedure, and cached
+  per signature in its own table. It writes at the `errno` address:
+  `__errno_location()`, or `__error()` on macOS, fetched at the first
+  build. One address per process: fine for M3's one OS thread; M12
+  needs one per OS thread.
+- The write is `($primitive 3 foreign-set!)`, with no checks. The
+  wrapper is eval'd at run time at the caller's optimize level, not
+  the build's, so the build's safety setting doesn't reach it, and
+  the checked version costs about 13 ns per call. The check can't
+  fail: the address is the fetched one, and the cache holds an int32.
+- Chez captures `errno` in the machine code right after the C call,
+  before any event check, so no handler (the SIGPIPE one, say) runs
+  in between. The gap before the call is wider: the arg checks run
+  after our write (a bignum arg calls a library compare), and under
+  M4's `__collect_safe` so does `deactivate-thread`. GHC writes
+  `errno` right before the call too.
+- Which calls carry `errno`: the Haskell ones. That is `foreign-call`'s
+  C path: codegen's ccalls, the capi stubs, primops-float's libm
+  calls, primops-addr's `memmove` and `memset`, `wait-fd`'s `poll`.
+  The runtime's own C work leaves the cache alone, as GHC's RTS runs
+  with `errno` saved in the TSO: `foreign-procedure-for` (rts.sls,
+  primops-bytearray) and `call-c-finalizer` are raw. primops-bytearray's
+  `memmove`, `memset` and `memcmp` stay raw: they never set `errno`. An `rts:` entry
+  makes no C call and leaves the cache alone, except the two below.
+  Rule: an `rts:` entry that models a C function documented to set
+  `errno` sets the cache; today none does.
+- `__hscore_get_errno` and `__hscore_set_errno` (`base`'s `getErrno`
+  and `setErrno`/`resetErrno`, INLINE C in GHC's `HsBase.h`) are
+  `rts:` entries on the cache (see RTS entries below).
+- Cost: about 3 ns per call through `foreign-call` on the sandbox
+  (`spikes/s05-errno`). The `__errno` convention alone is about
+  0.5 ns, at the noise level. S11 measures again under M4.
+- M4: a handler that runs Haskell code must run on its own thread's
+  `errno`, or save and restore the cache, or it may change the cache
+  between a ccall and `getErrno`, or between the write and the C
+  call.
 
 ## (vhc runtime ffi): label literals
 
@@ -1091,12 +1147,12 @@ ffi.sls):
 
 A primcall (`foreign import prim`) of RTS label L calls `rts:L`.
 `(rts-symbol label)` in `(vhc backend names)` makes the name (Note
-[RTS names]). ffi has the two panic entries; thread has the five
-thread entries (see (vhc runtime thread)); primops-misc has
-`reallyUnsafePtrEqualityUpToTag` (see (vhc runtime primops-misc)); stable has
-`hs_free_stable_ptr` (see (vhc runtime stable)); spt has
-`hs_spt_lookup`, `hs_spt_keys` and `hs_spt_key_count` (see (vhc
-runtime spt)); primops-float has
+[RTS names]). ffi has the two panic entries and the two errno
+entries; thread has the five thread entries (see (vhc runtime
+thread)); primops-misc has `reallyUnsafePtrEqualityUpToTag` (see
+(vhc runtime primops-misc)); stable has `hs_free_stable_ptr` (see
+(vhc runtime stable)); spt has `hs_spt_lookup`, `hs_spt_keys` and
+`hs_spt_key_count` (see (vhc runtime spt)); primops-float has
 `rintDouble`, `rintFloat`, `__int_encodeDouble` and
 `__word_encodeDouble` (see (vhc runtime primops-float)); rts has the
 rest (see (vhc runtime rts)). A `ccall` (not a primcall) reaches any
@@ -1106,6 +1162,8 @@ of them through the `rts:` dispatch of `foreign-call`.
 |---|---|
 | `(rts:stg_paniczh addr)` | raises a `&haskell-panic` whose message is the NUL-terminated UTF-8 string at `addr`. A bad byte becomes U+FFFD (GHC prints the raw bytes) |
 | `(rts:stg_absentErrorzh addr)` | the same with `"Oops!  Entered absent arg "` in front (GHC's rts/Exception.cmm) |
+| `(rts:__hscore_get_errno)` | the running thread's `errno`, the cache. `base` calls it with no args, result `int32` |
+| `(rts:__hscore_set_errno e)` | sets the cache to `e`. One `int32` arg, result `void` |
 
 The reader reads until a NUL, with no bound. Only literals reach it:
 a bad address kills the process, as for `Addr#`.
@@ -1128,6 +1186,21 @@ missing symbol and `debugLn` that fail only when called, bad reps,
 arities 0 to 9, the cache, `call-c-finalizer` with both flags (two
 locked `foreign-callable`s), both panic entries, and primops-misc.
 Only good addresses are passed: literals, or NULL where C allows it.
+
+errno, in the `;;; errno` section:
+- `getErrno` after a failed `read` gives `EBADF`, even after the
+  real `errno` is set to `ENOMEM` and the heap is collected;
+- set then get;
+- the cache reaches C before the call: a stale real `errno` doesn't
+  show after `getpid`, and `snprintf "%m"` prints the cache (glibc);
+- an `rts:` entry, `foreign-procedure-for` and `select` (5 args)
+  leave it alone;
+- `EPIPE` with a SIGPIPE handler on, still there after the handler
+  ran;
+- the umbrella has both entries.
+
+Expected values come from a direct `__errno` call, not constants.
+The section ends with the cache and the real `errno` at 0.
 
 ## (vhc runtime rts)
 
@@ -1558,9 +1631,10 @@ blocks or switches.
   the live one (the capability's cache, §8.2). M3 never switches, so
   the field stays `#f`. M4's context switch saves the head there.
 - `errno` works the same way: while a thread runs, the live errno is
-  a per-capability cache (§8.7, D115), which S05.T03 reads and writes
-  around foreign calls. The field holds the saved value while the
-  thread is not running. M3 never switches, so it stays 0.
+  ffi's `errno-cell`, the per-capability cache (§8.7, D245), which
+  `foreign-call` reads and writes around C calls. The field holds the
+  saved value while the thread is not running. M3 never switches, so
+  it stays 0.
 - `alloc-counter` counts down, as GHC's. "Allocated so far" is
   `(+ (bytes-allocated) (bytes-deallocated))`: `(bytes-allocated)`
   alone is the heap size and drops at each GC. While the thread is
@@ -2635,7 +2709,7 @@ pinned procedures; their interface is the same in both variants) and
   - the args are assumed canonical, so the arithmetic in the window
     cannot raise.
 
-  The `Addr#` atomics, `wait-fd` (`poll` and the errno read) and
+  The `Addr#` atomics, `wait-fd` (`poll` and the errno cache read) and
   `header-ref`/`header-set!` in prims follow it. It is Note
   [Interrupt windows] in the source.
 - `newByteArray#` is `make-bytevector`: the contents are garbage, as
@@ -2905,15 +2979,18 @@ thread blocks and others run.
 - A negative fd raises a Chez error (`assertion-violation`), before
   `poll`.
 - A `poll` result of -1 is retried when errno is `EINTR`. Any other
-  error returns. errno is read through libc's `__errno_location`
-  (also a `foreign-call`) and `foreign-ref`. `poll` and the errno
-  read run in a window (see "Interrupt windows" in the
-  primops-bytearray section), so no handler runs in between. Both
-  lazy lookups are done before: `__errno_location` is called once,
-  and `poll` is called with no fds and no timeout, which returns at
-  once. The loop is outside the window, so handlers run between two
-  tries. It is the real errno:
-  it is not virtualized yet (§8.7, D115). S05.T03 replaces this.
+  error returns. `poll` is a `foreign-call`, so its errno lands in
+  the cache, and `wait-fd` reads it with `current-errno`. `poll` and
+  the read run in a window (see "Interrupt windows" in the
+  primops-bytearray section): else a handler that makes a foreign
+  call could replace the cache first. The lazy lookups are done
+  before: `poll` is called with no fds and no timeout, which returns
+  at once. The loop is outside the window, so handlers run between
+  two tries.
+- `wait-fd` saves the caller's errno and restores it at the end. In
+  GHC the scheduler's `poll` doesn't touch the thread's errno. A raise
+  from a handler between two tries skips the restore (no handler
+  raises in M3; M4 replaces `wait-fd`).
 - Differences from GHC: the waits return on a bad fd and on any
   `poll` error. GHC raises `blockedOnBadFD` (EBADF) or exits (other
   `select` errors, an fd out of range). A negative fd raises a Chez
@@ -2922,7 +2999,9 @@ thread blocks and others run.
   runtime platform).
 - Not in the oracle. `tests/unit/rt-ffi.ss` tests them: `delay#` of
   20 ms takes at least 19 ms; the waits return at once on an fd of
-  `/dev/null` and on an unused fd.
+  `/dev/null` and on an unused fd; `waitRead#` on a ready fd leaves
+  errno as it was. The restore after `EINTR` is not tested: there is
+  no cheap way to make `poll` fail with `EINTR`.
 
 ### Stubs by policy
 

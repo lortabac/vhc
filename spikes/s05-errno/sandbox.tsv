@@ -1,0 +1,11 @@
+H	chez	10.4.1
+H	date	2026-12-07T18:16:00Z
+H	cpu	any
+H	load	0.74 0.96 1.49
+tag	value	min	max	unit	runs
+raw	3.46	3.00	3.61	ns/call	5
+old	3.35	3.30	3.35	ns/call	5
+conv	4.03	3.95	4.10	ns/call	5
+vhc	6.37	6.35	6.39	ns/call	5
+vhc-old	3.03	-	-	ns/call	5
+conv-raw	0.56	-	-	ns/call	5

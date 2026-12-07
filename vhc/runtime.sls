@@ -45,9 +45,10 @@
     data->tag force-car! force-cdr! force-field! make-con-rtd register-tag-table!
     value->number
     ;; (vhc runtime ffi)
-    c-string->bytevector call-c-finalizer foreign-call foreign-label foreign-procedure-for
-    make-string-literal
-    rts:stg_absentErrorzh rts:stg_paniczh string-literal-address
+    c-string->bytevector call-c-finalizer current-errno foreign-call foreign-label
+    foreign-procedure-for make-string-literal rts:__hscore_get_errno
+    rts:__hscore_set_errno rts:stg_absentErrorzh rts:stg_paniczh set-current-errno!
+    string-literal-address
     ;; (vhc runtime primops-int)
     prim:*^ prim:+^ prim:-^ prim:/=^ prim:<=^ prim:<^ prim:==^ prim:>=^ prim:>^
     prim:addIntC^ prim:addWordC^ prim:and64^ prim:andI^ prim:and^ prim:bitReverse16^

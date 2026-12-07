@@ -60,7 +60,7 @@
   (import (chezscheme)
           (vhc runtime exception)
           (vhc runtime data)
-          (only (vhc runtime ffi) foreign-call)
+          (only (vhc runtime ffi) foreign-call current-errno set-current-errno!)
           (only (vhc runtime apply) apply1)
           (only (vhc runtime thunk) whnf)
           (only (vhc runtime platform) pollin pollout const-eintr))
@@ -143,34 +143,38 @@
               (loop)))))))
 
   (define c-poll (foreign-call "poll" '(unlifted word int32) 'int32))
-  (define c-errno-location (foreign-call "__errno_location" '() 'addr))
 
   ;; Waits until fd is ready for events (POLLIN or POLLOUT). No
   ;; timeout. A negative fd raises a Chez error (GHC exits). Retries
   ;; on EINTR only. Any other error returns: poll can't wait on that
   ;; fd, and the next read or write reports it.
   ;;
-  ;; errno is read right after poll, so nothing can change it between
-  ;; the two. poll and the read run in a window (Note [Interrupt
-  ;; windows] in (vhc runtime primops-bytearray)). Both lazy lookups
-  ;; are done first: (c-errno-location), and a poll of no fds that
-  ;; returns at once. The loop is outside the window, so handlers run
-  ;; between two tries.
+  ;; poll goes through foreign-call, so its errno lands in the cache
+  ;; (Note [errno] in (vhc runtime ffi)). The cache is read right
+  ;; after poll, in a window (Note [Interrupt windows] in (vhc runtime
+  ;; primops-bytearray)): else a handler that makes a foreign call
+  ;; could replace it first. The lazy lookups are done before, by a
+  ;; poll of no fds that returns at once. The loop is outside the
+  ;; window, so handlers run between two tries. The caller's errno is
+  ;; restored at the end: in GHC the scheduler's poll doesn't touch
+  ;; the thread's errno. A raise from a handler between two tries
+  ;; skips the restore, so the cache keeps poll's EINTR. Fine in M3
+  ;; (no handler raises); M4's scheduler replaces this anyway.
   (define (wait-fd fd events)
     (when (< fd 0)
       (assertion-violation 'wait-fd "negative file descriptor" fd))
-    (let ([pfd (make-bytevector 8 0)])
+    (let ([pfd (make-bytevector 8 0)]
+          [saved (current-errno)])
       (bytevector-s32-native-set! pfd 0 fd)
       (bytevector-u16-native-set! pfd 4 events)
-      (c-errno-location)
       (c-poll pfd 0 0)
       (let loop ()
         (disable-interrupts)
         (let ([retry? (and (< (c-poll pfd 1 -1) 0)
-                           (= (foreign-ref 'integer-32 (c-errno-location) 0)
-                              const-eintr))])
+                           (= (current-errno) const-eintr))])
           (enable-interrupts)
-          (when retry? (loop))))))
+          (when retry? (loop))))
+      (set-current-errno! saved)))
 
   (define (prim:waitRead^ fd) (wait-fd fd pollin))
   (define (prim:waitWrite^ fd) (wait-fd fd pollout))
