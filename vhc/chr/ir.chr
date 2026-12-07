@@ -71,6 +71,14 @@
 % GHC's desugarer does not make one, and GHC would compare addresses,
 % not bytes.
 %
+% Note [Labels]
+% A label lit (&sym) is an addr atom. Codegen binds one resolver per
+% distinct label of the module and calls it at each use: the address
+% is found at first use, not at load (D242). So a top con, which
+% codegen builds at load, never holds one; a top pap is kept out too,
+% for one simple rule (lint IR-G4). Lowering makes such tops cafs. A
+% label alit is rejected.
+%
 % Note [void]
 % void is the zero-width dummy, as GHC's voidPrimId. Lowering uses it
 % for a coarg used as a value and for realWorld#, void# and proxy#.
@@ -155,10 +163,10 @@
 :- chr_type var ---> var(name :: name, rep :: rep, evaluated :: bool).
 
 % ATOM. str: a strings table index (Note [Strings]). lit: never a
-% string or a label. A bignat lit is a BigNat# (unlifted): codegen
-% makes one constant byte array of its 64-bit limbs, lowest first,
-% native endian, no zero top limb (0 is empty). void: the dummy (Note
-% [void]).
+% string. A label lit is an addr atom (Note [Labels]). A bignat lit
+% is a BigNat# (unlifted): codegen makes one constant byte array of
+% its 64-bit limbs, lowest first, native endian, no zero top limb (0
+% is empty). void: the dummy (Note [void]).
 :- chr_type atom ---> use(var :: var)
                     ; lit(lit :: literal)
                     ; str(index :: int)

@@ -39,8 +39,9 @@
     Lowering builds something for it, so as a con arg it needs a
     binding: top-kind says caf for such a con (D195).
   - erased-decl?: is a decl's worker erased (newtype, unary class).
-  - atom-lit?: a literal that is an IR atom. top-kind uses it;
-    lowering's lit-atom must agree.
+  - static-lit?: a literal that a static top may hold. top-kind uses
+    it. Every literal is an IR atom (lowering's lit-atom), but a label
+    is never a static one (Note [Label atoms]).
   - top-kind: the kind of a top (Note [Top kinds]). The iface's
     binder kinds come from it, and lowering builds each top by it.
     Callers reach it through the kind memo (memo-kind!, which calls
@@ -280,10 +281,23 @@
             (string=? u "ghc-internal"))]
       [(core:l _ _) #f]))
 
-  ;; Is the literal l an IR atom? A string is a str atom (an index in
-  ;; the module's strings), a bignat stays a lit. A label is not: it
-  ;; is unsupported in M2.
-  (define (atom-lit? l)
+  #| Note [Label atoms]
+
+  A label literal (&sym) is an IR atom, but not a static atom. Codegen
+  makes its value by calling a resolver at first use (Note [Label
+  literals] in (vhc runtime ffi)), and a con top is built at module
+  load. Reading a label then would resolve it too early: a --native
+  library may not be loaded yet (D242 (4)). A pap reads its args only
+  when called, but it is kept out too, for one simple rule. So a top
+  that holds a label (finalizerFree = FunPtr &free) is a caf. The IR
+  lint checks it (IR-G4).
+  |#
+
+  ;; Is the literal l a static atom: one a static con or pap top may
+  ;; hold? Every literal is an IR atom (a string is a str, an index in
+  ;; the module's strings; a bignat stays a lit), but a label is not
+  ;; static (Note [Label atoms]).
+  (define (static-lit? l)
     (match l
       [(core:num _ _) #t]
       [(core:bignat _) #t]
@@ -349,8 +363,8 @@
   (D213 (8)).
   A static atom is a var that is an IR atom (not no-atom-var?: any own
   top, an imported id that is no worker or primop, …), a literal of
-  atom-lit?, a coarg, or a cast of one. Not an app (a nested con, a
-  type app) nor (##) (a worker). In the IR such an arg needs a
+  static-lit? (not a label), a coarg, or a cast of one. Not an app (a
+  nested con, a type app) nor (##) (a worker). In the IR such an arg needs a
   binding, and a top has no place for one: no hoisting to new tops
   (GHC's wantFloatTop is not ported). So n = TrNameS "x"# is static,
   but $trModule = Module (TrNameS "m"#) (TrNameS "M"#) is a CAF, and
@@ -477,7 +491,7 @@
       [(core:var name)
        (not (no-atom-var? name (some? ((top-facts-con facts) name))
                           ((top-facts-ext-kind facts) name)))]
-      [(core:lit l) (atom-lit? l)]
+      [(core:lit l) (static-lit? l)]
       [(core:coarg _) #t]
       [(core:cast inner _) (static-atom? inner facts)]
       [else #f]))

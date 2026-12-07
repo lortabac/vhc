@@ -1047,6 +1047,43 @@ A safe and an unsafe call share one (M2 runs all calls unsafe).
   `(lambda (f) (foreign-procedure f …))` are built by `eval` at the
   first call. Used by (vhc runtime weak).
 
+## (vhc runtime ffi): label literals
+
+A label literal `&S` (Core's `(lit (label "S" FOD))`) is an `Addr#`.
+Codegen binds one resolver per distinct (S, FOD) per module, at
+module load: `(define U:M.%lK (foreign-label "S" 'data))`, and each
+use is the call `(U:M.%lK)` (D242).
+
+| Export | What it does |
+|---|---|
+| `(foreign-label name kind)` | a procedure of no args that gives the address of `name` (a string). `kind` is `'data` (isdata) or `'function` (isfunction). Both are checked now; nothing is looked up yet |
+
+At its first call it looks, in order (Note [Label literals] in
+ffi.sls):
+
+1. `rts:NAME` in `(vhc runtime)`, a pinned bytevector, and `kind` is
+   `data`: its address. These are the data entries of
+   (vhc runtime rts) (`RtsFlags`, `enabled_capabilities`).
+2. any other `rts:NAME` (a procedure, or a data entry asked as a
+   function): a Chez error "rts:NAME has no C address". `rts:NAME`
+   wins over C for a ccall, so `&NAME` must not give the address of
+   another C `NAME`, and a Scheme procedure has none (§11).
+3. the C symbol: `foreign-entry`, after `(load-shared-object #f)`
+   once, as for a ccall.
+4. else a Chez error "unresolved foreign symbol NAME", as a ccall.
+
+- A found address is kept. A failure is not: the next call looks
+  again, so a library loaded later still serves the label.
+- Nothing is resolved at load, so a module loads with any label
+  missing (D116), and the order of the module and its `--native`
+  libraries does not matter, as long as the first use comes after
+  the library.
+- Errors are Chez errors, not `&haskell-exception`: a link failure.
+  A CAF that raised stays a black hole, as for any Chez error in a
+  thunk.
+- Without `(vhc runtime)` there are no `rts:` entries: `&free` still
+  works, `&RtsFlags` is "unresolved foreign symbol".
+
 ## (vhc runtime ffi): RTS entries
 
 A primcall (`foreign import prim`) of RTS label L calls `rts:L`.
@@ -1137,7 +1174,7 @@ The RTS entry table:
 | `libdwLookupLocation` | `int (LibdwSession*, Location*, StgPtr)` (rts/Libdw.h) | ExecutionStack/Internal.hsc | 1, GHC's stub |
 | `libdwPoolTake` | `LibdwSession* (void)` (rts/LibdwPool.h) | ExecutionStack/Internal.hsc | 0 (NULL) |
 | `libdwPoolClear` | `void (void)` (rts/LibdwPool.h) | ExecutionStack/Internal.hsc | no-op |
-| `libdwPoolRelease`, `backtraceFree` | `void (LibdwSession*)`, `void (Backtrace*)` | ExecutionStack/Internal.hsc, as labels (`&…`) | no-op. T01c binds their labels |
+| `libdwPoolRelease`, `backtraceFree` | `void (LibdwSession*)`, `void (Backtrace*)` | ExecutionStack/Internal.hsc, as labels (`&…`) | no-op. Their labels have no C address: using one raises (labels, above). Unreachable: base reads them only after a non-NULL `libdwPoolTake` or `libdwGetBacktrace` |
 | `getProgArgv` | `void (int*, char***)` (RtsAPI.h) | System/Environment.hs (`getArgs`, `getProgName`) | writes argc and argv of the prog image, see below. A NULL pointer is skipped |
 | `setProgArgv` | `void (int, char**)` (RtsAPI.h) | System/Environment.hs (`withArgs`) | a new prog image with copies of the strings, read before the old image goes |
 | `getFullProgArgv` | `void (int*, char***)` (RtsAPI.h) | Environment.hs (`GHC.Internal.Environment`) | as `getProgArgv`, from the full image, which never changes |
@@ -1146,6 +1183,28 @@ The RTS entry table:
 | `setNumCapabilities` | `void (uint32_t)` (rts/Threads.h) | Conc/Sync.hs | 1: nothing. Else GHC's non-threaded message on stderr: `<prog>: setNumCapabilities: not supported in the non-threaded RTS` |
 | `shutdownHaskellAndExit` | `void (int, int)` (RtsAPI.h) | TopHandler.hs | flushes unless fast, then `(exit code)`, see below |
 | `shutdownHaskellAndSignal` | `void (int, int)` (RtsAPI.h) | TopHandler.hs | flushes unless fast, then dies by the signal, see below |
+
+Two entries are data, not functions. `base` reads them through a
+label literal (`&RtsFlags`), so each is a pinned bytevector: its
+address never moves, and the library variable keeps it alive.
+
+| Data entry | C type (GHC header) | base reader | Value |
+|---|---|---|---|
+| `RtsFlags` | `RTS_FLAGS` (rts/Flags.h) | RTS/Flags.hsc (`getRTSFlags`), RTS/Flags/Test.hsc (`TraceFlags.user`) | 504 zero bytes, `sizeof(RTS_FLAGS)` on x86_64 |
+| `enabled_capabilities` | `uint32_t` (rts/Threads.h) | Conc/Sync.hs (`getNumCapabilities`) | 4 bytes, u32 1. `setNumCapabilities` never changes it |
+
+- `RtsFlags` sizes, as (offset, size): GcFlags (0, 192), ConcFlags
+  (192, 16), MiscFlags (208, 40), DebugFlags (248, 24), CcFlags (272,
+  24), ProfFlags (296, 96), TraceFlags (392, 48), TickyFlags (440,
+  16), ParFlags (456, 40), HpcFlags (496, 8). base's Core reads
+  every part, offsets 0 to 503. The size is fixed for GHC 9.14.1 on
+  x86_64 (rts/include/rts/Flags.h): it changes only with the pinned
+  GHC, and a GHC upgrade checks it again.
+- Zero is valid for every field (each enum has a 0 case, the string
+  pointers are NULL), so `getRTSFlags` decodes it. But it is not GHC's
+  defaults: `nCapabilities` 0, `install_signal_handlers` False,
+  `tickInterval` 0 and so on (D242 (3), §11). `TraceFlags.user` is 0,
+  GHC's default, so `traceEvent` does nothing.
 
 The five stores (rts/Globals.c `getOrSetKey`): `base` keeps a few CAFs
 once per process in them (`sharedCAF`, Conc/Sync.hs). Each slot holds

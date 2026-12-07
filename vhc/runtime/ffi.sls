@@ -11,6 +11,9 @@
 ;;; is one (Note [RTS dispatch]), else the C function (Note [Foreign
 ;;; calls]).
 ;;;
+;;; A label literal (&S) is a procedure from foreign-label. It finds
+;;; the address at its first call (Note [Label literals]).
+;;;
 ;;; A primcall of RTS label L is a call of rts:L (rts-symbol in (vhc
 ;;; backend names)). This library has the two panic entries.
 ;;;
@@ -20,11 +23,11 @@
 ;;;   procedure cache, the libc flag, the C finalizer makers and the
 ;;;   (vhc runtime) environment of the rts: lookup (with its flag).
 ;;;   M12 needs a lock on them;
-;;; - guard in rts-entry, so a missing (vhc runtime) leaves the C path
+;;; - guard in rts-value, so a missing (vhc runtime) leaves the C path
 ;;;   (Note [RTS dispatch]);
 ;;; - eval, to build a foreign-procedure form (Note [Foreign calls]);
-;;; - reps are symbols, not a sum type: codegen writes them as quoted
-;;;   data;
+;;; - reps and label kinds are symbols, not a sum type: codegen writes
+;;;   them as quoted data;
 ;;; - the rts: names are not kebab-case: they are the RTS labels.
 (library (vhc runtime ffi)
   (export
@@ -32,6 +35,8 @@
     make-string-literal string-literal-address
     ;; Foreign calls
     foreign-call foreign-procedure-for call-c-finalizer
+    ;; Label literals
+    foreign-label
     ;; C strings
     c-string->bytevector
     ;; RTS primcall entries
@@ -247,12 +252,10 @@
   ;; Has the first lookup run?
   (define rts-env-tried? #f)
 
-  ;; The rts: entry for label name, called with n args, or #f if
-  ;; (vhc runtime) has none or can't be loaded. Raises if there is
-  ;; one, but it is not a procedure of n args (Note [RTS dispatch]).
-  ;; The guard catches any error of the load: then C is the only
-  ;; target, as it was before the dispatch existed.
-  (define (rts-entry name n)
+  ;; The value of rts:name in (vhc runtime), or #f if it has none or
+  ;; can't be loaded. The guard catches any error of the load: then C
+  ;; is the only target, as it was before the dispatch existed.
+  (define (rts-value name)
     (unless rts-env-tried?
       (set! rts-env-tried? #t)
       ;; A missing library is an assertion violation; a broken one
@@ -262,7 +265,15 @@
     (let ([sym (string->symbol (string-append "rts:" name))])
       (and rts-env
            (top-level-bound? sym rts-env)
-           (let ([p (top-level-value sym rts-env)])
+           (top-level-value sym rts-env))))
+
+  ;; The rts: entry for label name, called with n args, or #f if
+  ;; (vhc runtime) has none or can't be loaded. Raises if there is
+  ;; one, but it is not a procedure of n args (Note [RTS dispatch]).
+  (define (rts-entry name n)
+    (let ([p (rts-value name)])
+      (and p
+           (begin
              (unless (and (procedure? p) (bitwise-bit-set? (arity-mask p) n))
                (errorf 'foreign-call "rts:~a does not take ~a args" name n))
              p))))
@@ -296,6 +307,61 @@
            ;; The wrapper checks the count, so the arity is exact.
            (let ([f (lambda args (apply (get) args))])
              (make-arity-wrapper-procedure f (expt 2 n) #f))]))))
+
+  ;;; Label literals
+
+  #| Note [Label literals]
+
+  (foreign-label NAME KIND) is what codegen binds once per label
+  literal &NAME of a module, at module load (Note [Label defines] in
+  (vhc backend codegen)). KIND is 'data or 'function (Core's isdata,
+  isfunction). It checks its args and gives a procedure of no args
+  that returns the address. Nothing is looked up yet, so the module
+  loads with NAME missing (D116), and a --native library loaded
+  after the module still serves NAME (D242 (4)).
+
+  At the first call it looks, in order:
+  1. rts:NAME in (vhc runtime) (rts-value), a pinned bytevector, and
+     KIND is data: its address. These are the RTS's data entries
+     (RtsFlags, enabled_capabilities in (vhc runtime rts));
+  2. any other rts:NAME (a procedure, or a data entry asked as a
+     function): a Chez error "rts:NAME has no C address". rts:NAME
+     wins over C for a ccall (Note [RTS dispatch]), so &NAME must not
+     give the address of another C NAME. A Scheme procedure has no C
+     address to give (D242 (2));
+  3. the C symbol (foreign-entry, after ensure-entry!);
+  4. else a Chez error "unresolved foreign symbol NAME", as a ccall.
+
+  A found address is kept. A failure is not kept: the next call looks
+  again, so a library loaded later still serves it. Errors are Chez
+  errors, not Haskell exceptions: a link failure (D116). A race on the
+  first call is harmless: both find the same address.
+  |#
+
+  ;; A procedure of no args that gives the address of label name of
+  ;; kind ('data or 'function), found at its first call (Note [Label
+  ;; literals]). Checks the args now.
+  (define (foreign-label name kind)
+    (check-name 'foreign-label name)
+    (unless (memq kind '(data function))
+      (error 'foreign-label "kind is not data or function" kind))
+    (let ([addr #f])
+      (lambda ()
+        (or addr
+            (let ([a (label-address name kind)])
+              (set! addr a)
+              a)))))
+
+  ;; The address of label name of kind, or a Chez error (Note [Label
+  ;; literals]).
+  (define (label-address name kind)
+    (let ([v (rts-value name)])
+      (cond
+        [(and v (eq? kind 'data) (pinned-bytevector? v))
+         (pinned-bytevector-address v)]
+        [v (errorf 'foreign-label "rts:~a has no C address" name)]
+        [(ensure-entry! name) (foreign-entry name)]
+        [else (errorf 'foreign-label "unresolved foreign symbol ~a" name)])))
 
   ;; The two foreign procedure makers of call-c-finalizer, made at
   ;; its first call: (fptr) -> procedure of 1 or 2 uptr args.

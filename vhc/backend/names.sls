@@ -4,9 +4,11 @@
 (library (vhc backend names)
   (export
     ;; Symbols
-    top-symbol rtd-symbol thunk-code-symbol string-symbol foreign-symbol local-symbol
+    top-symbol rtd-symbol thunk-code-symbol string-symbol foreign-symbol label-symbol
+    local-symbol
     ;; Decoders
-    decode-top decode-rtd decode-thunk-code decode-string decode-foreign decode-local
+    decode-top decode-rtd decode-thunk-code decode-string decode-foreign decode-label
+    decode-local
     ;; Primops
     primop-symbol decode-primop
     ;; RTS entries
@@ -47,6 +49,8 @@
                                 (its address), K from 0; no occ
     foreign      U:M.%fK        the K-th foreign-call procedure of the
                                 module, K from 0; no occ
+    label        U:M.%lK        the K-th label literal resolver of the
+                                module, K from 0; no occ
     local        OCC%N          an l name, serial N; the occ also
                                 escapes `:` as `%:`
 
@@ -62,11 +66,11 @@
   the parts, for any strings. They accept only what the encoders
   write, so encode after decode gives the same symbol too.
 
-  The forms don't overlap: top, rtd, thunk code, string and foreign
-  have a raw `:`, locals have none, and the suffixes differ in their
-  first char after `%` (none, `r`, `t`, `s`, `f`, a digit). A string
-  or a foreign has an empty occ, but the suffix tells it from a top
-  anyway.
+  The forms don't overlap: top, rtd, thunk code, string, foreign and
+  label have a raw `:`, locals have none, and the suffixes differ in
+  their first char after `%` (none, `r`, `t`, `s`, `f`, `l`, a
+  digit). A string, a foreign or a label has an empty occ, but the
+  suffix tells it from a top anyway.
 
   Chez names: no symbol of (scheme-environment) has `%` in it, and the
   ones with `:` (r6rs:*, csv7:*) have no `.` after it, so none
@@ -81,10 +85,10 @@
   names]). They have a raw `:` but no `.` and no `%`, so no decoder
   above takes them.
 
-  A new suffix is a new letter after `%` (not `r`, `t`, `s`, `f` or a
-  digit), with its encoder and decoder here. A module-level helper
-  gets a new suffix letter too, as the strings and the foreign calls
-  do (`U:M.%s0`, `U:M.%f0`).
+  A new suffix is a new letter after `%` (not `r`, `t`, `s`, `f`, `l`
+  or a digit), with its encoder and decoder here. A module-level
+  helper gets a new suffix letter too, as the strings, the foreign
+  calls and the labels do (`U:M.%s0`, `U:M.%f0`, `U:M.%l0`).
 
   Chez writes these symbols with no bars and with `\x5B;`-style
   escapes (`u:M.\x5B;\x5D;` for `[]`). They read back the same.
@@ -225,6 +229,12 @@
   (define (foreign-symbol unit module k)
     (check-index 'foreign-symbol k)
     (module-entry-symbol unit module "%f" k))
+
+  ;; The variable of the k-th label literal of module module of unit
+  ;; unit: U:M.%lK. It holds the label's resolver (foreign-label).
+  (define (label-symbol unit module k)
+    (check-index 'label-symbol k)
+    (module-entry-symbol unit module "%l" k))
 
   ;; U:M.SUFFIXK, a module-level variable with no occ.
   (define (module-entry-symbol unit module suffix k)
@@ -386,6 +396,10 @@
   ;; The module and k of a foreign symbol (foreign-symbol), or none.
   ;; As decode-string.
   (define (decode-foreign sym) (decode-module-entry sym #\f))
+
+  ;; The module and k of a label symbol (label-symbol), or none. As
+  ;; decode-string.
+  (define (decode-label sym) (decode-module-entry sym #\l))
 
   ;; The module and k of U:M.%cK (module-entry-symbol), or none.
   (define (decode-module-entry sym c)

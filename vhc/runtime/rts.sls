@@ -9,6 +9,9 @@
 ;;; follow the ccall's reps: an addr is an integer address, a bool
 ;;; result is 0 or 1, a void result is (void).
 ;;;
+;;; Two entries are data, not functions: base reads them through a
+;;; label literal (&RtsFlags). See Data entries at the end.
+;;;
 ;;; The runtime is checked --no-types. So this library can break some
 ;;; STYLE rules, and does:
 ;;; - top-level variables that are set! (the main thread's Weak#, the
@@ -22,6 +25,9 @@
 ;;; - guard, in read-cmdline: no /proc means the fallback;
 ;;; - hard-coded x86_64 Linux constants (signal numbers, SIG_UNBLOCK,
 ;;;   the sigset_t size). T02's item 26 table replaces them;
+;;; - the RTS_FLAGS size, fixed for GHC 9.14.1 on x86_64: it changes
+;;;   only with the pinned GHC;
+;;; - two exports that are bytevectors, not procedures (Data entries);
 ;;; - the rts: names are not kebab-case: they are the RTS labels;
 ;;; - most entries have no comment each: a section comment says what
 ;;;   they do, and the GHC header has the rest.
@@ -56,7 +62,9 @@
     ;; Messages
     rts:reportStackOverflow rts:reportHeapOverflow rts:setNumCapabilities
     ;; Exit
-    flush-std-handles! rts:shutdownHaskellAndExit rts:shutdownHaskellAndSignal)
+    flush-std-handles! rts:shutdownHaskellAndExit rts:shutdownHaskellAndSignal
+    ;; Data entries
+    rts:RtsFlags rts:enabled_capabilities)
   (import (chezscheme)
           (only (vhc runtime prims) make-pinned-bytevector pinned-bytevector-address)
           (only (vhc runtime exception) flush-std-handles-name)
@@ -480,4 +488,28 @@
         (c-sigprocmask sig-unblock sigset 0)
         (flush-output-port (console-output-port))
         (c-kill (c-getpid) sig)))
-    (exit 255)))
+    (exit 255))
+
+  ;;; Data entries
+  ;;; RTS globals that base reads through a label literal (&S,
+  ;;; Note [Label literals] in (vhc runtime ffi)): pinned bytevectors,
+  ;;; so the address never moves. Library variables, so they live as
+  ;;; long as the runtime.
+
+  ;; RtsFlags: GHC's RTS_FLAGS (rts/include/rts/Flags.h), all zeros.
+  ;; base reads TraceFlags.user (Debug.Trace) and, through getRTSFlags,
+  ;; the rest. Zero is a valid value for every field (enums at 0, NULL
+  ;; strings), but not GHC's defaults (D242 (3)). The size on x86_64,
+  ;; as (offset, size): GcFlags (0, 192), ConcFlags (192, 16),
+  ;; MiscFlags (208, 40), DebugFlags (248, 22 + 2 pad), CcFlags (272,
+  ;; 24), ProfFlags (296, 96), TraceFlags (392, 48), TickyFlags (440,
+  ;; 16), ParFlags (456, 40), HpcFlags (496, 8): 504. Fixed for GHC
+  ;; 9.14.1 on x86_64: a GHC upgrade checks it again.
+  (define rts:RtsFlags (make-pinned-bytevector 504 0))
+
+  ;; enabled_capabilities: a uint32_t (rts/Capability.c), 1. base's
+  ;; getNumCapabilities reads it. setNumCapabilities never changes it.
+  (define rts:enabled_capabilities
+    (let ([bv (make-pinned-bytevector 4 0)])
+      (bytevector-u32-native-set! bv 0 1)
+      bv)))

@@ -33,6 +33,9 @@
      or not: the address of the literal (ir.chr Note [Strings]);
   3. one (define U:M.%fK (foreign-call …)) per distinct ccall
      signature, in first-use order (Note [Prims]);
+  3b. one (define U:M.%lK (foreign-label "S" 'function|'data)) per
+      distinct label literal (S, fod), in first-use order (Note
+      [Label defines]);
   4. the tops that are not cons, in module order. Each top first
      gets the code procedures of its thunks, in K order (Note
      [Thunks]), then its own define: a fun is (define U:M.x (lambda
@@ -424,11 +427,18 @@
   ;; in K order (Note [Prims]). top: the top's e name. locals: the
   ;; callee of each local fun, by serial. sites: the site of each
   ;; local thunk, by its binder's serial. labels: the param reps of
-  ;; each join label, by serial. next-index: the K of the next site.
+  ;; each join label, by serial. clabels: the module's label literals,
+  ;; in K order (Note [Label defines]). next-index: the K of the next site.
   ;; Serials are unique in a top (IR-S4).
   (define-record-type cg
-    (fields unit module imports funs data runtime sigs top locals sites labels
+    (fields unit module imports funs data runtime sigs clabels top locals sites labels
             (mutable next-index))
+    (sealed #t))
+
+  ;; A label literal (Note [Label defines]): the C name and whether it is
+  ;; isdata.
+  (define-record-type clabel
+    (fields name data?)
     (sealed #t))
 
   ;; A ccall signature (Note [Prims]): the C label, the reps of the
@@ -491,6 +501,7 @@
           [data (make-eq-hashtable)]
           [runtime (make-eq-hashtable)]
           [sigs (module-sigs m)]
+          [clabels (module-clabels m)]
           [own (map named->datatype (named-tycons (ir:module-decls m)))])
       (for-each (lambda (s) (hashtable-set! runtime s #t)) runtime-names)
       (for-each (lambda (t) (note-top-fun! funs t)) (ir:module-binds m))
@@ -504,7 +515,8 @@
                                      own)
                          (string-defines m)
                          (foreign-defines m sigs)
-                         (top-defines m imports funs data runtime sigs))))))
+                         (label-defines m clabels)
+                         (top-defines m imports funs data runtime sigs clabels))))))
 
   ;; The transformer of %rtd (Note [Data]): (%rtd UID NAME N) is the
   ;; rtd of make-con-rtd, quoted. It runs while Chez expands the
@@ -549,12 +561,12 @@
   ;; tops and their patches (Note [Static cons]), then the static
   ;; table inserts. Each top has its own env, filled before its code is
   ;; made.
-  (define (top-defines m imports funs data runtime sigs)
+  (define (top-defines m imports funs data runtime sigs clabels)
     (let* ([tops (ir:module-binds m)]
            [top-cg (lambda (t)
                      (make-cg (ir:module-unit m) (ir:module-module m) imports funs data
                               runtime
-                              sigs (ir:var-name (ir:top-bndr t))
+                              sigs clabels (ir:var-name (ir:top-bndr t))
                               (make-eqv-hashtable) (make-eqv-hashtable)
                               (make-eqv-hashtable) 0))])
       (append (fold-right (lambda (t acc)
@@ -590,7 +602,9 @@
         [(ir:fun ps body _)
          `(define ,x (lambda (,@(map binder-symbol ps))
                        ,(expr->datum g plain-tail '() body)))]
-        [(ir:pap f as) `(define ,x ,(pap->datum g f as))]
+        [(ir:pap f as)
+         (assert-no-top-labels as x)
+         `(define ,x ,(pap->datum g f as))]
         [(ir:string k) `(define ,x ,(string-sym g k))]
         [(ir:thunk _) `(define ,x (make-thunk1 ,(thunk-code-symbol (cg-top g) 0) 0))]
         [(ir:con _ _) (error 'top->datum "con top among the other tops" (cg-top g))])))
@@ -608,6 +622,7 @@
       (let ([defines (map (lambda (t i)
                             (match (ir:top-rhs t)
                               [(ir:con name as)
+                               (assert-no-top-labels as (top-sym t))
                                `(define ,(top-sym t)
                                   ,(con->datum (top-cg t) name as (top-late pos i)))]
                               [(ir:fun _ _ _) (error 'con-top-defines "not a con" t)]
@@ -634,6 +649,17 @@
 
   ;; The symbol of the top t.
   (define (top-sym t) (top-symbol (ir:var-name (ir:top-bndr t))))
+
+  ;; Raises when the atoms as of the con or pap top x hold a label: it
+  ;; would be read at load (IR-G4, Note [Label defines]).
+  (define (assert-no-top-labels as x)
+    (for-each (lambda (a)
+                (match a
+                  [(ir:lit l)
+                   (when (core:label? l)
+                     (error 'assert-no-top-labels "label in a top con or pap" x))]
+                  [else (void)]))
+              as))
 
   ;; The late-atom? of the con top at position i of the build order:
   ;; does the atom name a con top at i or later? pos: the position of
@@ -1231,6 +1257,8 @@
   (define (atom->datum g a)
     (match a
       [(ir:use v) (if (core:zero? (ir:var-rep v)) `0 `,(var-symbol v))]
+      [(ir:lit (core:label name fod))
+       `(,(clabel-sym g (make-clabel name (core:isdata? fod))))]
       [(ir:lit l) (literal->datum l)]
       [(ir:str k) `,(string-sym g k)]
       [(ir:void) `0]))
@@ -1509,6 +1537,107 @@
             (if (sig-index acc f) acc (cons f acc)))]
          [(core:primcall) acc]
          [(core:capi) (error 'op-sigs "can't happen: a capi conv" target)])]))
+
+  ;;; Labels
+
+  #| Note [Label defines]
+
+  A label literal (&S, ir.chr Note [Labels]) is the address of C
+  symbol S. Each distinct (S, fod) of the module gets one define,
+  K from 0 in first-use order (tops in module order, IR field order
+  in a top, as Note [Prims]):
+
+    (define U:M.%lK (foreign-label "S" 'data))   ; item 3b
+    … (U:M.%lK) …                                ; each use
+
+  foreign-label finds nothing at load: it returns a procedure that
+  finds the address at its first call and keeps it (Note [Label
+  literals] in (vhc runtime ffi)). So the module loads with S
+  missing, and a --native library loaded after it still serves S
+  (D242 (4)). A use is a call, so no top built at load holds one
+  (IR-G4). Unlike spt-insert!, codegen doesn't check that the runtime
+  has foreign-label: (vhc runtime) always exports it.
+  |#
+
+  ;; Are the label literals a and b the same?
+  (define (same-clabel? a b)
+    (and (string=? (clabel-name a) (clabel-name b))
+         (eq? (clabel-data? a) (clabel-data? b))))
+
+  ;; The K of the label c in cs, or none. A linear search is fine: a
+  ;; module has few labels.
+  (define (clabel-index cs c)
+    (let loop ([cs cs] [k 0])
+      (cond
+        [(null? cs) none]
+        [(same-clabel? (car cs) c) (some k)]
+        [else (loop (cdr cs) (+ k 1))])))
+
+  ;; The variable U:M.%lK of the label c.
+  (define (clabel-sym g c)
+    (label-symbol (cg-unit g) (cg-module g)
+                  (or (clabel-index (cg-clabels g) c)
+                      (error 'clabel-sym "label not in the module" (clabel-name c)))))
+
+  ;; The defines of the labels of m, in K order.
+  (define (label-defines m cs)
+    (map (lambda (c k)
+           `(define ,(label-symbol (ir:module-unit m) (ir:module-module m) k)
+              (foreign-label ,(clabel-name c) ',(if (clabel-data? c) 'data 'function))))
+         cs
+         (iota (length cs))))
+
+  ;; The distinct labels of m, in first-use order.
+  (define (module-clabels m)
+    (reverse (fold-left (lambda (acc t) (rhs-clabels (ir:top-rhs t) acc))
+                        '()
+                        (ir:module-binds m))))
+
+  ;; acc, newest first, with the new labels of rhs.
+  (define (rhs-clabels rhs acc)
+    (match rhs
+      [(ir:fun _ body _) (expr-clabels body acc)]
+      [(ir:thunk body) (expr-clabels body acc)]
+      [(ir:con _ as) (atoms-clabels as acc)]
+      [(ir:pap _ as) (atoms-clabels as acc)]
+      [(ir:string _) acc]))
+
+  ;; acc, newest first, with the new labels of e.
+  (define (expr-clabels e acc)
+    (match e
+      [(ir:atom a) (atoms-clabels (list a) acc)]
+      [(ir:call _ as) (atoms-clabels as acc)]
+      [(ir:apply _ as) (atoms-clabels as acc)]
+      [(ir:prim _ as _ _) (atoms-clabels as acc)]
+      [(ir:let _ rhs body) (expr-clabels body (rhs-clabels rhs acc))]
+      [(ir:letrec bs body)
+       (expr-clabels body
+                     (fold-left (lambda (acc b) (rhs-clabels (ir:bind-rhs b) acc))
+                                acc bs))]
+      [(ir:eval _ rhs body) (expr-clabels body (expr-clabels rhs acc))]
+      [(ir:case a alts)
+       (fold-left (lambda (acc x) (expr-clabels (ir:alt-rhs x) acc))
+                  (atoms-clabels (list a) acc)
+                  alts)]
+      [(ir:join _ _ rhs body) (expr-clabels body (expr-clabels rhs acc))]
+      [(ir:joinrec jbs body)
+       (expr-clabels body
+                     (fold-left (lambda (acc j) (expr-clabels (ir:jbind-rhs j) acc))
+                                acc jbs))]
+      [(ir:jump _ as) (atoms-clabels as acc)]
+      [(ir:values as) (atoms-clabels as acc)]
+      [(ir:let-values _ rhs body) (expr-clabels body (expr-clabels rhs acc))]))
+
+  ;; acc, newest first, with the new labels of the atoms as.
+  (define (atoms-clabels as acc)
+    (fold-left (lambda (acc a)
+                 (match a
+                   [(ir:lit (core:label name fod))
+                    (let ([c (make-clabel name (core:isdata? fod))])
+                      (if (clabel-index acc c) acc (cons c acc)))]
+                   [else acc]))
+               acc
+               as))
 
   ;; Is the prep a mono zero?
   (define (zero-prep? prep)

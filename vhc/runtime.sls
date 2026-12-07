@@ -44,7 +44,7 @@
     data->tag force-car! force-cdr! force-field! make-con-rtd register-tag-table!
     value->number
     ;; (vhc runtime ffi)
-    c-string->bytevector call-c-finalizer foreign-call foreign-procedure-for
+    c-string->bytevector call-c-finalizer foreign-call foreign-label foreign-procedure-for
     make-string-literal
     rts:stg_absentErrorzh rts:stg_paniczh string-literal-address
     ;; (vhc runtime primops-int)
@@ -300,7 +300,7 @@
     rts:getProgArgv rts:setProgArgv rts:getFullProgArgv set-program-arguments!
     cmdline->argv reset-argv-for-tests! rts:reportStackOverflow rts:reportHeapOverflow
     rts:setNumCapabilities flush-std-handles! rts:shutdownHaskellAndExit
-    rts:shutdownHaskellAndSignal)
+    rts:shutdownHaskellAndSignal rts:RtsFlags rts:enabled_capabilities)
   (import (vhc runtime exception)
           (vhc runtime thunk)
           (vhc runtime apply)

@@ -846,27 +846,6 @@
               (tcon (e "ghc-internal" "GHC.Internal.Prim" "Int#")))))
         (var (l "s" 0)))))
 
-  ;; flbl = \g -> g &free: a label literal. Unsupported in M2.
-  (nonrec
-    (id
-      (e "main" "Foreign" "flbl")
-      (arrow tt many
-        (arrow tt many
-          (tcon (e "ghc-internal" "GHC.Internal.Prim" "Addr#"))
-          (tcon (e "ghc-internal" "GHC.Internal.Types" "Int")))
-        (tcon (e "ghc-internal" "GHC.Internal.Types" "Int")))
-      lifted
-      #f)
-    (lam
-      ((id
-         (l "g" 0)
-         (arrow tt many
-           (tcon (e "ghc-internal" "GHC.Internal.Prim" "Addr#"))
-           (tcon (e "ghc-internal" "GHC.Internal.Types" "Int")))
-         lifted
-         #f))
-      (app (var (l "g" 0)) (lit (label "free" isfunction)))))
-
   ;; fwrp = \g -> g &<wrapper>: a foreign import wrapper label. Unsupported in M2.
   (nonrec
     (id

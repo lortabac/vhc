@@ -47,12 +47,24 @@
                  set-program-arguments! cmdline->argv reset-argv-for-tests!
                  rts:reportStackOverflow rts:reportHeapOverflow rts:setNumCapabilities
                  flush-std-handles! rts:shutdownHaskellAndExit
-                 rts:shutdownHaskellAndSignal))
+                 rts:shutdownHaskellAndSignal
+                 rts:RtsFlags rts:enabled_capabilities))
               (sort-symbols exports))
 
 (check-equal! "no export is a (chezscheme) name" '()
               (filter (lambda (x) (memq x (library-exports '(chezscheme))))
                       exports))
+
+;;; Data entries
+;;; RTS_FLAGS is 504 bytes on x86_64: HpcFlags, the last part, is at
+;;; 496 and 8 long. All zero.
+
+(check! "RtsFlags: pinned" (pinned-bytevector? rts:RtsFlags))
+(check-equal! "RtsFlags: 504 zero bytes" (make-bytevector 504 0) rts:RtsFlags)
+(check! "enabled_capabilities: pinned" (pinned-bytevector? rts:enabled_capabilities))
+(check-equal! "enabled_capabilities: a uint32_t 1" '(4 1)
+              (list (bytevector-length rts:enabled_capabilities)
+                    (bytevector-u32-native-ref rts:enabled_capabilities 0)))
 
 ;;; Constants
 

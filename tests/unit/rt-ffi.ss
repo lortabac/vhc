@@ -1,6 +1,6 @@
-;;; Tests for foreign calls, the rts: dispatch, the RTS panic entries
-;;; and primops-misc (docs/runtime.md). An rt- test: it runs against
-;;; both variants.
+;;; Tests for foreign calls, the rts: dispatch, label literals, the RTS
+;;; panic entries and primops-misc (docs/runtime.md). An rt- test: it
+;;; runs against both variants.
 ;;;
 ;;; Only libc functions with good args are called. Every address is
 ;;; a string literal (the registry keeps it alive) or NULL where C
@@ -13,7 +13,9 @@
         (vhc runtime data)
         (vhc runtime ffi)
         (vhc runtime primops-misc)
-        (only (vhc runtime thread) current-thread new-thread! thread-id))
+        (only (vhc runtime thread) current-thread new-thread! thread-id)
+        (only (vhc runtime rts) rts:RtsFlags)
+        (only (vhc runtime prims) pinned-bytevector-address))
 
 (define (sort-symbols xs)
   (list-sort (lambda (a b) (string<? (symbol->string a) (symbol->string b)))
@@ -40,7 +42,7 @@
 (check-equal! "ffi exports"
               (sort-symbols
                '(make-string-literal string-literal-address foreign-call
-                 foreign-procedure-for call-c-finalizer c-string->bytevector
+                 foreign-procedure-for call-c-finalizer foreign-label c-string->bytevector
                  rts:stg_paniczh rts:stg_absentErrorzh))
               (sort-symbols (environment-symbols (environment '(vhc runtime ffi)))))
 
@@ -158,18 +160,70 @@
   (with-output-to-file script
     (lambda ()
       (write '(import (chezscheme) (vhc runtime ffi)))
-      (write '(printf "~a|~a"
+      (write '(define (message thunk)
+                (guard (c [#t (apply format (condition-message c)
+                                     (condition-irritants c))])
+                  (thunk))))
+      (write '(printf "~a|~a|~a|~a"
                       ((foreign-call "strlen" '(unlifted) 'int) (bytevector 104 105 0))
-                      (guard (c [#t (apply format (condition-message c)
-                                           (condition-irritants c))])
-                        ((foreign-call "rtsSupportsBoundThreads" '() 'int))))))
+                      (message (lambda ()
+                                 ((foreign-call "rtsSupportsBoundThreads" '() 'int))))
+                      (= ((foreign-label "free" 'function)) (foreign-entry "free"))
+                      (message (foreign-label "RtsFlags" 'data)))))
     'replace)
   (let-values ([(status out err)
                 (run-capture (string-append (scheme-bin) " --libdirs '" dir ":" gen
                                             "' --libexts .sls --script " script))])
     (check-equal! "rts: no umbrella: libc works, rts: names are C's"
-                  '(0 "2|unresolved foreign symbol rtsSupportsBoundThreads")
+                  (list 0 (string-append
+                           "2|unresolved foreign symbol rtsSupportsBoundThreads"
+                           "|#t|unresolved foreign symbol RtsFlags"))
                   (list status out))))
+
+;;; Label literals (Note [Label literals])
+
+;; The message of what thunk raises, or #f.
+(define (raise-message thunk)
+  (let ([c (raised thunk)])
+    (and c (apply format (condition-message c) (condition-irritants c)))))
+
+(let ([flags ((foreign-label "RtsFlags" 'data))])
+  (check-equal! "label: RtsFlags is the data entry"
+                (pinned-bytevector-address rts:RtsFlags) flags)
+  (check-equal! "label: RtsFlags is 504 zero bytes" (make-list 504 0)
+                (map (lambda (i) (foreign-ref 'unsigned-8 flags i)) (iota 504))))
+(check-equal! "label: enabled_capabilities is u32 1" 1
+              (foreign-ref 'unsigned-32 ((foreign-label "enabled_capabilities" 'data)) 0))
+(check-equal! "label: environ, data, is C's" (foreign-entry "environ")
+              ((foreign-label "environ" 'data)))
+(check-equal! "label: free, a function, is libc's" (foreign-entry "free")
+              ((foreign-label "free" 'function)))
+
+(let ([p (foreign-label "free" 'function)])
+  (check-equal! "label: the same address twice" (p) (p)))
+
+(let ([missing (foreign-label "vhc_no_such_label" 'function)])
+  (check! "label: a missing symbol: made" (procedure? missing))
+  (let ([c (raised missing)])
+    (check! "label: a missing symbol: not a haskell exception"
+            (not (haskell-exception? c)))
+    (check-equal! "label: a missing symbol: message"
+                  "unresolved foreign symbol vhc_no_such_label" (raise-message missing)))
+  (check! "label: a missing symbol: raises again" (condition? (raised missing))))
+
+(check-equal! "label: an rts: procedure has no C address"
+              "rts:backtraceFree has no C address"
+              (raise-message (foreign-label "backtraceFree" 'function)))
+(check-equal! "label: an rts: procedure as data has none either"
+              "rts:getMonotonicNSec has no C address"
+              (raise-message (foreign-label "getMonotonicNSec" 'data)))
+(check-equal! "label: a data entry asked as a function"
+              "rts:RtsFlags has no C address"
+              (raise-message (foreign-label "RtsFlags" 'function)))
+
+(check-error! "label: a bad kind" (lambda () (foreign-label "free" 'code)))
+(check-error! "label: a bad name" (lambda () (foreign-label 'free 'function)))
+(check-error! "label: an empty name" (lambda () (foreign-label "" 'data)))
 
 ;;; c-string->bytevector
 

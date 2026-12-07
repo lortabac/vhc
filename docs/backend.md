@@ -464,6 +464,26 @@ and the Haskell side calls the wrapper with a plain ccall.
   first call of a stub raises Chez's `foreign-call: unresolved foreign
   symbol vhc_capi_…` (not a Haskell exception).
 
+## Label literals
+
+A label literal `&sym` (`(lit (label "sym" FOD))` in Core: GHC's
+`foreign import ccall "&sym"`) is an `Addr#` atom, a `lit` in the IR.
+
+- Codegen binds one `(define U:M.%lK (foreign-label "sym" 'data))`
+  (or `'function`) per distinct (sym, FOD) of the module, K from 0 in
+  first-use order. Each use is the call `(U:M.%lK)`. `--dump-scheme`
+  shows them after the `%fK` defines.
+- The address is found at the first use, not at load (docs/runtime.md,
+  label literals): an `rts:` data entry (`RtsFlags`,
+  `enabled_capabilities`), else the C symbol, else a Chez error
+  "unresolved foreign symbol sym" at that use. So a module always
+  loads, and a `--native` library loaded after it still serves the
+  label.
+- A top that holds a label (`finalizerFree = FunPtr &free`) is a caf,
+  never a static con: a static con is built at load. The IR lint
+  checks it (IR-G4).
+- A foreign import wrapper's label is still "unsupported in M2".
+
 ## Rep-polymorphic primop results
 
 The result of a continuation-style primop (`catch#`, the `mask*#`

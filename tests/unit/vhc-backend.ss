@@ -446,7 +446,7 @@
 ;; The diags of FFI and FFIUse: foreign calls M2 does not lower.
 (define ffi-diag
   (string-append (golden-file "FFI")
-                 ":79:1: error: unsupported in M2: label literal free\n"))
+                 ":81:1: error: unsupported in M2: dynamic foreign call\n"))
 (define ffi-use-diag
   (string-append (golden-file "FFIUse") ":53:1: error: unsupported in M2: foreign import"
                  " wrapper zdmainzdFFIUsezdFFIUsezumkCb\n"))

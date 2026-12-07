@@ -566,10 +566,23 @@
 
 ;;; Strings
 
-(check-equal! "ir lint: string lit" '("string or label lit")
+(check-equal! "ir lint: string lit" '("string lit")
               (in-fun (ir:make-atom (ir:make-lit (core:make-string (string->utf8 "a"))))))
-(check-equal! "ir lint: label lit" '("string or label lit")
-              (in-fun (ir:make-atom (ir:make-lit (core:make-label "x" core:isdata)))))
+
+;;; Labels
+
+(let* ([lbl (ir:make-lit (core:make-label "x" core:isdata))]
+       [f (ir:make-var (e-name "f") core:lifted #t)]
+       [p (ir:make-var (e-name "p") core:lifted #t)]
+       [f-top (ir:make-top f (fun (list (lvar "a" 1 core:addr #t) xv) vd))]
+       [g4 '("label lit in a top con or pap")])
+  (check-equal! "ir lint: a label lit in a fun" '() (in-fun (ir:make-atom lbl)))
+  (check-equal! "ir lint: a label lit in a top pap" g4
+                (top-messages (list f-top (ir:make-top p (ir:make-pap f (list lbl))))
+                              '()))
+  ;; Just's field is lifted: an arg rep problem too.
+  (check-equal! "ir lint: a label lit in a top con" (append g4 '("arg rep"))
+                (top-messages (list (ir:make-top p (con just lbl))) '())))
 
 ;;; Problem text and order
 

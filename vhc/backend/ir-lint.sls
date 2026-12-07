@@ -189,7 +189,11 @@
   Strings (ir.chr Note [Strings]):
   - IR-G1 "string index out of range" (unused entries are fine).
   - IR-G2 "string rhs not in a top".
-  - IR-G3 "string or label lit".
+  - IR-G3 "string lit". A label lit is fine: an addr atom.
+  - IR-G4 "label lit in a top con or pap": a con top is built at
+    load, and a label must not be read then; a pap is kept out too,
+    for one simple rule (Note [Label atoms] in
+    (vhc backend rep)).
 
   Not checked: fun result widths against callers (the IR has no
   result reps), the reps of a prim's result against let-values
@@ -640,7 +644,7 @@
     (match a
       [(ir:use x) (use! w x) (value-use! w x)]
       [(ir:lit l)
-       (when (or (core:string? l) (core:label? l)) (bad-atom! w "string or label lit" a))]
+       (when (core:string? l) (bad-atom! w "string lit" a))]
       [(ir:str i) (index! w i (lambda () (bad-atom! w "string index out of range" a)))]
       [(ir:void) (void)]))
 
@@ -717,8 +721,21 @@
            (when known? (bad-top! w "known_calls on a top" t))
            (value-top! w t)]
           [(ir:thunk _) (value-top! w t)]
-          [(ir:con _ _) (value-top! w t)]
-          [(ir:pap _ _) (value-top! w t)]))))
+          [(ir:con _ as)
+           (top-labels! w as)
+           (value-top! w t)]
+          [(ir:pap _ as)
+           (top-labels! w as)
+           (value-top! w t)]))))
+
+  ;; IR-G4: no label lit in the atoms of a top con or pap.
+  (define (top-labels! w as)
+    (for-each (lambda (a)
+                (match a
+                  [(ir:lit l)
+                   (when (core:label? l) (bad-atom! w "label lit in a top con or pap" a))]
+                  [else (void)]))
+              as))
 
   ;; IR-R3, IR-E1, then the rhs of a top that is no string.
   (define (value-top! w t)
