@@ -48,6 +48,7 @@
                  prim:getCCSOf^ prim:getCurrentCCS^ prim:clearCCS^
                  prim:traceEvent^ prim:traceMarker^ prim:traceBinaryEvent^
                  prim:whereFrom^ prim:annotateStack^
+                 prim:delay^ prim:waitRead^ prim:waitWrite^
                  prim:prefetchByteArray0^ prim:prefetchByteArray1^
                  prim:prefetchByteArray2^ prim:prefetchByteArray3^
                  prim:prefetchMutableByteArray0^ prim:prefetchMutableByteArray1^
@@ -86,6 +87,45 @@
               (length (call-with-values
                        (lambda () ((foreign-call "srand" '(word32) 'void) 1))
                        list)))
+
+;;; delay#, waitRead#, waitWrite#
+
+(define c-open (foreign-call "open" '(unlifted int32) 'int32))
+(define c-close (foreign-call "close" '(int32) 'int32))
+(define dev-null (bytevector 47 100 101 118 47 110 117 108 108 0))
+
+;; Ms for thunk to run, by the real clock.
+(define (elapsed-ms thunk)
+  (let ([t0 (real-time)])
+    (thunk)
+    (- (real-time) t0)))
+
+(let ([ms (elapsed-ms (lambda () (prim:delay^ 20000)))])
+  (check! "delay# waits" (>= ms 19))
+  (check! "delay# stops" (< ms 1000)))
+(check-equal! "delay# 0 returns" 1
+              (length (call-with-values (lambda () (prim:delay^ 0)) list)))
+(check! "delay# of a negative time returns at once"
+        (< (elapsed-ms (lambda () (prim:delay^ -5000000))) 1000))
+
+;; /dev/null is always ready.
+(let ([fd (c-open dev-null 0)])
+  (check! "open /dev/null" (>= fd 0))
+  (check-equal! "waitRead# on a ready fd returns" 1
+                (length (call-with-values (lambda () (prim:waitRead^ fd)) list)))
+  (check-equal! "waitWrite# on a ready fd returns" 1
+                (length (call-with-values (lambda () (prim:waitWrite^ fd)) list)))
+  (c-close fd))
+
+;; An unused fd: poll gives POLLNVAL, not an error: it returns.
+(check-equal! "waitRead# on an unused fd returns" 1
+              (length (call-with-values (lambda () (prim:waitRead^ 987654)) list)))
+
+;; A negative fd raises before poll (GHC exits).
+(check! "waitRead# on a negative fd raises"
+        (condition? (raised (lambda () (prim:waitRead^ -1)))))
+(check! "waitWrite# on a negative fd raises"
+        (condition? (raised (lambda () (prim:waitWrite^ -1)))))
 
 ;;; Missing symbols fail at the first call (D116)
 

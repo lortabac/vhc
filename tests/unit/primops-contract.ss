@@ -12,6 +12,7 @@
         (vhc backend primops)
         (vhc runtime prims)
         (vhc runtime exception)
+        (only (vhc runtime ffi) foreign-call)
         (only (vhc runtime mvar) prim:newMVar^ prim:putMVar^)
         (only (vhc runtime stm) prim:atomically^ prim:newTVar^)
         (only (vhc runtime weak) prim:mkWeakNoFinalizer^ prim:finalizeWeak^)
@@ -82,6 +83,13 @@
     (prim:finalizeWeak^ w)
     w))
 
+;; A read-only fd of /dev/null: always ready. Closed after the loop.
+(define null-fd
+  ((foreign-call "open" '(unlifted int32) 'int32)
+   (bytevector 47 100 101 118 47 110 117 108 108 0) 0))
+
+(check! "open /dev/null" (>= null-fd 0))
+
 ;; The Array# and SmallArray# primops: their unlifted args are vectors.
 ;; Not matched by name: casIntArray# and Word8ArrayAs... have "Array#"
 ;; too.
@@ -111,6 +119,9 @@
         ;; A live index: the sample Addr# is the buffer, not an index.
         ;; Leaks a slot.
         (cons "addrToAny#" (list (prim:makeStablePtr^ 0)))
+        ;; The sample fd 1 would be stdout. A ready fd.
+        (cons "waitRead#" (list null-fd))
+        (cons "waitWrite#" (list null-fd))
         ;; ThreadId#'s sample would be a bytevector.
         (cons "setOtherThreadAllocationCounter#" (list 1 (current-thread)))
         ;; io returns 1; the mask is restored after.
@@ -250,6 +261,9 @@
                                   (lambda () (call (decode-primop sym) f args))
                                   list)))))))
  exports)
+
+;; Close the /dev/null fd.
+((foreign-call "close" '(int32) 'int32) null-fd)
 
 ;; Addr# sample args point into buffer: keep it alive until here.
 (keep-live buffer)
@@ -426,7 +440,8 @@
   (append
    '("raiseDivZero#" "raiseOverflow#" "raiseUnderflow#" "reallyUnsafePtrEquality#"
      "dataToTagSmall#" "dataToTagLarge#" "getCCSOf#" "getCurrentCCS#" "clearCCS#"
-     "traceEvent#" "traceMarker#" "traceBinaryEvent#" "whereFrom#" "annotateStack#")
+     "traceEvent#" "traceMarker#" "traceBinaryEvent#" "whereFrom#" "annotateStack#"
+     "delay#" "waitRead#" "waitWrite#")
    prefetch-occs))
 
 (define thread-occs
@@ -468,11 +483,34 @@
           bytearray-occs array-occs misc-occs thread-occs control-occs mvar-occs
           mutvar-occs stm-occs weak-occs stable-occs))
 
-(check-equal! "708 expected primops" 708 (length expected))
+(check-equal! "711 expected primops" 711 (length expected))
 
 (check-equal! "exports are the expected primops" (sort-strings expected)
               (sort-strings
                (map (lambda (s) (or (decode-primop s) "?")) exports)))
+
+;;; The primops with no export
+;;; The table minus the exports. docs/runtime.md, "Not in the runtime",
+;;; gives a reason for each.
+
+(define not-exported
+  '(;; M4
+    "fork#" "forkOn#" "killThread#" "newPromptTag#" "prompt#" "control0#"
+    ;; M5: Chez can't shorten a vector
+    "shrinkSmallMutableArray#"
+    ;; Left out on purpose
+    "mkApUpd0#" "newBCO#" "unpackClosure#" "closureSize#" "getApStackVal#"
+    "compactNew#" "compactResize#" "compactContains#" "compactContainsAny#"
+    "compactGetFirstBlock#" "compactGetNextBlock#" "compactAllocateBlock#"
+    "compactFixupPointers#" "compactAdd#" "compactAddWithSharing#" "compactSize#"
+    ;; Lowered
+    "tagToEnum#"))
+
+(check-equal! "the table minus the exports is the not-exported list"
+              (sort-strings not-exported)
+              (sort-strings
+               (filter (lambda (o) (not (memp (lambda (e) (string=? e o)) expected)))
+                       (map p:primop-occ all-primops))))
 
 ;; The primops that test programs use first.
 (define first-names

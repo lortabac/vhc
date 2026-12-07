@@ -17,6 +17,10 @@
 ;;; dataToTagSmall# and dataToTagLarge# are data->tag (aliases), so
 ;;; codegen can use the name rule with no special case.
 ;;;
+;;; delay#, waitRead# and waitWrite# are the one-thread versions: they
+;;; block the whole process (M4's scheduler replaces them). The two
+;;; waits call libc poll through foreign-call.
+;;;
 ;;; The stubs by policy do what GHC's non-profiling, non-threaded RTS
 ;;; does: no cost centres, no eventlog, no IPE table. See the section
 ;;; below.
@@ -48,11 +52,14 @@
     prim:prefetchAddr2^ prim:prefetchAddr3^
     prim:prefetchValue0^ prim:prefetchValue1^
     prim:prefetchValue2^ prim:prefetchValue3^
+    ;; Delay and wait
+    prim:delay^ prim:waitRead^ prim:waitWrite^
     ;; RTS entries
     rts:reallyUnsafePtrEqualityUpToTag)
   (import (chezscheme)
           (vhc runtime exception)
           (vhc runtime data)
+          (only (vhc runtime ffi) foreign-call)
           (only (vhc runtime apply) apply1)
           (only (vhc runtime thunk) whnf))
 
@@ -114,6 +121,61 @@
   (define (prim:prefetchValue1^ x) (void))
   (define (prim:prefetchValue2^ x) (void))
   (define (prim:prefetchValue3^ x) (void))
+
+  ;;; Delay and wait
+  ;;; One thread: each call blocks the process until it is done.
+
+  ;; Sleeps us microseconds. Zero or less returns at once, as GHC's.
+  ;; It sleeps until a deadline on the monotonic clock: after an early
+  ;; wake-up (a signal) it sleeps again for the rest.
+  (define (prim:delay^ us)
+    (when (> us 0)
+      (let ([deadline (add-duration (current-time 'time-monotonic)
+                                    (make-time 'time-duration
+                                               (* 1000 (remainder us 1000000))
+                                               (quotient us 1000000)))])
+        (let loop ()
+          (let ([now (current-time 'time-monotonic)])
+            (when (time<? now deadline)
+              (sleep (time-difference deadline now))
+              (loop)))))))
+
+  (define c-poll (foreign-call "poll" '(unlifted word int32) 'int32))
+  (define c-errno-location (foreign-call "__errno_location" '() 'addr))
+
+  ;; From <poll.h> and <errno.h>, Linux.
+  (define pollin 1)
+  (define pollout 4)
+  (define eintr 4)
+
+  ;; Waits until fd is ready for events (POLLIN or POLLOUT). No
+  ;; timeout. A negative fd raises a Chez error (GHC exits). Retries
+  ;; on EINTR only. Any other error returns: poll can't wait on that
+  ;; fd, and the next read or write reports it.
+  ;;
+  ;; errno is read right after poll, so nothing can change it between
+  ;; the two. (c-errno-location) is called once first, so its lazy
+  ;; lookup is done. Then poll and the read run between
+  ;; disable-interrupts and enable-interrupts, so no handler runs in
+  ;; between. Nothing in the window can raise. The loop is outside, so
+  ;; handlers run between two tries.
+  (define (wait-fd fd events)
+    (when (< fd 0)
+      (assertion-violation 'wait-fd "negative file descriptor" fd))
+    (let ([pfd (make-bytevector 8 0)])
+      (bytevector-s32-native-set! pfd 0 fd)
+      (bytevector-u16-native-set! pfd 4 events)
+      (c-errno-location)
+      (let loop ()
+        (disable-interrupts)
+        (let ([retry? (and (< (c-poll pfd 1 -1) 0)
+                           (= (foreign-ref 'integer-32 (c-errno-location) 0)
+                              eintr))])
+          (enable-interrupts)
+          (when retry? (loop))))))
+
+  (define (prim:waitRead^ fd) (wait-fd fd pollin))
+  (define (prim:waitWrite^ fd) (wait-fd fd pollout))
 
   ;;; RTS entries
 

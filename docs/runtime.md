@@ -1164,7 +1164,7 @@ Not here: `fork#`, `forkOn#`, `killThread#`, and `prompt#`,
 `control0#`, `newPromptTag#`. They have no export, so codegen emits
 its stub for a primop with no runtime procedure (D215): a Chez error
 "unsupported primop", not a `&haskell-exception`, so `catch#` never
-catches it. M4 adds them.
+catches it. M4 adds them. See "Not in the runtime".
 
 ### Tests
 
@@ -2281,9 +2281,9 @@ arity and result count, with vectors as the array args.
 
 ## (vhc runtime primops-misc)
 
-`vhc/runtime/primops-misc.sls` holds 30 primops and 1 RTS entry with
-no other home. It imports exception, data, apply (`apply1`) and thunk
-(`whnf`). The source is the same in both variants.
+`vhc/runtime/primops-misc.sls` holds 33 primops and 1 RTS entry with
+no other home. It imports exception, data, ffi (`foreign-call`),
+apply (`apply1`) and thunk (`whnf`). The source is the same in both variants.
 
 | Primop | Procedure body |
 |---|---|
@@ -2303,6 +2303,43 @@ no other home. It imports exception, data, apply (`apply1`) and thunk
 
 `raise#`, `raiseIO#` and `catch#` are in (vhc runtime control).
 `tagToEnum#` has no procedure: lowering drops it.
+
+### delay#, waitRead#, waitWrite#
+
+M3 has one thread, so each of these blocks the whole process. They
+are here, not in thread, because thread is at the bottom of the
+imports and cannot import ffi. M4's scheduler replaces them: the
+thread blocks and others run.
+
+- `delay# us` sleeps `us` microseconds with Chez's `sleep`, until a
+  deadline on the monotonic clock (`(current-time 'time-monotonic)`).
+  After an early wake-up (a signal) it sleeps again for the rest.
+  Zero or less returns at once. GHC's non-threaded RTS also keeps a
+  wake-up time (`syncDelay` and `getDelayTarget` in rts/posix/Select.c).
+- `waitRead# fd` and `waitWrite# fd` call libc `poll` on one
+  `struct pollfd` (a bytevector passed as `unlifted`) with events
+  `POLLIN` or `POLLOUT` and no timeout. They return when `poll`
+  returns. Any `poll` result counts: a ready fd, a hang-up, or
+  `POLLNVAL` for a bad fd.
+- A negative fd raises a Chez error (`assertion-violation`), before
+  `poll`.
+- A `poll` result of -1 is retried when errno is `EINTR`. Any other
+  error returns. errno is read through libc's `__errno_location`
+  (also a `foreign-call`) and `foreign-ref`. `wait-fd` calls
+  `__errno_location` once before the loop, so its lazy lookup is
+  done. Then `poll` and the errno read run between
+  `disable-interrupts` and `enable-interrupts`, so no handler runs
+  in between, and nothing in the window can raise. The loop is
+  outside, so handlers run between two tries. It is the real errno:
+  it is not virtualized yet (§8.7, D115). S05.T03 replaces this.
+- Differences from GHC: the waits return on a bad fd and on any
+  `poll` error. GHC raises `blockedOnBadFD` (EBADF) or exits (other
+  `select` errors, an fd out of range). A negative fd raises a Chez
+  error here, where GHC exits.
+- The constants (`POLLIN` 1, `POLLOUT` 4, `EINTR` 4) are Linux's.
+- Not in the oracle. `tests/unit/rt-ffi.ss` tests them: `delay#` of
+  20 ms takes at least 19 ms; the waits return at once on an fd of
+  `/dev/null` and on an unused fd.
 
 ### Stubs by policy
 
@@ -2329,9 +2366,19 @@ primops.txt marks some of these `no_effect` (`getCCSOf#`, `clearCCS#`,
 `annotateStack#`, `whereFrom#`): a duplicated or dropped call changes
 nothing visible, and the results are always used.
 
-Not here: `closureSize# unpackClosure# getApStackVal# newBCO#
-mkApUpd0#` and the 11 `compact*#` have no export. Codegen's stub for
-a primop with no runtime procedure covers them (D215).
+## Not in the runtime
+
+24 primops of the table have no export. Codegen's stub for a primop
+with no runtime procedure covers them (D215). `primops-contract.ss`
+checks that the table minus the exports is exactly this list.
+
+| Primops | Reason |
+|---|---|
+| `fork#` `forkOn#` `killThread#` `newPromptTag#` `prompt#` `control0#` | M4: threads and continuations |
+| `shrinkSmallMutableArray#` | M5. Chez cannot shorten a vector. Only `resizeSmallMutableArray#` calls it; nothing in `base` uses that |
+| `mkApUpd0#` `newBCO#` `unpackClosure#` `closureSize#` `getApStackVal#` | left out on purpose (§11) |
+| `compactNew#` `compactResize#` `compactContains#` `compactContainsAny#` `compactGetFirstBlock#` `compactGetNextBlock#` `compactAllocateBlock#` `compactFixupPointers#` `compactAdd#` `compactAddWithSharing#` `compactSize#` | left out on purpose (§11) |
+| `tagToEnum#` | lowered: lowering drops it |
 
 ## Variants
 

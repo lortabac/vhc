@@ -243,6 +243,7 @@
     prim:prefetchValue1^ prim:prefetchValue2^ prim:prefetchValue3^ prim:raiseDivZero^
     prim:raiseOverflow^ prim:raiseUnderflow^ prim:reallyUnsafePtrEquality^
     prim:traceBinaryEvent^ prim:traceEvent^ prim:traceMarker^ prim:whereFrom^
+    prim:delay^ prim:waitRead^ prim:waitWrite^
     rts:reallyUnsafePtrEqualityUpToTag
     ;; (vhc runtime thread)
     current-thread handler-frame-escape handler-frame-handler handler-frame-head
