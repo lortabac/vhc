@@ -1006,8 +1006,9 @@ A safe and an unsafe call share one (M2 runs all calls unsafe).
 
 A primcall (`foreign import prim`) of RTS label L calls `rts:L`.
 `(rts-symbol label)` in `(vhc backend names)` makes the name (Note
-[RTS names]). ffi has the two panic entries; thread has the three
-thread entries (see (vhc runtime thread)); stable has
+[RTS names]). ffi has the two panic entries; thread has the five
+thread entries (see (vhc runtime thread)); primops-misc has
+`reallyUnsafePtrEqualityUpToTag` (see (vhc runtime primops-misc)); stable has
 `hs_free_stable_ptr` (see (vhc runtime stable)); primops-float has
 `rintDouble`, `rintFloat`, `__int_encodeDouble` and
 `__word_encodeDouble` (see (vhc runtime primops-float)). A `ccall`
@@ -1040,7 +1041,7 @@ C allows it.
 ## (vhc runtime thread)
 
 `vhc/runtime/thread.sls` holds the thread record (the value of
-`ThreadId#`), the main thread, 8 thread primops, 3 RTS entries and
+`ThreadId#`), the main thread, 14 primops, 5 RTS entries and
 the handler stack's two records. It imports only `(chezscheme)`, so
 any runtime library may import it.
 The source is the same in both variants.
@@ -1061,7 +1062,7 @@ blocks or switches.
 | `handlers` | handler frames (`catch#`, `atomically#`, `catchSTM#`), innermost first; `'()` for none | `catch#`, `atomically#`, `catchSTM#` (push and pop), `catchRetry#` (pops the frames a retry crossed), `reset-haskell-state!` | the stack frames |
 | `saved-head` | the update-list head while the thread is not running; `#f` | nobody (M4) | - |
 | `errno` | the thread's errno (D115) while it is not running; 0 at start | nobody (M4) | `saved_errno` |
-| `alloc-counter` | an exact integer, the bytes left; 0 at start | S03.T06 | `alloc_limit` |
+| `alloc-counter` | an exact integer, the bytes left. Other threads start at 0. The main thread runs from the start, so its field is seeded with the bytes allocated at load, and its first get gives about 0 | `setThreadAllocationCounter#`, `setOtherThreadAllocationCounter#` | `alloc_limit` |
 | `trec` | `#f` outside a transaction; stm's `trec` record while `atomically#` runs | `atomically#`, `reset-haskell-state!` | `trec` |
 
 - `status` holds GHC's number, not a symbol: it is what `base`
@@ -1075,13 +1076,18 @@ blocks or switches.
   a per-capability cache (§8.7, D115), which S05.T03 reads and writes
   around foreign calls. The field holds the saved value while the
   thread is not running. M3 never switches, so it stays 0.
-- `alloc-counter` counts down, as GHC's. While the thread is not
-  running it holds the raw bytes left (what
-  `setOtherThreadAllocationCounter#` stores). While it runs, it is an
-  offset: `setThreadAllocationCounter# c` stores `c` plus the bytes
-  allocated so far, and `getThreadAllocationCounter#` gives the
-  stored value minus them. M4 re-bases it on each switch. S03.T06
-  follows this.
+- `alloc-counter` counts down, as GHC's. "Allocated so far" is
+  `(+ (bytes-allocated) (bytes-deallocated))`: `(bytes-allocated)`
+  alone is the heap size and drops at each GC. While the thread is
+  not running the field holds the raw bytes left (what
+  `setOtherThreadAllocationCounter#` stores). While it runs it is an
+  offset (the main thread's field is seeded at load, as GHC's
+  `alloc_limit` is 0 at creation): `setThreadAllocationCounter# c` stores `c` plus the bytes
+  allocated so far, and `stg_getThreadAllocationCounterzh` gives the
+  field minus them, wrapped to Int64. The "Other" versions on the
+  running thread act as the self ones (GHC's ignore the nursery:
+  off by up to a block). No limit: nothing raises
+  `AllocationLimitExceeded`. M4 re-bases on each switch.
 - `handlers` holds `handler-frame` records (below).
 - `trec` is a thread field, not a variable in stm, so that
   `reset-haskell-state!` (control) can clear it. M4 changes what it
@@ -1123,17 +1129,27 @@ unspecified value.
 | `listThreads#` | `(prim:listThreads^)` | `(vector (current-thread))`, a fresh vector each call. `Array#` is a vector (§8.3) |
 | `isCurrentThreadBound#` | `(prim:isCurrentThreadBound^)` | 0 (GHC's non-threaded RTS) |
 | `yield#`, `noDuplicate#` | `(prim:yield^)`, `(prim:noDuplicate^)` | no-ops: one thread |
+| `par#` | `(prim:par^ x)` | 1. `x` is not forced |
+| `spark#` | `(prim:spark^ x)` | `x`, unforced |
+| `getSpark#` | `(prim:getSpark^)` | `(values 0 0)`: the pool is empty. The second value is a filler; `base` reads it only when the first is not 0 |
+| `numSparks#` | `(prim:numSparks^)` | 0 |
+| `setThreadAllocationCounter#` | `(prim:setThreadAllocationCounter^ c)` | stores `c` plus the bytes allocated so far in the running thread |
+| `setOtherThreadAllocationCounter#` | `(prim:setOtherThreadAllocationCounter^ c t)` | `c` first, as GHC. The self version if `t` runs, else stores `c` raw |
 
 | RTS entry | C type | Returns |
 |---|---|---|
 | `(rts:rts_getThreadId t)` | `StgThreadID (StgPtr)` | the id |
 | `(rts:eq_thread a b)` | `bool (StgPtr, StgPtr)` | 1 if `eq?`, else 0 |
 | `(rts:cmp_thread a b)` | `int (StgPtr, StgPtr)` | 0 if `eq?`, else -1 or 1 by id (`rts/Threads.c`) |
+| `(rts:stg_getThreadAllocationCounterzh)` | `I64 ()` | the field minus the bytes allocated so far, wrapped to Int64 |
+| `(rts:stg_getOtherThreadAllocationCounterzh t)` | `I64 (gcptr)` | the self version if `t` runs, else the raw field |
 
-`base` calls the three by `ccall unsafe` (GHC.Internal.Conc.Sync).
+`base` calls the first three by `ccall unsafe` (GHC.Internal.Conc.Sync).
 Compiled code reaches them only from S05.T01, which must dispatch
 `rts:` names before it builds a `foreign-procedure`, and pass the
-`ThreadId#` args as Scheme objects.
+`ThreadId#` args as Scheme objects. The two counter entries are
+primcalls (`GHC.Internal.Prim.Ext`, `AllocationLimitHandler`), so
+codegen reaches them now: they do not wait for S05.T01.
 
 Differences from GHC, all from "one thread":
 
@@ -1141,6 +1157,8 @@ Differences from GHC, all from "one thread":
   its registry (weak, D103: a strong list would defeat deadlock
   detection).
 - `threadStatus#`'s capability is always 0, locked always 0.
+- No spark pool: `par#` and `spark#` drop the spark, `getSpark#` is
+  `(values 0 0)`, `numSparks#` is 0. Sparks are optional work.
 
 Not here: `fork#`, `forkOn#`, `killThread#`, and `prompt#`,
 `control0#`, `newPromptTag#`. They have no export, so codegen emits
@@ -1154,9 +1172,11 @@ catches it. M4 adds them.
 `new-thread!` ids, `set-current-thread!` and `myThreadId#`, the two
 handler-stack records, each
 primop's values, labels kept by reference, `listThreads#` fresh each
-call, the three RTS entries, and the mutable slots round-trip (a
+call, the RTS entries, the sparks, the allocation counters (counts
+down, never up across a GC, raw on another thread, Int64 wrap, "Other"
+on the running thread), and the mutable slots round-trip (a
 bignum alloc counter). `tests/unit/primops-contract.ss` checks the
-arity and result count of the 8 primops against the table: its
+arity and result count of the 14 primops against the table: its
 `special-args` gives them a thread where they need one.
 `tests/run/core/control/` runs `myThreadId#` and `threadStatus#` as
 compiled Core.
@@ -1823,7 +1843,7 @@ Core.
 ## (vhc runtime stable)
 
 `vhc/runtime/stable.sls` holds the `StablePtr#` and `StableName#`
-primops (5) and the RTS entry `hs_free_stable_ptr`. It imports
+primops (7) and the RTS entry `hs_free_stable_ptr`. It imports
 thunk (`thunk?`, `thunk-code`, `thunk-s1`). The source is the same in
 both variants. The twelve `StablePtr` element ops (index, read, write on
 arrays and on `Addr#`, aligned and `Word8As`) are not here: they are
@@ -1841,6 +1861,8 @@ aliases of the `Addr` ones, in primops-addr and primops-bytearray.
 | `eqStablePtr#` | `(prim:eqStablePtr^ a b)` | 1 or 0 (`=`, not `fx=`: a cast `Ptr` can be a bignum) |
 | `makeStableName#` | `(prim:makeStableName^ x)` | the name of `x`: the same record every time |
 | `stableNameToInt#` | `(prim:stableNameToInt^ sn)` | its number, from 1 |
+| `anyToAddr#` | `(prim:anyToAddr^ x)` | a new index for `x`, unforced: alias of `makeStablePtr#` |
+| `addrToAny#` | `(prim:addrToAny^ a)` | the object, one value: alias of `deRefStablePtr#` |
 | `hs_free_stable_ptr` | `(rts:hs_free_stable_ptr sp)` | frees the slot; 0 is a no-op; one unspecified value |
 
 ### The table
@@ -1868,6 +1890,16 @@ catch it. GHC leaves it undefined. It is detected only until the slot
 is reused: after `free p`, `make q` gives `q = p`, and `deref p`
 gives `q`'s object, as in GHC.
 
+### Addr# of any value
+
+`addrToAny#` reads a stable-pointer index. `rts:hs_spt_lookup`
+(S05.T02) must return such an index, made once per entry at
+`spt-insert!`, or 0 for a missing key (base checks NULL before
+`addrToAny#`). Indices start at 1, so an entry is never NULL.
+`anyToAddr#` takes a new slot per call and nothing frees it: a leak
+of one slot per call, and the object stays alive. Only ghc-compact
+uses it.
+
 ### Stable names
 
 A weak eq hashtable maps each object to its record, so one object has
@@ -1892,6 +1924,9 @@ object: a reboxed one may get a new name.
 ### Differences from GHC
 
 - Misuse is a Chez error (above).
+- `anyToAddr#` leaks one slot per call (above), and the same object
+  gives a new `Addr#` each call. GHC gives the same address until
+  the next GC moves the object.
 - Numbers of stable names come from a counter and are never reused.
   GHC reuses table indices. `hashStableName` promises only a hash, so
   no visible effect.
@@ -1915,7 +1950,9 @@ bytevectors, with `2^64-1`; names of one object, of two, and of
 thunks (unevaluated, forced, evaluated, blackholed); a name does not
 keep its object alive; fixnum keys. All unit files share one
 process and one table: numbers are compared to the test's own
-pointers. The contract test checks the 5 primops; its
+pointers. `anyToAddr#` and `addrToAny#`: round trip (a thunk stays
+unforced), a new index each call, `makeStablePtr#`'s index, errors
+on a freed index and 0. The contract test checks the 7 primops; its
 `deRefStablePtr#` and `stableNameToInt#` use a fresh pointer and
 name. The oracle has a `StablePtr` element type.
 `tests/run/core/control/` runs `makeStablePtr#` and
@@ -2180,7 +2217,7 @@ pinned procedures; their interface is the same in both variants) and
   changes the size, which `x:` can't show. The four pinned tests:
   their answer depends on how the array was made.
 
-Left for M3: `anyToAddr#`/`addrToAny#`.
+`anyToAddr#`/`addrToAny#` are in (vhc runtime stable).
 `touch#` and `keepAlive#` are in (vhc runtime weak).
 
 ## (vhc runtime primops-array)
@@ -2244,9 +2281,9 @@ arity and result count, with vectors as the array args.
 
 ## (vhc runtime primops-misc)
 
-`vhc/runtime/primops-misc.sls` holds 6 primops with no other home.
-It imports exception and data. The source is the same in both
-variants.
+`vhc/runtime/primops-misc.sls` holds 30 primops and 1 RTS entry with
+no other home. It imports exception, data, apply (`apply1`) and thunk
+(`whnf`). The source is the same in both variants.
 
 | Primop | Procedure body |
 |---|---|
@@ -2261,11 +2298,40 @@ variants.
   harmless, they are equal immutable values.
 - With the aliases codegen uses the name rule for dataToTag too.
 - Inlining: `reallyUnsafePtrEquality#` inlines (in the hot set). The
-  raises and the aliases stay calls.
-- Not in the oracle. `tests/unit/rt-ffi.ss` tests them.
+  raises, the aliases and the stubs stay calls.
+- Not in the oracle. `tests/unit/rt-ffi.ss` and `rt-primops.ss` test them.
 
 `raise#`, `raiseIO#` and `catch#` are in (vhc runtime control).
 `tagToEnum#` has no procedure: lowering drops it.
+
+### Stubs by policy
+
+These do what GHC's non-profiling, non-threaded RTS does: no cost
+centres, no IPE table, no eventlog.
+
+| Primop | Policy |
+|---|---|
+| `getCCSOf#`, `getCurrentCCS#` | 0 (NULL). `base` reads NULL as an empty stack |
+| `clearCCS# io` | runs `io` (after `whnf`) and returns its value |
+| `traceEvent#`, `traceMarker#`, `traceBinaryEvent#` | do nothing |
+| `whereFrom# x addr` | 0, writes nothing |
+| `annotateStack# b io` | runs `io` (after `whnf`) and returns its value. `b` is ignored, never forced |
+| `prefetch{ByteArray,MutableByteArray,Addr,Value}{0..3}#` (16) | do nothing |
+| `rts:reallyUnsafePtrEqualityUpToTag a b` | `(if (eq? a b) 1 0)`. A primcall from `GHC.Internal.Heap.Closures` |
+
+`clearCCS#` and `annotateStack#` tail-call `io`. One value, as
+`catch#` (see control's One value). S04's backend (`one-value-occs` in
+(vhc backend primops)) rejects a wider `annotateStack#` result. No
+frame is pushed, so backtraces never show the annotation. A raise in `io` goes up to the
+enclosing `catch#`.
+
+primops.txt marks some of these `no_effect` (`getCCSOf#`, `clearCCS#`,
+`annotateStack#`, `whereFrom#`): a duplicated or dropped call changes
+nothing visible, and the results are always used.
+
+Not here: `closureSize# unpackClosure# getApStackVal# newBCO#
+mkApUpd0#` and the 11 `compact*#` have no export. Codegen's stub for
+a primop with no runtime procedure covers them (D215).
 
 ## Variants
 

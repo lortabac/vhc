@@ -44,7 +44,19 @@
               (sort-symbols
                '(prim:raiseDivZero^ prim:raiseOverflow^ prim:raiseUnderflow^
                  prim:reallyUnsafePtrEquality^ prim:dataToTagSmall^
-                 prim:dataToTagLarge^))
+                 prim:dataToTagLarge^
+                 prim:getCCSOf^ prim:getCurrentCCS^ prim:clearCCS^
+                 prim:traceEvent^ prim:traceMarker^ prim:traceBinaryEvent^
+                 prim:whereFrom^ prim:annotateStack^
+                 prim:prefetchByteArray0^ prim:prefetchByteArray1^
+                 prim:prefetchByteArray2^ prim:prefetchByteArray3^
+                 prim:prefetchMutableByteArray0^ prim:prefetchMutableByteArray1^
+                 prim:prefetchMutableByteArray2^ prim:prefetchMutableByteArray3^
+                 prim:prefetchAddr0^ prim:prefetchAddr1^
+                 prim:prefetchAddr2^ prim:prefetchAddr3^
+                 prim:prefetchValue0^ prim:prefetchValue1^
+                 prim:prefetchValue2^ prim:prefetchValue3^
+                 rts:reallyUnsafePtrEqualityUpToTag))
               (sort-symbols
                (environment-symbols (environment '(vhc runtime primops-misc)))))
 

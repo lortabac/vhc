@@ -10,6 +10,10 @@
 ;;; bound? flag (M12). The trec field (the STM transaction) is here
 ;;; already: M4 changes what it holds, not the field.
 ;;;
+;;; There is no spark pool: par# and spark# drop the spark. Sparks
+;;; are optional work, so this is allowed. There is no allocation
+;;; limit either: nothing raises AllocationLimitExceeded.
+;;;
 ;;; fork#, forkOn#, killThread# have no procedure here: codegen's stub
 ;;; for a primop with no export raises a Chez error (D215). M4 adds
 ;;; them.
@@ -28,7 +32,7 @@
 ;;; - top-level variables that are set! (next-id and running, like the
 ;;;   update-list head in thunk, D38);
 ;;; - work at load: running is made by new-thread!, which set!s
-;;;   next-id;
+;;;   next-id, and its alloc-counter is seeded at the end;
 ;;; - fields that hold #f or a value (label, saved-head, trec), and a
 ;;;   handler-frame whose handler is #f (atomically#'s);
 ;;; - the long define-record-type form, to name the predicate
@@ -61,8 +65,13 @@
           prim:myThreadId^ prim:threadStatus^ prim:labelThread^
           prim:threadLabel^ prim:listThreads^ prim:isCurrentThreadBound^
           prim:yield^ prim:noDuplicate^
+          prim:par^ prim:spark^ prim:getSpark^ prim:numSparks^
+          prim:setThreadAllocationCounter^
+          prim:setOtherThreadAllocationCounter^
           ;; RTS entries
-          rts:rts_getThreadId rts:eq_thread rts:cmp_thread)
+          rts:rts_getThreadId rts:eq_thread rts:cmp_thread
+          rts:stg_getThreadAllocationCounterzh
+          rts:stg_getOtherThreadAllocationCounterzh)
   (import (chezscheme))
 
   ;;; The record
@@ -82,9 +91,9 @@
   ;;   update-list head. M3 never switches, so it stays 0;
   ;; - alloc-counter: GHC's alloc_limit, the bytes left. It counts
   ;;   down. While the thread is not running it holds the raw value
-  ;;   left. While it runs, getThreadAllocationCounter# gives the
-  ;;   stored value minus the bytes allocated since it was set, so the
-  ;;   value is an offset; M4 re-bases it on each switch;
+  ;;   left. While it runs it is an offset: setThreadAllocationCounter#
+  ;;   stores c plus the bytes allocated so far, and the getter gives
+  ;;   the stored value minus them. M4 re-bases it on each switch;
   ;; - trec: #f outside a transaction. While atomically# runs, stm.sls's
   ;;   transaction record. M4 replaces the record, not the field.
   ;; The predicate is haskell-thread?: (chezscheme) has thread?.
@@ -202,4 +211,57 @@
     (cond
       [(eq? a b) 0]
       [(< (thread-id a) (thread-id b)) -1]
-      [else 1])))
+      [else 1]))
+
+  ;;; Sparks
+  ;;; There is no pool. par# and spark# do not force x.
+
+  (define (prim:par^ x) 1)
+
+  (define (prim:spark^ x) x)
+
+  ;; Always empty. The second value is a filler: base reads it only
+  ;; when the first is not 0.
+  (define (prim:getSpark^) (values 0 0))
+
+  (define (prim:numSparks^) 0)
+
+  ;;; Allocation counter
+  ;;; See the alloc-counter field.
+
+  ;; Bytes allocated so far. It never goes down: (bytes-allocated)
+  ;; alone is the heap size, and drops at each GC.
+  (define (allocated) (+ (bytes-allocated) (bytes-deallocated)))
+
+  ;; n as a signed 64-bit integer, as StgInt64 arithmetic wraps.
+  (define (wrap-int64 n)
+    (- (bitwise-and (+ n 9223372036854775808) 18446744073709551615)
+       9223372036854775808))
+
+  ;; The running thread: the field is an offset.
+  (define (set-own-counter! c)
+    (thread-alloc-counter-set! running (+ c (allocated))))
+
+  (define (own-counter)
+    (wrap-int64 (- (thread-alloc-counter running) (allocated))))
+
+  (define (prim:setThreadAllocationCounter^ c) (set-own-counter! c))
+
+  ;; Another thread holds the raw value. On the running thread this is
+  ;; the self version (GHC's is off by up to a block there).
+  (define (prim:setOtherThreadAllocationCounter^ c t)
+    (if (eq? t running)
+        (set-own-counter! c)
+        (thread-alloc-counter-set! t c)))
+
+  (define (rts:stg_getThreadAllocationCounterzh) (own-counter))
+
+  (define (rts:stg_getOtherThreadAllocationCounterzh t)
+    (if (eq? t running)
+        (own-counter)
+        (thread-alloc-counter t)))
+
+  ;; The main thread runs from the start, so its field is an offset:
+  ;; seed it, so its first get is about 0 (GHC's alloc_limit is 0 at
+  ;; creation).
+  (thread-alloc-counter-set! running (allocated)))

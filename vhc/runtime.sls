@@ -234,14 +234,25 @@
     prim:copySmallMutableArray^ prim:cloneSmallArray^ prim:cloneSmallMutableArray^
     prim:freezeSmallArray^ prim:thawSmallArray^ prim:casSmallArray^
     ;; (vhc runtime primops-misc)
-    prim:dataToTagLarge^ prim:dataToTagSmall^ prim:raiseDivZero^ prim:raiseOverflow^
-    prim:raiseUnderflow^ prim:reallyUnsafePtrEquality^
+    prim:annotateStack^ prim:clearCCS^ prim:dataToTagLarge^ prim:dataToTagSmall^
+    prim:getCCSOf^ prim:getCurrentCCS^ prim:prefetchAddr0^ prim:prefetchAddr1^
+    prim:prefetchAddr2^ prim:prefetchAddr3^ prim:prefetchByteArray0^
+    prim:prefetchByteArray1^ prim:prefetchByteArray2^ prim:prefetchByteArray3^
+    prim:prefetchMutableByteArray0^ prim:prefetchMutableByteArray1^
+    prim:prefetchMutableByteArray2^ prim:prefetchMutableByteArray3^ prim:prefetchValue0^
+    prim:prefetchValue1^ prim:prefetchValue2^ prim:prefetchValue3^ prim:raiseDivZero^
+    prim:raiseOverflow^ prim:raiseUnderflow^ prim:reallyUnsafePtrEquality^
+    prim:traceBinaryEvent^ prim:traceEvent^ prim:traceMarker^ prim:whereFrom^
+    rts:reallyUnsafePtrEqualityUpToTag
     ;; (vhc runtime thread)
     current-thread handler-frame-escape handler-frame-handler handler-frame-head
     handler-frame-mask handler-frame? haskell-thread? make-handler-frame make-thrown
-    new-thread! prim:isCurrentThreadBound^ prim:labelThread^ prim:listThreads^
-    prim:myThreadId^ prim:noDuplicate^ prim:threadLabel^ prim:threadStatus^ prim:yield^
-    rts:cmp_thread rts:eq_thread rts:rts_getThreadId set-current-thread! status-died
+    new-thread! prim:getSpark^ prim:isCurrentThreadBound^ prim:labelThread^
+    prim:listThreads^ prim:myThreadId^ prim:noDuplicate^ prim:numSparks^ prim:par^
+    prim:setOtherThreadAllocationCounter^ prim:setThreadAllocationCounter^ prim:spark^
+    prim:threadLabel^ prim:threadStatus^ prim:yield^ rts:cmp_thread rts:eq_thread
+    rts:rts_getThreadId rts:stg_getOtherThreadAllocationCounterzh
+    rts:stg_getThreadAllocationCounterzh set-current-thread! status-died
     status-finished status-running thread-alloc-counter thread-alloc-counter-set!
     thread-errno thread-errno-set! thread-handlers thread-handlers-set! thread-id
     thread-label thread-label-set! thread-mask thread-mask-set! thread-saved-head
@@ -265,8 +276,8 @@
     prim:keepAlive^ prim:mkWeakNoFinalizer^ prim:mkWeak^ prim:touch^
     take-dead-weaks!
     ;; (vhc runtime stable)
-    prim:deRefStablePtr^ prim:eqStablePtr^ prim:makeStableName^ prim:makeStablePtr^
-    prim:stableNameToInt^ rts:hs_free_stable_ptr)
+    prim:addrToAny^ prim:anyToAddr^ prim:deRefStablePtr^ prim:eqStablePtr^
+    prim:makeStableName^ prim:makeStablePtr^ prim:stableNameToInt^ rts:hs_free_stable_ptr)
   (import (vhc runtime exception)
           (vhc runtime thunk)
           (vhc runtime apply)

@@ -5,7 +5,10 @@
 ;;; results, the values of quotRem, NaN and -0.0, the int2Float#
 ;;; rounding, the float RTS entries, and which procedures Chez
 ;;; inlines. An rt- test: it runs against both variants.
-(import (chezscheme) (tests harness)
+(import (chezscheme) (tests harness) (only (tests rt-util) raised vals catch check-clean!)
+        (only (vhc runtime control) prim:raiseIO^)
+        (only (vhc runtime thunk) make-thunk1 thunk-code)
+        (only (vhc runtime prims) make-pinned-bytevector pinned-bytevector-address)
         (vhc runtime exception)
         (vhc runtime primops-int)
         (vhc runtime primops-narrow)
@@ -44,7 +47,7 @@
 (check-equal! "primops-float: 91 exports" 91 (length float-exports))
 (check-equal! "primops-addr: 120 exports" 120 (length addr-exports))
 (check-equal! "primops-bytearray: 127 exports" 127 (length bytearray-exports))
-(check-equal! "primops-misc: 6 exports" 6 (length misc-exports))
+(check-equal! "primops-misc: 31 exports" 31 (length misc-exports))
 
 (define env
   (environment '(vhc runtime primops-int) '(vhc runtime primops-narrow)
@@ -65,11 +68,11 @@
               (filter (lambda (x) (not (or (named? "prim:" x) (named? "rts:" x))))
                       all-exports))
 
-;; RTS entries live in the library of their domain. Here only
-;; primops-float has some.
-(check-equal! "the rts: entries are primops-float's four"
-              '(rts:__int_encodeDouble rts:__word_encodeDouble rts:rintDouble
-                rts:rintFloat)
+;; RTS entries live in the library of their domain. Here primops-float
+;; has four and primops-misc one.
+(check-equal! "the rts: entries"
+              '(rts:__int_encodeDouble rts:__word_encodeDouble
+                rts:reallyUnsafePtrEqualityUpToTag rts:rintDouble rts:rintFloat)
               (sort-symbols (filter (lambda (x) (named? "rts:" x)) all-exports)))
 
 (check-equal! "primops-float: 87 prim:, 4 rts:" '(87 4)
@@ -479,6 +482,79 @@
    (check-canonical n)
    (check-misc n))
  widths)
+
+;;; Stubs by policy
+
+(check-equal! "getCCSOf#" '(0) (vals (lambda () (prim:getCCSOf^ 'x))))
+(check-equal! "getCurrentCCS#" '(0) (vals (lambda () (prim:getCurrentCCS^ 'x))))
+
+;; An action that sets a box and returns 42.
+(define (stub-action b) (lambda (s) (set-box! b (+ (unbox b) 1)) 42))
+
+(define (check-runs-action name run)
+  (let ([b (box 0)])
+    (check-equal! (format "~a: the action's value" name) '(42)
+                  (vals (lambda () (run (stub-action b)))))
+    (check-equal! (format "~a: the action ran once" name) 1 (unbox b)))
+  ;; A thunk action is forced first.
+  (let* ([b (box 0)]
+         [th (make-thunk1 (lambda (self fv1) (stub-action fv1)) b)])
+    (check-equal! (format "~a: a thunk action" name) '(42)
+                  (vals (lambda () (run th))))
+    (check-equal! (format "~a: the thunk was forced, action ran once" name) 1
+                  (unbox b)))
+  ;; A raise goes up: nothing catches it here.
+  (check-equal! (format "~a: a raise goes up" name) 'boom
+                (raised (lambda () (run (lambda (s) (raise 'boom))))))
+  ;; A Haskell raise in io reaches an enclosing catch#. io ran once,
+  ;; no frame is left.
+  (let* ([b (box 0)]
+         [r (catch (lambda (s)
+                     (run (lambda (s2) (set-box! b (+ (unbox b) 1)) (prim:raiseIO^ 'ex))))
+                   (lambda (e s) e))])
+    (check-equal! (format "~a: catch# gets the payload" name) 'ex r)
+    (check-equal! (format "~a: io ran once before the raise" name) 1 (unbox b))
+    (check-clean! (format "~a: after the raise" name))))
+
+(check-runs-action "clearCCS#" prim:clearCCS^)
+(check-runs-action "annotateStack#" (lambda (io) (prim:annotateStack^ 0 io)))
+
+(let ([b (make-thunk1 (lambda (self fv1) 1) 0)])
+  (check-equal! "annotateStack#: b is not forced" '(42)
+                (vals (lambda () (prim:annotateStack^ b (lambda (s) 42)))))
+  (check! "annotateStack#: b still a thunk" (and (thunk-code b) #t)))
+
+;; whereFrom# writes nothing.
+(let* ([buf (make-pinned-bytevector 64 #xAA)]
+       [addr (pinned-bytevector-address buf)])
+  (check-equal! "whereFrom#" '(0) (vals (lambda () (prim:whereFrom^ 'x addr))))
+  (check-equal! "whereFrom#: the buffer is unchanged" (make-bytevector 64 #xAA) buf)
+  (check-equal! "traceEvent#" 1 (length (vals (lambda () (prim:traceEvent^ addr)))))
+  (check-equal! "traceMarker#" 1 (length (vals (lambda () (prim:traceMarker^ addr)))))
+  (check-equal! "traceBinaryEvent#" 1
+                (length (vals (lambda () (prim:traceBinaryEvent^ addr 8)))))
+  (keep-live buf))
+
+;; The 16 prefetch ops return one value, each.
+(let ([prefetches (filter (lambda (x) (named? "prim:prefetch" x)) misc-exports)]
+      [buf (make-pinned-bytevector 64 0)])
+  (check-equal! "16 prefetch ops" 16 (length prefetches))
+  (for-each
+   (lambda (sym)
+     (let ([f (eval sym env)])
+       (check-equal! (format "~a: one value" sym) 1
+                     (length (vals (lambda ()
+                                     (if (= (procedure-arity-mask f) 2)
+                                         (f 0)
+                                         (f buf 1))))))))
+   prefetches)
+  (keep-live buf))
+
+(let ([a (cons 1 2)])
+  (check-equal! "reallyUnsafePtrEqualityUpToTag: same" 1
+                (rts:reallyUnsafePtrEqualityUpToTag a a))
+  (check-equal! "reallyUnsafePtrEqualityUpToTag: different" 0
+                (rts:reallyUnsafePtrEqualityUpToTag a (cons 1 2))))
 
 ;;; Double# and Float#
 

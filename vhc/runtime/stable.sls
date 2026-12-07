@@ -7,6 +7,10 @@
 ;;; A StableName# is a record with a number. See Note [Stable pointers]
 ;;; and Note [Stable names].
 ;;;
+;;; anyToAddr# and addrToAny# are aliases of makeStablePtr# and
+;;; deRefStablePtr#: the Addr# is a stable-pointer index. See Note
+;;; [Addr# of any value].
+;;;
 ;;; The six element ops (index, read, write on arrays and Addr#) are
 ;;; in primops-bytearray and primops-addr, as aliases of the Addr ones.
 ;;;
@@ -31,6 +35,7 @@
 (library (vhc runtime stable)
   (export prim:makeStablePtr^ prim:deRefStablePtr^ prim:eqStablePtr^
           prim:makeStableName^ prim:stableNameToInt^
+          prim:anyToAddr^ prim:addrToAny^
           rts:hs_free_stable_ptr)
   (import (chezscheme)
           (only (vhc runtime thunk) thunk? thunk-code thunk-s1))
@@ -59,6 +64,25 @@
   of a freed slot (free of 0 is a no-op, as in GHC). GHC leaves it
   undefined. It is only detected until the slot is reused: after
   free p, make q gives q = p, and deref p gives q's object.
+  |#
+
+  #| Note [Addr# of any value]
+
+  anyToAddr# x is makeStablePtr# x, and addrToAny# is deRefStablePtr#.
+  So the Addr# is an index, not an address. Differences from GHC:
+  - each anyToAddr# takes a slot that nobody frees: the object is
+    never given back. It stays alive for good. Only ghc-compact calls
+    it;
+  - the same object gives a new Addr# each time (GHC gives the same
+    one until a GC moves it);
+  - addrToAny# of anything but a live index (0, a freed slot, a real
+    address) is the Chez error of deRefStablePtr#.
+
+  rts:hs_spt_lookup must return such an index, or 0 for a missing key
+  (base checks for NULL before addrToAny#). Indices start at 1, so a
+  real entry is never NULL. spt-insert! (S05.T02) must call makeStablePtr# once per
+  entry and keeps the index. A call per lookup would leak a slot each
+  time.
   |#
 
   #| Note [Stable names]
@@ -152,6 +176,11 @@
       (vector-set! slots sp (make-free-slot free-head))
       (set! free-head sp))
     (void))
+
+  ;;; Addr# of any value (Note [Addr# of any value])
+
+  (define prim:anyToAddr^ prim:makeStablePtr^)
+  (define prim:addrToAny^ prim:deRefStablePtr^)
 
   ;;; Stable names (Note [Stable names])
 

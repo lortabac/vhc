@@ -16,7 +16,8 @@
         (only (vhc runtime stm) prim:atomically^ prim:newTVar^)
         (only (vhc runtime weak) prim:mkWeakNoFinalizer^ prim:finalizeWeak^)
         (only (vhc runtime stable) prim:makeStablePtr^ prim:makeStableName^)
-        (only (vhc runtime thread) current-thread thread-label-set!)
+        (only (vhc runtime thread) current-thread thread-label-set!
+              thread-alloc-counter-set!)
         (only (tests unit-util) starts-with?)
         (prefix (ychr ground-types core) core:)
         (prefix (ychr ground-types ir) ir:)
@@ -104,6 +105,14 @@
         (cons "threadLabel#" (list (current-thread)))
         ;; io returns 1, the handler is never run.
         (cons "catch#" (list (lambda (s) 1) (lambda (e s) 0)))
+        ;; The action returns 1.
+        (cons "clearCCS#" (list (lambda (s) 1)))
+        (cons "annotateStack#" (list 0 (lambda (s) 1)))
+        ;; A live index: the sample Addr# is the buffer, not an index.
+        ;; Leaks a slot.
+        (cons "addrToAny#" (list (prim:makeStablePtr^ 0)))
+        ;; ThreadId#'s sample would be a bytevector.
+        (cons "setOtherThreadAllocationCounter#" (list 1 (current-thread)))
         ;; io returns 1; the mask is restored after.
         (cons "maskAsyncExceptions#" (list (lambda (s) 1)))
         (cons "maskUninterruptible#" (list (lambda (s) 1)))
@@ -248,6 +257,8 @@
 ;; labelThread# above labelled the main thread. Tests share one
 ;; process: clear it.
 (thread-label-set! (current-thread) #f)
+;; The two set primops changed the main thread's counter.
+(thread-alloc-counter-set! (current-thread) 0)
 
 ;;; The exports
 
@@ -402,13 +413,26 @@
             "fetchAndIntArray#" "fetchNandIntArray#" "fetchOrIntArray#"
             "fetchXorIntArray#")))
 
+;; prefetch{ByteArray,MutableByteArray,Addr,Value}{0..3}.
+(define prefetch-occs
+  (apply append
+         (map (lambda (kind)
+                (map (lambda (n) (format "prefetch~a~a#" kind n)) '(0 1 2 3)))
+              '("ByteArray" "MutableByteArray" "Addr" "Value"))))
+
+(check-equal! "16 prefetch primops" 16 (length prefetch-occs))
+
 (define misc-occs
-  '("raiseDivZero#" "raiseOverflow#" "raiseUnderflow#" "reallyUnsafePtrEquality#"
-    "dataToTagSmall#" "dataToTagLarge#"))
+  (append
+   '("raiseDivZero#" "raiseOverflow#" "raiseUnderflow#" "reallyUnsafePtrEquality#"
+     "dataToTagSmall#" "dataToTagLarge#" "getCCSOf#" "getCurrentCCS#" "clearCCS#"
+     "traceEvent#" "traceMarker#" "traceBinaryEvent#" "whereFrom#" "annotateStack#")
+   prefetch-occs))
 
 (define thread-occs
   '("myThreadId#" "threadStatus#" "labelThread#" "threadLabel#" "listThreads#"
-    "isCurrentThreadBound#" "yield#" "noDuplicate#"))
+    "isCurrentThreadBound#" "yield#" "noDuplicate#" "par#" "spark#" "getSpark#"
+    "numSparks#" "setThreadAllocationCounter#" "setOtherThreadAllocationCounter#"))
 
 (define control-occs
   '("catch#" "raise#" "raiseIO#" "maskAsyncExceptions#" "maskUninterruptible#"
@@ -432,7 +456,7 @@
 
 (define stable-occs
   '("makeStablePtr#" "deRefStablePtr#" "eqStablePtr#" "makeStableName#"
-    "stableNameToInt#"))
+    "stableNameToInt#" "anyToAddr#" "addrToAny#"))
 
 (check-equal! "120 Addr# primops" 120 (length addr-occs))
 (check-equal! "127 ByteArray# primops" 127 (length bytearray-occs))
@@ -444,7 +468,7 @@
           bytearray-occs array-occs misc-occs thread-occs control-occs mvar-occs
           mutvar-occs stm-occs weak-occs stable-occs))
 
-(check-equal! "676 expected primops" 676 (length expected))
+(check-equal! "708 expected primops" 708 (length expected))
 
 (check-equal! "exports are the expected primops" (sort-strings expected)
               (sort-strings
