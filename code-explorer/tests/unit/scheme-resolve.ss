@@ -1913,14 +1913,16 @@
 
 ;; The def_exports the export lists mint, over the corpus (spec §5.4): T06
 ;; takes the record, condition and syntax names over as definitions, so what
-;; is left is a re-export, and the count fell from 707 in 34 files to 590 in
-;; 4 — vhc/runtime.sls's 583 among them. Exact, and it holds for a staged
-;; tree: this test reads git ls-files, and an untracked file is no file
-;; (T05's own fixture moved it once). What a def_export is, is pinned below,
-;; where the fact is small and cannot move.
+;; is left is a re-export, and the count fell from 707 in 34 files to four
+;; files' worth. Nearly all of it is vhc/runtime.sls's export list, whose
+;; length is VHC's own and grows with it: the floor is the pin, and the four
+;; files are. A staged tree counts the same way: this test reads git
+;; ls-files, and an untracked file is no file (T05's own fixture moved it
+;; once). What a def_export is, is pinned below, where the fact is small and
+;; cannot move.
 (check-equal! "scheme-resolve: the corpus's def_exports are re-exports now"
-              (list 590 4)
-              (list (list-ref corpus 5) (list-ref corpus 6)))
+              (list #t 4)
+              (list (> (list-ref corpus 5) 500) (list-ref corpus 6)))
 
 ;; An export list's name the file does not define is one def_export, anchored
 ;; in the export list and not at a definition that isn't there; the name it
@@ -2087,12 +2089,15 @@
 (define (export-anchor? anchor)
   (and (>= (string-length anchor) 4) (string=? (substring anchor 0 4) "exp:")))
 
-;; vhc/runtime.sls is the one-step rule at scale: 583 exports and not one of
-;; them defined in the file, so all 583 point elsewhere (T04a's chase, §5.4).
-(check-equal! "scheme-resolve: runtime.sls's 583 exports are all followed"
-              (list 583 0)
+;; vhc/runtime.sls is the one-step rule at scale: its export list is hundreds
+;; of names and not one of them defined in the file, so every one points
+;; elsewhere (T04a's chase, §5.4). How many hundreds is VHC's business, so the
+;; floor is the pin and the zero is the rule: no export of the file is
+;; anchored in its own export list.
+(check-equal! "scheme-resolve: runtime.sls's exports are all followed"
+              (list #t 0)
               (let ([exports (real-exports "vhc/runtime.sls")])
-                (list (length exports)
+                (list (> (length exports) 500)
                       (length (filter (lambda (e)
                                         (and (string=? (cs:export-path e)
                                                        "vhc/runtime.sls")
@@ -2121,23 +2126,26 @@
          [exps (filter (lambda (e) (export-anchor? (cs:export-anchor e))) away)])
     (list (length away) (- (length away) (length exps)) (length exps))))
 
-;; The whole chase over the corpus, pinned: the exports that left their own
-;; file, split by the anchor they reached, and the number of files that have
-;; one. T06 moves the record, condition and syntax names, and this number
-;; changes with it.
-(check-equal! "scheme-resolve: the chase takes 583 exports off their own file"
-              (list 583 583 0 1)
+;; The whole chase over the corpus: the exports that left their own file, split
+;; by the anchor they reached, and whether their number is that export list's
+;; length. The rule is the two facts that cannot move — every one of them
+;; reached a definition's anchor, and none a second export list (§5.4) — and
+;; the floor is what keeps it "at scale"; the total itself is VHC's to move.
+(check-equal! "scheme-resolve: the chase takes the corpus's exports one step"
+              (list #t 0 #t)
               (let loop ([rest (filter scheme-path? (tracked-paths))]
-                         [moved 0] [defs 0] [exps 0] [files 0])
+                         [moved 0] [defs 0] [exps 0])
                 (cond
-                  [(null? rest) (list moved defs exps files)]
+                  [(null? rest)
+                   (list (and (> moved 500) (= moved defs))
+                         exps
+                         (= moved (length (real-exports "vhc/runtime.sls"))))]
                   [else
                    (let ([split (chase-split (car rest))])
                      (loop (cdr rest)
                            (+ moved (list-ref split 0))
                            (+ defs (list-ref split 1))
-                           (+ exps (list-ref split 2))
-                           (if (= (list-ref split 0) 0) files (+ files 1))))])))
+                           (+ exps (list-ref split 2))))])))
 
 ;;; What the references pages are built from (spec §8, §10 step 2)
 
