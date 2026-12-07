@@ -594,16 +594,38 @@
                          "  (match rep [(core:tuple reps) (exists has-sum? reps)]\n"
                          "    [else #f]))\n")))
 
-;; The two body uses T03 linked to a top-level name: `tests/unit/lower.ss`'s
-;; `reps` is the pattern's at line 3029, and `checker/exhaust.sls:300`'s head
-;; is unresolved while its fields bind (spec §5.3, §6.4). No import is resolved
-;; here, so this head has nothing to link to; the run's own env does (D44).
-(check-equal! "scheme-resolve: a real body use reaches its pattern's binder"
-              (list (list "reps" 3029 (list 'binder 3029))
-                    (list "reps" 3029 (list 'local 3029)))
-              (filter (lambda (s) (= (car (cdr s)) 3029))
-                      (named-real-sites "tests/unit/lower.ss" "reps")))
+;; The sites of a list whose role is the one role: 'binder, 'local or 'top.
+(define (sites-role sites role)
+  (filter (lambda (s)
+            (let ([r (car (cdr (cdr s)))])
+              (and (pair? r) (eq? (car r) role))))
+          sites))
 
+;; The line a binder stands on, or the binder's line a local use reaches.
+(define (role-line site)
+  (let ([view (car (cdr (cdr site)))])
+    (if (pair? view) (car (cdr view)) 'none)))
+
+;; The body uses T03 linked to a top-level name: `tests/unit/lower.ss` defines
+;; `reps` at its top level and binds it again in `match` patterns, so a use in a
+;; clause reaches the pattern's binder while one outside them reaches the
+;; definition (spec §5.3). The file moves with the backend, so the lines are
+;; found and not named: each binder has a use, and every use reaches a line that
+;; holds a binder of the name.
+(check-equal! "scheme-resolve: a real body use reaches its pattern's binder"
+              (list #t #t #t)
+              (let* ([sites (named-real-sites "tests/unit/lower.ss" "reps")]
+                     [binders (map role-line (sites-role sites 'binder))]
+                     [locals (map role-line (sites-role sites 'local))])
+                (list (and (pair? binders) (pair? (sites-role sites 'top)))
+                      (for-all (lambda (line) (if (memv line locals) #t #f))
+                               binders)
+                      (for-all (lambda (line) (if (memv line binders) #t #f))
+                               locals))))
+
+;; `checker/exhaust.sls:300`'s pattern head is unresolved while its fields bind
+;; (spec §5.3, §6.4). No import is resolved here, so this head has nothing to
+;; link to; the run's own env does (D44).
 (check-equal! "scheme-resolve: a real pattern head is unresolved in this env, its fields bind"
               (list (list "sx:p_con" 300 'unresolved)
                     (list "ps" 300 (list 'binder 300)))
@@ -1887,13 +1909,14 @@
                       (and ok? (invariants-hold? r))
                       raised))]))]))))
 
-;; A file that resolved to nothing would hold both invariants for free, so
-;; the counts are pinned too.
-(check-equal! "scheme-resolve: lower.sls has 215 definitions and its sites"
-              (list 215 #t)
+;; A file that resolved to nothing would hold both invariants for free, so the
+;; counts are checked too, as floors: a stage of VHC that adds a definition or a
+;; use to lower.sls moves them.
+(check-equal! "scheme-resolve: lower.sls has hundreds of definitions and its sites"
+              (list #t #t)
               (let ([r (resolve-path "vhc/backend/lower.sls")])
-                (list (length (cs:resolved-definitions r))
-                      (> (length (cs:resolved-occurrences r)) 1000))))
+                (list (> (length (cs:resolved-definitions r)) 180)
+                      (> (length (cs:resolved-occurrences r)) 4000))))
 
 ;; Both invariants hold over every file with the real env, and the names the
 ;; imports decide are there: a use that is neither local nor top is the
@@ -1945,14 +1968,40 @@
                         (read-file->string "spikes/feasibility/ss/base.ss"))])
                (list (cs:definition-anchor (car (cs:resolved-definitions r))))))
 
-;;; The same three files, at the lines the plan named
+;;; The same three files, by rule and by line
 
-(check-equal! "scheme-resolve: lower.sls's at use goes to the let's binder"
-              (list 'local 534) (role-at "vhc/backend/lower.sls" "at" 536))
-(check-equal! "scheme-resolve: lower.sls's c use goes to the guard's binder"
-              (list 'local 535) (role-at "vhc/backend/lower.sls" "c" 536))
-(check-equal! "scheme-resolve: lower.sls's imports use goes to the formal"
-              (list 'local 527) (role-at "vhc/backend/lower.sls" "imports" 528))
+;; Does token a stand before token b in the file: an earlier line, or the same
+;; line and an earlier column? A `let` binds and uses a name on one line.
+(define (token-before? a b)
+  (or (< (cs:token-line a) (cs:token-line b))
+      (and (= (cs:token-line a) (cs:token-line b))
+           (< (cs:token-col a) (cs:token-col b)))))
+
+;; Every local use of a real file, as the checks want it: whether the file has
+;; enough of them, and whether each of them reaches a binder written before it
+;; (§5.3). A file that resolved to nothing would hold the rule for free.
+(define (locals-bind-before path floor)
+  (let ([r (resolve-path path)])
+    (let loop ([rest (cs:resolved-occurrences r)] [seen 0] [ok? #t])
+      (cond
+        [(null? rest) (list (>= seen floor) ok?)]
+        [else
+         (let ([occ (car rest)])
+           (match (cs:occurrence-role occ)
+             [(cs:local b)
+              (loop (cdr rest) (+ seen 1)
+                    (and ok? (token-before? (cs:binding-token b)
+                                            (cs:occurrence-token occ))))]
+             [else (loop (cdr rest) seen ok?)]))]))))
+
+;; lower.sls's local uses, all of them, beside the few the fixtures above hold.
+;; VHC's file moves with every stage of the backend, so where they stand is the
+;; file's answer and not a plan's: X1's T03 named three of them by line. The
+;; floor keeps the case at scale.
+(check-equal! "scheme-resolve: lower.sls's local uses reach a binder before them"
+              (list #t #t)
+              (locals-bind-before "vhc/backend/lower.sls" 500))
+
 (check-equal! "scheme-resolve: forms.sls's current-depth at 122 is top-level"
               (list 'top "def:current-depth")
               (role-at "tests/checker/pass/forms.sls" "current-depth" 122))
@@ -2042,11 +2091,31 @@
                     "def:runtime-keywords")
               (real-role "tests/unit/data/ast/imports.sls" "runtime-keywords" 9))
 
-;; A repo library the file imports whole: `fst` is `(vhc std)`'s, found through
-;; the nearest `vhc/std.sls` of the importing file's directories (D17).
-(check-equal! "scheme-resolve: lower.sls's fst is (vhc std)'s"
-              (list 'imported (list "vhc" "std") "vhc/std.sls" "def:fst")
-              (real-role "vhc/backend/lower.sls" "fst" 1624))
+;; Is the anchor one a definition has, or one an export list minted for a name
+;; the file does not define? Both stand on the element the anchor names.
+(define (definition-anchor? anchor)
+  (and (>= (string-length anchor) 4)
+       (or (string=? (substring anchor 0 4) "def:")
+           (string=? (substring anchor 0 4) "exp:"))))
+
+;; Every name lower.sls takes from another library reaches a file of the repo
+;; and an anchor in it (§5.4). Which names they are is the backend's business,
+;; so all of them are asked, with a floor for the case at scale.
+(define (imported-cases path floor)
+  (let* ([roles (map cs:occurrence-role
+                     (cs:resolved-occurrences (resolve-real path)))]
+         [imported (filter imported-role? roles)])
+    (list (>= (length imported) floor)
+          (for-all (lambda (role)
+                     (match role
+                       [(cs:imported library file anchor)
+                        (and (index-interface real-index file)
+                             (definition-anchor? anchor))]))
+                   imported))))
+
+(check-equal! "scheme-resolve: lower.sls's imported uses reach a file and an anchor"
+              (list #t #t)
+              (imported-cases "vhc/backend/lower.sls" 100))
 
 ;; A program's second `(import ...)` forms: explore.ss imports `(chezscheme)`
 ;; at line 15 and `(code-explorer main)` at 19, so `main` at 21 is the
@@ -2067,18 +2136,21 @@
 
 ;;; The index, over the real tree
 
-;; The interface the index keeps of a real file: its header's library name and
-;; its two exports, each with the anchor its definition has (§5.2, §5.4).
+;; The interface the index keeps of a real file: its header's library name, and
+;; its exports, each anchored at a definition of the file that has one (§5.2,
+;; §5.4). Which names lower.sls exports is the backend's business; that its
+;; header names the library and that every export reaches an anchor is not.
 (check-equal! "scheme-resolve: the index's interface of lower.sls"
-              (list (list "vhc" "backend" "lower")
-                    (list "lower-vcore" "def:lower-vcore" "vhc/backend/lower.sls")
-                    (list "try-lower-vcore" "def:try-lower-vcore" "vhc/backend/lower.sls"))
+              (list (list "vhc" "backend" "lower") #t #t)
               (let ([iface (index-interface real-index "vhc/backend/lower.sls")])
-                (cons (cs:library_name-parts (cs:interface-library iface))
-                      (map (lambda (e)
-                             (list (cs:export-name e) (cs:export-anchor e)
-                                   (cs:export-path e)))
-                           (cs:interface-exports iface)))))
+                (list (cs:library_name-parts (cs:interface-library iface))
+                      (> (length (cs:interface-exports iface)) 1)
+                      (for-all (lambda (e)
+                                 (and (if (index-interface
+                                           real-index (cs:export-path e))
+                                          #t #f)
+                                      (definition-anchor? (cs:export-anchor e))))
+                               (cs:interface-exports iface)))))
 
 ;; The exports of the interface of path, in header order.
 (define (real-exports path)
