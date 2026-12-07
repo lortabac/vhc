@@ -11,7 +11,7 @@
 ;;; The words a page shows for a name (G5) are made here too, once per file:
 ;;; a Scheme file that imports `(ychr ground-types M)` gets each name with its
 ;;; anchor and that sentence, so a page formats nothing (Note [A schema in a
-;;; Scheme page] in code-explorer chr's cx_chr).
+;;; Scheme page] in (ychr ground-types cx_chr)).
 ;;;
 ;;; Nothing here reads `build/gen`. The schema files there are the oracle a
 ;;; test compares this against, never an input (D10): a name the build gives

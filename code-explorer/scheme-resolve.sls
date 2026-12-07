@@ -2022,8 +2022,13 @@
                                        #f))]
       [(cs:imported _ target anchor)
        (some (cx:make-use target anchor line text #f))]
+      ;; A name whose role has no anchor names no declaration: a program's maker
+      ;; is a whole page (§6.5), so the use has no definition to be listed under
+      ;; (§8, Note [A use with no entry is no row] in (code-explorer refs)).
       [(cs:generated _ target anchor _ guess)
-       (some (cx:make-use target anchor line text (some? guess)))]
+       (if anchor
+           (some (cx:make-use target anchor line text (some? guess)))
+           none)]
       ;; A citation is a use of the Note it names (§7): the entry that lists it
       ;; is the Note's, on the Note's file's references page, and it comes for
       ;; free because a use is all those pages ask a resolution for.

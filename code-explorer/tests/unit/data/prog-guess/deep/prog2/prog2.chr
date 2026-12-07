@@ -1,0 +1,9 @@
+% The other directory named `prog2` (spec §6.5): the tie `prog-guess/prog2/` is
+% the near half of. Declared here, so the file adds no unresolved name to the
+% run.
+:- module(prog2, [two/1]).
+:- use_module(scheme).
+
+:- chr_type mark ---> up ; down.
+
+:- chr_constraint two(mark).

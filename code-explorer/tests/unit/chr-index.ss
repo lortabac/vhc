@@ -17,8 +17,9 @@
 ;;; before it checks.
 (import (chezscheme) (code-explorer text) (code-explorer chr-read)
         (code-explorer chr-decl) (code-explorer chr-schema)
-        (code-explorer chr-index) (code-explorer scheme-import)
-        (code-explorer note-lookup)
+        (code-explorer chr-index) (code-explorer chr-builtins)
+        (code-explorer scheme-import)
+        (code-explorer scheme-index) (code-explorer note-lookup)
         (prefix (ychr ground-types cx_scheme) cs:)
         (code-explorer tests harness)
         (vhc std) (vhc match) (prefix (ychr ground-types cx_chr) cr:)
@@ -369,6 +370,102 @@
       (build-chr-index "." (list (string-append probe-root "/a/notright.chr")
                                  (string-append probe-root "/b/right.chr")))))
 
+  ;; 14. A body name's arity, across files: a module that declares and exports
+  ;; `c/2`, and a file that calls `c` with one argument and again with two. §6.3
+  ;; asks a body name strictly, so only the second call lands; the loose rule an
+  ;; entry and a type name get would give both the declaration (§6.3, Note [A
+  ;; body's names] in (code-explorer chr-decl)). The two live in one directory,
+  ;; so §6.3's first step finds the module and no guess is involved.
+  (define arity-index
+    (begin
+      (spit! "arity" "base.chr"
+             (string-append ":- module(base, [c/2]).\n"
+                            ":- chr_constraint c(any, any).\n"))
+      (spit! "arity" "caller.chr"
+             (string-append ":- module(caller).\n"
+                            ":- use_module(base).\n"
+                            "p(X) <=> c(X), c(X, X).\n"))
+      (build-chr-index "." (list (string-append probe-root "/arity/base.chr")
+                                 (string-append probe-root "/arity/caller.chr")))))
+
+  ;; A `type(T/N)` entry of an import list admits the type and not its
+  ;; constructors (D45): the module exports the type, and through it the
+  ;; constructor, but the caller's list names the type alone. So the type's
+  ;; name links and a value of the constructor does not — while `use_module(base)`
+  ;; with no list would admit both. This is §6.2's rule and no accident of the
+  ;; lookup, pinned so that nobody takes the two for one bug. The constructor is
+  ;; nullary, of the same name and arity as the entry, so `entry-lands?`'s arity
+  ;; comparison cannot exclude it: only the namespace rule keeps it unplaced.
+  (define admit-index
+    (begin
+      (spit! "admit" "base.chr"
+             (string-append ":- module(base, [type(t/0)]).\n"
+                            ":- chr_type t ---> t.\n"))
+      (spit! "admit" "caller.chr"
+             (string-append ":- module(caller).\n"
+                            ":- use_module(base, [type(t/0)]).\n"
+                            ":- chr_type u ---> u(x :: t).\n"
+                            "p <=> X = t.\n"))
+      (build-chr-index "." (list (string-append probe-root "/admit/base.chr")
+                                 (string-append probe-root "/admit/caller.chr")))))
+
+  ;; The rows are asked in turn and the import's question decides each: base
+  ;; carries `t/1` as a function its export list does not name and as the
+  ;; constructor of the type it does, so a value `t(1)` in the caller lands on
+  ;; the constructor. Were the pair asked and the answer questioned once, the
+  ;; unexported function would swallow the constructor the import does carry.
+  (define shadow-index
+    (begin
+      (spit! "shadow" "base.chr"
+             (string-append ":- module(base, [type(t/0)]).\n"
+                            ":- chr_type t ---> t(x :: int).\n"
+                            ":- function (t(int) -> int).\n"))
+      (spit! "shadow" "caller.chr"
+             (string-append ":- module(caller).\n"
+                            ":- use_module(base).\n"
+                            "p(X) <=> X = t(1).\n"))
+      (build-chr-index "." (list (string-append probe-root "/shadow/base.chr")
+                                 (string-append probe-root "/shadow/caller.chr")))))
+
+  ;; 15. §6.3's first step, for a body name: a caller's goal `note(X, t(1))`
+  ;; names a constraint and a constructor of a module beside it, so both links
+  ;; are no guess — the constraint from the goal, the constructor from the
+  ;; argument (Note [A body's names] in (code-explorer chr-decl)).
+  (define beside-index
+    (begin
+      (spit! "beside" "base.chr"
+             (string-append ":- module(base, [note/2, type(t/0)]).\n"
+                            ":- chr_constraint note(any, any).\n"
+                            ":- chr_type t ---> t(int).\n"))
+      (spit! "beside" "caller.chr"
+             (string-append ":- module(caller).\n"
+                            ":- use_module(base).\n"
+                            "p(X) <=> note(X, t(1)).\n"))
+      (build-chr-index "." (list (string-append probe-root "/beside/base.chr")
+                                 (string-append probe-root "/beside/caller.chr")))))
+
+  ;; 16. Two files of one directory that both declare and export `c/1`, and a
+  ;; caller whose goal says `c`: YCHR rejects such a file, so the first import in
+  ;; file order is kept and the link says why it is a guess (§6.3, §4.7). Two
+  ;; imports of *one* file are no guess; these are two.
+  (define providers-index
+    (begin
+      (spit! "providers" "one.chr"
+             (string-append ":- module(one, [c/1]).\n"
+                            ":- chr_constraint c(any).\n"))
+      (spit! "providers" "two.chr"
+             (string-append ":- module(two, [c/1]).\n"
+                            ":- chr_constraint c(any).\n"))
+      (spit! "providers" "caller.chr"
+             (string-append ":- module(caller).\n"
+                            ":- use_module(one).\n"
+                            ":- use_module(two).\n"
+                            "p(X) <=> c(X).\n"))
+      (build-chr-index "." (list (string-append probe-root "/providers/one.chr")
+                                 (string-append probe-root "/providers/two.chr")
+                                 (string-append probe-root
+                                                "/providers/caller.chr")))))
+
   ;;; The corpus pass (spec §12, D41): §6.3 over every tracked .chr file
 
   ;; The step that found a file, by §6.3's own rule: the using file's own
@@ -402,15 +499,20 @@
         [(char=? (string-ref path i) #\/) (substring path (+ i 1) (string-length path))]
         [else (loop (- i 1))])))
 
-  ;; What the pass counts, per kind of site and per step of §6.3: one vector of
-  ;; four slots each — slot 0 never used, since the steps are 1 to 3 — keyed by
-  ;; the kind's own name. And the guesses; and what the lookup left over.
+  ;; What the pass counts, one vector of four slots per row of `tally`, slot 0
+  ;; never used since the steps are 1 to 3: a placed site, keyed by its kind and
+  ;; counted in the slot of the step that placed it, and `builtin` for a body name
+  ;; the language has, which no step places, so every count of one stands in slot
+  ;; 1. And the guesses; and what the lookup left over.
   (define tally
     (list (cons 'type (make-vector 4 0))
+          (cons 'body (make-vector 4 0))
+          (cons 'builtin (make-vector 4 0))
           (cons 'entry (make-vector 4 0))
           (cons 'module (make-vector 4 0))))
-  ;; One guess the pass found: the page it is on, whether it was a module's name
-  ;; or a type's or an entry's, the name, and the file it links to.
+  ;; One guess the pass found: the page it is on, the kind of site it was — a
+  ;; module's name, a type's, a body's or an entry's — the name, and the file it
+  ;; links to.
   (define-record-type guess
     (fields page kind name target)
     (sealed #t))
@@ -422,7 +524,7 @@
   ;; The slots one kind of site counts in.
   (define (steps-of kind) (cdr (assq kind tally)))
 
-  ;; One more site of kind (type, entry or module) placed at step.
+  ;; One more site of kind placed at step, or one more builtin.
   (define (count! kind step)
     (let ([steps (steps-of kind)])
       (vector-set! steps step (+ 1 (vector-ref steps step)))))
@@ -444,7 +546,9 @@
             (let* ([b (car before)]
                    [a (car after)]
                    [was (cr:site-kind b)]
-                   [entry? (import-entry-site? b imports)])
+                   [entry? (import-entry-site? b imports)]
+                   [body? (body-site? b)]
+                   [kind (cond [entry? 'entry] [body? 'body] [else 'type])])
               (cond
                 [(cr:module_site? was)
                  (when (cr:site-path a)
@@ -455,12 +559,20 @@
                                            (cr:site-path a))
                                corpus-guesses)))]
                 [(and (cr:unplaced_site? was) (cr:use_site? (cr:site-kind a)))
-                 (count! (if entry? 'entry 'type) (step-of path (cr:site-path a)))
+                 (count! kind (step-of path (cr:site-path a)))
                  (when (cr:site-guess a)
                    (set! corpus-guesses
-                         (cons (make-guess path (if entry? 'entry 'type)
-                                           (cr:site-name a) (cr:site-path a))
+                         (cons (make-guess path kind (cr:site-name a)
+                                           (cr:site-path a))
                                corpus-guesses)))]
+                ;; A body name the language has is no gap: §6.3's miss rule
+                ;; leaves it plain text, and the report's own list of gaps
+                ;; counts it nowhere. This vector counts the page's plainness,
+                ;; and a built-in is no step's answer (§4.7).
+                [(and (cr:unplaced_site? was) body?
+                      (builtin? (chr-index-builtins corpus-index) imports
+                                (cr:site-name a) (cr:site-arity a)))
+                 (count! 'builtin 1)]
                 [(and (cr:unplaced_site? was) (not entry?))
                  (set! corpus-leftovers
                        (cons (list path (cr:site-name a) (cr:site-line a))
@@ -496,18 +608,30 @@
                    [(member? done (guess-page (car rest))) (loop (cdr rest) done)]
                    [else (loop (cdr rest) (cons (guess-page (car rest)) done))]))))
 
-  ;;; The one leftover the corpus must have (spec §4.7, G11)
+  ;;; The three leftovers the corpus must have (spec §4.7, G11)
 
-  ;; The one name the lookup leaves unplaced, and the file it is in: the
-  ;; fixture tree's `nested/undeclared.chr` declares a field whose type nothing
-  ;; declares and imports nothing, so `nowhere` is a gap by design. It is the
-  ;; only end-to-end proof of the report's counted path for a `.chr` file —
-  ;; over the corpus every other `.chr` name places — so it is expected here
-  ;; and nowhere else. The line is no part of it: a fixture that gains a
-  ;; comment moves it, as chr-read.ss says of its two broken files.
+  ;; The three names the lookup leaves unplaced, and the files they are in.
+  ;;
+  ;; The fixture tree's `nested/undeclared.chr` declares a field whose type
+  ;; nothing declares and imports nothing, so `nowhere` is a gap by design: the
+  ;; report's counted path for a `.chr` file, end to end.
+  ;;
+  ;; `deep.chr` declares no `size` and imports `scheme` only, so its equation's
+  ;; head is a gap, and a page says so.
+  ;;
+  ;; `tests/unit/data/chr-warn/warn.chr`'s `foo` is a bare atom in an argument:
+  ;; a value asks a function and then a constructor, no row answers either, and
+  ;; the language has no `foo/0` — the one gap the first stage's second pair
+  ;; adds (§6.3, and the file's own comment says YCHR warns about it).
+  ;;
+  ;; The line is no part of any of them: a fixture that gains a comment moves it,
+  ;; as chr-read.ss says of its two broken files.
   (define expected-leftovers
     (list (list "code-explorer/tests/fixtures/tree/nested/undeclared.chr"
-                "nowhere")))
+                "nowhere")
+          (list "code-explorer/tests/fixtures/tree/nested/deep/deep.chr"
+                "size")
+          (list "tests/unit/data/chr-warn/warn.chr" "foo")))
 
   ;; A leftover as the list above holds it: the path and the name.
   (define (leftover-view leftover)
@@ -596,6 +720,46 @@
                      (cx:file_gaps-citations gaps))])
      (list (map cx:unresolved_name-name (cx:file_gaps-names gaps)) rows)))
 
+
+  ;;; A body's names, in the report (§6.3's miss rule)
+
+  ;; The report asks the language before it counts a name a file's own rows left,
+  ;; so a body name the prelude or an imported library holds is plain text and no
+  ;; row (§4.7). The second probe is the same goal in a file that imports no
+  ;; library: `length` is the prelude's, and `append` is not.
+  (check-equal!
+   "chr-index: a body name a builtin holds is no report row"
+   (list (list (list "p" 3))
+         (list (list "p" 3) (list "length" 3) (list "append" 3)))
+   (list (gap-names (gaps-of citation-index "x/probe.chr"
+                             (string-append ":- module(probe, []).\n"
+                                            ":- use_module(library(lists)).\n"
+                                            "p(X) <=> length(X), append(X, X).\n")))
+         (gap-names (gaps-of citation-index "x/probe.chr"
+                             (string-append ":- module(probe, []).\n"
+                                            ":- use_module(scheme).\n"
+                                            "p(X) <=> length(X), append(X, X).\n")))))
+
+  ;; A body name nothing answers is one row, at the name's own line: the site is
+  ;; the record, so no arity or occurrence count can add a second (§4.7).
+  (check-equal! "chr-index: a body name nothing answers is one row"
+                (list (list "q" 3))
+                (gap-names (gaps-of citation-index "x/probe.chr"
+                                    (string-append ":- module(probe, []).\n"
+                                                   ":- chr_constraint p(any).\n"
+                                                   "p(X) <=> q(X).\n"))))
+
+  ;; The order §6.3 asks in, read from the report's side: a name the file's own
+  ;; rows answer is no row (`note`), and neither is one the language has
+  ;; (`length`). The two goals nothing answers are the rows.
+  (check-equal!
+   "chr-index: a placed body name and a builtin are no row"
+   (list (list "p" 4) (list "q" 4))
+   (gap-names (gaps-of citation-index "x/probe.chr"
+                       (string-append ":- module(probe, []).\n"
+                                      ":- use_module(library(lists)).\n"
+                                      ":- chr_constraint note(any, any).\n"
+                                      "p(X) <=> note(X, X), length(X), q(X).\n"))))
 
   (check-equal! "chr-index: a .chr on disk that the list does not name is no file"
                 (list (list cr:module_site "base" 0 #f #f))
@@ -737,6 +901,54 @@
                 (list (foreign-libraries (chr-schema-modules corpus-index))
                       (foreign-libraries (chr-schema-modules probe-index))))
 
+  ;; §6.3 asks a body name strictly, across files: the caller's `c(X)` has one
+  ;; argument and the module's `c` two, so nothing answers it, while `c(X, X)`
+  ;; lands on `def:c/2`. A loose lookup would land both, which the page may not
+  ;; do: a body name stands for one arity (Note [A body's names] in
+  ;; (code-explorer chr-decl)). The one that landed keeps no row to ask and the
+  ;; one that did not keeps both, so the lookup asks them of the next file.
+  (check-equal! "chr-index: a c/1 call does not land on a c/2 declaration"
+                (list (list "c" 1 #f (some cr:dk_function))
+                      (list "c" 2 "def:c/2" #f))
+                (map (lambda (site)
+                       (list (cr:site-name site) (cr:site-arity site)
+                             (if (cr:site-anchor site) (cr:site-anchor site) #f)
+                             (cr:site-fallback site)))
+                     (filter (lambda (site) (string=? (cr:site-name site) "c"))
+                             (cr:chr_info-sites
+                              (placed-file arity-index
+                                           (string-append probe-root
+                                                          "/arity/caller.chr"))))))
+
+  (check-equal! "chr-index: an unexported function does not hide a constructor"
+                (list (list cr:use_site "def:t:2" "build/explorer-test/chr-name/shadow/base.chr"))
+                (map (lambda (site)
+                       (list (cr:site-kind site)
+                             (if (cr:site-anchor site) (cr:site-anchor site) #f)
+                             (if (cr:site-path site) (cr:site-path site) #f)))
+                     (filter (lambda (site)
+                               (and (string=? (cr:site-name site) "t")
+                                    (>= (cr:site-line site) 3)))
+                             (cr:chr_info-sites
+                              (placed-file shadow-index
+                                           (string-append probe-root
+                                                          "/shadow/caller.chr"))))))
+
+  ;; The rule `admit-index` was made for (D45).
+  (check-equal! "chr-index: a type entry admits the type, not its constructor"
+                (list (list cr:use_site "def:t")
+                      (list cr:unplaced_site #f))
+                (map (lambda (site)
+                       (list (cr:site-kind site)
+                             (if (cr:site-anchor site) (cr:site-anchor site) #f)))
+                     (filter (lambda (site)
+                               (and (string=? (cr:site-name site) "t")
+                                    (>= (cr:site-line site) 3)))
+                             (cr:chr_info-sites
+                              (placed-file admit-index
+                                           (string-append probe-root
+                                                          "/admit/caller.chr"))))))
+
   (check-equal! "chr-index: a path with no file and a broken file have no library"
                 (list #f #f)
                 (list (some? (schema-library-of corpus-index "nowhere/x.chr"))
@@ -750,6 +962,77 @@
                                (string=? (cr:schema_module-module library)
                                          "scheme"))
                              (chr-schema-modules scheme-index))))
+
+  ;;; The link that leaves the file: a body name another module declares (§6.3)
+
+  ;; The goal `note(X, t(1))` is a constraint and a constructor of the file
+  ;; beside it: both are uses of `base.chr`'s declarations, at their own anchors,
+  ;; with no guess — the caller's own directory is §6.3's first step, which is no
+  ;; step at all. The argument is the case the value position does not cover: a
+  ;; constructor inside a group asks the value pair (§6.3).
+  (check-equal! "chr-index: a goal names another module's constraint, no guess"
+                (list cr:use_site "note" "build/explorer-test/chr-name/beside/base.chr"
+                                  "def:note/2" #f)
+                (target-of (placed-file beside-index
+                                        (string-append probe-root "/beside/caller.chr"))
+                           "note"))
+
+  (check-equal! "chr-index: a constructor in an argument links, list-less import"
+                (list cr:use_site "t" "build/explorer-test/chr-name/beside/base.chr"
+                                  "def:t:2" #f)
+                (target-of (placed-file beside-index
+                                        (string-append probe-root "/beside/caller.chr"))
+                           "t"))
+
+  ;; Two files provide `c/1` and the caller's goal says `c`: the first import in
+  ;; file order answers, and the link says why it is a guess (§6.3, §4.7).
+  (check-equal! "chr-index: a body name two imports provide is the first, as a guess"
+                (list cr:use_site "c" "build/explorer-test/chr-name/providers/one.chr"
+                                  "def:c/1" 'ambiguous)
+                (target-of
+                 (placed-file providers-index
+                              (string-append probe-root "/providers/caller.chr"))
+                 "c"))
+
+  ;; A function the import's list names with `fun f/1`: the body's `f` is a
+  ;; value and the function is the row that answers it, listed by the import
+  ;; (§6.2, §6.3). The entry's own site is the list's and `target-of` skips it.
+  (check-equal! "chr-index: a function an import's list names with fun f/N links"
+                (list cr:use_site "f" "tests/unit/data/chr-entries/mod.chr"
+                                  "def:f/1" #f)
+                (target-of (placed-text entries-index
+                                        "tests/unit/data/chr-entries/probe.chr"
+                                        (string-append ":- use_module(mod, [fun f/1]).\n"
+                                                       "p(X) <=> Y = f(X).\n"))
+                           "f"))
+
+  ;; A module whose `.chr` the run has not is a library with no file: its names
+  ;; link to nothing, the page marks them `tok unresolved` and the report lists
+  ;; them in the section that is not counted, since the import is what makes the
+  ;; file lean (§6.3, §4.7).
+  (check-equal! "chr-index: a name of a module with no file is no link, not counted"
+                (list (list cr:unplaced_site "ghost" #f #f #f)
+                      (list (list "p" 2) (list "ghost" 2)))
+                (let ([text (string-append ":- use_module(absent).\n"
+                                           "p(X) <=> ghost(X).\n")])
+                  (list (target-of (placed-text entries-index "x/probe.chr" text)
+                                   "ghost")
+                        (gap-names (gaps-of entries-index "x/probe.chr" text)))))
+
+  ;; A body name placed in another file is a use of that file's declaration: the
+  ;; `.chr` references page lists it against the target's own path and anchor,
+  ;; with no guess, and the tooltip the page draws is §4.6's (§8, §6.3).
+  (check-equal! "chr-index: a body name of another file is a use of its declaration"
+                (list "build/explorer-test/chr-name/beside/caller.chr"
+                      (list (list "build/explorer-test/chr-name/beside/base.chr"
+                                  "def:note/2" 3 "p(X) <=> note(X, t(1))." #f)
+                            (list "build/explorer-test/chr-name/beside/base.chr"
+                                  "def:t:2" 3 "p(X) <=> note(X, t(1))." #f)))
+                (uses-of-text beside-index
+                              "build/explorer-test/chr-name/beside/caller.chr"
+                              (string-append ":- module(caller).\n"
+                                             ":- use_module(base).\n"
+                                             "p(X) <=> note(X, t(1)).\n")))
 
   ;;; The file a Scheme file's schema import lands on (§6.3, §5.5)
 
@@ -926,11 +1209,15 @@
   ;; much it read cannot pass on nothing. Its last number is the single
   ;; leftover below, the fixture's `nowhere`.
   (printf (string-append "chr-index: ~a files, ~a type names (step 1 ~a, 2 ~a,"
-                         " 3 ~a), ~a entries, ~a module names, ~a guesses,"
+                         " 3 ~a), ~a body names (step 1 ~a, 2 ~a, 3 ~a), ~a"
+                         " builtins, ~a entries, ~a module names, ~a guesses,"
                          " ~a left over\n")
           corpus-count
           (+ (counted 'type 1) (counted 'type 2) (counted 'type 3))
           (counted 'type 1) (counted 'type 2) (counted 'type 3)
+          (+ (counted 'body 1) (counted 'body 2) (counted 'body 3))
+          (counted 'body 1) (counted 'body 2) (counted 'body 3)
+          (counted 'builtin 1)
           (+ (counted 'entry 1) (counted 'entry 2) (counted 'entry 3))
           (+ (counted 'module 1) (counted 'module 2) (counted 'module 3))
           (length corpus-guesses) (length corpus-leftovers))
@@ -981,7 +1268,23 @@
                        (list "nested/deep/mod.chr" "def:pt" 24
                              ":- chr_constraint note(pt, string)." #f)
                        (list "nested/deep/mod.chr" "def:pt" 26
-                             ":- function (size(list(pt)) -> int)." #f)))
+                             ":- function (size(list(pt)) -> int)." #f)
+                       ;; The fixture's two rules and its equation: a head and a
+                       ;; goal are uses of the file's own declarations (§6.3), and
+                       ;; so is the argument of the `=` on line 31 — `def:pt:2` is
+                       ;; the constructor, whose anchor is its own.
+                       (list "nested/deep/mod.chr" "def:c/1" 31
+                             "keep @ c(P) <=> P = pt(1, 2) | note(P, \"x\")." #f)
+                       (list "nested/deep/mod.chr" "def:pt:2" 31
+                             "keep @ c(P) <=> P = pt(1, 2) | note(P, \"x\")." #f)
+                       (list "nested/deep/mod.chr" "def:note/2" 31
+                             "keep @ c(P) <=> P = pt(1, 2) | note(P, \"x\")." #f)
+                       (list "nested/deep/mod.chr" "def:note/2" 33
+                             "note(P, Y) <=> Y = \"x\", c(P)." #f)
+                       (list "nested/deep/mod.chr" "def:c/1" 33
+                             "note(P, Y) <=> Y = \"x\", c(P)." #f)
+                       (list "nested/deep/mod.chr" "def:size/1" 36
+                             "size([]) -> 0." #f)))
                 (fixture-uses "nested/deep/mod.chr"))
 
   ;; A name §6.3's third step placed is a use of the file that step picked, and
@@ -1041,4 +1344,207 @@
                   (placed-text fixture-index "x/probe.chr"
                                (string-append ":- module(probe, [type(loc/0)]).\n"
                                               "\n"
-                                              "keep @ true <=> true.\n"))))))
+                                              "keep @ true <=> true.\n")))))
+
+  (let ()
+
+    ;;; §6.3's last bullet: a `host:` call (spec §6.3)
+
+    ;; An index over nothing: a `host:` call asks the import env and no `.chr`
+    ;; file at all.
+    (define no-chr-index (build-chr-index "." '()))
+
+    ;; The tracked Scheme files, git's answer: the `.sls` and `.ss` ones, since
+    ;; a `.scm` is no Scheme file here (§3).
+    (define scheme-paths
+      (filter (lambda (path)
+                (let ([n (string-length path)])
+                  (or (and (>= n 4) (string=? (substring path (- n 4) n) ".sls"))
+                      (and (>= n 3) (string=? (substring path (- n 3) n) ".ss")))))
+              (tracked-paths!)))
+
+    ;; The index over every tracked Scheme file and the env of its interfaces: a
+    ;; `host:` call asks the repo itself (§10, §6.3).
+    (define repo-index (build-index "." scheme-paths))
+    (define repo-env (index-env repo-index))
+
+    ;; The interface of a path this index has, which every path here is.
+    (define (interface-of index path)
+      (let ([iface (index-interface index path)])
+        (if iface iface (error 'interface-of "no interface for " path))))
+
+    ;; An interface a check builds by hand, its file defining these names at the
+    ;; top level: what the env's seventh table is filled from (§6.3).
+    (define (defining-interface path parts definitions)
+      (cs:make-interface path (some (cs:make-library_name parts)) '()
+                         definitions '()))
+
+    ;; The env of one Scheme file that defines `pa` and `pb`: the two-call and
+    ;; the gap checks below ask it, and nothing of the repo is in it.
+    (define calls-env
+      (import-env-of
+       (list (defining-interface "x/calls.sls" (list "x" "calls")
+                                 (list "pa" "pb")))))
+
+    ;; The `host:` sites of a text at path, placed in env: the line, the name, the
+    ;; file the lookup placed it in, that file's anchor, and the guess.
+    (define (host-sites env path text)
+      (map (lambda (site)
+             (list (cr:site-line site) (cr:site-name site) (cr:site-path site)
+                   (cr:site-anchor site) (cr:site-guess site)))
+           (filter (lambda (site) (cr:host_site? (cr:site-kind site)))
+                   (cr:chr_info-sites (placed-in env no-chr-index path text)))))
+
+    ;; A call the lookup placed is no gap, and one it did not is, in the record's
+    ;; own list for them (§4.7, G11): the probe's own text either way, and the
+    ;; repo's one such call, which its fixture file leaves to the report.
+    (define (host-gaps env path text)
+      (map cx:unresolved_name-name
+           (cx:file_gaps-hosts
+            (chr-file-gaps path (placed-in env no-chr-index path text)
+                           no-chr-index))))
+
+    ;; The same rule over a real file: tests/checker/fail/syntax-define.sls
+    ;; defines `f` twice, and the repo's table holds both under `f`, with the
+    ;; counts `def-anchor` writes a repeat's anchor from (§4.4, D32).
+    (define twice-defined "tests/checker/fail/syntax-define.sls")
+
+    (define its-f
+      (filter (lambda (def)
+                (string=? (cs:top_level-path def) twice-defined))
+              (hashtable-lookup (cs:import_env-top_level_definitions repo-env) "f")))
+
+    ;;; The corpus's `host:` sites (§6.3's last bullet): three calls, in the
+    ;;; repo's own answer
+
+    ;; Every `host:` site of the tracked `.chr` files, placed against the run's
+    ;; two indexes: path, line, name, the file it links to, anchor, guess, in path
+    ;; order and site order.
+    (define corpus-host-sites
+      (fold-right
+       append '()
+       (map (lambda (path)
+              (let ([placed (chr-place path (chr-index-info corpus-index path)
+                                       corpus-index repo-env)])
+                (fold-right
+                 (lambda (site acc)
+                   (if (cr:host_site? (cr:site-kind site))
+                       (cons (list path (cr:site-line site) (cr:site-name site)
+                                   (cr:site-path site) (cr:site-anchor site)
+                                   (cr:site-guess site))
+                             acc)
+                       acc))
+                 '()
+                 (cr:chr_info-sites placed))))
+            corpus-paths)))
+
+    ;; checker/ty_print.chr's two calls, in the repo's own env: one definition
+    ;; each, and a guess (§6.3).
+    (check-equal!
+     "chr-index: ty_print.chr's two host: calls are guesses on hosts.sls"
+     (list (list 150 "vhc_symbol_text" "checker/hosts.sls" "def:vhc_symbol_text"
+                 cr:guess_one_top_level)
+           (list 151 "vhc_int_text" "checker/hosts.sls" "def:vhc_int_text"
+                 cr:guess_one_top_level))
+     (host-sites repo-env "checker/ty_print.chr"
+                 (read-file->string "checker/ty_print.chr")))
+
+    (check-equal!
+     "chr-index: a host: call is a gap only when no Scheme file defines it"
+     (list '() (list "vhc_test") (list "vhc_test"))
+     (list (host-gaps calls-env "x/probe.chr" "p(X) <=> host:pa(X).\n")
+           (host-gaps repo-env "x/probe.chr" "p(X) <=> host:vhc_test(X).\n")
+           (host-gaps repo-env "x/chr_prog.chr"
+                      (read-file->string
+                       "tests/unit/data/chr_prog/chr_prog.chr"))))
+
+    ;; Two Scheme files that define the name are no answer, and neither is a repo
+    ;; that defines it nowhere: the site keeps no anchor and no file, so the page
+    ;; marks it `tok unresolved` and the report counts it (§6.3).
+    (check-equal!
+     "chr-index: a host: name two Scheme files define, or none, is unresolved"
+     (list (list (list 1 "twice" #f #f #f))
+           (list (list 1 "nowhere" #f #f #f)))
+     (list (host-sites (import-env-of
+                        (list (defining-interface "x/one.sls" (list "x" "one")
+                                                  (list "twice"))
+                              (defining-interface "x/two.sls" (list "x" "two")
+                                                  (list "twice"))))
+                       "x/probe.chr" "p(X) <=> host:twice(X).\n")
+           (host-sites repo-env "x/probe.chr" "p(X) <=> host:nowhere(X).\n")))
+
+    ;; Two calls in one body are two links, and a call is no declaration of the
+    ;; file it stands in: the rule is the file's one declaration (§6.3, §6.2).
+    (check-equal!
+     "chr-index: two host: calls in one body are two links, and no declaration"
+     (list (list (list 1 "pa" "x/calls.sls" "def:pa" cr:guess_one_top_level)
+                 (list 1 "pb" "x/calls.sls" "def:pb" cr:guess_one_top_level))
+           1)
+     (let* ([placed (placed-in calls-env no-chr-index "x/probe.chr"
+                               "p @ true <=> host:pa(X), host:pb(X).\n")])
+       (list (map (lambda (site)
+                    (list (cr:site-line site) (cr:site-name site)
+                          (cr:site-path site) (cr:site-anchor site)
+                          (cr:site-guess site)))
+                  (filter (lambda (site) (cr:host_site? (cr:site-kind site)))
+                          (cr:chr_info-sites placed)))
+             (length (cr:chr_info-declarations placed)))))
+
+    ;; A name one file defines twice is two definitions of one name, so it is
+    ;; several and no answer: the anchor would be a choice between `def:twice`
+    ;; and `def:twice:2` (§4.4, D32, §6.3).
+    (check-equal!
+     "chr-index: a name one file defines twice is no answer either"
+     (list (list 1 "twice" #f #f #f))
+     (host-sites (import-env-of
+                  (list (defining-interface "x/one.sls" (list "x" "one")
+                                            (list "twice" "twice"))))
+                 "x/probe.chr" "p(X) <=> host:twice(X).\n"))
+
+    (check-equal!
+     "chr-index: a real file's two definitions of `f` are entries of n 1 and 2"
+     (list 2 #t #t)
+     (list (length its-f)
+           (some? (memp (lambda (def) (= 1 (cs:top_level-n def))) its-f))
+           (some? (memp (lambda (def) (= 2 (cs:top_level-n def))) its-f))))
+
+    (check-equal!
+     "chr-index: and the real file's twice-defined name answers no call"
+     (list (list 1 "f" #f #f #f))
+     (host-sites (import-env-of (list (interface-of repo-index twice-defined)))
+                 "x/probe.chr" "p(X) <=> host:f(X).\n"))
+
+    ;; ty_print.chr's two calls are the repo's only placed ones, and
+    ;; chr_prog.chr's the only one left: a wrong answer anywhere — an extra call
+    ;; the walk invented, or a link a `.chr` declaration answered — is a row
+    ;; that moves here (§6.3, §4.7).
+    (check-equal!
+     "chr-index: the corpus's three host: sites, two placed and one not"
+     (list (list "checker/ty_print.chr" 150 "vhc_symbol_text"
+                 "checker/hosts.sls" "def:vhc_symbol_text" cr:guess_one_top_level)
+           (list "checker/ty_print.chr" 151 "vhc_int_text"
+                 "checker/hosts.sls" "def:vhc_int_text" cr:guess_one_top_level)
+           (list "tests/unit/data/chr_prog/chr_prog.chr" 4 "vhc_test" #f #f #f))
+     corpus-host-sites)
+
+    ;; And the report's side of it: one `.chr` file hands the report a `host:`
+    ;; name, the fixture's, so the run's counted total carries one name from
+    ;; these three sites and no more (§4.7, G11).
+    (check-equal!
+     "chr-index: the corpus's one host: gap is the fixture's vhc_test"
+     (list (list "tests/unit/data/chr_prog/chr_prog.chr"
+                 (list (list "vhc_test" 4))))
+     (filter
+      (lambda (row) (pair? (cadr row)))
+      (map (lambda (path)
+             (let* ([placed (chr-place path (chr-index-info corpus-index path)
+                                       corpus-index repo-env)]
+                    [gaps (chr-file-gaps path placed corpus-index)])
+               (list path
+                     (map (lambda (name)
+                            (list (cx:unresolved_name-name name)
+                                  (cx:unresolved_name-line name)))
+                          (cx:file_gaps-hosts gaps)))))
+           corpus-paths)))
+)
+)

@@ -1,0 +1,8 @@
+% A module of the program `makerless` (spec §6.5): the directory is the program
+% and there is no `makerless.chr` in it, so the maker has no page to link to and
+% stays plain text (§6.5). Declared here, so the file adds no unresolved name to
+% the run.
+:- module(beta, [finish/0]).
+:- use_module(scheme).
+
+:- chr_constraint finish.

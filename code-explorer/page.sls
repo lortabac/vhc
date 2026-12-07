@@ -275,10 +275,11 @@
       [(cx:rk_note) "note"]))
 
   ;; One piece of a line: plain source as it is, a marked run inside a span,
-  ;; the target of a link, a definition's name inside the link to its entry, or
-  ;; a link. The spans and the links have no padding and no separator of their
-  ;; own, so a copy of the page takes the code alone (spec §3, §4.2). The anchor
-  ;; and the href go through the escaper like every other value a page writes.
+  ;; the target of a link, a definition's name inside the link to its entry, an
+  ;; occurrence of a variable, or a link. The spans and the links have no
+  ;; padding and no separator of their own, so a copy of the page takes the code
+  ;; alone (spec §3, §4.2). The anchor and the href go through the escaper like
+  ;; every other value a page writes.
   (define (put-piece! port piece)
     (match piece
       [(cx:plain text) (put-escaped! port text)]
@@ -302,7 +303,21 @@
        (put-escaped! port title)
        (put-string port "\">")
        (put-escaped! port text)
-       (put-string port "</a>")]))
+       (put-string port "</a>")]
+      [(cx:occurrence clause text) (put-occurrence-span! port clause text)]))
+
+  ;; A variable's occurrence inside a span: the clause number the script groups
+  ;; by, and the text (spec §9, Note [A clause and its variables] in
+  ;; (code-explorer chr-decl)). Its class is `variable`, which highlight->class
+  ;; spells as it spells every run's (§4.3).
+  (define (put-occurrence-span! port clause text)
+    (put-string port "<span class=\"tok ")
+    (put-string port (highlight->class cx:hl_variable))
+    (put-string port "\" data-occ=\"")
+    (put-string port (number->string clause))
+    (put-string port "\">")
+    (put-escaped! port text)
+    (put-string port "</span>"))
 
   ;; A run inside a span: its class, its id when it is the target of a link,
   ;; and its text.

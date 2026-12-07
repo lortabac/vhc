@@ -11,7 +11,8 @@
 (import (chezscheme) (code-explorer chr-markup) (code-explorer chr-decl)
         (code-explorer chr-read) (code-explorer chr-words)
         (code-explorer chr-index) (code-explorer page) (code-explorer text)
-        (code-explorer scheme-import) (code-explorer note-lookup)
+        (code-explorer scheme-import) (code-explorer scheme-index)
+        (code-explorer note-lookup)
         (prefix (ychr ground-types cx_scheme) cs:)
         (code-explorer tests harness)
         (vhc std) (vhc match) (prefix (ychr ground-types cx_page) cx:)
@@ -56,7 +57,8 @@
     [(cx:anchored mark anchor str) (list 'anchored (class-of mark) anchor str)]
     [(cx:def_link mark href anchor str)
      (list 'def_link (class-of mark) href anchor str)]
-    [(cx:linked mark href title str) (list 'linked (class-of mark) href title str)]))
+    [(cx:linked mark href title str) (list 'linked (class-of mark) href title str)]
+    [(cx:occurrence clause str) (list 'occurrence clause str)]))
 
 ;; The classes of a read result's positions, as the page marks them:
 ;; (code-explorer chr-decl) finds the positions while it walks the sentences,
@@ -136,6 +138,35 @@
   (filter (lambda (piece)
             (and (eq? (car piece) 'marked) (string=? (cadr piece) class)))
           (all-pieces text)))
+
+;; Is the piece's view one a hover marks (spec §6.3, §9)? A variable's occurrence,
+;; which carries its clause number, or a `variable` mark — the `_` no clause
+;; numbers.
+(define (variable-piece? piece)
+  (cond
+    [(eq? (car piece) 'occurrence) #t]
+    [(eq? (car piece) 'marked) (string=? (cadr piece) "variable")]
+    [else #f]))
+
+;; The text a piece holds, as the source spells it.
+(define (piece-words piece)
+  (match piece
+    [(cx:plain str) str]
+    [(cx:marked mark str) str]
+    [(cx:anchored mark anchor str) str]
+    [(cx:def_link mark href anchor str) str]
+    [(cx:linked mark href title str) str]
+    [(cx:occurrence clause str) str]))
+
+;; The pieces of a text's page's lines, as `cx` pieces rather than as views: what a
+;; check reading a whole line's text wants.
+(define (page-pieces text)
+  (match (cx:page_output-body (page-of text probe-path probe-depth empty-index empty-env))
+    [(cx:code_body lines) lines]
+    [else '()]))
+
+;; The page of a `.chr` file of the repo, drawn at probe-path.
+(define (file-lines path) (lines-of (read-file->string path)))
 
 ;; What a text's page says about its header and outline, as (module, the
 ;; outline's rows), or 'none for a file the reader gave up on.
@@ -231,6 +262,72 @@
 (check-equal! "chr-markup: a rule's name takes the rule class"
               (list (list 'marked "rule" "paint"))
               (pieces-of-class "paint @ note(C, _) <=> C = red." "rule"))
+
+;;; A variable's occurrences and their clause (spec §6.3, §9)
+
+;; One rule, one clause: `C` stands twice in clause 1 and both occurrences carry
+;; its number, and the `_` carries none — §6.3 gives each `_` a variable of its
+;; own.
+(check-equal! "chr-markup: a variable's occurrence draws its clause's number"
+              (list (list 'occurrence 1 "C")
+                    (list 'marked "variable" "_")
+                    (list 'occurrence 1 "C"))
+              (filter variable-piece?
+                      (all-pieces "paint @ note(C, _) <=> C = red.")))
+
+;; The number is the clause's, not the name's: `A` and `B` are one name each, in
+;; two clauses of the file.
+(check-equal! "chr-markup: two clauses, two numbers"
+              (list (list 'occurrence 1 "A")
+                    (list 'occurrence 1 "A")
+                    (list 'occurrence 2 "B")
+                    (list 'occurrence 2 "B"))
+              (filter variable-piece?
+                      (all-pieces (string-append "p @ c(A) <=> A = r.\n"
+                                                 "q @ d(B) <=> B = r."))))
+
+;; The fixture's own page: its declarations and their sites stand on lines 7 to
+;; 21, its sites on the Notes at 31 and after, and its occurrences on 25 and 27
+;; (Note [A variable's occurrences are a second list of positions] in
+;; (code-explorer chr-markup)). An append of the two lists would put the Notes'
+;; sites behind the occurrence at 25 and the page would stop, so the lines coming
+;; out whole and in order is the merge's check. Every line's pieces spell the
+;; source line, which no lost or doubled piece survives.
+(check-equal! "chr-markup: a page's sites and its occurrences merge in file order"
+              (list (list (list 'occurrence 1 "C")
+                          (list 'marked "variable" "_")
+                          (list 'occurrence 1 "C"))
+                    (list (list 'occurrence 2 "X")
+                          (list 'occurrence 2 "Y")
+                          (list 'occurrence 2 "Y"))
+                    #t #t)
+              (let* ([path "code-explorer/tests/fixtures/tree/nested/decl.chr"]
+                     [text (read-file->string path)]
+                     [pieces (page-pieces text)]
+                     [lines (map (lambda (one) (map piece-view one)) pieces)]
+                     [source (split-lines text)])
+                (list (filter variable-piece? (list-ref lines 24))
+                      (filter variable-piece? (list-ref lines 26))
+                      (= (length pieces) (length source))
+                      (andmap (lambda (one line)
+                                (string=? (apply string-append (map piece-words one))
+                                          line))
+                              pieces source))))
+
+;; The other direction of the merge, which no page of the repo writes yet: a rule
+;; before a site — here an entry of an import, which is drawn plain text (§4.7).
+;; The occurrence must come first in the engine's one list: an append would put
+;; the entry's site at line 2 behind the cursor the token of line 1 left, and the
+;; page would stop there (spec §4.4).
+(check-equal! "chr-markup: a site after an occurrence still reaches the cursor"
+              (list (list (list 'occurrence 1 "X"))
+                    ":- use_module(base, [type(t/0)]).")
+              (let* ([text (string-append "p @ c(X) <=> true.\n"
+                                          ":- use_module(base, [type(t/0)]).\n")]
+                     [pieces (page-pieces text)]
+                     [lines (map (lambda (one) (map piece-view one)) pieces)])
+                (list (filter variable-piece? (car lines))
+                      (apply string-append (map piece-words (list-ref pieces 1))))))
 
 ;;; The anchors and the links a page draws (spec §4.4, §6.2, G9, §8)
 
@@ -435,6 +532,46 @@
                               ":- use_module(mod, [type(thing/0), c/1, fun f/1]).\n")
                "tests/unit/data/chr-entries/probe.chr" 5 entries-index))
 
+;; The two files of the corpus the check below reads: `one/1`, which
+;; `checker/ty.chr` declares, and `checker/infer.chr`, whose body says
+;; `one(t_bool)` in an argument (spec §6.3).
+(define type-index
+  (build-chr-index "." (list "checker/ty.chr" "checker/infer.chr")))
+
+;; A constructor another module declares is a link to that page, and its
+;; tooltip names the type the constructor belongs to — the one fact about the
+;; row a site does not carry, so it is read off the target file's own record
+;; (§4.6, §6.4, §6.3).
+(check-equal! "chr-markup: a cross-module constructor's tooltip names its type"
+              (list (list 'linked "use"
+                          "../../src/checker/ty.chr.html#def:one"
+                          "constructor of res: defined in ty" "one"))
+              (filter (lambda (piece)
+                        (and (eq? (car piece) 'linked)
+                             (string=? (link-text piece) "one")))
+                      (line-pieces (read-file->string "checker/infer.chr")
+                                   "checker/infer.chr" 2 type-index empty-env 600)))
+
+;; The two files the check below reads: `checker.chr`, whose line 27 is a goal,
+;; and `checker/infer.chr`, which declares the constraint that goal names.
+(define checker-index
+  (build-chr-index "." (list "checker/checker.chr" "checker/infer.chr")))
+
+;; The corpus's own cross-module body link: `checker.chr:27` is
+;; `infer_groups(o_library(Name), Groups)`, so the page links `infer_groups` to
+;; the other file's anchor with §4.6's words. The page stands two deep, under
+;; `src/checker/`, and the href walks the two steps up (G13, §6.3).
+(check-equal! "chr-markup: a goal naming another module's constraint links"
+              (list (list 'linked "use"
+                          "../../src/checker/infer.chr.html#def:infer_groups/2"
+                          "constraint infer_groups/2: defined in infer"
+                          "infer_groups"))
+              (filter (lambda (piece)
+                        (and (eq? (car piece) 'linked)
+                             (string=? (link-text piece) "infer_groups")))
+                      (line-pieces (read-file->string "checker/checker.chr")
+                                   "checker/checker.chr" 2 checker-index empty-env 27)))
+
 ;; A `use_module` names a page: the module's name is a link to its file, and
 ;; the tooltip is G5's `module M: PATH` (§4.4, §4.6, §6.3).
 (check-equal! "chr-markup: use_module links the module's page"
@@ -451,6 +588,21 @@
               (let* ([text ":- module(probe, []).\n:- use_module(lists).\n"]
                      [path "tests/unit/data/chr-use/probe.chr"])
                 (list (piece-with "lists" text path 5 chr-use-index)
+                      (links-of-page text path 5 chr-use-index))))
+
+;; A name of a module whose file the run has not is no link either: nothing
+;; places it, so the page marks it `tok unresolved` and links nothing (§6.3,
+;; §4.7).
+(check-equal! "chr-markup: a name of a module with no file is marked unresolved"
+              (list (list (list 'marked "unresolved" "ghost")) '())
+              (let* ([text (string-append ":- module(probe, []).\n"
+                                          ":- use_module(absent).\n"
+                                          "p <=> ghost.\n")]
+                     [path "tests/unit/data/chr-use/probe.chr"])
+                (list (filter (lambda (piece)
+                                (and (eq? (car piece) 'marked)
+                                     (string=? (list-ref piece 2) "ghost")))
+                              (pieces-of-page text path 5 chr-use-index))
                       (links-of-page text path 5 chr-use-index))))
 
 ;; A type name nothing declares is `tok unresolved` (§4.7, G11): the page marks
@@ -759,12 +911,14 @@
                                         index empty-env))])
     (list (cx:file_uses-path uses) (length (cx:file_uses-uses uses)))))
 
-;; Ten uses: five the export list's entries, four the types below it spell
-;; (`type(loc/0)` names no declaration, so it is no use at all) and the citation
-;; of the page's own Note. The record is the converter's, for the same record the
-;; page drew from.
+;; Fourteen uses: five the export list's entries, four the types below it spell
+;; (`type(loc/0)` names no declaration, so it is no use at all), four the body's
+;; names — the `note` of line 25 and of line 27, line 29's equation head and the
+;; `red` right of line 25's `=`, which is a value and a constructor (§6.3) — and
+;; the citation of the page's own Note. The record is the converter's, for the
+;; same record the page drew from.
 (check-equal! "chr-markup: a .chr page hands its uses to the references pages"
-              (list (list "nested/decl.chr" 10) (list "nested/decl.chr" 10))
+              (list (list "nested/decl.chr" 14) (list "nested/decl.chr" 14))
               (let ([text (read-file->string decl-chr-path)])
                 (list (page-uses text "nested/decl.chr" 2 empty-index)
                       (file-uses-of text "nested/decl.chr" empty-index))))
@@ -813,3 +967,153 @@
               'none
               (page-entries (read-file->string broken-chr-path) "nested/broken.chr" 2
                             empty-index))
+
+;;; §6.3's last bullet: a `host:` call (spec §6.3)
+
+;; The tracked Scheme files, git's answer: the `.sls` and `.ss` ones, since a
+;; `.scm` is no Scheme file here (§3).
+(define (tracked-scheme-paths)
+  (let ([status (system (string-append
+                         "git -c core.quotePath=false ls-files > "
+                         "build/explorer-chr-markup-files.txt"))])
+    (if (= 0 status)
+        (filter (lambda (path)
+                  (and (> (string-length path) 0)
+                       (let ([n (string-length path)])
+                         (or (and (>= n 4)
+                                  (string=? (substring path (- n 4) n) ".sls"))
+                             (and (>= n 3)
+                                  (string=? (substring path (- n 3) n) ".ss"))))))
+                (split-lines
+                 (read-file->string "build/explorer-chr-markup-files.txt")))
+        '())))
+
+;; The env of every tracked Scheme file: the run's own answer to a `host:` call
+;; (§6.3).
+(define hosts-env (index-env (build-index "." (tracked-scheme-paths))))
+
+;; Every piece of a page drawn from text at path, at depth, against index and
+;; env, in document order: the view lines-of compares, for its `host:` half.
+(define (pieces-of-page-env text path depth index env)
+  (match (cx:page_output-body (page-of text path depth index env))
+    [(cx:code_body lines)
+     (fold-right append '() (map (lambda (pieces) (map piece-view pieces)) lines))]
+    [else '()]))
+
+;; The links of such a page, in document order.
+(define (links-of-page-env text path depth index env)
+  (filter (lambda (piece) (eq? (car piece) 'linked))
+          (pieces-of-page-env text path depth index env)))
+
+;; The guessed links of such a page: a body's only guesses are `host:` calls'.
+(define (host-links-of-page text path depth index env)
+  (filter (lambda (link) (string=? (link-class link) "use guess"))
+          (links-of-page-env text path depth index env)))
+
+;; checker/ty_print.chr's two calls on lines 150 and 151: each is a guess link
+;; to the procedure's own definition in checker/hosts.sls, class `use guess`
+;; (§4.4, D32), and its tooltip G5's words with §6.3's tail.
+(check-equal!
+ "chr-markup: ty_print.chr's two host: calls are guess links to hosts.sls"
+ (list (list 'linked "use guess"
+             "../../src/checker/hosts.sls.html#def:vhc_symbol_text"
+             (string-append
+              "top-level: defined in (checker hosts)"
+              " (guess: one top-level definition of that name in the repo)")
+             "vhc_symbol_text")
+       (list 'linked "use guess"
+             "../../src/checker/hosts.sls.html#def:vhc_int_text"
+             (string-append
+              "top-level: defined in (checker hosts)"
+              " (guess: one top-level definition of that name in the repo)")
+             "vhc_int_text"))
+ (host-links-of-page (read-file->string "checker/ty_print.chr")
+                     "checker/ty_print.chr" 2 empty-index hosts-env))
+
+;;; A body's names (§6.3): a head's and a goal's link into this page, a
+;;; built-in stays plain, and a name nothing answers is the mark the report
+;;; counts
+
+;; The pieces of one line that are a name or a run: a link, an occurrence, and a
+;; marked variable or rule. A page's operators and separators are marked too,
+;; and the order the tests below ask about is not theirs.
+(define (body-pieces-of text line)
+  (filter (lambda (piece)
+            (cond
+              [(eq? (car piece) 'linked) #t]
+              [(eq? (car piece) 'occurrence) #t]
+              [(eq? (car piece) 'marked)
+               (let ([class (cadr piece)])
+                 (or (string=? class "variable") (string=? class "rule")))]
+              [else #f]))
+          (list-ref (lines-of text) (- line 1))))
+
+;; One rule holds a site before its runs and a site after them: `note` stands in
+;; the head, then `C` and `_` are runs, and `note` is the goal after them. The
+;; engine's cursor only moves forward, so a merge that appended one list to the
+;; other would stop the page here (§4.4, Note [A variable's occurrences are a
+;; second list of positions]).
+(check-equal!
+ "chr-markup: a site and a run on one line merge in both orders"
+ (list (list 'marked "rule" "paint")
+       (list 'linked "use" "#def:note/2" "constraint note/2: defined in this file"
+             "note")
+       (list 'occurrence 1 "C")
+       (list 'marked "variable" "_")
+       (list 'linked "use" "#def:note/2" "constraint note/2: defined in this file"
+             "note")
+       (list 'occurrence 1 "C"))
+ (body-pieces-of (string-append ":- chr_constraint note(any, any).\n"
+                                "paint @ note(C, _) <=> note(C, \"a\").\n")
+                 2))
+
+;; A head's name is a link into this page: the class `use` and not `use guess`
+;; (§4.3), and the tooltip is the one its declaration has (§4.6, G5).
+(check-equal! "chr-markup: a head's name links to its own declaration"
+              (list 'linked "use" "#def:note/2"
+                    "constraint note/2: defined in this file" "note")
+              (car (filter (lambda (piece) (eq? (car piece) 'linked))
+                           (body-pieces-of (string-append
+                                            ":- chr_constraint note(any, any).\n"
+                                            "note(X, Y) <=> true.\n")
+                                           2))))
+
+;; A piece of plain text that spells word.
+(define (plain-piece? word piece)
+  (and (eq? (car piece) 'plain) (string=? (cadr piece) word)))
+
+;; A piece marked `tok unresolved`.
+(define (unresolved-piece? piece)
+  (and (eq? (car piece) 'marked) (string=? (cadr piece) "unresolved")))
+
+;; A built-in is plain text and no mark: §6.3's miss rule asks the language
+;; before it calls a name unresolved, and `length` is the prelude's (§4.7). The
+;; file's own head is a name nothing answers, so the two sit side by side.
+(check-equal! "chr-markup: a builtin is plain, not tok unresolved"
+              (list (list (list 'plain "length"))
+                    (list (list 'marked "unresolved" "p")))
+              (let ([pieces (all-pieces (string-append
+                                         ":- use_module(library(lists)).\n"
+                                         "p(X) <=> length(X).\n"))])
+                (list (filter (lambda (piece) (plain-piece? "length" piece)) pieces)
+                      (filter unresolved-piece? pieces))))
+
+;; A name neither the file nor the language answers is `tok unresolved`, which is
+;; what the report counts (§4.7, G11).
+(check-equal! "chr-markup: a name the file does not answer is tok unresolved"
+              (list (list 'marked "unresolved" "p")
+                    (list 'marked "unresolved" "q"))
+              (filter unresolved-piece? (all-pieces "p(X) <=> q(X).\n")))
+
+;; A name the env has no definition of is no link and a mark the report counts:
+;; the fixture's `vhc_test`, which no Scheme file defines (§4.7).
+(check-equal!
+ "chr-markup: a host: call no Scheme file defines is marked unresolved"
+ (list '() (list (list 'marked "unresolved" "vhc_test")))
+ (let ([text (read-file->string "tests/unit/data/chr_prog/chr_prog.chr")])
+   (list (host-links-of-page text "x/chr_prog.chr" 2 empty-index hosts-env)
+         (filter (lambda (piece)
+                   (and (eq? (car piece) 'marked)
+                        (string=? (cadr piece) "unresolved")))
+                 (pieces-of-page-env text "x/chr_prog.chr" 2 empty-index
+                                     hosts-env)))))

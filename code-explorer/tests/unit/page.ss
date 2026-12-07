@@ -425,6 +425,24 @@
 (check-equal! "page: text and broken pages have no anchor" (list '() '())
               (list (cx:page-anchors code-record) (cx:page-anchors broken-record)))
 
+;;; A YCHR variable's occurrence carries its clause's number (spec §6.3, §9)
+
+;; The shape T07 greps for and the script groups by: the run keeps the `variable`
+;; class and gains `data-occ`, a plain decimal, with no link and no title (Note
+;; [A clause and its variables] in (code-explorer chr-decl)).
+(check-equal! "page: a variable's occurrence writes its clause's number"
+              (list #t 1)
+              (let-values ([(html hrefs record)
+                            (file-page "a.chr"
+                                       (cx:make-code_body
+                                        (list (list (cx:make-occurrence 3 "C"))))
+                                       none 1)])
+                (list (contains? html
+                                 (string-append "<span class=\"src\">"
+                                                "<span class=\"tok variable\""
+                                                " data-occ=\"3\">C</span></span>"))
+                      (count-of html "data-occ="))))
+
 ;;; A definition's name is a link to its entry (spec §4.4, §8)
 
 ;; The run of a definition's name: the span inside the link, so the id stays
@@ -558,7 +576,7 @@
 ;; writes, and its marks are the sheet's wherever they are drawn.
 (check-equal! "page: the sheet rules the classes the script builds"
               (list #t #t #t #t #t #t #t)
-              (list (contains? style-sheet "a.occ {\n")
+              (list (contains? style-sheet "a.occ, span.occ {\n")
                     (contains? style-sheet ".tree-box {\n")
                     (contains? style-sheet ".tree .hidden {\n")
                     (contains? style-sheet ".tree details.reached > summary {\n")

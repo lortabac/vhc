@@ -5,50 +5,67 @@
 ;;; declaration is a thing the language has, whether or not anything draws it
 ;;; (§10).
 ;;;
-;;; Nothing here looks at the filesystem: every step of §6.3 is a lookup in
-;;; the tables the run's file list builds (Note [The index holds the run's
-;;; list and nothing else]). One table is keyed by path, which is what a step
-;;; looks a candidate up with and what the third step folds over; the other is
-;;; keyed by the module name a file declares, which answers one question of
-;;; its own and supplies no candidate (Note [A module's file and a module's
-;;; name]).
+;;; No step of §6.3 opens a `.chr` file on disk: each is a lookup in the
+;;; tables the run's file list builds (Note [The index holds the run's list]).
+;;; One table is keyed by path, which is what a step looks a candidate up with
+;;; and what the third step folds over; the other is keyed by the module name
+;;; a file declares, which answers one question of its own and supplies no
+;;; candidate (Note [A module's file and a module's name]).
 ;;;
 ;;; The same build makes each module's schema library — the names §6.4 gives
 ;;; it and the constructors' own names after them (D44), with the anchor and
-;;; the words a page shows (§5.5, code-explorer chr-schema) — and answers which
-;;; of a module's files a Scheme file's import lands on (Note [The three steps
-;;; of §6.3]).
+;;; the words a page shows (§5.5, code-explorer chr-schema) — the run's
+;;; programs, each a directory of `.chr` files (§6.5, code-explorer
+;;; chr-program), answers which of a module's files a Scheme file's import
+;;; lands on (Note [The three steps of §6.3]), and reads YCHR's built-in lists
+;;; for §6.3's miss rule.
 (library (code-explorer chr-index)
   (export
     ;; Building it
     build-chr-index
     ;; Asking it
     chr-index-paths chr-index-info chr-index-module chr-index-modules-of
-    chr-index-names
+    chr-index-names chr-index-builtins
     ;; What §6.3 places, what the report gets, and what the references pages get
     chr-place chr-file-gaps chr-file-uses chr-file-entries
+    ;; The declaration another file's anchor names: the owner §4.6's constructor
+    ;; and field words name (code-explorer chr-markup)
+    chr-index-declaration-at
     ;; The `.chr` half of §7's Notes, for the run's one table of them
     chr-index-notes
+    ;; Whether a site is a body name the language has, and so no gap: the page
+    ;; asks it too, so that the page and the report agree
+    builtin-body-name?
     ;; Which rows those entries are: the rule a page asks, so it links a name only
     ;; to a row §8 lists
     entry-kind-of
-    ;; What a Scheme file's schema import gets (§5.5)
-    chr-schema-modules chr-schema-file chr-placed-path chr-placed-guess)
+    ;; What a Scheme file's schema import gets (§5.5), and what a program import
+    ;; gets (§6.5)
+    chr-schema-modules chr-schema-file chr-placed-path chr-placed-guess
+    chr-programs)
   (import (chezscheme) (vhc std) (vhc match)
           (code-explorer text) (code-explorer chr-read) (code-explorer chr-decl)
-          (code-explorer chr-schema) (code-explorer note-lookup)
+          (code-explorer chr-schema) (code-explorer chr-program)
+          (code-explorer chr-builtins)
+          (code-explorer note-lookup) (code-explorer anchor)
           (prefix (ychr ground-types cx_page) cx:)
           (prefix (ychr ground-types cx_chr) cr:)
           (prefix (ychr ground-types cx_scheme) cs:))
 
-  #| Note [The index holds the run's list and nothing else]
+  #| Note [The index holds the run's list]
 
   §6.3's three steps are a table lookup each: the using file's own directory,
   the repo's `chr/`, then a fold over every other file that declares the
-  name. So the index is built from the run's file list and from nothing else
-  — no `file-exists?`, no `directory-list`, no candidate path built in order
-  to test it — and a `.chr` file on disk that the list does not name is no
-  module's file at all.
+  name. So the `.chr` tables are built from the run's file list and from
+  nothing else — no `file-exists?`, no `directory-list`, no candidate path
+  built in order to test it — and a `.chr` file on disk that the list does not
+  name is no module's file at all.
+
+  One thing the build does read from the disk: YCHR's three built-in lists,
+  by path, under the root the driver is given (code-explorer chr-builtins).
+  They are names of the language, no `.chr` file's. (code-explorer
+  scheme-index) reads `(chezscheme)`'s and `(rnrs)`'s the same way, from
+  `code-explorer/data/` under the same root.
 
   `bench/**/*.chr` is the case that makes this a rule and not a taste: those
   files are untracked, in the main checkout and absent in a worktree. A run
@@ -63,7 +80,7 @@
   than walking the same text a second time. The names §6.4 generates for a
   file are made in the same step, where its declarations are already in hand,
   and so is the file's library, one per file (Note [A schema in a Scheme page]
-  in code-explorer chr's cx_chr). So its text is still read twice and no
+  in (ychr ground-types cx_chr)). So its text is still read twice and no
   more.
   |#
 
@@ -113,19 +130,22 @@
   files named `M.chr` that no rule tells apart.
 
   Steps 1 and 2 build a path and look it up; they never ask the filesystem
-  whether it is there (Note [The index holds the run's list and nothing
-  else]).
+  whether it is there (Note [The index holds the run's list]).
   |#
 
   ;;; The index
 
   ;; The run's `.chr` files (Note [A module's file and a module's name]): the
-  ;; paths in path order, the record of the file at each path, the module
-  ;; names, each with the paths that can be its file, in path order, and one
-  ;; schema library per file that is its module's (Note [A schema in a Scheme
-  ;; page] in code-explorer chr's cx_chr).
+  ;; paths in path order, the record of the file at each path, the module names,
+  ;; each with the paths that can be its file, in path order, one schema library
+  ;; per file that is its module's (Note [A schema in a Scheme page] in (ychr
+  ;; ground-types cx_chr)), and the run's programs, each under the name the
+  ;; build gives it (§6.5, Note [A program is a directory] in (ychr ground-types
+  ;; cx_chr)). The built-in names a body term may be are the last field (§6.3's
+  ;; miss rule, Note [Why the lists are a copy] in (code-explorer
+  ;; chr-builtins)).
   (define-record-type chr-index
-    (fields paths by-path by-module schema-modules)
+    (fields paths by-path by-module schema-modules programs builtins)
     (sealed #t))
 
   ;; The record of the file at path, none when the run has no such file: a
@@ -152,10 +172,19 @@
 
   ;; The schema libraries of the run, in path order: one per readable file that
   ;; declares the module its own name spells (Note [A schema in a Scheme page]
-  ;; in code-explorer chr's cx_chr). The same list every time, and what the run
+  ;; in (ychr ground-types cx_chr)). The same list every time, and what the run
   ;; hands the Scheme index next (code-explorer main).
   (define (chr-schema-modules index)
     (chr-index-schema-modules index))
+
+  ;; The program candidates of the run, in path order: one per directory of its
+  ;; `.chr` files, under the name the build gives it (§6.5). A directory of one
+  ;; name and a directory of another are one list, and the table the Scheme
+  ;; index builds keys them; `main` keeps the candidates the run's Scheme files
+  ;; import, and hands that table over the same way it hands the schema
+  ;; libraries (code-explorer main).
+  (define (chr-programs index)
+    (chr-index-programs index))
 
   ;; Every name the run's `.chr` files declare, in path order and then file
   ;; order: a `.chr` declaration is a top-level definition of the repo like a
@@ -208,7 +237,9 @@
 
   ;; The `.chr` files among paths, read from root: one read per file, and the
   ;; modules' libraries once every file is read (Note [The index holds the
-  ;; run's list and nothing else]).
+  ;; run's list]). The built-in names come from the same root, read once for
+  ;; the whole run (§6.3's miss rule, Note [Why the lists are a copy] in
+  ;; (code-explorer chr-builtins)).
   (define (build-chr-index root paths)
     (let* ([chr-paths (list-sort string<? (filter chr-path? paths))]
            [by-path (make-hashtable string-hash string=?)]
@@ -224,14 +255,18 @@
                (add-module! by-module module path)))))
        chr-paths)
       ;; The libraries, in a second pass: one per file, and a file's module is
-      ;; known from its own read.
+      ;; known from its own read. The programs are the same pass's, since a
+      ;; program's names are its modules' declarations (code-explorer
+      ;; chr-program).
       (make-chr-index chr-paths by-path by-module
-                      (schema-modules-of chr-paths by-path))))
+                      (schema-modules-of chr-paths by-path)
+                      (build-programs chr-paths by-path)
+                      (build-builtins root))))
 
   ;; One schema library per readable `.chr` file of the run, in path order: a
   ;; file's names stay with the file, since two files may spell one module and
   ;; a name must not leave the page that holds its anchor (Note [A schema in a
-  ;; Scheme page] in code-explorer chr's cx_chr).
+  ;; Scheme page] in (ychr ground-types cx_chr)).
   (define (schema-modules-of chr-paths by-path)
     (let loop ([rest chr-paths] [done '()])
       (cond
@@ -275,7 +310,7 @@
   (define (file-info root path)
     (match (file->content (string-append root "/" path))
       [(cx:text_content text) (chr-info text (read-chr text) path)]
-      [(cx:stub_content _ _) (cr:make-chr_info none '() '() '() '())]))
+      [(cx:stub_content _ _) (cr:make-chr_info none '() '() '() '() '())]))
 
   ;; The declarations of a file that define a name: a type, a constructor, a
   ;; constraint or a function. A field's name is the Scheme accessor §6.4
@@ -361,23 +396,11 @@
 
   ;;; Paths
 
-  ;; The directory part of path: what stands before its last slash, "" for a
-  ;; file at the root.
-  (define (dir-of path)
-    (let loop ([i (- (string-length path) 1)])
-      (cond
-        [(< i 0) ""]
-        [(char=? (string-ref path i) #\/) (substring path 0 i)]
-        [else (loop (- i 1))])))
-
-  ;; The file a module called name has (§6.3): `M.chr`.
+  ;; The file a module called name has (§6.3): `M.chr`. `dir-of` and `join` are
+  ;; (code-explorer note-lookup)'s, which holds the other two path pieces:
+  ;; one copy of them for the three files that need them.
   (define (file-name name)
     (string-append name ".chr"))
-
-  ;; dir and name joined by the one slash between them: a file at the root has
-  ;; no dir, and no path of the run starts with a slash.
-  (define (join dir name)
-    (if (string=? dir "") name (string-append dir "/" name)))
 
   ;;; The file a Scheme file's schema import lands on
 
@@ -468,10 +491,35 @@
        (if (import-entry-site? site imports)
            (place-entry site hits index)
            (place-use site hits index))]
+      [(cr:host_site) (place-host site env)]
       [(cr:def_site) site]
       [(cr:use_site) site]
       [(cr:note_site) site]
       [(cr:citation_site) (place-citation path notes site env)]))
+
+  ;; A `host:` call's procedure (§6.3): a guess link to the repo's one top-level
+  ;; Scheme definition of that name, at the anchor `def-anchor` writes for the
+  ;; definition's place in its file. Several definitions or none is no link: the
+  ;; site stays as the walk minted it, and the page and the report say so (§4.7).
+  (define (place-host site env)
+    (let ([found (one-top-level-definition env (cr:site-name site))])
+      (if found
+          (let* ([linked (cr:site-with-anchor
+                          site
+                          (some (def-anchor (cr:site-name site)
+                                            (cs:top_level-n found))))]
+                 [pathed (cr:site-with-path linked
+                                            (some (cs:top_level-path found)))])
+            (cr:site-with-guess pathed (some cr:guess_one_top_level)))
+          site)))
+
+  ;; The repo's one top-level Scheme definition of name, or none when the repo
+  ;; has none or several (§6.3).
+  (define (one-top-level-definition env name)
+    (let ([found (hashtable-lookup (cs:import_env-top_level_definitions env) name)])
+      (if (and found (null? (cdr found)))
+          (some (car found))
+          none)))
 
   ;; A `use_module`'s module name: the file its own import names, if the run
   ;; has one. A module with no file in the run stays plain text (§4.7).
@@ -574,7 +622,17 @@
 
   ;; The declaration the file at path has for this site: the one its row and
   ;; name and arity name, exported, and listed by the import when the import
-  ;; carries a list (§6.2: only the listed entries come in).
+  ;; carries a list (§6.2: only the listed entries come in). The site is one of
+  ;; this import's entries when it was placed by `place-entry`; otherwise it is
+  ;; a name this file's declarations left, and the rows it waits on say which
+  ;; rule reads it: a body name's pairs, in their order and with their strictness
+  ;; (chr-decl's `find-body-declaration`, the one copy of the rule), or a type
+  ;; name's (Note [A body's names] in (code-explorer chr-decl)).
+  ;;
+  ;; A body name asks its rows in turn, and the import's question is part of
+  ;; the answer to each: a function of the name this import may not carry is no
+  ;; answer, and the constructor row is still asked (D45). A row with one
+  ;; declaration has no second, so there its answer stands or falls alone.
   (define (find-target index import path site)
     (let ([info (chr-index-info index path)]
           [kind (cr:site-target site)])
@@ -582,14 +640,31 @@
         [(not info) none]
         [(not kind) none]
         [else
-         (let ([decl (find-target-declaration (cr:chr_info-declarations info)
-                                              kind (cr:site-name site)
-                                              (cr:site-arity site))])
+         (let ([decls (cr:chr_info-declarations info)]
+               [name (cr:site-name site)]
+               [arity (cr:site-arity site)])
            (cond
-             [(not decl) none]
-             [(not (cr:declaration-exported decl)) none]
-             [(listed-by? import decl) (some decl)]
-             [else none]))])))
+             [(entry-at? site (cr:chr_import-entries import))
+              (admitted-declaration
+               import (find-target-declaration decls kind name arity))]
+             [(body-site? site)
+              (find-body-declaration
+               decls site (lambda (decl) (admitted? import decl)))]
+             [else
+              (admitted-declaration
+               import (find-declaration decls kind name arity))]))])))
+
+  ;; Is decl one this import admits: exported, and listed by its list when it
+  ;; carries one (§6.2)?
+  (define (admitted? import decl)
+    (and (cr:declaration-exported decl) (listed-by? import decl)))
+
+  ;; decl if this import admits it, or none: one row's answer, which no other
+  ;; row's declaration may stand in for.
+  (define (admitted-declaration import decl)
+    (if decl
+        (if (admitted? import decl) (some decl) none)
+        none))
 
   ;; The declaration of another module that a name of some row lands on:
   ;; chr-decl's find-declaration, and — since YCHR has one namespace for
@@ -602,6 +677,20 @@
           (if (eq? kind cr:dk_constraint)
               (find-named decls cr:dk_function name none)
               none))))
+
+  ;; The declaration of the file at path whose anchor is this one, or none. A
+  ;; site says the row it lands on and the anchor but not the row's owner (§6.4),
+  ;; so the owner §4.6's words name is read from the target file's own record,
+  ;; where the anchor is one its own walk minted. A miss is a path the run's list
+  ;; has not, or an anchor no declaration wrote.
+  (define (chr-index-declaration-at index path anchor)
+    (let ([info (chr-index-info index path)])
+      (if info
+          (find (lambda (decl)
+                  (let ([own (cr:declaration-anchor decl)])
+                    (and own (string=? own anchor))))
+                (cr:chr_info-declarations info))
+          none)))
 
   ;; Does the import admit this declaration? An import with no list admits
   ;; everything the module exports; a list admits the entries that land on it.
@@ -625,9 +714,9 @@
         (and (eq? entry-kind cr:dk_constraint) (eq? decl-kind cr:dk_function))))
 
   ;; site, the link to decl, a declaration of the file module names: the
-  ;; other file, its anchor, the row it lands on, and why the run guessed
-  ;; when it did. A declaration with no anchor is no link: a page has nowhere
-  ;; to send it (§4.7).
+  ;; other file, its anchor, the row it lands on and no row left to ask, and
+  ;; why the run guessed when it did. A declaration with no anchor is no link:
+  ;; a page has nowhere to send it (§4.7).
   (define (linked-site site decl module several?)
     (let ([anchor (cr:declaration-anchor decl)])
       (if anchor
@@ -635,7 +724,8 @@
                  [anchored (cr:site-with-anchor linked (some anchor))]
                  [targeted (cr:site-with-target anchored
                                                 (some (cr:declaration-kind decl)))]
-                 [pathed (cr:site-with-path targeted (some (chr-placed-path module)))])
+                 [asked (cr:site-with-fallback targeted none)]
+                 [pathed (cr:site-with-path asked (some (chr-placed-path module)))])
             (cr:site-with-guess pathed (guess-of module several?)))
           site)))
 
@@ -651,12 +741,31 @@
 
   ;; What this file gives the unresolved report (spec §4.7, G11): its path,
   ;; the names its lookup placed nowhere, in line order, whether it leans on
-  ;; something whose names nobody here has (chr-leans?), and the citations
-  ;; that found no Note, which the report lists apart from those names (§7).
-  ;; info is the file's record as chr-place left it.
+  ;; something whose names nobody here has (chr-leans?), the citations that
+  ;; found no Note, and the `host:` calls that found no Scheme definition —
+  ;; both of the last two apart from the names, since the report counts every
+  ;; one of them (§7, §6.3's last bullet). info is the file's record as
+  ;; chr-place left it.
   (define (chr-file-gaps path info index)
-    (cx:make-file_gaps path (gap-names info) (chr-leans? path info index)
-                       (citation-misses info)))
+    (cx:make-file_gaps path (gap-names info index) (chr-leans? path info index)
+                       (citation-misses info) (host-gaps info)))
+
+  ;; The `host:` calls this file makes that the lookup placed nowhere, in line
+  ;; order (§6.3's last bullet): a placed one carries its anchor, and the page
+  ;; draws the link instead. Its line is the procedure name's.
+  (define (host-gaps info)
+    (let loop ([rest (cr:chr_info-sites info)] [found '()])
+      (cond
+        [(null? rest) (reverse found)]
+        [else
+         (let ([site (car rest)])
+           (loop (cdr rest)
+                 (if (and (cr:host_site? (cr:site-kind site))
+                          (not (cr:site-anchor site)))
+                     (cons (cx:make-unresolved_name (cr:site-name site)
+                                                    (cr:site-line site))
+                           found)
+                     found)))])))
 
   ;; The citations this file writes that found no Note, in line order (§7, D47):
   ;; the report's third list, which the total does not count. A citation's site
@@ -677,22 +786,35 @@
                      found)))])))
 
   ;; The names a `.chr` file leaves unresolved: its unplaced sites, but for
-  ;; the entries of its imports. An entry names another module's declaration,
-  ;; and one the lookup finds nothing for stays plain text (§4.7); a type name
-  ;; nothing places is a gap, like a Scheme file's.
-  (define (gap-names info)
-    (let loop ([rest (cr:chr_info-sites info)] [done '()])
-      (cond
-        [(null? rest) (reverse done)]
-        [else
-         (let ([site (car rest)])
-           (if (and (cr:unplaced_site? (cr:site-kind site))
-                    (not (import-entry-site? site (cr:chr_info-imports info))))
-               (loop (cdr rest)
-                     (cons (cx:make-unresolved_name (cr:site-name site)
-                                                    (cr:site-line site))
-                           done))
-               (loop (cdr rest) done)))])))
+  ;; the entries of its imports and for a body name the language has (§6.3's
+  ;; miss rule). An entry names another module's declaration, and one the lookup
+  ;; finds nothing for stays plain text (§4.7); a type name nothing places is a
+  ;; gap, like a Scheme file's.
+  (define (gap-names info index)
+    (let ([imports (cr:chr_info-imports info)])
+      (let loop ([rest (cr:chr_info-sites info)] [done '()])
+        (cond
+          [(null? rest) (reverse done)]
+          [else
+           (let ([site (car rest)])
+             (if (and (cr:unplaced_site? (cr:site-kind site))
+                      (not (import-entry-site? site imports))
+                      (not (builtin-body-name? site imports index)))
+                 (loop (cdr rest)
+                       (cons (cx:make-unresolved_name (cr:site-name site)
+                                                      (cr:site-line site))
+                             done))
+                 (loop (cdr rest) done)))]))))
+
+  ;; Is this site a body name the language has (§6.3's miss rule): a name the
+  ;; file's own two rows left, which a reserved name, the prelude, or a library
+  ;; one of the imports names answers. The page asks this of the same site and
+  ;; calls this, so the two cannot disagree (Note [The page and the report agree
+  ;; on what is no gap] in (code-explorer chr-markup)).
+  (define (builtin-body-name? site imports index)
+    (and (body-site? site)
+         (builtin? (chr-index-builtins index) imports
+                   (cr:site-name site) (cr:site-arity site))))
 
   ;; Does this file import something whose names nobody here has? `library(L)`
   ;; is external by §6.2, and so is a module whose `M.chr` is not in the run
@@ -796,11 +918,13 @@
   ;; The use one site is, or none for a site that is no use (§6.2, §4.7): the
   ;; declaration it names, in another file or this one, and whether the link is
   ;; a guess (§6.3). A use site with no anchor is drawn as plain text, so it is
-  ;; no use either (§4.4).
+  ;; no use either (§4.4). A `host:` call is a use of the definition it links to,
+  ;; as a citation is a use of its Note (§7).
   (define (site->use path site line text)
     (match (cr:site-kind site)
       [(cr:def_site) none]
       [(cr:use_site) (site-use path site line text)]
+      [(cr:host_site) (site-use path site line text)]
       [(cr:citation_site) (site-use path site line text)]
       [(cr:note_site) none]
       [(cr:unplaced_site) none]

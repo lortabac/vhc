@@ -1,0 +1,5 @@
+; The names (library(strings)) exports, from YCHR's libraries/strings.chr at f425e2a4, sorted and unique.
+string_concat/2
+string_length/1
+string_lower/1
+string_upper/1

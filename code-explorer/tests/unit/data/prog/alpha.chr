@@ -1,0 +1,9 @@
+% The second module of the program `prog` (spec §6.5): its exported constraint
+% is `alpha:go/1` in the library, and `alpha.chr` is the file that name lands
+% on. Declared here, so the file adds no unresolved name to the run.
+:- module(alpha, [go/1]).
+:- use_module(scheme).
+
+:- chr_type step ---> first ; second.
+
+:- chr_constraint go(step).

@@ -143,7 +143,8 @@
     (if (some? guess) cx:hl_use_schema_guess cx:hl_use_schema))
 
   ;; The last part of a library name: M of `(ychr ground-types M)`, which is the
-  ;; `M.chr` a guess is about (§6.4).
+  ;; `M.chr` a guess is about (§6.4), and P of `(ychr generated P)`, which is
+  ;; the directory one is about (§6.5).
   (define (last-part library)
     (let loop ([rest (cs:library_name-parts library)] [acc ""])
       (if (null? rest) acc (loop (cdr rest) (car rest)))))
@@ -160,12 +161,23 @@
     (if guess
         (match guess
           [(cr:guess_third_step count)
-           (let ([module (last-part library)])
-             (if (> count 1)
-                 (string-append " (guess: " (number->string count)
-                                " files named " module ".chr)")
-                 (string-append " (guess: no " module
-                                ".chr outside a test data directory)")))]
+           (let ([module (last-part library)]
+                 [program? (some? (program-name library))])
+             ;; §6.3's third step chose among files for a schema and among the
+             ;; directories themselves for a program (§6.5), and a program need
+             ;; have no `P.chr` at all: `tests/unit/data/makerless/` has none,
+             ;; so a sentence about files of that name would be false.
+             (if program?
+                 (if (> count 1)
+                     (string-append " (guess: " (number->string count)
+                                    " directories named " module ")")
+                     (string-append " (guess: no " module
+                                    " outside a test data directory)"))
+                 (if (> count 1)
+                     (string-append " (guess: " (number->string count)
+                                    " files named " module ".chr)")
+                     (string-append " (guess: no " module
+                                    ".chr outside a test data directory)"))))]
           ;; A schema entry's reason is `chr-schema-file`'s, and that answers
           ;; with one module's file and never ties (§5.5: an import form is
           ;; written, not looked up), so this arm cannot be reached. It is here
@@ -175,7 +187,11 @@
           ;; A Note's reason is §7's, and its words are (code-explorer
           ;; note-text)'s: a citation of another file's Note says it the way
           ;; both languages say it.
-          [(cr:guess_note_elsewhere) (note-guess-tail #t)])
+          [(cr:guess_note_elsewhere) (note-guess-tail #t)]
+          ;; No Scheme file makes a `host:` call, so this arm cannot be
+          ;; reached; it is here because the match has to be total.
+          [(cr:guess_one_top_level)
+           " (guess: one top-level definition of that name in the repo)"])
         ""))
 
 
@@ -213,7 +229,7 @@
                (cx:make-def_link cx:hl_def (refs-href path depth anchor) anchor
                                  text)))]
         [(cs:imported library path anchor)
-         (cx:make-linked cx:hl_use (page-href path anchor depth)
+         (cx:make-linked cx:hl_use (page-href path (some anchor) depth)
                          (string-append (library->string library) " " path)
                          text)]
         [(cs:generated library path anchor label guess)
@@ -234,16 +250,20 @@
         [(cs:citation_miss title run) (cx:make-marked cx:hl_comment text)])))
 
   ;; The href that opens anchor on the page of path, from a page depth steps
-  ;; below the output root (§4.4).
+  ;; below the output root (§4.4). No anchor is the whole page and no fragment,
+  ;; which is `imported_generated`'s option and not a string's value: a maker
+  ;; names no declaration of `P.chr`, and `page#` is a fragment no page has
+  ;; (§6.5, and the type's own doc in (ychr ground-types cx_scheme)).
   (define (page-href path anchor depth)
-    (string-append (up-prefix depth) (page-name path) "#" anchor))
+    (let ([page (string-append (up-prefix depth) (page-name path))])
+      (if anchor (string-append page "#" anchor) page)))
 
   ;; The href a citation's link opens (§4.4, §7): this page's own anchor when
   ;; the Note is in the file the page draws, and the Note's page otherwise.
   (define (note-href target anchor path depth)
     (if (string=? target path)
         (string-append "#" anchor)
-        (page-href target anchor depth)))
+        (page-href target (some anchor) depth)))
 
   ;; What a citation's tooltip says (§4.6, §7, T07's decision 5): the Note is in
   ;; this file, in a library the page names, in a module it names — a `.chr`

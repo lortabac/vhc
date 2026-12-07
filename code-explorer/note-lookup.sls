@@ -22,16 +22,19 @@
 (library (code-explorer note-lookup)
   (export
     ;; Which file a library means (§5.4, D17), the module a schema library
-    ;; names (§5.5, §6.4), the file §6.3 picks for it, and that rule's third
-    ;; step, which the two indexes ask beside a citation's file name
-    library-interface schema-module-name schema-file-of step-three
+    ;; names (§5.5, §6.4), the directory a program is (§6.5), the file §6.3
+    ;; picks for either, and that rule's third step, which the two indexes ask
+    ;; beside a citation's file name
+    library-interface schema-module-name program-name schema-file-of
+    program-dir-of step-three
     ;; Which Note a title means (§7)
     cite-note cited_note-path cited_note-anchor cited_note-library
     cited_note-module cited_note-guess path-library
     ;; A library's name as a page writes it
     library->string
-    ;; The last component of a path, which every `in name.sls` reads by
-    base-name
+    ;; A path's pieces: the last component, which every `in name.sls` reads by,
+    ;; and the two ways §6.3 and §6.5 put a path together
+    base-name dir-of join
     ;; One file's Notes added to an env, which is how the run's whole table is
     ;; built (§7)
     add-file-notes!)
@@ -90,6 +93,20 @@
           [(char=? (string-ref path (- i 1)) #\/)
            (loop (- i 1) (cons (substring path 0 (- i 1)) dirs))]
           [else (loop (- i 1) dirs)]))))
+
+  ;; The directory part of path: what stands before its last slash, "" for a
+  ;; file at the root.
+  (define (dir-of path)
+    (let loop ([i (- (string-length path) 1)])
+      (cond
+        [(< i 0) ""]
+        [(char=? (string-ref path i) #\/) (substring path 0 i)]
+        [else (loop (- i 1))])))
+
+  ;; dir and name joined by the one slash between them: a file at the root has
+  ;; no dir, and no path of the run starts with a slash.
+  (define (join dir name)
+    (if (string=? dir "") name (string-append dir "/" name)))
 
   ;; The last component of path: a file's own name, the key §6.3's steps and
   ;; §7's `in name.sls` read it by.
@@ -233,6 +250,17 @@
           (some (car (cdr (cdr parts))))
           none)))
 
+  ;; The program a generated library names, or none for a library that is none
+  ;; (§6.5): the last part of `(ychr generated P)`. `(ychr generated)` alone
+  ;; names no program, as `(ychr ground-types)` names no module.
+  (define (program-name library)
+    (let ([parts (cs:library_name-parts library)])
+      (if (and (= 3 (length parts))
+               (string=? (car parts) "ychr")
+               (string=? (car (cdr parts)) "generated"))
+          (some (car (cdr (cdr parts))))
+          none)))
+
   ;; The index of the first `/` in str at or after start, or none.
   (define (search-slash str start len)
     (let loop ([i start])
@@ -280,11 +308,22 @@
 
   ;; The nearest of candidates to dir, none when there are none: §6.3's third
   ;; step, whose tie-break is the first in path order (Note [The three steps of
-  ;; §6.3] in code-explorer chr-index).
+  ;; §6.3] in (code-explorer chr-index)).
   (define (step-three dir candidates)
     (cond
       [(null? candidates) none]
       [else (some (closest-dir dir candidates))]))
+
+  ;; The first of dirs that shares the longest prefix with dir, the first in
+  ;; path order when two share as much: `closest-dir` for directories, whose
+  ;; candidate is the thing compared and not the file inside it.
+  (define (closest-program-dir dir dirs)
+    (fold-left (lambda (best candidate)
+                 (if (> (shared-dirs dir candidate) (shared-dirs dir best))
+                     candidate
+                     best))
+               (car dirs)
+               (cdr dirs)))
 
   ;; Is path test data (G12)? A path with a component exactly `tests`, so
   ;; `code-explorer/tests/...` is one and `code-explorer/chr/` is not: a
@@ -296,7 +335,7 @@
   ;; §6.3's third step for a file name: the other file of that name whose
   ;; directory shares the longest prefix with path's, the first in path order
   ;; when two share as much, and a guess (Note [The three steps of §6.3] in
-  ;; code-explorer chr-index). Gives the file and the guess, or two nones. One
+  ;; (code-explorer chr-index)). Gives the file and the guess, or two nones. One
   ;; reason for both ways a citation's file can be a guess — §4.6's one tail,
   ;; cx_scheme's `note_guess` — since a `.chr` file only the third step found is
   ;; as much "not this file's" as the one Note of the repo is.
@@ -310,7 +349,7 @@
               (values (some best) (some cs:note_guess_elsewhere)))))))
 
   ;; §6.3's three steps for a `.chr` file name (§7, Note [The three steps of
-  ;; §6.3] in code-explorer chr-index): the file beside the citing one, the
+  ;; §6.3] in (code-explorer chr-index)): the file beside the citing one, the
   ;; repo's `chr/`, then the nearest other file of that name. The first two are
   ;; paths the build's `.chr` groups see, and no guess; the third is no rule of
   ;; the build's, and a guess (§4.4, D22). Gives the file and the guess, and two
@@ -343,6 +382,24 @@
                (values (some found)
                        (some (cr:make-guess_third_step (length candidates))))
                (values none none)))])))
+
+  ;; The one of a program's directories a Scheme file's import links, and why it
+  ;; is a guess (§6.5, §6.3): one directory outside a test data directory is the
+  ;; program's — the build names a program after its group's directory — and
+  ;; several are §6.3's third step's and a guess. Gives the directory and the
+  ;; reason, or two nones for a name no directory of the run holds. This is
+  ;; `schema-file-of`'s rule over directories, which is why the two are here
+  ;; beside each other: a module's candidates are files, and a program's are the
+  ;; directories themselves.
+  (define (program-dir-of importer candidates)
+    (let ([outside (filter (lambda (dir) (not (test-data-path? dir))) candidates)])
+      (cond
+        [(null? candidates) (values none none)]
+        [(= 1 (length outside))
+         (values (some (car outside)) none)]
+        [else
+         (values (some (closest-program-dir (own-dir importer) candidates))
+                 (some (cr:make-guess_third_step (length candidates))))])))
 
   ;; The file a schema module's library names for the citing file, and why it is
   ;; a guess (§5.5, §6.4, §7): the run's `.chr` files that declare M, chosen the

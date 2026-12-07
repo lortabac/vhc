@@ -249,10 +249,11 @@ a.use.local:hover {
 }
 
 /* The group a reader is looking at (spec §9): a local's binder and every use of
-   that name in this file take one mark, so the reach of a name is one glance
-   rather than a search. The script writes `occ` on hover or click and takes it
-   off on leaving the link; with scripts off no link holds it. */
-a.occ {
+   that name in this file take one mark, and so does every occurrence of one YCHR
+   variable name in one clause, so the reach of a name is one glance rather than a
+   search. The script writes `occ` on hover or click and takes it off on leaving
+   the node; with scripts off neither shape holds it. */
+a.occ, span.occ {
   background: var(--mark);
 }
 

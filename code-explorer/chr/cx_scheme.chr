@@ -24,7 +24,8 @@
 % modules declare `token`, `token_kind`, `read_reason`, `read_error` and
 % `read_result`, so a whole import of one into the other would collide on all
 % five.
-:- use_module(cx_chr, [type(guess_reason/0), type(schema_module/0)]).
+:- use_module(cx_chr, [type(guess_reason/0), type(schema_module/0),
+                       type(program/0)]).
 
 % What a token is (spec §5.1). A line comment is a `;` to the end of the
 % line, without the newline; a block comment is `#| … |#`, and the two
@@ -165,7 +166,7 @@
 % its tail, and guess why that file is a guess. The tail is the page's:
 % ` in (ychr ground-types M)` is library and `(guess: …)` is guess, so one
 % module's names share one label string (Note [A schema in a Scheme page] in
-% code-explorer chr's cx_chr).
+% (ychr ground-types cx_chr)).
 % citation and citation_miss are a comment's mentions of a Note (§7): see
 % Note [A citation is a use of a Note] below, which is where the four lookups
 % and the report's third list are argued. A citation's place is the library its
@@ -218,7 +219,7 @@
                     ; imported(library :: library_name, path :: string,
                                anchor :: string)
                     ; generated(library :: library_name, path :: string,
-                                anchor :: string, label :: string,
+                                anchor :: opt(string), label :: string,
                                 guess :: opt(guess_reason))
                     ; external(library :: library_name)
                     ; library_ref(library :: library_name,
@@ -295,14 +296,15 @@
 % so the file's name is nobody's and the page says so. Nothing iterates
 % either table, so no hashtable order can reach the output (§13). A library
 % with no interface here has no file the index could read (§4.7).
-% schemas is the third kind of library and the only one that is not a file of
+% schemas is the third kind of library, and the first that is no file of
 % Scheme: `(ychr ground-types M)`, whose names §6.4 makes from `M.chr`'s
 % declarations. Keyed by the module's name, and the value is one library per
 % readable `.chr` that declares it, in path order, because two files can
 % spell one module and a name must never leave the file it was made from
-% (cx_chr's Note [A schema in a Scheme page]). The importing file decides
-% which of them it gets (§6.3), so the choice is the resolver's and not this
-% table's. A library that is in none of the three tables has no file here.
+% (Note [A schema in a Scheme page] in (ychr ground-types cx_chr)). The
+% importing file decides which of them it gets (§6.3), so the choice is the
+% resolver's and not this table's. A library that is in none of these tables has
+% no file here.
 % notes is the fourth table and the only one keyed by something that is no
 % library: every Note of the repo under its title, so that a citation with no
 % target is one lookup and not a walk of the repo (§7, Note [A citation is a
@@ -323,13 +325,39 @@
 % cannot disagree; (code-explorer main) fills the `.chr` half of both in, when
 % it has the chr index as well as this one (§10, Note [A citation's lookup is
 % an import's question] in code-explorer scheme-import).
+% top_level_definitions is the seventh: every name a Scheme file of the run
+% defines at the top level, under that name, each definition with the file it is
+% in and which of that file's definitions it is. A name holds a list because two
+% files may define it, and so may one file, and then a `host:` call has no one
+% definition to link to. A `.chr` declaration of a name is that language's and
+% has no entry here (§6.2). Nothing walks the table (§13).
+% programs is the eighth and the second kind of library that is no Scheme file:
+% `(ychr generated P)`, whose names §6.5 makes from the program's exported
+% constraints. Keyed by the program's name, and the value is one program per
+% directory of the run that has that name, in path order, since the build names
+% a program after the group's directory and a run may hold two of them. Only a
+% directory whose name some Scheme file of the run imports appears here: the
+% import is what a program answers, so a directory nothing imports is no
+% program (§6.5). The importing file decides which of a name's programs it
+% gets (§6.3), so the choice is the resolver's and not this table's (Note [A
+% program is a directory] in (ychr ground-types cx_chr)). A name no directory
+% of the run holds is no program here, and then the library is the open one it
+% was (§4.7).
 :- chr_type import_env ---> import_env(by_path :: hashtable(string, interface),
                                        builtin :: hashtable(string, library_name),
                                        builtin_names :: hashtable(string, list(string)),
                                        schemas :: hashtable(string, list(schema_module)),
                                        notes :: hashtable(string, list(note_ref)),
                                        by_name :: hashtable(string, list(string)),
-                                       file_notes :: hashtable(string, list(note_ref))).
+                                       file_notes :: hashtable(string, list(note_ref)),
+                                       top_level_definitions ::
+                                         hashtable(string, list(top_level)),
+                                       programs :: hashtable(string, list(program))).
+
+% One top-level Scheme definition of a name (spec §6.3): the file it is in, and
+% which of that file's definitions of the name it is — 1 for the first, the count
+% `def-anchor` writes a repeat's `:N` from (§4.4, D32).
+:- chr_type top_level ---> top_level(path :: string, n :: int).
 
 % A name an `(import ...)` form brings in (spec §5.4): from a library the
 % index has, with the file and the anchor its definition is at; from a
@@ -337,8 +365,10 @@
 % from a schema library (§5.5, §6.4), with the file, the anchor and the words
 % a page shows for it. imported_generated is the last: what its page shows is
 % already in the entry, since the declaration data is in hand where the entry
-% is made, and the resolver does no lookup to build the role (cx_chr's Note
-% [A schema in a Scheme page]).
+% is made, and the resolver does no lookup to build the role (Note [A schema in
+% a Scheme page] in (ychr ground-types cx_chr)). Its anchor is an option
+% because a program's maker names no declaration: the maker links to the whole
+% page of `P.chr` (§6.5), and none says so.
 :- chr_type imported_name ---> imported_from(name :: string,
                                             library :: library_name,
                                             path :: string,
@@ -348,7 +378,7 @@
                              ; imported_generated(name :: string,
                                                  library :: library_name,
                                                  path :: string,
-                                                 anchor :: string,
+                                                 anchor :: opt(string),
                                                  label :: string,
                                                  guess :: opt(guess_reason)).
 

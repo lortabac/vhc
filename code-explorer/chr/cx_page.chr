@@ -93,13 +93,18 @@
 % leave standing.
 
 % One run of one line: source as it is, a run a page marks with a class, a
-% run that is the target of a link, a run that is one, or a definition's name
-% and the link to its entry (Note [A definition's name keeps its anchor]). A
-% line is a list of pieces, and their texts are the line: the page shows the
-% source in full (spec §3, §4.3, §4.4). The anchor of an anchored run and the
-% hrefs of a def_link and a linked one are the page's own strings, unescaped:
-% the page escapes them as it writes them, like every other value, and the
-% self-check compares the record's strings with the hrefs it wrote (spec §10).
+% run that is the target of a link, a run that is one, a definition's name
+% and the link to its entry (Note [A definition's name keeps its anchor]), or
+% one occurrence of a YCHR variable. A line is a list of pieces, and their
+% texts are the line: the page shows the source in full (spec §3, §4.3, §4.4).
+% The anchor of an anchored run and the hrefs of a def_link and a linked one
+% are the page's own strings, unescaped: the page escapes them as it writes
+% them, like every other value, and the self-check compares the record's
+% strings with the hrefs it wrote (spec §10).
+% occurrence is a variable's, and its class is always `variable`, so the class is
+% no field: the clause number is what the script groups occurrences by (§9). It
+% is no link, so it has no href and no title (Note [A clause and its variables]
+% in (code-explorer chr-decl)).
 :- chr_type piece ---> plain(text :: string)
                      ; marked(mark :: highlight, text :: string)
                      ; anchored(mark :: highlight, anchor :: string,
@@ -107,7 +112,8 @@
                      ; def_link(mark :: highlight, href :: string,
                                 anchor :: string, text :: string)
                      ; linked(mark :: highlight, href :: string,
-                              title :: string, text :: string).
+                              title :: string, text :: string)
+                     ; occurrence(clause :: int, text :: string).
 
 % What a file is, which decides its page (spec §3, D18, G10). Scheme
 % code, a Scheme file with no links, YCHR code, or text.
@@ -174,14 +180,21 @@
 % and the index.
 % citations are the file's citations of a Note that found none (§7), apart from
 % names so that the split never sees them: Note [A citation is a use of a Note]
-% in code-explorer chr's cx_scheme is where the kinds and the third list are
+% in (ychr ground-types cx_scheme) is where the kinds and the third list are
 % argued. A `.chr` file's are its own page pass's, which gives it every Note the
 % run holds — both languages' — through the one table `main` builds (Note [The
 % run's Notes, and who looks a title up]).
+% hosts are the file's `host:` calls that found no Scheme definition (§6.3's
+% last bullet), apart from names for the reason citations are: leans cannot hide
+% one, so the split counts every one of them. A `host:` call's only possible
+% answer is a Scheme definition, and no Scheme use of that name is reported
+% anywhere else; a name the run defines nowhere is a gap the file's leaning
+% must not excuse (§4.7).
 :- chr_type file_gaps ---> file_gaps(path :: string,
                                      names :: list(unresolved_name),
                                      leans :: bool,
-                                     citations :: list(unresolved_name)).
+                                     citations :: list(unresolved_name),
+                                     hosts :: list(unresolved_name)).
 
 % One href a page wrote, as written, and the page that wrote it: what
 % the self-check resolves (spec §10). A line's link to its own anchor is

@@ -228,8 +228,28 @@
                   [end (position-of tag "\"" start)])
              (and end (substring tag start end))))))
 
+  ;; The last of markers that starts before index, or #f: the nearest one to
+  ;; what the walk asks about, so the page's own order says what encloses it.
+  (define (last-before page markers index)
+    (define (end-of marker)
+      (let loop ([from 0] [found #f])
+        (let ([at (position-of page marker from)])
+          (cond
+            [(or (not at) (>= at index)) found]
+            [else (loop (+ at 1) at)]))))
+    (fold-left (lambda (latest marker)
+                 (let ([at (end-of marker)])
+                   (cond
+                     [(not at) latest]
+                     [(not latest) at]
+                     [else (max latest at)])))
+               #f
+               markers))
+
   ;; The number of the page's line that index falls on: the id of the last
-  ;; `<div class="line" id="L<n>">` before it (§4.3), or #f.
+  ;; `<div class="line" id="L<n>">` before it (§4.3), or #f. It is
+  ;; `last-before` plus a number: the same walk back to the last row, and the
+  ;; n the row's own id spells.
   (define (line-of page index)
     (define marker "<div class=\"line\" id=\"L")
     (let loop ([from 0] [line #f])
@@ -286,6 +306,13 @@
         [(< i 0) ""]
         [(char=? (string-ref path i) #\/) (substring path 0 i)]
         [else (loop (- i 1))])))
+
+  ;; The file a page of a path is: the path's last segment without the `.html`
+  ;; every page's name ends with (§3).
+  (define (page-file path)
+    (let ([names (segments-of path)])
+      (let ([file (list-ref names (- (length names) 1))])
+        (substring file 0 (- (string-length file) (string-length ".html"))))))
 
   ;; The path an href of the page in page-dir opens, read as a browser reads
   ;; it: each ".." walks up one directory (§4.3). The answer is the path
@@ -1381,6 +1408,374 @@
                                  (resolve-href (dir-of home)
                                                (href-path scm-chr-href))))))
 
+    ;; A goal its own file declares (spec §12, §14, X4, §6.3): `infer.chr`'s
+    ;; `groups` rule is `groups @ infer_groups(Self, Gs) <=> env([]),
+    ;; next_id(0), infer_each(Self, Gs).`, and each of its goals names a
+    ;; constraint that same file declares, so each is a link to this page's own
+    ;; `#def:` anchor and no other page's (§4.4). The walk reads the link of the
+    ;; rule's first goal, `env`, and holds it to the line and the anchor it must
+    ;; have: a page that moved the goal, or a link that led elsewhere, fails
+    ;; here rather than passing on whatever it found.
+    (define goal-home "src/checker/infer.chr.html")
+    (define goal-page-text (slurp (string-append out-dir "/" goal-home)))
+    ;; The link a name is on a page: the `use` whose own text is the name, in a
+    ;; rule's body, whose tooltip opens with a constraint's row — or #f. Both
+    ;; goal walks below read one; they differ in the file they expect it to
+    ;; reach.
+    (define (goal-anchor page name)
+      (first-anchor page "use"
+                    (lambda (anchor)
+                      (let ([title (attribute (car anchor) "title")])
+                        (and (string=? (car (cdr anchor)) name)
+                             title
+                             (starts-with? title "constraint ")
+                             (goal-of-body? page anchor))))
+                    0))
+
+    ;; Does the anchor stand in a rule's body: does the arrow that opens a body
+    ;; come before it, with no clause's end in between (§6.1, §6.3)? A rule's
+    ;; head stands before its arrow and is a name site of its own, so a walk
+    ;; that took the page's first `#def:` link would read a head and call it a
+    ;; goal. The arrows are `<=>`, `==>` and `->`, which a page writes escaped,
+    ;; and a simpagation rule's `\`; a clause ends with the `.` the page writes
+    ;; plain, so each is found by its own text. Neither is the line's: a body
+    ;; may open on one line and go on over the next, as `checker.chr`'s
+    ;; `check_library` rule does.
+    (define (goal-of-body? page anchor)
+      (let* ([at (car (cdr (cdr anchor)))]
+             [arrow (last-before page
+                                 (list "&lt;=&gt;" "==&gt;"
+                                       "operator\">-&gt;<" "operator\">\\<")
+                                 at)]
+             [end (last-before page (list ".</span></div>") at)])
+        (and arrow (or (not end) (> arrow end)))))
+
+    ;; The markup a page writes a definition's name in: where the anchor's id
+    ;; and the name stand, for the position of that text, or #f (§4.3).
+    (define (element-of page id name)
+      (position-of page (string-append "id=\"" id "\">" name "<") 0))
+
+    ;; The `NAME/ARITY` a `def:` anchor holds (§4.4, §6.2).
+    (define (anchor-label id)
+      (substring id (string-length "def:") (string-length id)))
+
+    ;; The module of a `MOD:NAME/ARITY` name (§6.5) and the `NAME/ARITY` it
+    ;; holds, one cut of the same colon: `checker:check_library/4` gives
+    ;; `checker` and `check_library/4`. A short name has no module, and is its
+    ;; own label.
+    (define (name-module name)
+      (let ([at (position-of name ":" 0)])
+        (if at (substring name 0 at) "")))
+    (define (name-label name)
+      (let ([module (name-module name)])
+        (if (> (string-length module) 0)
+            (substring name (+ (string-length module) 1)
+                      (string-length name))
+            name)))
+    ;; The name of a label's `NAME/ARITY`, which a declaration's element
+    ;; carries (§6.2): `env/1` gives `env`.
+    (define (label-name label)
+      (let ([at (position-of label "/" 0)])
+        (if at (substring label 0 at) label)))
+
+    (define own-goal-name "env")
+    (define own-goal-id "def:env/1")
+    (define own-goal (goal-anchor goal-page-text own-goal-name))
+    (define own-goal-href (and own-goal (attribute (car own-goal) "href")))
+    (define own-goal-title (and own-goal (attribute (car own-goal) "title")))
+    (define own-goal-line
+      (and own-goal (line-of goal-page-text (car (cdr (cdr own-goal))))))
+    (define own-goal-element
+      (element-of goal-page-text own-goal-id own-goal-name))
+
+    ;; Has the link the shape §4.4 and §6.3 give a goal of this file: a bare
+    ;; fragment of the page, the constraint's own tooltip with the anchor's
+    ;; label in it, and the name on the element that anchor stands on?
+    (define (own-goal-lands?)
+      (and (some? own-goal)
+           own-goal-line
+           ;; The rule's first goal, on the line it is written on.
+           (= own-goal-line 575)
+           (string=? (href-path own-goal-href) "")
+           (string=? (href-fragment own-goal-href)
+                     (string-append "#" own-goal-id))
+           (string=? own-goal-title
+                     (string-append "constraint " (anchor-label own-goal-id)
+                                    ": defined in this file"))
+           (some? own-goal-element)
+           (whole-page? goal-page-text)
+           (plain-navigation? own-goal)))
+
+    ;; A goal another module declares (spec §12, §14, X4, §6.3): `checker.chr`'s
+    ;; `check_library` rule opens with `infer_groups/2`, declared in
+    ;; `infer.chr`, so its link leaves the page and its href is that file read
+    ;; from this page's own directory (§4.3, D45). The walk reads the link, as
+    ;; the one above does, and holds it to the page and the anchor it must
+    ;; reach.
+    (define other-goal-home "src/checker/checker.chr.html")
+    (define other-goal-page-text
+      (slurp (string-append out-dir "/" other-goal-home)))
+
+    ;; The module a `.chr` goal's tooltip names, after `: defined in ` (§4.6):
+    ;; `constraint infer_groups/2: defined in infer` gives `infer`. A tooltip
+    ;; without the phrase names no module, and answers "".
+    (define (goal-module title)
+      (let ([at (position-of title ": defined in " 0)])
+        (if at
+            (substring title (+ at (string-length ": defined in "))
+                      (string-length title))
+            "")))
+
+    (define other-goal-name "infer_groups")
+    (define other-goal-id "def:infer_groups/2")
+    (define other-goal-target "src/checker/infer.chr.html")
+    (define other-goal (goal-anchor other-goal-page-text other-goal-name))
+    (define other-goal-href
+      (and other-goal (attribute (car other-goal) "href")))
+    (define other-goal-title
+      (and other-goal (attribute (car other-goal) "title")))
+    (define other-goal-line
+      (and other-goal
+           (line-of other-goal-page-text (car (cdr (cdr other-goal))))))
+    (define other-goal-landed
+      (and other-goal-href
+           (resolve-href (dir-of other-goal-home) (href-path other-goal-href))))
+    ;; The page the href opens, and the name on the element its anchor stands
+    ;; on (§4.3, §4.4).
+    (define other-goal-target-text
+      (slurp (string-append out-dir "/" other-goal-target)))
+    (define other-goal-element
+      (element-of other-goal-target-text other-goal-id other-goal-name))
+
+    ;; Has the link the shape another module's declaration gets: the page the
+    ;; href opens is the one the tooltip names (§6.3), read from this page's
+    ;; directory (§4.3), and the fragment is the anchor the name stands on.
+    (define (other-goal-lands?)
+      (and (some? other-goal)
+           other-goal-line
+           (= other-goal-line 27)
+           (some? other-goal-href)
+           (string=? other-goal-landed other-goal-target)
+           (string=? (page-file other-goal-target)
+                     (string-append (goal-module other-goal-title) ".chr"))
+           (string=? (href-fragment other-goal-href)
+                     (string-append "#" other-goal-id))
+           (starts-with? other-goal-title
+                         (string-append "constraint "
+                                        (anchor-label other-goal-id)
+                                        ": defined in "))
+           (some? other-goal-element)
+           (whole-page? other-goal-target-text)
+           (plain-navigation? other-goal)))
+
+    ;; A program's names (spec §12, §14, X4, §6.5): a `(ychr generated P)`
+    ;; import brings a Scheme file each exported constraint as `MOD:NAME/ARITY`,
+    ;; whose link lands on the declaration's anchor in `MOD`'s own file, and the
+    ;; maker `P`, whose link is `P.chr`'s page and no anchor of it, a maker
+    ;; being no declaration of any file (§4.4). `session.sls` imports the
+    ;; program in an `only` form written over two lines, and uses the same two
+    ;; names again in its own body lower down.
+    (define program-home "src/checker/session.sls.html")
+    (define program-page-text (slurp (string-append out-dir "/" program-home)))
+    ;; The program's own file: the page the maker opens, and the file the
+    ;; constraint's module is named after (§6.5). One page for both halves.
+    (define program-file "src/checker/checker.chr.html")
+    (define program-file-text (slurp (string-append out-dir "/" program-file)))
+
+    ;; The library a program's tooltip names: `… in (ychr generated P)` (§6.5).
+    (define (program-of title)
+      (between title "(ychr generated " ")"))
+
+    ;; Does line stand on the import itself: on the row that spells
+    ;; `(ychr generated P)`, or on the row the form goes on to, since the `only`
+    ;; form of `session.sls` takes two. A body's use of the same name stands in
+    ;; a `define`, and the row above it holds no such words.
+    (define (import-row? page library line)
+      (define (holds? n)
+        (let ([row (and n (> n 0) (row-of page n))])
+          (and row
+               (some? (position-of row
+                                   (string-append "(ychr generated "
+                                                  library ")")
+                                   0)))))
+      (or (holds? line) (holds? (- line 1))))
+
+    ;; Is the anchor a name a program's import brings in: a `use schema` whose
+    ;; tooltip opens with the word the library gives it, `program` or
+    ;; `constraint`, and which stands on the import's own rows (§4.6, §6.5)?
+    (define (program-use? page word anchor)
+      (let ([title (attribute (car anchor) "title")])
+        (and title
+             (starts-with? title (string-append word " "))
+             (import-row? page (program-of title)
+                          (line-of page (car (cdr (cdr anchor))))))))
+
+    (define program-maker
+      (first-anchor program-page-text "use schema"
+                    (lambda (anchor)
+                      (program-use? program-page-text "program" anchor))
+                    0))
+    (define program-maker-name (and program-maker (car (cdr program-maker))))
+    (define program-maker-title
+      (and program-maker (attribute (car program-maker) "title")))
+    (define program-maker-href
+      (and program-maker (attribute (car program-maker) "href")))
+    ;; The fragment a whole page's link has not got (§4.4), and the page it
+    ;; names, read from this page's own directory (§4.3).
+    (define program-maker-fragment
+      (and program-maker-href (href-fragment program-maker-href)))
+    (define program-maker-target
+      (and program-maker-href
+           (resolve-href (dir-of program-home) (href-path program-maker-href))))
+    (define program-maker-line
+      (and program-maker
+           (line-of program-page-text (car (cdr (cdr program-maker))))))
+
+    ;; §14's own name, `checker:check_library/4`, the one the import writes with
+    ;; its `MOD:` (§6.5). The walk names it rather than taking the import's
+    ;; first one: `sigs:tell_sigs/1` is the library's too, a line earlier.
+    (define program-constraint
+      (first-anchor program-page-text "use schema"
+                    (lambda (anchor)
+                      (and (program-use? program-page-text "constraint" anchor)
+                           (string=? (car (cdr anchor))
+                                     "checker:check_library/4")))
+                    0))
+    (define program-constraint-name
+      (and program-constraint (car (cdr program-constraint))))
+    (define program-constraint-title
+      (and program-constraint (attribute (car program-constraint) "title")))
+    (define program-constraint-href
+      (and program-constraint (attribute (car program-constraint) "href")))
+    ;; The anchor its href names, without the `#`, and the label the name and
+    ;; the anchor hold in common (§4.4, §6.5).
+    (define program-constraint-id
+      (and program-constraint-href
+           (substring (href-fragment program-constraint-href) 1
+                      (string-length (href-fragment program-constraint-href)))))
+    (define program-constraint-label
+      (and program-constraint-name (name-label program-constraint-name)))
+    (define program-constraint-target
+      (and program-constraint-href
+           (resolve-href (dir-of program-home)
+                         (href-path program-constraint-href))))
+    (define program-constraint-line
+      (and program-constraint
+           (line-of program-page-text (car (cdr (cdr program-constraint))))))
+    (define program-constraint-element
+      (and program-constraint-label
+           (element-of program-file-text
+                       (string-append "def:" program-constraint-label)
+                       (label-name program-constraint-label))))
+
+    ;; A body's variables (spec §9's bullet on occurrences, §6.3, Q1(a)): a page
+    ;; writes each occurrence as `<span class="tok variable" data-occ="N">`, N
+    ;; the clause the script marks a name's runs together by (Note [A clause and
+    ;; its variables] in (code-explorer chr-decl)), and a variable is no link.
+    ;; The runs are `infer.chr`'s page, the one the walk above reads: it is
+    ;; where a name of one clause is a name of another's too.
+    (define (occurrence-runs page)
+      (define marker "<span class=\"tok variable\" data-occ=\"")
+      (let loop ([from 0] [found '()])
+        (let ([at (position-of page marker from)])
+          (cond
+            [(not at) (reverse found)]
+            [else
+             (let* ([start (+ at (string-length marker))]
+                    [end (position-of page "\"" start)]
+                    [text-start (and end (+ end 2))]
+                    [text-end (and text-start
+                                   (position-of page "</span>" text-start))])
+               ;; The generator closes every span it opens, so the second arm is
+               ;; a page it did not write: the walk ends there rather than read
+               ;; past the break, and the runs it has found stand.
+               (if (and end text-start text-end)
+                   (loop text-end
+                         (cons (list (substring page text-start text-end)
+                                     (string->number (substring page start end))
+                                     at)
+                               found))
+                   (reverse found)))]))))
+
+    ;; The first two runs of a page that collide, as a pair, or #f: one pass,
+    ;; keyed by what the caller groups a run by and told what a collision is, so
+    ;; that one loop answers both questions below.
+    (define (two-runs runs key collide?)
+      (define seen (make-hashtable string-hash string=?))
+      (let loop ([rest runs])
+        (cond
+          [(null? rest) #f]
+          [else
+           (let* ([run (car rest)]
+                  [by (key run)]
+                  [first-run (and by (hashtable-lookup seen by))])
+             (cond
+               ;; A run with no key is grouped with nothing, and is no first
+               ;; run of anything either.
+               [(not by) (loop (cdr rest))]
+               [(not first-run)
+                (hashtable-set! seen by run)
+                (loop (cdr rest))]
+               [(collide? first-run run) (list first-run run)]
+               [else (loop (cdr rest))]))])))
+
+    (define occ-page goal-page-text)
+    (define occ-runs (occurrence-runs occ-page))
+    ;; The group: one name twice in one clause. Its key is the name and the
+    ;; clause, so the pair the loop hands back is that name in that clause.
+    (define occ-group
+      (two-runs occ-runs
+                (lambda (run)
+                  (let ([clause (car (cdr run))])
+                    (and clause
+                         (string-append (car run) "/"
+                                        (number->string clause)))))
+                (lambda (first-run mate) #t)))
+    ;; The same name in two clauses: the page's own proof that the number is the
+    ;; clause's and not one per name, which a constant would satisfy.
+    (define occ-apart
+      (two-runs occ-runs
+                (lambda (run) (and (car (cdr run)) (car run)))
+                (lambda (first-run mate)
+                  (not (= (car (cdr first-run)) (car (cdr mate)))))))
+    (define occ-name (and occ-group (car (car occ-group))))
+    (define occ-clause (and occ-group (car (cdr (car occ-group)))))
+    ;; The clause the same name stands in elsewhere on the page, or #f: the
+    ;; fact that says the number is the clause's.
+    (define occ-elsewhere (and occ-apart (car (cdr occ-apart))))
+    (define occ-elsewhere-clause
+      (and occ-elsewhere (car (cdr occ-elsewhere))))
+    ;; A variable is no link (§6.3): no anchor of the name anywhere on the page,
+    ;; neither one of its own (`>NAME</a>`) nor one wrapped round a run, in the
+    ;; clause the runs were read from or in any other.
+    (define occ-anchor-at
+      (and occ-name
+           (position-of occ-page (string-append ">" occ-name "</a>") 0)))
+    (define occ-wrapped-at
+      (and occ-name
+           (position-of occ-page (string-append ">" occ-name "</span></a>") 0)))
+
+    ;; A name the language has is plain text in a body (spec §6.3's miss rule,
+    ;; §4.7): `infer.chr` imports `lists`, so `length/1` is that library's name
+    ;; and the page draws it as the source spells it — no span, no class and no
+    ;; link. The needle is the name and its own parenthesis, and nothing after
+    ;; it: what stands there is the argument's markup, which is another check's
+    ;; business (a variable's span, a link's, or plain text), and this check
+    ;; must not redden for one of those.
+    (define plain-length-at (position-of occ-page "(length(" 0))
+    ;; A marked run of the name, whatever its class: the page writes the name's
+    ;; text between a tag's `>` and its `<` (§4.3).
+    (define marked-length-at (position-of occ-page ">length<" 0))
+    ;; The typo is another file's: no page of this repo shows a plain built-in
+    ;; beside a name nothing owns. `warn.chr`'s `foo` is no constructor of its
+    ;; module, so the page marks it unresolved (§4.7) and the report counts it,
+    ;; with a row of its own in the counted section.
+    (define typo-home "src/tests/unit/data/chr-warn/warn.chr.html")
+    (define typo-page (slurp (string-append out-dir "/" typo-home)))
+    (define typo-at
+      (position-of typo-page "<span class=\"tok unresolved\">foo</span>" 0))
+    (define typo-row-at (position-of counted-section ">foo</a>" 0))
+
     (printf "smoke: the local walk: ~a line ~a, ~a -> #L~a\n"
             home local-line local-name local-target)
     (printf "smoke: the top-level walk: ~a line ~a, ~a -> ~a\n"
@@ -1447,6 +1842,29 @@
          (printf "smoke: the citation walk: ~a, ~a -> ~a\n"
                  (car row) (car (cdr row)) (if href href "nothing"))))
      citation-walks)
+
+    (printf "smoke: the goal walk: ~a line ~a, ~a -> ~a (~a, name at ~a)\n"
+            goal-home own-goal-line own-goal-name own-goal-href own-goal-id
+            own-goal-element)
+    (printf "smoke: the goal walk, another file: ~a line ~a, ~a -> ~a\n"
+            other-goal-home other-goal-line other-goal-name other-goal-landed)
+    (printf "smoke: the goal walk, another file: ~a, name at ~a\n"
+            other-goal-id other-goal-element)
+    (printf "smoke: the program's name: ~a line ~a, ~a -> ~a (~a, name at ~a)\n"
+            program-home program-constraint-line program-constraint-name
+            program-constraint-target program-constraint-id
+            program-constraint-element)
+    (printf "smoke: the program's maker: ~a line ~a, ~a -> ~a (\"~a\")\n"
+            program-home program-maker-line program-maker-name
+            program-maker-target program-maker-fragment)
+    (printf "smoke: the variable runs: ~a runs on ~a, ~a twice in clause ~a\n"
+            (length occ-runs) goal-home occ-name occ-clause)
+    (printf "smoke: the variable runs: ~a again in clause ~a, links at ~a ~a\n"
+            occ-name occ-elsewhere-clause occ-anchor-at occ-wrapped-at)
+    (printf "smoke: the plain name: length at ~a, a marked length at ~a\n"
+            plain-length-at marked-length-at)
+    (printf "smoke: the typo: ~a marked at ~a, counted at ~a\n"
+            typo-home typo-at typo-row-at)
 
     (printf "smoke: the references pages: ~a pages, ~a rows, largest ~a bytes\n"
             (length refs-pages) refs-rows refs-largest)
@@ -1903,6 +2321,84 @@
                   (all-rows? constructor-lands? constructor-walks))
     (check-equal! "smoke: a See Note comment links to the Note" #t
                   (all-rows? citation-lands? citation-walks))
+
+    ;; X4's walks (spec §12, §14). A missing link fails its check: the page must
+    ;; carry the goal, the tooltip must be the sentence §4.6 and §6.3 spell for
+    ;; the name, and following the href from the page's own directory must land
+    ;; on the element that carries the name. A goal its own file declares and a
+    ;; goal another module declares are one walk — §14's done-when names the
+    ;; goal once — so the two prints above, not two checks, are what says which
+    ;; half a red run is about.
+    (check-equal! "smoke: a body goal leads to its declaration" #t
+                  (and (own-goal-lands?) (other-goal-lands?)))
+    ;; The program's two names are two checks, as the four done-when walks
+    ;; above are one each: `checker:check_library/4` is the half of §14's
+    ;; sentence that names the constraint, and a break in the maker must not
+    ;; report the constraint as missing.
+    (check-equal! "smoke: a program's name leads to its .chr declaration" #t
+                  (and (some? program-constraint)
+                       program-constraint-line
+                       program-constraint-label
+                       (some? program-constraint-target)
+                       (string=? program-constraint-target program-file)
+                       ;; The `MOD` of `MOD:NAME/ARITY` is the module the file
+                       ;; declares, which its page names in a `lib` span
+                       ;; (§6.5, §6.2, §4.1), and the anchor is the one that
+                       ;; declaration minted (§4.4).
+                       (string=? (name-module program-constraint-name)
+                                 (between program-file-text
+                                          "<span class=\"lib\">"
+                                          "</span>"))
+                       (string=? program-constraint-id
+                                 (string-append "def:"
+                                                program-constraint-label))
+                       (starts-with? program-constraint-title
+                                     (string-append "constraint "
+                                                    program-constraint-label
+                                                    " in (ychr generated "))
+                       (some? program-constraint-element)
+                       (whole-page? program-file-text)
+                       (plain-navigation? program-constraint)))
+    (check-equal! "smoke: a program's maker leads to its page" #t
+                  (and (some? program-maker)
+                       program-maker-line
+                       ;; A maker is no declaration of any file, so its link
+                       ;; names the page and no fragment of it (§6.5, §4.4).
+                       (string=? program-maker-fragment "")
+                       (string=? program-maker-target program-file)
+                       (string=? program-file
+                                 (string-append (dir-of program-file) "/"
+                                                program-maker-name ".chr.html"))
+                       (string=? program-maker-title
+                                 (string-append "program " program-maker-name
+                                                " in (ychr generated "
+                                                program-maker-name ")"))
+                       (whole-page? program-file-text)
+                       (plain-navigation? program-maker)))
+
+    ;; A body's variables are no links, and their runs carry the clause the
+    ;; script marks a name's together by (§9's bullet on occurrences, §6.3,
+    ;; Q1(a)). The group's key holds the name and the clause, so the check does
+    ;; not restate them: what it adds is a clause number, a second clause for
+    ;; the same name, and no anchor of the name anywhere on the page.
+    (check-equal! "smoke: a body variable's runs carry their clause and no link"
+                  #t
+                  (and (some? occ-group)
+                       occ-clause
+                       (>= occ-clause 1)
+                       (some? occ-apart)
+                       (not occ-anchor-at)
+                       (not occ-wrapped-at)))
+    ;; The plain name and the typo are one check: §6.3's miss rule leaves a
+    ;; name the language has as text, and the same run that reads a page's names
+    ;; must still count a name nothing owns (§4.7). The two stand in different
+    ;; files: no page of this repo writes a plain built-in beside a typo.
+    (check-equal! "smoke: a name the language has is plain and a typo counted"
+                  #t
+                  (and (some? plain-length-at)
+                       (not (some? marked-length-at))
+                       (some? typo-at)
+                       (some? typo-row-at)))
 
     ;; (viii) A head nothing owns is still plain text (D44): `(list a b)` is no
     ;; constructor pattern however §5.3 reads it, and the module has no

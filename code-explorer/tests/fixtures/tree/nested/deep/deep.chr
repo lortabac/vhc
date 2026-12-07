@@ -7,7 +7,7 @@
 % A flag, so the module has one chr_type and is not empty.
 :- chr_type flag ---> yes ; no.
 
-% An equation, not a declaration: nothing inside a body is a name site
-% (spec §6.2, G2), and its number and variable are what a page's classes
+% An equation, not a declaration: its head's name is a body site nothing
+% answers (spec §6.3), and its number and variable are what a page's classes
 % show.
 size(X) -> X >= 0.

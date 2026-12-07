@@ -20,7 +20,8 @@
                    type(site/0),
                    type(chr_import_entry/0), type(chr_import/0),
                    type(class_kind/0), type(class_position/0),
-                   type(chr_info/0)]).
+                   type(variable_occurrence/0),
+                   type(chr_info/0), type(program/0)]).
 % For opt, which a declaration's anchor and a file's module are: a
 % declaration a rule makes has none (cx_page's page_info imports it too).
 :- use_module(scheme).
@@ -286,15 +287,19 @@
 % `Note [T]` inside a comment's prose, which defines nothing and links to the
 % Note it names: the lookup's answer is its anchor and its path, and a
 % citation that finds none keeps those none and stays plain text, one row of
-% the report's third list (D47). A site the file's own
-% declarations do not settle is held, not solved, so that the pass that
-% resolves a declaration's names across modules (§6.3, code-explorer
-% chr-index) turns it into a link or a mark in one place; a page draws the
-% link the lookup placed, and plain text for the two shapes §4.7 leaves plain
-% — a module with no file, and an entry of an import whose declaration the run
-% has not.
+% the report's third list (D47). host_site: the procedure name of a
+% `host:f(...)` call in a clause (§6.3's last bullet), which names a top-level
+% Scheme definition and no declaration of this language. The lookup's answer is
+% that definition's file, its anchor and its guess; a name the run has several
+% definitions of keeps those none and is `tok unresolved`.
+% A site the file's own declarations do not settle is held, not solved, so that
+% the pass that resolves a declaration's names across modules (§6.3,
+% code-explorer chr-index) turns it into a link or a mark in one place; a page
+% draws the link the lookup placed, and plain text for the two shapes §4.7
+% leaves plain — a module with no file, and an entry of an import whose
+% declaration the run has not.
 :- chr_type site_kind ---> def_site ; use_site ; unplaced_site ; module_site
-                         ; note_site ; citation_site.
+                         ; note_site ; citation_site ; host_site.
 
 % Why a link is a guess, and none when it is none (spec §6.3, §4.4, D22, §7).
 % guess_third_step: no `M.chr` in the using file's directory and none in
@@ -305,25 +310,40 @@
 % guess_note_elsewhere: a citation's Note is another file's, the one Note of
 % that title the run has — the class is `use guess` (§4.4) and the words are
 % the Note's own tail, not a module's (`note-guess-tail` in (code-explorer
-% note-text)). The lookup is the only code that knows which, so it says so
-% here and the page does not work it out again from the paths (§6.3, §7,
-% code-explorer chr-index).
+% note-text)). guess_one_top_level: a `host:` call's procedure, which §6.3
+% links to the repo's one top-level Scheme definition of that name and is
+% always a guess, since which library the build gives the generated code is
+% not something the repo says. The lookup is the only code that knows which
+% reason holds, so it says so here and the page does not work the reason out
+% again (§6.3, §7, code-explorer chr-index).
 :- chr_type guess_reason ---> guess_third_step(candidates :: int)
-                            ; guess_ambiguous ; guess_note_elsewhere.
+                            ; guess_ambiguous ; guess_note_elsewhere
+                            ; guess_one_top_level.
+
+% The position a name inside a body stands in (spec §6.3). A clause's own
+% level — a rule's head, a body's goal and a `when` guard's conjunct — is a
+% goal's, and so is each operand of `is` and `=`; everything else is a value's:
+% an argument, an item of `[...]`, a term after `=` or `is`, and an equation's
+% result after its `->`. goal_position asks a constraint and then a function,
+% value_position a function and then a constructor, and a body site holds both
+% rows, its target and its fallback. chr-decl's walk carries the position down
+% a sentence, and a lambda's body is a goal's again wherever it stands.
+:- chr_type body_position ---> goal_position ; value_position.
 
 % One name site: what it is, where it stands, the name it spells, how many
 % arguments it is given (a type use's parameters, a constraint's or a
 % function's arguments, an export entry's `/N`), the row it declares or lands
 % on, its anchor — the one it mints for a def_site, the one it links to for a
-% use_site, none for an unplaced_site and for a module_site — the file its
-% link goes to, and why that file is a guess.
+% use_site and for a host_site, none for an unplaced_site and for a
+% module_site — the file its link goes to, and why that file is a guess.
 % target is none where the name lands on a page and on no declaration of it,
-% which is a module's name and nothing else: a module is no declaration of
-% the language (§6.2), and a dk_module row would have to be kept out by hand
-% of every rule that reads a declaration_kind. Elsewhere it is what the link
-% lands on, because a link's tooltip names the thing (G5): `type:` for a
-% type, `constraint p/1:` for a constraint. An unplaced site still says what
-% it would be.
+% which is a module's name and a `host:` call's procedure and nothing else: a
+% module is no declaration of the language (§6.2), and a dk_module row would
+% have to be kept out by hand of every rule that reads a declaration_kind; a
+% `host:` call names a Scheme definition, which this language has no row for
+% (§6.3). Elsewhere it is what the link lands on, because a link's tooltip
+% names the thing (G5): `type:` for a type, `constraint p/1:` for a constraint.
+% An unplaced site still says what it would be.
 % path is the file a link goes to when it is not this page, and none when it
 % is this page or the site links nowhere: §6.3's lookup fills it, since a
 % declaration parser knows nothing of another file. guess is the reason the
@@ -336,6 +356,9 @@
 % writes it — `(vhc std)`, `ty.chr` — and none for a citation that names no
 % target and for every other site: §7's lookup parses it where it looks the
 % title up, so that a shape a page never reads stays out of the walk.
+% fallback is the second of the two rows a body name asks (§6.3,
+% body_position), none for every other site and none for a site a declaration
+% answered: the row that landed is then the site's target alone.
 :- chr_type site ---> site(kind :: site_kind, line :: int, col :: int,
                            name :: string, arity :: int,
                            target :: opt(declaration_kind),
@@ -343,7 +366,8 @@
                            path :: opt(string),
                            guess :: opt(guess_reason),
                            run :: opt(comment_run),
-                           target_text :: opt(string)).
+                           target_text :: opt(string),
+                           fallback :: opt(declaration_kind)).
 
 % One entry of an import list (`:- use_module(M, [type(t/0), c/1])`, §6.2):
 % the row it names, its name, its arity and where it is written. It names a
@@ -383,14 +407,67 @@
 :- chr_type class_position ---> class_position(line :: int, col :: int,
                                                kind :: class_kind).
 
+% One occurrence of a YCHR variable (spec §6.3, §9): the clause it stands in,
+% where it is written, and the name it spells. It is no site (Note [A clause
+% and its variables] in (code-explorer chr-decl)).
+:- chr_type variable_occurrence ---> variable_occurrence(clause :: int,
+                                                         line :: int,
+                                                         col :: int,
+                                                         name :: string).
+
 % What one read of a `.chr` file declares (spec §6.2). module is the name a
 % `:- module` directive gives it, or — for a readable file with none — its
 % path's last component without `.chr` (G7); declarations, sites, positions
 % and imports are all in file order, and the sites in (line, col) order,
 % which is what the markup's cursor needs (§4.4). A file the reader gave up
 % on has no module and nothing else: it is drawn as plain text (D22).
+% variables is no list of sites, and it needs no implementation of its own:
+% Note [A clause and its variables] in (code-explorer chr-decl) says what it
+% holds.
 :- chr_type chr_info ---> chr_info(module :: opt(string),
                                     declarations :: list(declaration),
                                     sites :: list(site),
                                     positions :: list(class_position),
-                                    imports :: list(chr_import)).
+                                    imports :: list(chr_import),
+                                    variables :: list(variable_occurrence)).
+
+% One candidate YCHR program (spec §6.5), which is one directory of the run's
+% `.chr` files. name is that directory's base name, the one the build gives the
+% group — `(ychr generated checker)` is `checker/` — and the library's maker is
+% the same word, since a maker is no name a file declares. A directory is a
+% program only when a Scheme file of the run imports it as `(ychr generated
+% P)`: the walk builds every candidate, and `main` keeps the names the run
+% imports (Note [A program is a directory]).
+% dir is that directory, the path a `.chr` file's own directory is compared
+% with (§6.5).
+% path is the file its maker links to: `P.chr` in that directory, or none when
+% the run has no such file and the maker is plain text.
+% modules are the directory's `.chr` files and the repo's `chr/`, each one
+% whose base name is the module it declares, in path order. Each offers its
+% exported constraints as `MOD:NAME/ARITY`, which is what the library exports.
+% short_names are the `NAME/ARITY` halves of those names, one per pair unique
+% across the program: §6.5 says the library exports them and no Scheme file
+% uses them, so a use of one is the plain text a library with no source here
+% gives (§4.7).
+:- chr_type program ---> program(name :: string,
+                                 dir :: string,
+                                 path :: opt(string),
+                                 modules :: list(schema_module),
+                                 short_names :: list(string)).
+
+% Note [A program is a directory]
+% A program is a directory whose base name some Scheme file of the run imports
+% as `(ychr generated P)` (§6.5): that import is what a program is for, so a
+% directory nothing imports is no program, and a name the run's directories do
+% not hold is none either — `(ychr generated h5)` is the open library it was
+% (§4.7). Which of a name's programs a Scheme file means is §6.3's third step
+% over directories: one outside a test data directory is the program's and no
+% guess, and several are a guess — the rule `schema-file-of` applies to a
+% module's files, written a second time because a program's candidates are
+% directories and that rule's are files. The directory decides the modules, so
+% the choice is per importing file and a name never leaves the file whose
+% declaration minted it (§4.4): a constraint's path is its own module's and
+% never a lookup's answer, and only the maker — a whole page, no declaration
+% (§6.5) — can be a guess. What a program is made of, and why a module of
+% YCHR's own `libraries/` is not one of its names, is Note [What a program's
+% library exports] in (code-explorer chr-program).

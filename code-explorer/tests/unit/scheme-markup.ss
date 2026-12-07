@@ -22,7 +22,8 @@
     [(cx:anchored mark anchor str) (list 'anchored (class-of mark) anchor str)]
     [(cx:def_link mark href anchor str)
      (list 'def_link (class-of mark) href anchor str)]
-    [(cx:linked mark href title str) (list 'linked (class-of mark) href title str)]))
+    [(cx:linked mark href title str) (list 'linked (class-of mark) href title str)]
+    [(cx:occurrence clause str) (list 'occurrence clause str)]))
 
 ;; A highlight as its class name: the word a page writes, and three of them are
 ;; two words (spec §4.3, §4.4).
@@ -100,7 +101,8 @@
     [(cx:marked mark str) str]
     [(cx:anchored mark anchor str) str]
     [(cx:def_link mark href anchor str) str]
-    [(cx:linked mark href title str) str]))
+    [(cx:linked mark href title str) str]
+    [(cx:occurrence clause str) str]))
 
 ;; A line's pieces as the source line again.
 (define (pieces-text pieces)
@@ -418,6 +420,67 @@
                                  "(import (prefix (ychr ground-types dup) dup:))\n"
                                  "(dup:yes)\n")
                                 2 2))))
+
+;;; A program's guess (spec §4.6, §6.3, §6.5)
+
+;; A program with one directory is the singular sentence, and its noun is the
+;; directory's: §6.3's third step chose among the directories themselves, which
+;; is what a sentence about files of that name would not say (§6.5). The env is
+;; the check's own, built in a body: a top-level `define` here would be a
+;; definition of the file, and the counts §8 publishes would move.
+(check-equal! "scheme-markup: a guessed program's maker says why"
+              (list 'linked "use schema guess"
+                    (string-append "../../src/code-explorer/tests/unit/data"
+                                   "/prog/prog.chr.html")
+                    (string-append
+                     "program prog in (ychr generated prog)"
+                     " (guess: no prog outside a test data directory)")
+                    "prog")
+              (let ()
+                (define chr-index
+                  (build-chr-index
+                   "."
+                   '("code-explorer/tests/unit/data/prog/alpha.chr"
+                     "code-explorer/tests/unit/data/prog/prog.chr"
+                     "chr/scheme.chr")))
+                (define index (build-index "." '("vhc/std.sls")))
+                (index-add-schema-modules! index
+                                           (chr-schema-modules chr-index))
+                (index-add-programs! index (chr-programs chr-index) '("prog"))
+                (car (cdr (line-of (index-env index) "tests/unit/x.ss"
+                                   (string-append
+                                    "(import (ychr generated prog))\n"
+                                    "(prog x)\n")
+                                   2 2)))))
+
+;; Two directories of one name is the plural one: the count, and the
+;; directories counted rather than files, since `P.chr` is one file a program
+;; need not have (§6.5, D57). The page is `deep`'s: neither directory shares one
+;; with the citing file's, and the tie is §6.3's first in path order.
+(check-equal! "scheme-markup: two candidate directories are the plural tail"
+              (list 'linked "use schema guess"
+                    (string-append "../../src/code-explorer/tests/unit/data"
+                                   "/prog-guess/deep/prog2/prog2.chr.html")
+                    (string-append
+                     "program prog2 in (ychr generated prog2)"
+                     " (guess: 2 directories named prog2)")
+                    "prog2")
+              (let ()
+                (define chr-index
+                  (build-chr-index
+                   "."
+                   '("code-explorer/tests/unit/data/prog-guess/prog2/prog2.chr"
+                     "code-explorer/tests/unit/data/prog-guess/deep/prog2/prog2.chr"
+                     "chr/scheme.chr")))
+                (define index (build-index "." '("vhc/std.sls")))
+                (index-add-schema-modules! index
+                                           (chr-schema-modules chr-index))
+                (index-add-programs! index (chr-programs chr-index) '("prog2"))
+                (car (cdr (line-of (index-env index) "tests/unit/x.ss"
+                                   (string-append
+                                    "(import (ychr generated prog2))\n"
+                                    "(prog2 x)\n")
+                                   2 2)))))
 
 ;; A library name in an import spec is a link to that library's page; the
 ;; file's own library name in its header is plain text, and a library with no
@@ -826,3 +889,97 @@
                              " The page is plain text (spec §3, D22)."))
                   (equal? lines (split-lines text)))]
             [(cx:code_body lines) #f])))
+
+;;; The piece a program's name is (spec §6.5)
+
+;; The env of a run over the checker's group and the repo's `chr/`: the program
+;; `checker` and its 34 names, added as the run adds them (code-explorer main).
+;; The page below is the real `checker/session.sls`, read from disk, which is the
+;; one file of the repo whose import of a program is a page a human opens.
+(define program-env
+  (let* ([chr-index
+          (build-chr-index "."
+                           (list "checker/check_diag.chr" "checker/checker.chr"
+                                 "checker/check_schema.chr" "checker/cli.chr"
+                                 "checker/infer.chr" "checker/scope.chr"
+                                 "checker/sigs.chr" "checker/sx.chr"
+                                 "checker/syn.chr" "checker/ty.chr"
+                                 "checker/ty_print.chr" "checker/unify.chr"
+                                 "checker/xpat.chr" "chr/scheme.chr"))]
+         [index (build-index "." '("vhc/std.sls"))])
+    (index-add-schema-modules! index (chr-schema-modules chr-index))
+    ;; The names are the ones `checker/session.sls` imports: the page below is
+    ;; that file's, and it is the run's one importer of a program (§6.5).
+    (index-add-programs! index (chr-programs chr-index) '("checker"))
+    (index-env index)))
+
+;; The text of the file the checks below read, and its lines: `checker/session.sls`
+;; is two directories below the output root, so a link out of it opens `../../`.
+(define session-path "checker/session.sls")
+
+(define session-text (read-file->string session-path))
+
+;; The three identifiers of `(ychr generated checker)` are `use` links to the
+;; program's page, with the library's own words: the library has a file, so its
+;; name is a link like any other (§4.4, §4.7, §5.5).
+(check-equal! "scheme-markup: a program's library name is a library link"
+              (list (list 'linked "use" "../../src/checker/checker.chr.html"
+                          "library (ychr generated checker)" "ychr")
+                    (list 'linked "use" "../../src/checker/checker.chr.html"
+                          "library (ychr generated checker)" "generated")
+                    (list 'linked "use" "../../src/checker/checker.chr.html"
+                          "library (ychr generated checker)" "checker"))
+              (let ([line (line-of program-env session-path session-text 2 7)])
+                (list (list-ref line 5) (list-ref line 7) (list-ref line 9))))
+
+;; The maker is `use schema`, a link to the page and no fragment at all: a maker
+;; is no declaration of a file (§6.5), and `page#` would be a fragment no page
+;; has. The class says the library is a program's and no guess is involved,
+;; since the group's directory is the program's.
+(check-equal! "scheme-markup: the maker links to the page and no fragment"
+              (list 'linked "use schema" "../../src/checker/checker.chr.html"
+                    "program checker in (ychr generated checker)" "checker")
+              (list-ref (line-of program-env session-path session-text 2 7) 12))
+
+;; A `MOD:NAME/ARITY` name is `use schema` to the declaration of the module's
+;; own file, with G5's words and the library the form spells — and no guess tail,
+;; since the file a constraint's anchor is written in is its own module's.
+(check-equal! "scheme-markup: a constraint name links its own module's declaration"
+              (list (list 'linked "use schema"
+                          "../../src/checker/checker.chr.html#def:check_library/4"
+                          "constraint check_library/4 in (ychr generated checker)"
+                          "checker:check_library/4"))
+              (list (car (cdr (line-of program-env session-path session-text 2 8)))))
+
+(check-equal! "scheme-markup: a second module's name links that module's file"
+              (list 'linked "use schema"
+                    "../../src/checker/sigs.chr.html#def:tell_sigs/1"
+                    "constraint tell_sigs/1 in (ychr generated checker)"
+                    "sigs:tell_sigs/1")
+              (list-ref (line-of program-env session-path session-text 2 7) 14))
+
+;; The two body uses of line 24 and 25 are links to the same two declarations:
+;; one page's import makes every use of the names it brings in (§5.4).
+(check-equal! "scheme-markup: a body use of a program's name links its declaration"
+              (list (list 'linked "use schema"
+                          "../../src/checker/sigs.chr.html#def:tell_sigs/1"
+                          "constraint tell_sigs/1 in (ychr generated checker)"
+                          "sigs:tell_sigs/1")
+                    (list 'linked "use schema"
+                          "../../src/checker/checker.chr.html#def:check_library/4"
+                          "constraint check_library/4 in (ychr generated checker)"
+                          "checker:check_library/4"))
+              (list (list-ref (line-of program-env session-path session-text 2 24) 2)
+                    (list-ref (line-of program-env session-path session-text 2 25) 2)))
+
+;; The same page's other import is unchanged: `(ychr runtime)` is YCHR's own
+;; library, no program of the run, so its name and its names stay plain text
+;; (§4.7). This is the check that the program's answers did not swallow a
+;; library that has none.
+(check-equal! "scheme-markup: (ychr runtime)'s names stay plain"
+              (list (list 'plain "ychr") (list 'plain "runtime")
+                    (list 'plain "make-var") (list 'plain "deep-deref")
+                    (list 'plain "ground?"))
+              (let ([line (line-of program-env session-path session-text 2 6)])
+                (list (list-ref line 5) (list-ref line 7)
+                      (list-ref line 10) (list-ref line 12) (list-ref line 14))))

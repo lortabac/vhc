@@ -276,3 +276,91 @@
                 (if iface
                     (list (library-view iface) (exports-view iface))
                     'no-interface)))
+
+;;; The programs of the run's `.chr` groups (spec §6.5)
+
+;; How many names a program's modules offer, one name per exported constraint.
+(define (program-names-count program)
+  (fold-left (lambda (n module) (+ n (length (cr:schema_module-names module))))
+             0
+             (cr:program-modules program)))
+
+;; `build-index` alone makes no program — it reads Scheme headers and nothing
+;; else — and the run's own pass fills the table, one list per name in path
+;; order. Then a `(ychr generated P)` import is one lookup of P, which is what
+;; an env built from the index answers. The pass keeps only the programs an
+;; import of the run names: `checker/` is one because the file below imports it.
+(check-equal! "scheme-index: the programs table is the run's pass to fill"
+              (list 0
+                    (list 1 "checker" "checker" 14)
+                    (list 34 "checker"))
+              (let* ([empty-index (build-index "." '("vhc/std.sls"))]
+                     [index (build-index "." '("checker/session.sls"))]
+                     [chr-index (build-chr-index "."
+                                                 '("checker/check_diag.chr"
+                                                   "checker/checker.chr"
+                                                   "checker/check_schema.chr"
+                                                   "checker/cli.chr"
+                                                   "checker/infer.chr"
+                                                   "checker/scope.chr"
+                                                   "checker/sigs.chr"
+                                                   "checker/sx.chr"
+                                                   "checker/syn.chr"
+                                                   "checker/ty.chr"
+                                                   "checker/ty_print.chr"
+                                                   "checker/unify.chr"
+                                                   "checker/xpat.chr"
+                                                   "chr/scheme.chr"))])
+                (index-add-programs! index (chr-programs chr-index)
+                                     (index-imported-programs index))
+                (let* ([programs (hashtable-lookup
+                                  (cs:import_env-programs (index-env index))
+                                  "checker")]
+                       [program (if programs (car programs) #f)])
+                  (list (hashtable-size
+                         (cs:import_env-programs (index-env empty-index)))
+                        (list (length programs) (cr:program-name program)
+                              (cr:program-dir program)
+                              (length (cr:program-modules program)))
+                        (list (program-names-count program)
+                              (cr:program-name program))))))
+
+;; A directory no import of the run names is no program: §6.5's job is to
+;; answer an import, so `chr/` — which no build makes a `(ychr generated chr)`
+;; of — is not one, and the report does not judge that library (§4.7, D29).
+;; The names are the pass's third argument, and the index's own list is
+;; `checker` because `checker/session.sls` imports it and nothing else imports
+;; a program.
+(check-equal! "scheme-index: a directory no import names is no program"
+              (list '("checker") #f '("checker"))
+              (let* ([index (build-index "." '("checker/session.sls"))]
+                     [chr-index (build-chr-index "."
+                                                 '("checker/checker.chr"
+                                                   "chr/scheme.chr"))]
+                     [kept (build-index "." '("checker/session.sls"))])
+                (index-add-programs! kept (chr-programs chr-index)
+                                     (index-imported-programs kept))
+                (list (index-imported-programs index)
+                      (hashtable-lookup
+                       (cs:import_env-programs (index-env kept))
+                       "chr")
+                      (map cr:program-name
+                           (hashtable-lookup
+                            (cs:import_env-programs (index-env kept))
+                            "checker")))))
+
+;; The table's list is in path order, so two directories of one name are two
+;; programs in the order the run reads them (§6.3's third step breaks a tie by
+;; the first of them).
+(check-equal! "scheme-index: a name's programs keep path order"
+              (list "code-explorer/tests/unit/data/prog-guess/deep/prog2/prog2.chr"
+                    "code-explorer/tests/unit/data/prog-guess/prog2/prog2.chr")
+              (let* ([index (build-index "." '("vhc/std.sls"))]
+                     [chr-index
+                      (build-chr-index "."
+                                       '("code-explorer/tests/unit/data/prog-guess/prog2/prog2.chr"
+                                         "code-explorer/tests/unit/data/prog-guess/deep/prog2/prog2.chr"))])
+                (index-add-programs! index (chr-programs chr-index) '("prog2"))
+                (map cr:program-path
+                     (hashtable-lookup (cs:import_env-programs (index-env index))
+                                       "prog2"))))

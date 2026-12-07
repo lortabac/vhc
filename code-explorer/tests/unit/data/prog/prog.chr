@@ -1,0 +1,11 @@
+% The maker file of the program `prog` (spec §6.5): a program's directory is
+% the one its `.chr` files are in, and this one is the `P.chr` the library's
+% maker links to. A test data directory, so §6.3's choice of the program is a
+% guess. The type and the constraint are declared here, so the file adds no
+% unresolved name to the run, and it has no rule.
+:- module(prog, [start/1]).
+:- use_module(scheme).
+
+:- chr_type state ---> ready ; running.
+
+:- chr_constraint start(state).

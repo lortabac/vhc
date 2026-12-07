@@ -42,6 +42,11 @@
   ;; a sort; index: the run's index, and the one question a whole repo
   ;; answers (does any file define this name). What leans is the page's own
   ;; record: the pass that resolved the names asked it (G11).
+  ;; A `host:` call is counted whatever the file leans on (§6.3's last bullet):
+  ;; its only possible answer is a Scheme definition, and no Scheme use of a name
+  ;; nothing defines is reported anywhere else, so the leaning question would
+  ;; hide a name the repo has nowhere. The record keeps those apart from the
+  ;; names for this reason, and both lists are read here.
   (define (split-unresolved index gaps)
     (let loop ([rest gaps] [counted '()] [uncounted '()])
       (cond
@@ -50,9 +55,10 @@
          (let* ([gap (car rest)]
                 [path (cx:file_gaps-path gap)]
                 [names (cx:file_gaps-names gap)]
+                [hosts (cx:file_gaps-hosts gap)]
                 [judged? (cx:file_gaps-leans gap)])
            (cond
-             [(null? names) (loop (cdr rest) counted uncounted)]
+             [(and (null? names) (null? hosts)) (loop (cdr rest) counted uncounted)]
              [judged?
               (let-values ([(mine theirs)
                             (partition (lambda (name)
@@ -60,9 +66,23 @@
                                           index (cx:unresolved_name-name name)))
                                        names)])
                 (loop (cdr rest)
-                      (add-file path mine counted)
+                      (add-file path (names-with-hosts mine hosts) counted)
                       (add-file path theirs uncounted)))]
-             [else (loop (cdr rest) (add-file path names counted) uncounted)]))])))
+             [else (loop (cdr rest)
+                         (add-file path (names-with-hosts names hosts) counted)
+                         uncounted)]))])))
+
+  ;; One file's names in line order, its unplaced ones and its `host:` calls'
+  ;; alike (§4.7): both lists are in line order and neither is sorted again, so
+  ;; a name that comes first in the file comes first here. A line may hold both,
+  ;; which is why the two are merged and not appended.
+  (define (names-with-hosts names hosts)
+    (cond
+      [(null? hosts) names]
+      [(null? names) hosts]
+      [(<= (cx:unresolved_name-line (car hosts)) (cx:unresolved_name-line (car names)))
+       (cons (car hosts) (names-with-hosts names (cdr hosts)))]
+      [else (cons (car names) (names-with-hosts (cdr names) hosts))]))
 
   ;; A file's names added to the report's list, when it has any: a file with
   ;; no unresolved name is in no section.
@@ -76,17 +96,20 @@
   ;; Does the file take names from a library whose names nobody has? An
   ;; external role is the one sign of it — no file of the repo claimed the
   ;; name, and no import of the file said which library it is (§4.7) — but a
-  ;; library the report has a list of is no such library: its names are the
-  ;; explorer's own, and a name of one is no name it cannot judge (D30). So
-  ;; the test is an external role of a library the index has no list for,
-  ;; which is what keeps a file with no import counting its typos (D29).
+  ;; library the index can judge every name of is no such library: the two
+  ;; lists it has (D30), and a program of the run, which exports the
+  ;; constraints its modules declare and no other name (§6.5). A name of one of
+  ;; those is no name the explorer cannot judge, so a typo beside it is a typo.
+  ;; The test is an external role of a library the index has no list and no
+  ;; program for, which is what keeps a file with no import counting its typos
+  ;; (D29).
   ;; The page pass that resolved the file asks this, and its gap carries the
   ;; answer (G11): that is why this is out here and not a step of the split.
   (define (leans-outside? index resolved)
     (some? (memp (lambda (occ)
                    (match (cs:occurrence-role occ)
                      [(cs:external library)
-                      (not (index-builtin-library? index library))]
+                      (not (index-judged-library? index library))]
                      [else #f]))
                  (cs:resolved-occurrences resolved))))
 

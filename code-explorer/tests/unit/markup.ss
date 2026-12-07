@@ -17,7 +17,8 @@
     [(cx:anchored mark anchor str) (list 'anchored (class-of mark) anchor str)]
     [(cx:def_link mark href anchor str)
      (list 'def_link (class-of mark) href anchor str)]
-    [(cx:linked mark href title str) (list 'linked (class-of mark) href title str)]))
+    [(cx:linked mark href title str) (list 'linked (class-of mark) href title str)]
+    [(cx:occurrence clause str) (list 'occurrence clause str)]))
 
 ;; A class as the word the style sheet uses (spec §4.3).
 (define (class-of mark)
