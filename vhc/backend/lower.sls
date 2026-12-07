@@ -13,6 +13,7 @@
                 one-value-primop?)
           (only (vhc backend imports) prim-module?)
           (only (vhc backend statics) makestatic-id?)
+          (only (vhc backend capi) capi-header-ok? c-identifier? c-leaves)
           (prefix (ychr ground-types core) core:)
           (prefix (ychr ground-types core_file) cf:)
           (prefix (ychr ground-types iface) iface:)
@@ -268,14 +269,53 @@
   State# out: $wccall = \ds -> fcall ds), more are a bug. The safety
   is Core's: M2's codegen runs every call as unsafe, M4 needs the
   real one (D191 (7) 6).
-  M2 lowers a ccall of a static function and any static primcall. The
-  runtime has entries for the two panics (stg_paniczh,
-  stg_absentErrorzh); for another label codegen makes a procedure
-  that raises when called, so the module still loads (as D116 for a
-  missing C symbol: Prim.Ext has stg_getThreadAllocationCounterzh).
-  Unsupported in M2, at the binding: capi, a dynamic target, a static
-  value (#f), and a label literal (a foreign import wrapper's stub,
-  an fwrapper label, or &sym).
+  Lowered: a ccall of a static function, any static primcall, and a
+  static capi call, which becomes a ccall of its C stub (Note [capi
+  calls]). The runtime has entries for the two panics (stg_paniczh,
+  stg_absentErrorzh); for another primcall label codegen makes a
+  procedure that raises when called, so the module still loads (as
+  D116 for a missing C symbol: Prim.Ext has
+  stg_getThreadAllocationCounterzh).
+  Unsupported in M2, at the binding: a dynamic target (ccall or
+  capi), a ccall of a static value (#f), a capi header that can't be
+  included or a capi label that is no C identifier (Note [capi
+  calls]), and a label literal (a foreign import
+  wrapper's stub, an fwrapper label, or &sym).
+  |#
+
+  #| Note [capi calls]
+
+  A capi fcall with a static target (label, isfun) and header H
+  becomes a ccall of a C function of the module's stub (Note [capi
+  stubs] in (vhc backend capi)), with the same arg and result reps
+  and the same safety:
+
+    prim (foreign ccall SAFETY (static "vhc_capi_<zU>_<zM>_<K>" #t)
+          ARG-REPS RES-REP) …
+
+  The stub is an entry of the IR module's capis (ir.chr): label,
+  header, isfun and the C signature. The C args are the non-zero
+  leaves of the flat ARG-REPS, the C result the non-zero leaf of the
+  flat RES-REP, if any. Calls with the same entry share it, so a safe
+  and an unsafe write of one header call one stub. The same label
+  with another header or other reps is another entry (fcntl has 2 and
+  3 args in the store). K counts from 0 in lowering order, so in
+  entry order. Names: Note [capi names] in (vhc backend names).
+
+  Checks:
+  - a value (isfun #f) with C args: internal error (GHC panics too);
+  - a lifted arg, a lifted or unlifted result, two results: internal
+    error. foreign-call can't take them (codegen's ccall-sig);
+  - a header that can't go in `#include "…"` (capi-header-ok?): a
+    diag. It is the user's text, and GHC would write broken C;
+  - a label that is not an ASCII C identifier (c-identifier?): a
+    diag. GHC's isCLabelString also takes unicode letters, `.` and
+    `@`; we don't, so such a label is unsupported, not an internal
+    error in the IR lint.
+
+  Until the stub is compiled and loaded (S05/S06), the module still
+  loads: the first call raises Chez's "unresolved foreign symbol
+  vhc_capi_…".
   |#
 
   #| Note [Unary class magic]
@@ -578,7 +618,8 @@
                        (core:header-exports h)
                        (cf:vcore-decls v)
                        tops
-                       (collected-strings env)))))
+                       (collected-strings env)
+                       (collected-capis env)))))
 
   ;; The tops of the entries bs, in order, k the index of the first.
   ;; at gets the index of the entry being lowered. let* keeps the
@@ -1441,14 +1482,22 @@
   ;; prim, or an eta fun given to build.
   (define (lower-fcall-app env e head args build)
     (match head
-      [(core:fcall conv safety target _ ty)
+      [(core:fcall conv safety target header ty)
        (check-fcall conv target)
        (let* ([m (fcall-arity ty)]
               [n (length args)]
               [reps (known-reps (inst-reps env ty (full-args e) m)
                                 "foreign call of unknown rep" target)]
               [arg-reps (list-head reps m)]
-              [op (ir:make-foreign conv safety target arg-reps (list-ref reps m))]
+              [res-rep (list-ref reps m)]
+              [op (match conv
+                    [(core:capi)
+                     (ir:make-foreign core:ccall safety
+                                      (capi-target env target header arg-reps res-rep)
+                                      arg-reps res-rep)]
+                    [(core:ccall) (ir:make-foreign conv safety target arg-reps res-rep)]
+                    [(core:primcall)
+                     (ir:make-foreign conv safety target arg-reps res-rep)])]
               [node (lambda (as) (ir:make-prim op as ir:read_write_effect #t))]
               [slots (map lazy-slot (list-head arg-reps (min n m)))])
          (cond
@@ -1463,21 +1512,47 @@
       [else (error 'lower-fcall-app "no fcall" head)]))
 
   ;; Raises unless M2 lowers a call of conv to target: a ccall of a
-  ;; static function, or a static primcall.
+  ;; static function, a static capi call or a static primcall.
   (define (check-fcall conv target)
     (match target
       [(core:dynamic)
        (match conv
-         [(core:capi) (unsupported-m2 "capi foreign call" target)]
+         [(core:capi) (unsupported-m2 "dynamic capi foreign call" target)]
          [(core:ccall) (unsupported-m2 "dynamic foreign call" target)]
          [(core:primcall) (unsupported-m2 "dynamic primcall" target)])]
       [(core:static label fun?)
        (match conv
-         [(core:capi) (unsupported-m2 (string-append "capi foreign call " label) target)]
+         [(core:capi) (void)]
          [(core:ccall)
           (unless fun?
             (unsupported-m2 (string-append "foreign import of the value " label) target))]
          [(core:primcall) (void)])]))
+
+  ;; The static target of the C stub of a capi call of target with
+  ;; header and reps args and res. See Note [capi calls].
+  (define (capi-target env target header args res)
+    (match target
+      [(core:static label fun?)
+       (let ([cargs (c-leaves args)]
+             [cres (c-leaves (list res))])
+         (when (and (not fun?) (pair? cargs))
+           (error 'capi-target "capi value import with args" label))
+         (when (exists core:lifted? cargs)
+           (error 'capi-target "lifted capi arg" label))
+         (when (and (pair? cres) (pair? (cdr cres)))
+           (error 'capi-target "two capi results" label))
+         (when (and (pair? cres)
+                    (or (core:lifted? (car cres)) (core:unlifted? (car cres))))
+           (error 'capi-target "lifted or unlifted capi result" label))
+         (unless (c-identifier? label)
+           (unsupported-m2 (string-append "capi label " label) target))
+         (when header
+           (unless (capi-header-ok? header)
+             (unsupported-m2 (string-append "capi header " header) target)))
+         (let ([x (ir:make-capi_entry label header fun? cargs
+                                      (if (null? cres) none (some (car cres))))])
+           (core:make-static (capi-stub-name! env x) #t)))]
+      [(core:dynamic) (error 'capi-target "dynamic capi target")]))
 
   ;; The arity of a foreign call of TYPE ty: its arrows after the
   ;; foralls. else: Core types have many constructors, and none of the

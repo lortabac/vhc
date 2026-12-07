@@ -86,7 +86,7 @@
   (append (map pass-file '("decls" "exprs" "externals-types" "foreign" "full" "info"
                            "rules" "literals"))
           golden-files
-          (list funs "tests/lower/tail.vcore" datalib data)))
+          (list funs "tests/lower/tail.vcore" datalib data "tests/lower/capi.vcore")))
 
 (write-stub-ifaces! stubs (map read-vcore stub-files))
 
@@ -446,7 +446,7 @@
 ;; The diags of FFI and FFIUse: foreign calls M2 does not lower.
 (define ffi-diag
   (string-append (golden-file "FFI")
-                 ":76:1: error: unsupported in M2: capi foreign call tan\n"))
+                 ":79:1: error: unsupported in M2: label literal free\n"))
 (define ffi-use-diag
   (string-append (golden-file "FFIUse") ":53:1: error: unsupported in M2: foreign import"
                  " wrapper zdmainzdFFIUsezdFFIUsezumkCb\n"))
@@ -761,14 +761,14 @@
 ;; no .vbi.
 (let* ([dir (string-append work "/ffi")]
        [ftan (line-of (golden-file "FFI")
-                      "(nonrec (id (e \"main\" \"FFI\" \"$wccall_4\")")])
+                      "(nonrec (id (e \"main\" \"FFI\" \"p_free\")")])
   (let-values ([(status o e)
                 (vhc-backend (compile-args "--out" dir (golden-file "FFI")))])
     (check-equal! "FFI: status 1" 1 status)
     (check-equal! "FFI: no stdout" "" o)
     (check-equal! "FFI: the diag" ffi-diag e)
-    (check-equal! "FFI: line 76 is the entry" ftan
-                  (list-ref (split-lines (slurp (golden-file "FFI"))) 75))
+    (check-equal! "FFI: line 79 is the entry" ftan
+                  (list-ref (split-lines (slurp (golden-file "FFI"))) 78))
     (check! "FFI: no .vbi" (not (file-exists? dir)))))
 
 ;; The same, then a good file: exit 1, the good file written.
@@ -795,6 +795,43 @@
                                           funs))])
   (check-equal! "options: status 0" 0 status)
   (check-equal! "options: no stderr" "" e))
+
+;;; compile: capi stubs (Note [capi stubs] in (vhc backend capi))
+
+;; Capi writes its stub next to its .so, through a .tmp, and its .vbi
+;; says capi #t. Funs has no capi call: its old stub goes, its .vbi
+;; says #f.
+(let* ([dir (string-append work "/capi")]
+       [stub (lambda (m) (string-append dir "/main/" m ".capi.c"))])
+  (let-values ([(status o e)
+                (vhc-backend (compile-args "--out" dir "tests/lower/capi.vcore"))])
+    (check-equal! "capi: status 0" 0 status)
+    (check-equal! "capi: no stderr" "" e)
+    (check-equal! "capi: the files" '("Capi.capi.c" "Capi.so" "Capi.vbi")
+                  (list-sort string<? (directory-list (string-append dir "/main"))))
+    (check! "capi: the stub has the first wrapper"
+            (string? (line-of (stub "Capi") "int32_t vhc_capi_main_Capi_0(")))
+    (let-values ([(st o e) (vhc-backend (string-append "iface " dir "/main/Capi.vbi"))])
+      (check-equal! "capi: iface status 0" 0 st)
+      (check-equal! "capi: the capi flag" #t
+                    (let ([line (read (open-string-input-port (cadr (split-lines o))))])
+                      (list-ref line (- (length line) 1))))))
+  (call-with-output-file (stub "Funs") (lambda (p) (display "stale\n" p)))
+  (let-values ([(status o e) (vhc-backend (compile-args "--out" dir funs))])
+    (check-equal! "capi: Funs, status 0" 0 status)
+    (check! "capi: Funs's stale stub is gone" (not (file-exists? (stub "Funs"))))
+    (check-equal! "capi: Funs's capi flag" #f
+                  (iface:iface-capi (read-iface (string-append dir "/main/Funs.vbi")
+                                                "main" "Funs")))
+    (check! "capi: Capi's stub stays" (file-exists? (stub "Capi"))))
+  ;; Compiled again: the same bytes, so the stub is not written again.
+  (let ([before (file-modification-time (stub "Capi"))])
+    (sleep (make-time 'time-duration 10000000 0))
+    (let-values ([(status o e)
+                  (vhc-backend (compile-args "--out" dir "tests/lower/capi.vcore"))])
+      (check-equal! "capi: again, status 0" 0 status)
+      (check! "capi: again, the stub keeps its mtime"
+              (time=? before (file-modification-time (stub "Capi")))))))
 
 ;;; Exit 2
 

@@ -131,3 +131,15 @@ ghc-internal modules they link against.
   takes the value out of the first. The test floats it (read-vcore),
   checks the spt-insert! forms with a runtime that has it and without,
   loads it with a recorder for spt-insert!, and runs --dump-scheme.
+- capisys.vcore: capi calls with system headers only (fcntl.h,
+  unistd.h, sys/stat.h, stdio.h, time.h, signal.h), so cc compiles its
+  stub with no GHC include dir: fcntl, write, S_ISDIR, SEEK_END,
+  CLOCK_PROCESS_CPUTIME_ID, sigemptyset and sync (no args, no result).
+  isDir (Word32# to Int32#) and seekEnd (an unused Int# to Int32#)
+  call theirs on realWorld#. tests/unit/capi.ss compares the stub
+  with Capisys.capi.c.golden and, with cc on PATH, builds it into a
+  .so in build/test-capi and calls the wrappers, alone and through
+  Capisys's own .so.
+- Capi.capi.c.golden, Capisys.capi.c.golden: the stubs of
+  tests/lower/capi.vcore and capisys.vcore (UPDATE_GOLDEN=1 rewrites
+  them).

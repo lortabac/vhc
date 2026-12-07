@@ -349,6 +349,8 @@
 (check-equal! "object-path" "out/ghc-internal/GHC.Internal.Base.so"
               (object-path "out" "ghc-internal" "GHC.Internal.Base"))
 (check-equal! ":Main path" "o/main/:Main.so" (object-path "o" "main" ":Main"))
+(check-equal! "capi-path" "out/ghc-internal/GHC.Internal.Base.capi.c"
+              (capi-path "out" "ghc-internal" "GHC.Internal.Base"))
 
 (for-each
  (lambda (bad)
@@ -360,7 +362,11 @@
    (check-error! (format "object-path unit ~s" bad)
                  (lambda () (object-path "out" bad "M")))
    (check-error! (format "object-path module ~s" bad)
-                 (lambda () (object-path "out" "u" bad))))
+                 (lambda () (object-path "out" "u" bad)))
+   (check-error! (format "capi-path unit ~s" bad)
+                 (lambda () (capi-path "out" bad "M")))
+   (check-error! (format "capi-path module ~s" bad)
+                 (lambda () (capi-path "out" "u" bad))))
  '("" "." ".." "a/b" "/"))
 
 ;;; The runtime's own names (runtime-roots in (vhc runtime exception)):
@@ -398,3 +404,25 @@
                 (e "ghc-internal" "GHC.Internal.IO.Exception" "blockedIndefinitelyOnMVar")
                 (e "ghc-internal" "GHC.Internal.IO.Exception" "blockedIndefinitelyOnSTM"))
               (map (lambda (s) (opt-name->list (decode-top s))) runtime-roots))
+
+;;; capi names (Note [capi names])
+
+(check-equal! "z-encode" "GHCziInternalziBase" (z-encode "GHC.Internal.Base"))
+(check-equal! "z-encode z and Z" "zzZZ" (z-encode "zZ"))
+(check-equal! "z-encode punctuation" "ZLZRZMZNZCzazbzczdzezgzhzizlzmznzpzqzrzszt"
+              (z-encode "()[]:&|^$=>#.<-!+'\\/*"))
+(check-equal! "z-encode _ and %" "zuzv" (z-encode "_%"))
+(check-equal! "z-encode a space" "z20U" (z-encode " "))
+(check-equal! "z-encode a letter hex" "z0e9U" (z-encode "\xe9;"))
+(check-equal! "capi-c-name ghc-internal"
+              "vhc_capi_ghczminternal_GHCziInternalziSystemziPosixziInternals_0"
+              (capi-c-name "ghc-internal" "GHC.Internal.System.Posix.Internals" 0))
+(check-equal! "capi-c-name base"
+              "vhc_capi_basezm4zi22zi0zi0zm2cc2_SystemziCPUTimeziPosixziRUsage_12"
+              (capi-c-name "base-4.22.0.0-2cc2" "System.CPUTime.Posix.RUsage" 12))
+(check-equal! "capi-c-name :Main" "vhc_capi_main_ZCMain_0" (capi-c-name "main" ":Main" 0))
+(check! "capi-c-name: _ in the parts"
+        (not (string=? (capi-c-name "a_b" "c" 0) (capi-c-name "a" "b_c" 0))))
+(check! "capi-c-name: z and Z"
+        (not (string=? (capi-c-name "z" "M" 0) (capi-c-name "Z" "M" 0))))
+(check-error! "capi-c-name: not an index" (lambda () (capi-c-name "u" "M" -1)))

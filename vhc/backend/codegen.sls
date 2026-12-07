@@ -377,6 +377,10 @@
   (D116). A missing C symbol is the runtime's: "unresolved foreign
   symbol L" at the first call.
 
+  A capi call gets here as the ccall of its C stub, vhc_capi_… (Note
+  [capi calls] in (vhc backend lower)), so it is a ccall like any
+  other. A capi conv can't get here (IR-P4).
+
   A primcall of label L is (rts:L A …), args dropped as for a ccall,
   if the runtime has rts:L. Else it is a stub, (error 'vhc
   "unsupported primcall L"). No define.
@@ -1343,7 +1347,7 @@
               (if (runtime-name? g sym)
                   `(,sym ,@kept-as)
                   (stub "unsupported primcall " label)))]
-           [(core:capi) (error 'prim->datum "capi call" target)]))]))
+           [(core:capi) (error 'prim->datum "can't happen: a capi conv" target)]))]))
 
   ;; A primop call: the runtime procedure, with the args whose table
   ;; rep is not zero (Note [Dummies]), or a stub.
@@ -1504,7 +1508,7 @@
           (let ([f (ccall-sig target args res)])
             (if (sig-index acc f) acc (cons f acc)))]
          [(core:primcall) acc]
-         [(core:capi) (error 'op-sigs "capi call" target)])]))
+         [(core:capi) (error 'op-sigs "can't happen: a capi conv" target)])]))
 
   ;; Is the prep a mono zero?
   (define (zero-prep? prep)

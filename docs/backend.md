@@ -25,12 +25,13 @@ as `./-x`.
 
 Per module, `OUT` being compile's `--out` (or vhc-run's `--obj`):
 
-    OUT/<unit>/<Module>.so    the Chez object
-    OUT/<unit>/<Module>.vbi   the backend interface (fasl)
+    OUT/<unit>/<Module>.so      the Chez object
+    OUT/<unit>/<Module>.vbi     the backend interface (fasl)
+    OUT/<unit>/<Module>.capi.c  the C stub, only with capi calls
 
 The names come from the .vcore header, not the path (`A.B` is
-`A.B.so`, no subdirs). `object-path` and `iface-path` in `(vhc backend
-names)` build them.
+`A.B.so`, no subdirs). `object-path`, `iface-path` and `capi-path` in
+`(vhc backend names)` build them.
 
 ## Names
 
@@ -157,8 +158,9 @@ runtime hash, capi flag), then each binder, tycon, ref and static
 entry. A static entry is `(static #xK1 #xK2 "TOP")`: the 128-bit key
 of one static form, as two 64-bit halves, and the binder that holds
 its `StaticPtr` (Note [Static entries] in `vhc/chr/iface.chr`), one
-per `$static:K` binder, in K order (see Static forms). The
-capi flag is `#f` for now. A .vbi of an older version is exit 2:
+per `$static:K` binder, in K order (see Static forms). The capi
+flag is `#t` when the module has a capi stub (see capi stubs). A
+.vbi of an older version is exit 2:
 "vhc-backend: PATH: backend interface version 2, this vhc-backend
 reads 3: compile the module again".
 
@@ -416,6 +418,50 @@ and the site becomes `$static:K @tvs`. As in GHC, the top is the
   interface is used, as for any need the headers don't show.
 - A diag in a new top ("unsupported in M2: …") is at the line of the
   entry the form came from.
+
+## capi stubs
+
+A `foreign import capi` call can't go to C directly: the label may
+be a macro (`S_ISDIR`, `SEEK_END`), and only the header knows the
+real prototype. Like GHC, compile writes a C wrapper per call shape,
+and the Haskell side calls the wrapper with a plain ccall.
+
+- Lowering turns each static capi call into a ccall of
+  `vhc_capi_<zU>_<zM>_<K>`. zU and zM are the unit and the module,
+  z-encoded as GHC does (`ghc-internal` is `ghczminternal`, `.` is
+  `zi`, `_` is `zu`; no tuple case, and a leading digit stays), so
+  the name is unique across units. K counts the module's entries
+  from 0. One entry per distinct (label, header, function or value,
+  arg reps, result rep): two calls of
+  `write` share one, `fcntl` with 2 and 3 args gets two. The safety
+  stays on the call (it is ignored until M4). Note [capi calls] in
+  `(vhc backend lower)`, Note [capi names] in `(vhc backend names)`.
+- A dynamic capi call is still "unsupported in M2" (exit 1). So is a
+  header that can't go inside `#include "…"` (empty, a `"`, a `\`,
+  not printable ASCII), and a label that is not an ASCII C
+  identifier (GHC also takes unicode letters, `.` and `@`).
+- A stub whose bytes did not change is not written again, so its
+  mtime stays. The C library must be rebuilt whenever a stub
+  changes: K has no hash, so an old library would call the wrong
+  wrapper with no error.
+- compile writes `OUT/<unit>/<Module>.capi.c` with the wrappers,
+  through a `.tmp` and a rename, as the `.so`. A module with no capi
+  call gets no stub, and an old one is deleted. `--dump-ir` shows the
+  entries as `(capi K LABEL HEADER ISFUN (REP …) RES)` lines.
+- The file: a comment, `#define _GNU_SOURCE 1` (HsBase.h needs it,
+  and it must come before any system header), `#include <stdint.h>`,
+  one `#include "H"` per distinct header, then the wrappers. Types
+  are `<stdint.h>` ones (`int32_t`, `uint64_t`, `void *` for `Addr#`
+  and unlifted args, `float`, `double`), matching what `foreign-call`
+  passes. A function is called with `a1 … an`, a value is read, and
+  the result is cast to its type. No `HsFFI.h`, so no GHC include dir
+  is needed unless a header asks for one (`HsBase.h` does). Note
+  [capi stubs] in `(vhc backend capi)`.
+- The .vbi's capi flag is `#t` when the module has a stub.
+- vhc-backend never runs cc. The package build compiles the stubs into
+  the unit's C library (S05/S06). Until then the module loads, and the
+  first call of a stub raises Chez's `foreign-call: unresolved foreign
+  symbol vhc_capi_…` (not a Haskell exception).
 
 ## Rep-polymorphic primop results
 

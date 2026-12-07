@@ -7,7 +7,7 @@
     print-ir-module for-each-ir-line
     ;; One printer per IR type
     print-ir-var print-ir-atom print-ir-rhs print-ir-expr print-ir-alt
-    print-ir-jbind print-ir-top)
+    print-ir-jbind print-ir-top print-ir-capi)
   (import (chezscheme)
           (vhc match)
           (only (vhc core text) put-int! put-string-atom! put-bool! put-bytes!)
@@ -25,8 +25,10 @@
   (tuple zero double). The text reads back with read.
 
   A module is a line (module UNIT MODULE LEVEL), a line (str INDEX
-  BYTES) per strings entry, then a line per top. Its exports and
-  decls are left out: they are the vcore's, unchanged. There is no
+  BYTES) per strings entry, a line (capi K LABEL HEADER ISFUN (REP …)
+  RES) per capi entry (HEADER and RES #f when missing), then a line
+  per top. Its exports and decls are left out: they are the vcore's,
+  unchanged. There is no
   format line: the text is for people, not a stable format.
   vhc-backend compile --dump-ir prints it, each line laid out by
   pretty-entry of (vhc core pretty).
@@ -85,8 +87,28 @@
                         (field out put-bytes! (car bvs))
                         (close! out))))
         (loop (cdr bvs) (+ i 1))))
+    (for-each (lambda (x k) (f (line-text (lambda (out) (print-ir-capi out x k)))))
+              (ir:module-capis m)
+              (iota (length (ir:module-capis m))))
     (for-each (lambda (t) (f (line-text (lambda (out) (print-ir-top out t)))))
               (ir:module-binds m)))
+
+  ;; Writes capi entry x, number k.
+  (define (print-ir-capi out x k)
+    (open-form! out "capi")
+    (field out put-int! k)
+    (field out put-string-atom! (ir:capi_entry-label x))
+    (let ([h (ir:capi_entry-header x)])
+      (if h
+          (field out put-string-atom! h)
+          (field out put-bool! #f)))
+    (field out put-bool! (ir:capi_entry-isfun x))
+    (list-field out print-rep (ir:capi_entry-args x))
+    (let ([r (ir:capi_entry-res x)])
+      (if r
+          (field out print-rep r)
+          (field out put-bool! #f)))
+    (close! out))
 
   ;; The text that put! writes.
   (define (line-text put!)

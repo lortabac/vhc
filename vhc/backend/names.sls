@@ -11,8 +11,10 @@
     primop-symbol decode-primop
     ;; RTS entries
     rts-symbol
+    ;; capi stubs
+    z-encode capi-c-name
     ;; Layout
-    unit-dir iface-path object-path
+    unit-dir iface-path object-path capi-path
     ;; Table keys
     module-key
     ;; GHC's root main
@@ -118,13 +120,38 @@
   name starts with `rts:` (tests/unit/names.ss checks it).
   |#
 
+  #| Note [capi names]
+
+  Each capi entry of a module (Note [capi calls] in (vhc backend
+  lower)) is a C function of the module's stub, named
+
+    vhc_capi_<zU>_<zM>_<K>
+
+  zU and zM are the unit and the module z-encoded, as GHC's
+  zEncodeString (GHC.Utils.Encoding) does, but without the tuple case
+  and without GHC's escape of a leading digit (GHC writes 9pH as
+  z39pH). The vhc_capi_ prefix comes first, so a digit there is fine.
+  K is the entry's index, from 0. z-encoding turns `_` into `zu`, so zU and zM
+  have no `_`: the `_` separators split the name back into its parts.
+  So two modules never share a name, also across units. The output is
+  ASCII letters and digits only, so the name is a C identifier.
+
+    ghc-internal:GHC.Internal.System.Posix.Internals, K 0
+      vhc_capi_ghczminternal_GHCziInternalziSystemziPosixziInternals_0
+
+  The C prefix vhc_capi_ is reserved: no other C symbol may start with
+  it. The IR lint takes a ccall of such a label for a stub call.
+  |#
+
   #| Note [Object layout]
 
   A compiled module is <out>/<unit>/<Module>.so (the Chez object) and
-  <Module>.vbi (the backend interface), D191 (1). The same tree as the
-  Core store. Unit and module go into the path as they are, so they
-  must be one path component: not empty, not `.` or `..`, no `/`.
-  Anything else raises: it is a bug in whoever made the name.
+  <Module>.vbi (the backend interface), D191 (1). A module with capi
+  calls also gets <Module>.capi.c, its C stub (Note [capi stubs] in
+  (vhc backend capi)). The same tree as the Core store. Unit and
+  module go into the path as they are, so they must be one path
+  component: not empty, not `.` or `..`, no `/`. Anything else
+  raises: it is a bug in whoever made the name.
   |#
 
   ;;; Symbols
@@ -437,6 +464,45 @@
       (error 'rts-symbol "not an RTS label" label))
     (string->symbol (string-append "rts:" label)))
 
+  ;;; capi stubs
+  ;;; See Note [capi names].
+
+  ;; str z-encoded, as GHC's zEncodeString but with no tuple case and
+  ;; no leading-digit escape (Note [capi names]).
+  (define (z-encode str)
+    (call-with-string-output-port
+     (lambda (out)
+       (string-for-each (lambda (c) (put-string out (z-char c))) str))))
+
+  ;; The z-encoding of one char.
+  (define (z-char c)
+    (cond
+      [(char=? c #\z) "zz"]
+      [(char=? c #\Z) "ZZ"]
+      [(or (char<=? #\a c #\z) (char<=? #\A c #\Z) (char<=? #\0 c #\9)) (string c)]
+      [else
+       (let ([p (assv c z-pairs)])
+         (if p
+             (snd p)
+             (let ([hex (string-downcase (number->string (char->integer c) 16))])
+               (string-append "z" (if (char<=? #\0 (string-ref hex 0) #\9) "" "0")
+                              hex "U"))))]))
+
+  (define z-pairs
+    (list (pair #\( "ZL") (pair #\) "ZR") (pair #\[ "ZM") (pair #\] "ZN")
+          (pair #\: "ZC") (pair #\& "za") (pair #\| "zb") (pair #\^ "zc")
+          (pair #\$ "zd") (pair #\= "ze") (pair #\> "zg") (pair #\# "zh")
+          (pair #\. "zi") (pair #\< "zl") (pair #\- "zm") (pair #\! "zn")
+          (pair #\+ "zp") (pair #\' "zq") (pair #\\ "zr") (pair #\/ "zs")
+          (pair #\* "zt") (pair #\_ "zu") (pair #\% "zv")))
+
+  ;; The C name of the k-th capi entry of unit:module:
+  ;; vhc_capi_<zU>_<zM>_<K>.
+  (define (capi-c-name unit module k)
+    (check-index 'capi-c-name k)
+    (string-append "vhc_capi_" (z-encode unit) "_" (z-encode module) "_"
+                   (number->string k)))
+
   ;;; Layout
   ;;; See Note [Object layout].
 
@@ -475,4 +541,10 @@
   (define (object-path out unit module)
     (check-part 'object-path unit)
     (check-part 'object-path module)
-    (string-append out "/" unit "/" module ".so")))
+    (string-append out "/" unit "/" module ".so"))
+
+  ;; The C stub of a module: <out>/<unit>/<module>.capi.c.
+  (define (capi-path out unit module)
+    (check-part 'capi-path unit)
+    (check-part 'capi-path module)
+    (string-append out "/" unit "/" module ".capi.c")))

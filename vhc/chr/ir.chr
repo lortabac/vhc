@@ -128,7 +128,11 @@
 % iface.chr. The namespace matters: a module may export type (+) and
 % define a function (+) it does not export.
 % The modules the object refers to (D99) are computed from the e
-% names, not stored.
+% names, not stored. capis: the module's capi entries, K from 0
+% (Note [capi calls] in (vhc backend lower)). Each is a C function of
+% the module's stub, called by a ccall of its C name (Note [capi
+% names] in (vhc backend names)). An entry may be unused (dead code
+% that lowering drops), as a string may.
 %
 % Note [Names]
 % fun and let-values are quoted: fun is a YCHR prefix operator, and -
@@ -138,7 +142,7 @@
 :- module(ir, [
     type(var/0), type(atom/0), type(rhs/0), type(effect/0), type(op/0),
     type(expr/0), type(bind/0), type(jbind/0), type(alt/0), type(top/0),
-    type(module/0)
+    type(capi_entry/0), type(module/0)
 ]).
 :- use_module(scheme).
 :- use_module(core, [type(name/0), type(export/0), type(rep/0),
@@ -227,7 +231,17 @@
 % needs no patch (D213 (8)). string is an Addr# literal.
 :- chr_type top ---> top(bndr :: var, rhs :: rhs).
 
+% CAPI_ENTRY: one C function of the module's capi stub. label and
+% header are the fcall's; isfun #f is a value import (no args). args
+% and res are the C signature: the non-zero leaves of the fcall's
+% flat arg reps, and its one non-zero result leaf, if any. Not named
+% capi: Core's conv has a capi.
+:- chr_type capi_entry ---> capi_entry(label :: string, header :: opt(string),
+                                       isfun :: bool, args :: list(rep),
+                                       res :: opt(rep)).
+
 % MODULE (Note [Module]).
 :- chr_type module ---> module(unit :: string, module :: string, level :: int,
                                exports :: list(export), decls :: list(decl),
-                               binds :: list(top), strings :: list(bytevector)).
+                               binds :: list(top), strings :: list(bytevector),
+                               capis :: list(capi_entry)).

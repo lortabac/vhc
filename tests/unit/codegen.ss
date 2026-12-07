@@ -68,7 +68,7 @@
 
 ;; The module main:M with the tops and the strings.
 (define (module-of tops strings)
-  (ir:make-module "main" "M" 1 '() '() tops strings))
+  (ir:make-module "main" "M" 1 '() '() tops strings '()))
 
 ;; The forms of a module with a top f, a fun with params and body,
 ;; then a top io that f may call.
@@ -841,7 +841,7 @@
 
 ;; The unwrapped forms of a module of the own types and the tops.
 (define (data-forms tops)
-  (unwrap (module->forms (ir:make-module "main" "M" 1 '() own-decls tops '())
+  (unwrap (module->forms (ir:make-module "main" "M" 1 '() own-decls tops '() '())
                          list-imports runtime-names)))
 
 ;; The body of f = fun params body, with the own types.

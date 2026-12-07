@@ -134,7 +134,10 @@
 % module with an entry is a root of the link (D99, D124), so nothing
 % may drop it or its top.
 % capi is #t when the module has a capi stub, a C file next to its
-% object (D227, D228). #f for now: nothing fills it yet.
+% object (D227, D228): when its IR has at least one capi entry
+% (ir->iface in (vhc backend ir-iface)). A Core-only iface says #f; it
+% is not compared with the IR one (Note [Core-only check] in (vhc
+% backend main)).
 %
 % Note [Runtime hash]
 % runtime is the 64-bit FNV-1a of the names (vhc runtime) exports,

@@ -13,7 +13,8 @@
           (only (vhc core lint) literal-rep)
           (only (vhc core print) print-name print-literal print-fragment)
           (vhc backend ir-print)
-          (only (vhc backend names) top-symbol root-main?)
+          (only (vhc backend names) top-symbol root-main? capi-c-name)
+          (only (vhc backend capi) capi-header-ok? c-identifier? same-capi? c-leaves)
           (only (vhc backend rep) flat-reps rep-width box-con? erased-decl? rep=?
                 strict-leaves?)
           (only (vhc backend primops) lookup-primop prep-rep one-value-primop?)
@@ -41,6 +42,8 @@
   erased-decl?, rep=?. The own tops come from the IR module. The
   kinds of imported values come from the imports, as lowering's do
   (imports-fun-arity, imports-evaluated? in (vhc backend imports)).
+  The capi rules are (vhc backend capi)'s: the header and label
+  checks (the C writer's input contract), same-capi? and c-leaves.
 
   The rules, by group, with their codes (IR-, not Core Lint's) and
   messages. Comments in the code cite the codes.
@@ -129,6 +132,21 @@
     [One-value results] in (vhc backend primops)) whose width a
     reppoly part hides, in a tail of a let-values rhs: at most one
     binder is not zero. One value, as GHC.
+  - IR-P8 capi stub calls (Note [capi calls] in (vhc backend lower)):
+    a ccall whose label starts with vhc_capi_ calls a stub of this
+    module. "capi stub not in the module": the label is no
+    capi-c-name of this module's entries. "capi stub signature": the
+    non-zero leaves of its flat arg reps and of its flat result rep
+    are not the entry's args and res. A capi conv itself is IR-P4's
+    "foreign target": lowering removes it.
+
+  capi entries (ir.chr, MODULE), at module level (the problem's top
+  is "capi K"):
+  - IR-M1 "capi label": not a C identifier. "capi header": can't go
+    in `#include "…"` (capi-header-ok?). "capi value with args".
+    "capi rep": a lifted or zero arg, a lifted, zero or unlifted
+    result, or a tuple or sum. "capi entry twice": the same as an
+    earlier entry. An unused entry is fine (dead code), as a string.
 
   values (ir.chr Note [Multiple values]):
   - IR-V1 "values outside a fun or let-values tail".
@@ -296,26 +314,28 @@
 
   ;;; Problems
 
-  ;; A broken rule: the top it is in, the rule's message, and the term
-  ;; as text (cut to about 200 characters).
+  ;; A broken rule: where it is (the top's name, or "capi K"), the
+  ;; rule's message, and the term as text (cut to about 200
+  ;; characters).
   (define-record-type lint-problem
-    (fields top message text)
+    (fields where message text)
     (sealed #t))
 
   (define max-text 200)
 
-  ;; IR lint: TOP: MESSAGE: TERM.
+  ;; IR lint: WHERE: MESSAGE: TERM. WHERE is the top's name or "capi K".
   (define (lint-problem->string p)
-    (string-append "IR lint: " (print-fragment print-name (lint-problem-top p)) ": "
+    (string-append "IR lint: " (lint-problem-where p) ": "
                    (lint-problem-message p) ": " (lint-problem-text p)))
 
   ;;; State
 
   ;; One per module. tops: the own tops by symbol (the first one, when
   ;; a name is bound twice). seen-tops: the tops walked so far.
-  ;; n-strings: the strings table's length.
+  ;; n-strings: the strings table's length. unit, module, capis: the
+  ;; module's (IR-P8).
   (define-record-type lint
-    (fields env tops seen-tops n-strings (mutable problems))
+    (fields env tops seen-tops n-strings unit module capis (mutable problems))
     (sealed #t))
 
   ;; One per top. scope: the l binders in scope, a vector by serial of
@@ -341,9 +361,11 @@
         s))
 
   (define (bad! w msg text)
-    (let ([l (walk-lint w)])
-      (lint-problems-set! l (cons (make-lint-problem (walk-top w) msg (cut text))
-                                  (lint-problems l)))))
+    (add-problem! (walk-lint w) (print-fragment print-name (walk-top w)) msg text))
+
+  (define (add-problem! l where msg text)
+    (lint-problems-set! l (cons (make-lint-problem where msg (cut text))
+                                (lint-problems l))))
 
   (define (bad-var! w msg x) (bad! w msg (print-fragment print-ir-var x)))
   (define (bad-atom! w msg a) (bad! w msg (print-fragment print-ir-atom a)))
@@ -358,7 +380,9 @@
   ;; in walk order (Note [IR lint]).
   (define (lint-ir env m)
     (let ([l (make-lint env (make-eq-hashtable) (make-eq-hashtable)
-                        (length (ir:module-strings m)) '())])
+                        (length (ir:module-strings m)) (ir:module-unit m)
+                        (ir:module-module m) (ir:module-capis m) '())])
+      (capi-entries! l (ir:module-capis m))
       (for-each (lambda (t)
                   (let ([name (ir:var-name (ir:top-bndr t))])
                     (match name
@@ -371,6 +395,61 @@
       (for-each (lambda (t) (top! l t)) (ir:module-binds m))
       (static-cycles! l (ir:module-binds m))
       (reverse (lint-problems l))))
+
+  ;;; capi entries
+
+  ;; IR-M1 on each entry of es.
+  (define (capi-entries! l es)
+    (let loop ([es es] [k 0] [seen '()])
+      (unless (null? es)
+        (let* ([x (car es)]
+               [where (string-append "capi " (number->string k))]
+               [text (call-with-string-output-port
+                      (lambda (out) (print-ir-capi out x k)))]
+               [bad (lambda (msg) (add-problem! l where msg text))]
+               [h (ir:capi_entry-header x)]
+               [r (ir:capi_entry-res x)])
+          (unless (c-identifier? (ir:capi_entry-label x)) (bad "capi label"))
+          (when (and h (not (capi-header-ok? h))) (bad "capi header"))
+          (when (and (not (ir:capi_entry-isfun x)) (pair? (ir:capi_entry-args x)))
+            (bad "capi value with args"))
+          (unless (and (for-all capi-arg-rep? (ir:capi_entry-args x))
+                       (or (not r) (capi-res-rep? r)))
+            (bad "capi rep"))
+          (when (exists (lambda (y) (same-capi? x y)) seen)
+            (bad "capi entry twice"))
+          (loop (cdr es) (+ k 1) (cons x seen))))))
+
+  ;; Can r be a C arg of a stub: a non-zero leaf that is not lifted?
+  (define (capi-arg-rep? r)
+    (not (or (core:lifted? r) (core:zero? r) (core:tuple? r) (core:sum? r))))
+
+  ;; Can r be a stub's C result: an arg rep that is not unlifted?
+  (define (capi-res-rep? r)
+    (and (capi-arg-rep? r) (not (core:unlifted? r))))
+
+  ;; IR-P8: the ccall of label with reps args and res, when label is a
+  ;; stub's.
+  (define (capi-call! w e label args res)
+    (let ([prefix "vhc_capi_"]
+          [l (walk-lint w)])
+      (when (and (>= (string-length label) (string-length prefix))
+                 (string=? (substring label 0 (string-length prefix)) prefix))
+        (let loop ([es (lint-capis l)] [k 0])
+          (cond
+            [(null? es) (bad-expr! w "capi stub not in the module" e)]
+            [(string=? label (capi-c-name (lint-unit l) (lint-module l) k))
+             (let ([x (car es)]
+                   [cargs (c-leaves args)]
+                   [cres (c-leaves (list res))])
+               (unless (and (= (length cargs) (length (ir:capi_entry-args x)))
+                            (for-all rep=? cargs (ir:capi_entry-args x))
+                            (let ([r (ir:capi_entry-res x)])
+                              (if r
+                                  (and (= (length cres) 1) (rep=? (car cres) r))
+                                  (null? cres))))
+                 (bad-expr! w "capi stub signature" e)))]
+            [else (loop (cdr es) (+ k 1))])))))
 
   ;;; Names and vars
 
@@ -1083,7 +1162,7 @@
       [(il:in_thunk) (void)]
       [(il:in_eval) (void)]))
 
-  ;; IR-P4, IR-P3, IR-R4, IR-P5, IR-P6.
+  ;; IR-P4, IR-P8, IR-P3, IR-R4, IR-P5, IR-P6.
   (define (foreign! w ctx e conv target args res as effect out-of-line?)
     (unless (match target
               [(core:static _ fun?)
@@ -1093,6 +1172,13 @@
                  [(core:capi) #f])]
               [(core:dynamic) #f])
       (bad-expr! w "foreign target" e))
+    (match target
+      [(core:static label _)
+       (match conv
+         [(core:ccall) (capi-call! w e label args res)]
+         [(core:primcall) (void)]
+         [(core:capi) (void)])]
+      [(core:dynamic) (void)])
     (unless (and (ir:read_write_effect? effect) out-of-line?)
       (bad-expr! w "prim attributes" e))
     (let ([reps (concat (map flat-reps args))])

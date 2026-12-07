@@ -27,7 +27,8 @@
 
   The statics come from the occs of the tops: each $static:K top is
   one entry (static-entries, Note [Static forms] in (vhc backend
-  statics)).
+  statics)). The capi flag is #t when the module has a capi entry, so
+  a C stub (Note [capi stubs] in (vhc backend capi)).
 
   The rep is the top var's, exported is the export list's
   (exported-occs). GHC's root main, :Main.main, gives no binder (Note
@@ -62,7 +63,7 @@
                                         (map (lambda (t)
                                                (e-occ (ir:var-name (ir:top-bndr t))))
                                              tops))
-                        #f)))
+                        (pair? (ir:module-capis m)))))
 
   ;;; Binders
 

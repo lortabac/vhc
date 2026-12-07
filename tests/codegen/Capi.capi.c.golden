@@ -1,0 +1,61 @@
+/* capi stubs of main:Capi, written by vhc-backend. Do not edit. */
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE 1
+#endif
+#include <stdint.h>
+#include "HsBase.h"
+#include "unistd.h"
+#include "sys/stat.h"
+#include "stdio.h"
+#include "time.h"
+#include "signal.h"
+
+int32_t vhc_capi_main_Capi_0(int32_t a1, int32_t a2, int64_t a3)
+{
+  return (int32_t)(fcntl(a1, a2, a3));
+}
+
+int32_t vhc_capi_main_Capi_1(int32_t a1, int32_t a2)
+{
+  return (int32_t)(fcntl(a1, a2));
+}
+
+int64_t vhc_capi_main_Capi_2(int32_t a1, void * a2, uint64_t a3)
+{
+  return (int64_t)(write(a1, a2, a3));
+}
+
+int64_t vhc_capi_main_Capi_3(int32_t a1, void * a2, uint64_t a3)
+{
+  return (int64_t)(read(a1, a2, a3));
+}
+
+int64_t vhc_capi_main_Capi_4(int32_t a1, void * a2, uint64_t a3)
+{
+  return (int64_t)(read(a1, a2, a3));
+}
+
+int32_t vhc_capi_main_Capi_5(uint32_t a1)
+{
+  return (int32_t)(S_ISDIR(a1));
+}
+
+int32_t vhc_capi_main_Capi_6(void)
+{
+  return (int32_t)(SEEK_END);
+}
+
+uint64_t vhc_capi_main_Capi_7(void)
+{
+  return (uint64_t)(CLOCK_PROCESS_CPUTIME_ID);
+}
+
+int32_t vhc_capi_main_Capi_8(void * a1)
+{
+  return (int32_t)(sigemptyset(a1));
+}
+
+int64_t vhc_capi_main_Capi_9(int32_t a1, int64_t a2, int32_t a3)
+{
+  return (int64_t)(lseek(a1, a2, a3));
+}

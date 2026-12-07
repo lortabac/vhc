@@ -115,8 +115,17 @@ source again and compares it with the committed .vcore.
   fun, as GHC's $wccall), ccall safe cos (safe kept), primcall
   stg_paniczh (res (tuple zero zero)) and stg_vhcProbe (any static
   primcall). Lowers as a whole.
+- capi.vcore: capi calls with the store's shapes (Note [capi calls]):
+  fcntl with 3 and 2 args (two entries), write unsafe and safe (one
+  entry, each op keeps its safety), read with two headers (two
+  entries), the macro S_ISDIR, the values SEEK_END and
+  CLOCK_PROCESS_CPUTIME_ID applied to realWorld#, an Addr# arg, an
+  interruptible lseek fully applied, and S_ISDIR again (its entry
+  shared). Each is a ccall of vhc_capi_main_Capi_K. Lowers as a whole;
+  tests/unit/capi.ss checks its stub against
+  tests/codegen/Capi.capi.c.golden.
 - unsupported.vcore: what M2 does not lower (D191 (7) 6), one top
-  each: capi, dynamic, a static value, &free, a foreign import
+  each: dynamic capi, dynamic, a static value, &free, a foreign import
   wrapper label. Each is lowered with the others stubbed and gives
   its "unsupported in M2: …" message. Same header and extdecls as
   foreign.vcore (module Foreign).
@@ -296,12 +305,14 @@ Other lowering topics (Notes in (vhc backend lower)):
 
 | Construct | Message | Where |
 |---|---|---|
-| capi call | `capi foreign call tan` | unsupported.vcore:20; FFI:76 |
+| dynamic capi call | `dynamic capi foreign call` | unsupported.vcore:20 |
 | dynamic ccall | `dynamic foreign call` | unsupported.vcore:21; FFI:81 |
 | ccall of a value | `foreign import of the value errno` | unsupported.vcore:22 |
 | `&sym` label | `label literal free` | unsupported.vcore:23; FFI:79 |
 | wrapper | `foreign import wrapper …` | unsupported.vcore:24; FFI:83 |
-| dynamic capi, dynamic primcall | `capi foreign call`, `dynamic primcall` | none |
+| dynamic primcall | `dynamic primcall` | none |
+| capi header that can't be included | `capi header H` | none (lower.ss edits capi.vcore) |
+| capi label that is no C identifier | `capi label L` | none (lower.ss edits capi.vcore) |
 | a continuation-style primop with two values | `catch# with a result of more than one value (#21868)` | reppoly.vcore:39 |
 
 `FFI:N` is a line of tests/core/golden/main/FFI.vcore, lowered

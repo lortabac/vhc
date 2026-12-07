@@ -30,7 +30,8 @@
 (define (iv occ n) (lvar occ n core:int #t))
 
 (define plus (ir:make-var (e-name "plus") core:lifted #t))
-(define (module-of tops strings) (ir:make-module "main" "Decls" 1 '() '() tops strings))
+(define (module-of tops strings)
+  (ir:make-module "main" "Decls" 1 '() '() tops strings '()))
 (define (top-messages tops strings)
   (map lint-problem-message (lint-ir env (module-of tops strings))))
 ;; The messages for the module of one top, plus = rhs.
@@ -417,6 +418,62 @@
                          (list (lvar "r" 5 core:double #t))
                          (fcall (sin-op core:ccall static-sin) (list (u d) ir:void) rwe)
                          vd))))
+
+;;; capi stubs (IR-P8) and entries (IR-M1)
+
+(let* ([entry ir:make-capi_entry]
+       [tan-entry (entry "tan" "math.h" #t (list core:double) core:double)]
+       [d (lvar "d" 3 core:double #t)]
+       ;; plus = fun (x) (eval v = x in eval d = 1.0 in LABEL d void),
+       ;; with the module's entries capis
+       [run (lambda (capis label)
+              (let* ([op (ir:make-foreign core:ccall core:unsafe
+                                          (core:make-static label #t)
+                                          (list core:double core:zero)
+                                          (core:make-tuple (list core:zero core:double)))]
+                     [body (ir:make-eval
+                            d (ir:make-atom (ir:make-lit (core:make-num core:double 1)))
+                            (ir:make-prim op (list (u d) ir:void)
+                                          ir:read_write_effect #t))]
+                     [rhs (fun (list xv) (ir:make-eval ev (use xv) body))])
+                (lint-ir env (ir:make-module "main" "Decls" 1 '() '()
+                                             (list (ir:make-top plus rhs)) '() capis))))]
+       [msgs (lambda (capis label) (map lint-problem-message (run capis label)))]
+       [stub0 "vhc_capi_main_Decls_0"]
+       ;; tan-entry first, then x: the problems of x
+       [second (lambda (x) (msgs (list tan-entry x) stub0))])
+  (check-equal! "ir lint: a capi stub call" '() (msgs (list tan-entry) stub0))
+  (check-equal! "ir lint: a plain ccall is no stub call" '()
+                (msgs (list tan-entry) "sin"))
+  (check-equal! "ir lint: capi stub K out of range" '("capi stub not in the module")
+                (msgs (list tan-entry) "vhc_capi_main_Decls_1"))
+  (check-equal! "ir lint: capi stub of another module" '("capi stub not in the module")
+                (msgs (list tan-entry) "vhc_capi_main_Other_0"))
+  (check-equal! "ir lint: capi stub signature" '("capi stub signature")
+                (msgs (list (entry "tan" "math.h" #t (list core:float) core:double))
+                      stub0))
+  (check-equal! "ir lint: capi stub result" '("capi stub signature")
+                (msgs (list (entry "tan" "math.h" #t (list core:double) #f)) stub0))
+  (check-equal! "ir lint: an unused capi entry" '()
+                (second (entry "sync" #f #t '() #f)))
+  (check-equal! "ir lint: capi value with args" '("capi value with args")
+                (second (entry "SEEK_END" "stdio.h" #f (list core:int) core:int)))
+  (check-equal! "ir lint: capi label" '("capi label")
+                (second (entry "1x" "stdio.h" #t '() #f)))
+  (check-equal! "ir lint: capi header" '("capi header")
+                (second (entry "x" "a\"b.h" #t '() #f)))
+  (check-equal! "ir lint: capi empty header" '("capi header")
+                (second (entry "x" "" #t '() #f)))
+  (check-equal! "ir lint: capi lifted arg" '("capi rep")
+                (second (entry "x" "h.h" #t (list core:lifted) #f)))
+  (check-equal! "ir lint: capi unlifted result" '("capi rep")
+                (second (entry "x" "h.h" #t (list core:unlifted) core:unlifted)))
+  (check-equal! "ir lint: capi entry twice" '("capi entry twice")
+                (second tan-entry))
+  (check-equal! "ir lint: a capi entry problem's text"
+                (list (string-append "IR lint: capi 1: capi entry twice:"
+                                     " (capi 1 \"tan\" \"math.h\" #t (double) double)"))
+                (map lint-problem->string (run (list tan-entry tan-entry) stub0))))
 
 ;;; values
 

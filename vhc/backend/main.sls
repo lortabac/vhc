@@ -39,6 +39,7 @@
           (only (vhc backend ir-lint) vcore->lint-env lint-ir lint-problem->string)
           (only (vhc backend ir-print) for-each-ir-line)
           (only (vhc backend codegen) module->forms)
+          (only (vhc backend capi) capi-stub-text)
           (prefix (vhc backend timing) tm:)
           (prefix (ychr ground-types timing) timing:)
           (prefix (ychr ground-types core) core:)
@@ -400,17 +401,22 @@
       [(string=? (car as) (car bs)) (first-difference (cdr as) (cdr bs))]
       [else (some (car as))]))
 
-  ;; Writes the .so and .vbi of m, x its iface, and puts x in finder's
-  ;; cache. The .so goes to PATH.tmp, then is renamed; then the .vbi is
+  ;; Writes the .so, the capi stub and the .vbi of m, x its iface, and
+  ;; puts x in finder's cache. The stub text is made first. The .so
+  ;; goes to PATH.tmp, then is renamed; the stub likewise (unless it
+  ;; has the same bytes), or a stale one is deleted when m has no capi
+  ;; entries; then the .vbi is
   ;; written (write-iface! goes through its own .tmp and rename). A
-  ;; raise before the .so rename deletes the .tmp; a raise while the
-  ;; .vbi is written deletes the new .so. So a module that fails gets
-  ;; neither file. The paths come first, so a raise there leaves no
-  ;; empty dir.
+  ;; raise before a rename deletes that .tmp; a later raise deletes the
+  ;; new .so and the new stub. So a module that fails gets none of its
+  ;; files. The paths come first, so a raise there leaves no empty dir.
   (define (write-module! opts timer runtime finder m imports x unit mname)
     (let* ([so (object-path (options-out opts) unit mname)]
            [vbi (iface-path (options-out opts) unit mname)]
-           [so-tmp (string-append so ".tmp")])
+           [stub (capi-path (options-out opts) unit mname)]
+           [so-tmp (string-append so ".tmp")]
+           [stub-tmp (string-append stub ".tmp")]
+           [text (tm:with-phase! timer timing:codegen (lambda () (capi-stub-text m)))])
       (ensure-directory! (unit-dir (options-out opts) unit))
       (guard (c [else
                  (delete-if-there! so-tmp)
@@ -418,10 +424,27 @@
         (compile-module! opts timer runtime m imports so-tmp)
         (rename-file so-tmp so))
       (guard (c [else
+                 (delete-if-there! stub-tmp)
                  (delete-if-there! so)
+                 (raise c)])
+        (cond
+          [text (write-stub! stub stub-tmp (string->utf8 text))]
+          [else (delete-if-there! stub)]))
+      (guard (c [else
+                 (delete-if-there! so)
+                 (when text (delete-if-there! stub))
                  (raise c)])
         (tm:with-phase! timer timing:iface (lambda () (write-iface! vbi x))))
       (finder-add! finder vbi x)))
+
+  ;; Writes the bytes bv to the stub at path, through tmp and a
+  ;; rename. A stub with the same bytes is left alone, so its mtime
+  ;; stays and the C library need not be built again. equal? on two
+  ;; bytevectors: the checker has no bytevector=?.
+  (define (write-stub! path tmp bv)
+    (unless (and (file-exists? path) (equal? (read-file->bytevector path) bv))
+      (call-with-binary-output-file tmp (lambda (p) (put-bytevector p bv)))
+      (rename-file tmp path)))
 
   (define (delete-if-there! path)
     (when (file-exists? path)
@@ -584,10 +607,21 @@
   compiles, its iface from the IR is compared with the Core-only one,
   binder, tycon and static lines as print-iface writes them (refs left
   out: the Core-only iface has none). D216 (2) says they agree, and the
-  tests check it over the fixtures. A difference is "PATH: internal
-  error: the Core-only interface disagrees with the IR one: LINE",
-  exit 2, and the module gets no files. It is cheap: only modules
-  whose Core-only iface was used.
+  tests check it over the fixtures.
+
+  The capi flag is not compared. The Core-only iface says #f, the IR
+  one #t when lowering made a capi entry. That is fine:
+  - files compiled against a Core-only iface read only its binders,
+    tycons and statics. Nothing reads the capi flag at compile time;
+  - a Core-only iface is never written: the .vbi on disk always comes
+    from the IR;
+  - only lowering can tell: it may drop dead code (Note [String table]
+    in (vhc backend lower-env)), so a scan of the Core could say #t
+    where the IR says #f, and give a false internal error.
+
+  A difference is "PATH: internal error: the Core-only interface
+  disagrees with the IR one: LINE", exit 2, and the module gets no
+  files. It is cheap: only modules whose Core-only iface was used.
 
   If the module fails instead (a diag, say), the files already
   compiled against its Core-only iface keep their output, and no
@@ -629,9 +663,15 @@
   file]): that raise is in the read phase, outside the file's guard.
 
   The iface is built from the IR before the code. The .so goes to
-  PATH.tmp and is renamed, then the .vbi is written (write-module!).
-  A raise deletes the .tmp, or the new .so once renamed, so a failure
-  leaves neither file.
+  PATH.tmp and is renamed, then the capi stub (<Module>.capi.c, Note
+  [capi stubs] in (vhc backend capi)) the same way, then the .vbi is
+  written (write-module!). A stub with the same bytes as the one on
+  disk is not written again, so its mtime stays: the C library is
+  rebuilt only when a stub changed. A module with no capi entry gets
+  no stub: an old one at its path is deleted, so a stub never
+  outlives its capi calls. A raise deletes the .tmp, or the new files once
+  renamed, so a failure leaves none of them. A module that fails
+  before (a diag, a lint problem) keeps its old .so, .vbi and stub.
 
   --dump-ir prints the module's IR on stdout once it is lowered,
   before the lint, so a lint problem still shows the IR. The dump is
@@ -655,6 +695,9 @@
   The static forms' table inserts are among the forms (step 7 there).
   The object goes to PATH.tmp and is renamed to PATH at the end,
   before the .vbi is written (Note [Lowering in compile]).
+
+  The capi stub's text is made before any file is written, timed as
+  codegen. vhc-backend never runs cc on it: the package build does.
 
   (import (vhc runtime)) is resolved at compile time through
   library-directories, which bin/vhc-backend sets; the runtime must

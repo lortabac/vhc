@@ -1,0 +1,46 @@
+/* capi stubs of main:Capisys, written by vhc-backend. Do not edit. */
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE 1
+#endif
+#include <stdint.h>
+#include "fcntl.h"
+#include "unistd.h"
+#include "sys/stat.h"
+#include "stdio.h"
+#include "time.h"
+#include "signal.h"
+
+int32_t vhc_capi_main_Capisys_0(int32_t a1, int32_t a2, int64_t a3)
+{
+  return (int32_t)(fcntl(a1, a2, a3));
+}
+
+int64_t vhc_capi_main_Capisys_1(int32_t a1, void * a2, uint64_t a3)
+{
+  return (int64_t)(write(a1, a2, a3));
+}
+
+int32_t vhc_capi_main_Capisys_2(uint32_t a1)
+{
+  return (int32_t)(S_ISDIR(a1));
+}
+
+int32_t vhc_capi_main_Capisys_3(void)
+{
+  return (int32_t)(SEEK_END);
+}
+
+uint64_t vhc_capi_main_Capisys_4(void)
+{
+  return (uint64_t)(CLOCK_PROCESS_CPUTIME_ID);
+}
+
+int32_t vhc_capi_main_Capisys_5(void * a1)
+{
+  return (int32_t)(sigemptyset(a1));
+}
+
+void vhc_capi_main_Capisys_6(void)
+{
+  sync();
+}

@@ -51,6 +51,7 @@
                 (jbind jbind)
                 (alt alt)
                 (top top)
+                (capi_entry capi_entry)
                 (module module))
               (map (lambda (t) (cons (cadr t) (map cadr (type-constructors t)))) types))
 
@@ -91,9 +92,11 @@
     (jbind (label core:name) (params (list ir:var)) (rhs ir:expr))
     (alt (con core:altcon) (bndrs (list ir:var)) (rhs ir:expr))
     (top (bndr ir:var) (rhs ir:rhs))
+    (capi_entry (label string) (header (scheme:opt string)) (isfun bool)
+                (args (list core:rep)) (res (scheme:opt core:rep)))
     (module (unit string) (module string) (level int) (exports (list core:export))
             (decls (list core:decl)) (binds (list ir:top))
-            (strings (list scheme:bytevector)))))
+            (strings (list scheme:bytevector)) (capis (list ir:capi_entry)))))
 
 (check-equal! "constructors and their fields" constructor-table
               (map (lambda (k) (cons (cadr k) (map cdr (entry-fields k)))) constructors))
@@ -138,7 +141,8 @@
                       (ir:make-thunk
                        (ir:make-prim strlen (list (ir:make-use svar) ir:void)
                                      ir:read_write_effect #t))))
-   (list #vu8(104 105 0))))
+   (list #vu8(104 105 0))
+   (list (ir:make-capi_entry "S_ISDIR" "sys/stat.h" #t (list core:word32) core:int32))))
 
 (check! "module-type?" (ir:module-type? m))
 (check! "var-rep is Core's lifted" (core:lifted? (ir:var-rep xvar)))
@@ -174,6 +178,11 @@
   (check-equal! "fasl l-occ" "x"
                 (core:l-occ (ir:var-name (ir:use-var (ir:atom-atom (ir:fun-body rhs))))))
   (check-equal! "fasl strings" '(#vu8(104 105 0)) (ir:module-strings m2))
+  (let ([c (car (ir:module-capis m2))])
+    (check-equal! "fasl capi label" "S_ISDIR" (ir:capi_entry-label c))
+    (check-equal! "fasl capi header" "sys/stat.h" (ir:capi_entry-header c))
+    (check! "fasl capi args" (core:word32? (car (ir:capi_entry-args c))))
+    (check! "fasl capi res" (core:int32? (ir:capi_entry-res c))))
   (check-equal! "fasl string rhs" 0 (and (ir:string? srhs) (ir:string-index srhs)))
   (check! "fasl foreign" (and (ir:foreign? op) (core:ccall? (ir:foreign-conv op))
                               (core:word? (ir:foreign-res op))))

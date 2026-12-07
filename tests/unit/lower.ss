@@ -2292,7 +2292,7 @@
 (let ([res (lower-each (read-clean "tests/lower/unsupported.vcore"))]
       [expect
        (list
-        (cons "fcap" "unsupported in M2: capi foreign call tan")
+        (cons "fcap" "unsupported in M2: dynamic capi foreign call")
         (cons "fdyn" "unsupported in M2: dynamic foreign call")
         (cons "fval" "unsupported in M2: foreign import of the value errno")
         (cons "flbl" "unsupported in M2: label literal free")
@@ -2398,6 +2398,18 @@
                                                      (ghc-e "GHC.Internal.Types" "D#")
                                                      (u (ds 11 'double)))
                                                     (use (lt "r" 13))))))))]
+       ;; c_intMax: the capi value INT_MAX applied to realWorld#, boxed.
+       [c-int-max
+        (list 'top (top "FFI" "c_intMax" #f)
+              (thunk
+               (list 'let-values (list (ds 4 'zero) (ds 5 'int32))
+                     (list 'prim
+                           (foreign-op 'ccall 'safe "vhc_capi_main_FFI_0" '(zero)
+                                       '(tuple (zero int32)))
+                           '(void) 'read_write_effect #t)
+                     (let-in (lt "r" 6)
+                             (con-ir (ghc-e "GHC.Internal.Int" "I32#") (u (ds 5 'int32)))
+                             (use (lt "r" 6))))))]
        ;; callCb: an IO fun of ds16 (State#) returns values of the
        ;; zero leaf and an I32#.
        [call-cb
@@ -2443,8 +2455,9 @@
               (cons "$wccall_1" (wc "$wccall_1" 'double 'safe "cos"))
               (cons "$wccall_2" (wc "$wccall_2" 'word32 'interruptible "sleep"))
               (cons "$wccall_3" (wc "$wccall_3" 'double 'safe "cos"))
-              (cons "$wccall_4" (m2 "capi foreign call tan"))
-              (cons "c_intMax" (m2 "capi foreign call INT_MAX"))
+              ;; capi: each entry is lowered alone, so each stub is K 0.
+              (cons "$wccall_4" (wc "$wccall_4" 'double 'safe "vhc_capi_main_FFI_0"))
+              (cons "c_intMax" c-int-max)
               (cons "p_free" (m2 "label literal free"))
               (cons "p_environ" (m2 "label literal environ"))
               (cons "$wccall_5" (m2 "dynamic foreign call"))
@@ -2467,7 +2480,90 @@
                                   (pair? (lookup-occ occ res))))
             rest))
 
-;;; Unboxed tuples (Note [Unboxed tuples])
+;;; capi calls (Note [capi calls])
+
+;; The foreign ops in the datum d, in order.
+(define (foreign-ops d)
+  (cond
+    [(and (pair? d) (eq? (car d) 'foreign)) (list d)]
+    [(pair? d) (apply append (map foreign-ops d))]
+    [else '()]))
+
+;; capi.vcore: each capi call is a ccall of its stub; the entries in K
+;; order, one per distinct (label, header, isfun, C reps).
+(let* ([m (lowered-module "tests/lower/capi.vcore")]
+       [tops (map ir->datum (ir:module-binds m))]
+       [stub (lambda (k) (string-append "vhc_capi_main_Capi_" (number->string k)))]
+       [op (lambda (safety k args res)
+             (foreign-op 'ccall safety (stub k) args (list 'tuple (list 'zero res))))]
+       [expect
+        (list (cons "fcntl3" (op 'unsafe 0 '(int32 int32 int64 zero) 'int32))
+              (cons "fcntl2" (op 'unsafe 1 '(int32 int32 zero) 'int32))
+              (cons "writeU" (op 'unsafe 2 '(int32 addr word64 zero) 'int64))
+              (cons "writeS" (op 'safe 2 '(int32 addr word64 zero) 'int64))
+              (cons "readH" (op 'safe 3 '(int32 addr word64 zero) 'int64))
+              (cons "readU" (op 'unsafe 4 '(int32 addr word64 zero) 'int64))
+              (cons "isDir" (op 'unsafe 5 '(word32 zero) 'int32))
+              (cons "seekEnd" (op 'unsafe 6 '(zero) 'int32))
+              (cons "cpuClock" (op 'unsafe 7 '(zero) 'word64))
+              (cons "sigEmpty" (op 'unsafe 8 '(addr zero) 'int32))
+              (cons "lseekI" (op 'interruptible 9 '(int32 int64 int32 zero) 'int64))
+              (cons "isDirF" (op 'unsafe 5 '(word32 zero) 'int32)))])
+  (check-equal! "Capi: the tops" (map car expect)
+                (map (lambda (t) (cadddr (cadr (cadr t)))) tops))
+  (for-each (lambda (e t)
+              (check-equal! (string-append "Capi: " (car e)) (list (cdr e))
+                            (foreign-ops t)))
+            expect tops)
+  (check-equal! "Capi: the entries"
+                '((capi_entry "fcntl" "HsBase.h" #t (int32 int32 int64) int32)
+                  (capi_entry "fcntl" "HsBase.h" #t (int32 int32) int32)
+                  (capi_entry "write" "HsBase.h" #t (int32 addr word64) int64)
+                  (capi_entry "read" "HsBase.h" #t (int32 addr word64) int64)
+                  (capi_entry "read" "unistd.h" #t (int32 addr word64) int64)
+                  (capi_entry "S_ISDIR" "sys/stat.h" #t (word32) int32)
+                  (capi_entry "SEEK_END" "stdio.h" #f () int32)
+                  (capi_entry "CLOCK_PROCESS_CPUTIME_ID" "time.h" #f () word64)
+                  (capi_entry "sigemptyset" "signal.h" #t (addr) int32)
+                  (capi_entry "lseek" "unistd.h" #t (int32 int64 int32) int64))
+                (ir->datum (ir:module-capis m)))
+  (check-equal! "Capi: the iface's capi flag" #t
+                (iface:iface-capi (ir->iface m 0 0)))
+  (check-equal! "Capi: no capi flag without entries" #f
+                (iface:iface-capi (ir->iface (ir:module-with-capis m '()) 0 0))))
+
+;; b, a nonrec \xs -> fcall … xs, with f applied to its fcall.
+(define (map-fcall f b)
+  (let* ([rhs (core:nonrec-rhs b)]
+         [body (core:lam-body rhs)])
+    (core:nonrec-with-rhs
+     b (core:lam-with-body rhs (core:app-with-fn body (f (core:app-fn body)))))))
+
+;; A capi call that is not right: a bad header is a diag, a value with
+;; args an internal error. fcntl3 alone, its fcall changed.
+(let* ([v (read-clean "tests/lower/capi.vcore")]
+       [b (car (cf:vcore-binds v))]
+       [with-fcall
+        (lambda (f)
+          (cf:vcore-with-binds
+           v (list (map-fcall f b))))])
+  (check-equal! "Capi: a bad header" "unsupported in M2: capi header a\"b.h"
+                (lower-message
+                 (with-fcall (lambda (c) (core:fcall-with-header c "a\"b.h")))))
+  (check-equal! "Capi: an empty header" "unsupported in M2: capi header "
+                (lower-message (with-fcall (lambda (c) (core:fcall-with-header c "")))))
+  (check-equal! "Capi: no header is fine" "no error"
+                (lower-message (with-fcall (lambda (c) (core:fcall-with-header c #f)))))
+  (check-equal! "Capi: a label that is no C identifier"
+                "unsupported in M2: capi label a.b"
+                (lower-message
+                 (with-fcall (lambda (c)
+                               (core:fcall-with-target c (core:make-static "a.b" #t))))))
+  (check-equal! "Capi: a value with args" "capi value import with args"
+                (lower-message
+                 (with-fcall
+                  (lambda (c)
+                    (core:fcall-with-target c (core:make-static "fcntl" #f)))))))
 
 (define (vals . as) (list 'values as))
 (define (lv bs rhs body) (list 'let-values bs rhs body))
@@ -3808,7 +3904,7 @@
          (when (starts-with? path "tests/core/golden")
            (set! whole (+ whole 1))
            (lints-clean! path v m))
-         (note-heads! heads flags (ir:module-binds m)))))
+         (note-heads! heads flags (list (ir:module-binds m) (ir:module-capis m))))))
    (append (vcores-in "tests/lower") (vcores-in "tests/core/golden/main")))
   (check-equal! "goldens: 35 lower as a whole" 35 whole)
   (let* ([schema (call-with-input-file ir-schema-path read)]
