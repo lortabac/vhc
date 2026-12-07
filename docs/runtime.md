@@ -129,7 +129,8 @@ uses nothing from prims, so it is the same in both variants.
 | `(raise-blocked-on-stm)` | `blockedIndefinitelyOnSTM`, placeholder `BlockedIndefinitelyOnSTM`, message "thread blocked indefinitely in an STM transaction". For a `retry#` that reaches `atomically#` |
 | `(raise-nested-atomically)` | `nestedAtomically`, placeholder `NestedAtomically`, message "Control.Concurrent.STM.atomically was nested". For `atomically#` inside a transaction |
 | `display-exception-name`, `some-exception-dict-name` | values: the mangled names of the class op `displayException` (its selector) and of the `Exception SomeException` dictionary. control's `display-exception-text` calls them |
-| `runtime-roots` | a value: the sorted list of the mangled names above, for the roots (D99, S05.T06) |
+| `flush-std-handles-name` | a value: the mangled name of `base`'s `flushStdHandles`. rts's `flush-std-handles!` runs it at exit |
+| `runtime-roots` | a value: the sorted list of the ten mangled names above, for the roots (D99, S05.T06) |
 | `(make-haskell-panic message)`, `(haskell-panic? c)`, `(haskell-panic-message c)` | `&haskell-panic`: parent `&serious`, a message string. Not a `&haskell-exception` |
 | `(raise-haskell-panic message)` | raises `&haskell-panic` and `&message`. A plain Scheme `raise`: never looks at the frames, so `catch#` never catches it. Never returns |
 
@@ -142,9 +143,10 @@ names)`):
   `…overflowException`, `…underflowException`, and
   `…displayException`, `…$fExceptionSomeException`;
 - `ghc-internal:GHC.Internal.IO.Exception.blockedIndefinitelyOnMVar`,
-  `…blockedIndefinitelyOnSTM`.
+  `…blockedIndefinitelyOnSTM`;
+- `ghc-internal:GHC.Internal.TopHandler.flushStdHandles`.
 
-The messages are GHC's `Show` texts for these values.
+The messages are GHC's `Show` texts for the exception values.
 
 They are literals here (the runtime can't import the backend);
 `tests/unit/names.ss` checks them against `top-symbol`. The payload is
@@ -1091,8 +1093,11 @@ Only good addresses are passed: literals, or NULL where C allows it.
 `ccall` and that have no better home (thread, stable and
 primops-float keep their own). There is no C RTS: each one is a
 Scheme procedure `rts:L`, L the C label, and `foreign-call` finds it
-by name (see (vhc runtime ffi): foreign calls). It imports only
-`(chezscheme)`. The values are those of GHC's non-threaded RTS.
+by name (see (vhc runtime ffi): foreign calls). It imports prims
+(pinned bytevectors), exception (`flush-std-handles-name`), control
+(`prim:catch^`) and ffi (`foreign-procedure-for`,
+`c-string->bytevector`); none of them imports it. The values are
+those of GHC's non-threaded RTS.
 
 Args and results follow the ccall's reps: an `addr` is an integer
 address, a C `bool` result is 0 or 1, a `void` result is one
@@ -1133,6 +1138,14 @@ The RTS entry table:
 | `libdwPoolTake` | `LibdwSession* (void)` (rts/LibdwPool.h) | ExecutionStack/Internal.hsc | 0 (NULL) |
 | `libdwPoolClear` | `void (void)` (rts/LibdwPool.h) | ExecutionStack/Internal.hsc | no-op |
 | `libdwPoolRelease`, `backtraceFree` | `void (LibdwSession*)`, `void (Backtrace*)` | ExecutionStack/Internal.hsc, as labels (`&…`) | no-op. T01c binds their labels |
+| `getProgArgv` | `void (int*, char***)` (RtsAPI.h) | System/Environment.hs (`getArgs`, `getProgName`) | writes argc and argv of the prog image, see below. A NULL pointer is skipped |
+| `setProgArgv` | `void (int, char**)` (RtsAPI.h) | System/Environment.hs (`withArgs`) | a new prog image with copies of the strings, read before the old image goes |
+| `getFullProgArgv` | `void (int*, char***)` (RtsAPI.h) | Environment.hs (`GHC.Internal.Environment`) | as `getProgArgv`, from the full image, which never changes |
+| `reportStackOverflow` | `void (StgTSO*)` (Rts.h) | Conc/Sync.hs | GHC's hook text on stderr, size 0, see below |
+| `reportHeapOverflow` | `void (void)` (Rts.h) | Conc/Sync.hs | `<prog>: Out of memory` and an empty line on stderr, as GHC with no `-M` |
+| `setNumCapabilities` | `void (uint32_t)` (rts/Threads.h) | Conc/Sync.hs | 1: nothing. Else GHC's non-threaded message on stderr: `<prog>: setNumCapabilities: not supported in the non-threaded RTS` |
+| `shutdownHaskellAndExit` | `void (int, int)` (RtsAPI.h) | TopHandler.hs | flushes unless fast, then `(exit code)`, see below |
+| `shutdownHaskellAndSignal` | `void (int, int)` (RtsAPI.h) | TopHandler.hs | flushes unless fast, then dies by the signal, see below |
 
 The five stores (rts/Globals.c `getOrSetKey`): `base` keeps a few CAFs
 once per process in them (`sharedCAF`, Conc/Sync.hs). Each slot holds
@@ -1148,8 +1161,95 @@ The GC entries call `collect` directly. M4 routes them through the
 `collect-request-handler`'s poll of dead weaks (`take-dead-weaks!`),
 so finalizers get scheduled as after GHC's `performGC`.
 
-The state (the main Weak#, the two flags, the fds, the slots) is in
-top-level variables, the RTS's own globals. M12 needs a lock on it.
+### Program arguments
+
+An image is argv as C has it: one pinned C string (the bytes and a
+NUL) per arg, and a pinned table of their addresses with a final 0.
+There are two. The prog image is what `getProgArgv` gives and
+`setProgArgv` replaces; the old one is dropped, as GHC frees it. The
+full image (`getFullProgArgv`) never changes. M3 parses no `+RTS`
+options, so both start with the same args.
+
+They are built at the first use of any of the three entries or of a
+message. The args come from `(set-program-arguments! strings)` if it
+was called, else from the process:
+
+- the raw bytes of `/proc/self/cmdline`: its last `(length
+  (command-line))` entries, if each one decodes as UTF-8 (bad bytes
+  as U+FFFD, as Chez does) to the matching `(command-line)` string.
+  This only works under `scheme --script EXE args` or `--program`
+  (the `#!` line of a `vhc-link` program): only there does Chez set
+  `(command-line)` from the real argv, to EXE and the args. So base
+  gets the bytes C would have, and decodes them itself
+  (`fileSystemEncoding`, with roundtrip escapes), as with GHC;
+- else `(command-line)` as UTF-8: `/proc` can't be read, has fewer
+  entries, or an entry differs (the REPL's `(command-line)` is
+  `("")`; a tool may parameterize it). Chez has decoded those
+  strings already, so bytes that are not UTF-8 don't come back as
+  they were.
+
+So a standalone `main` (§9.1, on `Sscheme_start`) must set
+`command-line` or call `set-program-arguments!`.
+
+`(cmdline->argv bytes strings)` does this. bytes is the cmdline (or
+`#f`), strings is `(command-line)`. It is exported for the tests
+only.
+
+`(set-program-arguments! strings)` is for a tool that runs a program
+with its own args (T05's `vhc-run --main`). The strings go in as
+UTF-8. It must come first: once the images are built it raises.
+`(reset-argv-for-tests!)` drops the images and the source, for the
+tests only; `rt-rts.ss` calls it at its end. For T05: all unit files
+share one process, so an in-process test of `set-program-arguments!`
+works only while no earlier file left argv built without that reset.
+
+The program name is GHC's `prog_name`: the bytes of argv[0] of the
+prog image after the last `/`, or empty when there are no args. So
+`setProgArgv` changes it.
+
+### Messages
+
+The stderr helper is GHC's `errorBelch`: it writes `<prog>: <msg>`
+and a newline to fd 2 with `write(2)`. No buffer, so it comes out in
+order with `base`'s own writes to fd 2. `reportStackOverflow` gives
+two lines, GHC's hook text for `-rtsopts=some`:
+
+```
+<prog>: Stack space overflow: current size 0 bytes.
+<prog>: Relink with -rtsopts and use `+RTS -Ksize -RTS' to increase it.
+```
+
+The size is 0: M3 has no stack size and never raises
+`StackOverflow` itself, so only a user `throw` gets there.
+
+### Exit
+
+`(flush-std-handles!)` runs `base`'s `flushStdHandles` (exception's
+`flush-std-handles-name`, looked up with `top-level-bound?`, as
+`raise-base-exception` does). If the name is not bound (no `base`, a
+hand-written Core fixture), it does nothing. It runs the action
+under `prim:catch^` with a handler that drops the exception. So a
+Haskell exception from the flush stops there, not in `topHandler`'s
+`catch#`. GHC also ignores it (`hs_exit` drops `rts_evalIO`'s
+result). A Chez error or a panic goes through. T05 calls it for the normal
+exit.
+
+`shutdownHaskellAndExit code fast` flushes when `fast` is 0, then
+calls `(exit code)`. `shutdownHaskellAndSignal sig fast` flushes the
+same way, then does GHC's `exitBySignal`: SIGSTOP, SIGTSTP, SIGTTIN,
+SIGTTOU and SIGCONT stop or continue the process, so they give
+`(exit 255)`. Any other signal gets its default action back
+(`signal`), is unblocked (`sigprocmask`) and is sent to the process
+(`kill`). If that returns (the default is to ignore it), `(exit
+255)`. Before `kill`, Chez's console output port is flushed: `kill`
+skips Chez's own exit, which would flush it. (Haskell's output goes
+to the fd, so only tool output is in that port.) The signal numbers, `SIG_UNBLOCK` and the `sigset_t` size are
+x86_64 Linux values, written in rts.sls. T02's item 26 table
+replaces them.
+
+The state (the main Weak#, the two flags, the fds, the slots, the
+argv images and their source) is in top-level variables, the RTS's
+own globals. M12 needs a lock on it.
 
 ### Tests
 
@@ -1164,6 +1264,31 @@ slots (reset before and after; 0 leaves one empty, the first set
 wins, each slot on its own),
 one value from each `void` entry, and the IPE, libdw and `forkOS`
 results.
+
+argv in the test process: NULL pointers, both images against
+`(command-line)` with their final NULL, the two tables are different, argc
+alone (a C int: byte 4 untouched), `set-program-arguments!` raising once argv is in use,
+`setProgArgv` from new strings (the full image stays), from the
+image's own table, with 0 args, and back. `cmdline->argv`: the last
+entries, raw bytes, an empty arg, no final NUL, no `/proc`, too
+few entries, an entry that differs and the REPL's `("")` (UTF-8),
+no args. At the end it resets argv (`reset-argv-for-tests!`).
+
+Exit in the test process, with `exit-handler` parameterized and a
+fake `flushStdHandles` (a Scheme IO action; the real one is put
+back after): the code, flush before exit, no flush when fast, a flush
+that raises still exits and an outer `catch#` is not entered, a Chez
+error goes through.
+
+A child process (`scheme --script build/test-rts-child/dir/t.ss
+MODE …`, under `timeout -s KILL 60`; the dir is removed at the end)
+for what needs its own argv, stderr or status: an argv with
+a byte that is not UTF-8 comes from `/proc` as it was;
+`set-program-arguments!` before the first use; `setProgArgv` changes
+the name in messages but not the full argv; the exact text of the
+three messages; exit with no `flushStdHandles`, exit 3 after the
+flush; SIGTERM gives status 143 (flushed or fast), SIGTSTP and
+SIGSTOP give 255.
 
 ## (vhc runtime thread)
 

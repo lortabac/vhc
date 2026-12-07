@@ -12,12 +12,16 @@
 ;;; The runtime is checked --no-types. So this library can break some
 ;;; STYLE rules, and does:
 ;;; - top-level variables that are set! (the main thread's Weak#, the
-;;;   allocation-limit flags, the IO manager fds) and a top-level
-;;;   mutable vector (the five stores). They are the RTS's own
-;;;   globals. M12 needs a lock on them;
-;;; - unset values: the fds start at -1 and the main Weak# at #f, as
-;;;   in the C RTS;
-;;; - reset-stores-for-tests!, an export only the tests use;
+;;;   allocation-limit flags, the IO manager fds, the argv images and
+;;;   their source) and a top-level mutable vector (the five stores).
+;;;   They are the RTS's own globals. M12 needs a lock on them;
+;;; - unset values: the fds start at -1, the main Weak# and the argv
+;;;   images at #f, as in the C RTS;
+;;; - reset-stores-for-tests!, reset-argv-for-tests! and
+;;;   cmdline->argv, exports only the tests use;
+;;; - guard, in read-cmdline: no /proc means the fallback;
+;;; - hard-coded x86_64 Linux constants (signal numbers, SIG_UNBLOCK,
+;;;   the sigset_t size). T02's item 26 table replaces them;
 ;;; - the rts: names are not kebab-case: they are the RTS labels;
 ;;; - most entries have no comment each: a section comment says what
 ;;;   they do, and the GHC header has the rest.
@@ -45,8 +49,19 @@
     rts:requestHeapCensus rts:requestTickyCounterSamples rts:flushEventLog
     rts:lookupIPE
     rts:libdwGetBacktrace rts:libdwLookupLocation rts:libdwPoolTake rts:libdwPoolClear
-    rts:libdwPoolRelease rts:backtraceFree)
-  (import (chezscheme))
+    rts:libdwPoolRelease rts:backtraceFree
+    ;; Program arguments
+    rts:getProgArgv rts:setProgArgv rts:getFullProgArgv
+    set-program-arguments! cmdline->argv reset-argv-for-tests!
+    ;; Messages
+    rts:reportStackOverflow rts:reportHeapOverflow rts:setNumCapabilities
+    ;; Exit
+    flush-std-handles! rts:shutdownHaskellAndExit rts:shutdownHaskellAndSignal)
+  (import (chezscheme)
+          (only (vhc runtime prims) make-pinned-bytevector pinned-bytevector-address)
+          (only (vhc runtime exception) flush-std-handles-name)
+          (only (vhc runtime control) prim:catch^)
+          (only (vhc runtime ffi) foreign-procedure-for c-string->bytevector))
 
   ;;; Constants
   ;;; No bound threads, not threaded, no stats (no +RTS -T), one
@@ -208,4 +223,261 @@
 
   (define (rts:libdwPoolRelease session) (void))
 
-  (define (rts:backtraceFree bt) (void)))
+  (define (rts:backtraceFree bt) (void))
+
+  ;;; Program arguments
+  ;;; base reads argv through getProgArgv (getArgs, getProgName) and
+  ;;; changes it through setProgArgv (withArgs). rts/RtsFlags.c.
+  ;;;
+  ;;; An image is argv as C has it: one pinned C string (bytes and a
+  ;;; NUL) per arg, and a pinned table of their addresses with a final
+  ;;; 0. There are two: prog-image, which setProgArgv replaces, and
+  ;;; full-image, which never changes (getFullProgArgv). M3 parses no
+  ;;; +RTS options, so both start with the same args.
+  ;;;
+  ;;; They are built at the first use, from argv-source if
+  ;;; set-program-arguments! gave one, else from the process
+  ;;; (default-argv).
+
+  ;; argc, the C strings (kept alive here) and the table.
+  (define-record-type image
+    (fields count strings table)
+    (sealed #t))
+
+  ;; The size of a C pointer.
+  (define ptr-size (foreign-sizeof 'uptr))
+
+  ;; A new image of the args bvs (bytevectors, no NUL).
+  (define (bytes->image bvs)
+    (let* ([strs (map (lambda (bv)
+                        (let* ([n (bytevector-length bv)]
+                               [s (make-pinned-bytevector (+ n 1) 0)])
+                          (bytevector-copy! bv 0 s 0 n)
+                          s))
+                      bvs)]
+           [table (make-pinned-bytevector (* ptr-size (+ (length strs) 1)) 0)]
+           [base (pinned-bytevector-address table)])
+      (let loop ([i 0] [ss strs])
+        (unless (null? ss)
+          (foreign-set! 'uptr base (* i ptr-size) (pinned-bytevector-address (car ss)))
+          (loop (+ i 1) (cdr ss))))
+      (make-image (length strs) strs table)))
+
+  ;; The args from set-program-arguments!, as bytevectors, or #f.
+  (define argv-source #f)
+
+  ;; The two images, #f until the first use.
+  (define prog-image #f)
+  (define full-image #f)
+
+  ;; Builds the two images if they are not there yet. Lazy init: the
+  ;; callers that only read (prog-name) keep their names without !.
+  (define (ensure-images!)
+    (unless prog-image
+      (let ([args (or argv-source (default-argv))])
+        (set! prog-image (bytes->image args))
+        (set! full-image (bytes->image args)))))
+
+  ;; The args of this process, as bytevectors. Chez's (command-line)
+  ;; has decoded them already, but base wants the raw bytes (it
+  ;; decodes them itself). So: the last (length (command-line))
+  ;; entries of /proc/self/cmdline. Under `scheme --script EXE args`
+  ;; they are EXE and args.
+  (define (default-argv)
+    (cmdline->argv (read-cmdline) (command-line)))
+
+  ;; bytes is /proc/self/cmdline (NUL-terminated entries) or #f, and
+  ;; strings is (command-line). The last (length strings) entries of
+  ;; bytes, if each one decodes (bad bytes as U+FFFD, as Chez does) to
+  ;; its string. Else strings as UTF-8: no /proc, too few entries, or
+  ;; a (command-line) that is not the real argv (the REPL gives (""),
+  ;; a tool may parameterize it). Exported for the tests.
+  (define (cmdline->argv bytes strings)
+    (let* ([n (length strings)]
+           [entries (if bytes (split-at-nul bytes) '())]
+           [m (length entries)]
+           [picked (if (>= m n) (list-tail entries (- m n)) '())])
+      (if (and (>= m n)
+               (for-all (lambda (bv str) (string=? (utf8->string bv) str))
+                        picked strings))
+          picked
+          (map string->utf8 strings))))
+
+  ;; The NUL-terminated pieces of bv. A last piece with no NUL counts
+  ;; too.
+  (define (split-at-nul bv)
+    (let ([len (bytevector-length bv)])
+      (let loop ([i 0] [start 0] [acc '()])
+        (cond
+          [(= i len)
+           (reverse (if (< start len) (cons (sub-bytevector bv start len) acc) acc))]
+          [(= (bytevector-u8-ref bv i) 0)
+           (loop (+ i 1) (+ i 1) (cons (sub-bytevector bv start i) acc))]
+          [else (loop (+ i 1) start acc)]))))
+
+  ;; The bytes of bv from start to end.
+  (define (sub-bytevector bv start end)
+    (let ([r (make-bytevector (- end start))])
+      (bytevector-copy! bv start r 0 (- end start))
+      r))
+
+  ;; The bytes of /proc/self/cmdline, or #f if it can't be read.
+  (define (read-cmdline)
+    (guard (e [(i/o-error? e) #f])
+      (let* ([p (open-file-input-port "/proc/self/cmdline")]
+             [bv (get-bytevector-all p)])
+        (close-port p)
+        (if (eof-object? bv) (bytevector) bv))))
+
+  ;; Sets the args the images start from, for a tool that runs a
+  ;; program with its own args (vhc-run --main). strings are encoded
+  ;; as UTF-8. Raises once the images are built: call it first.
+  (define (set-program-arguments! strings)
+    (when prog-image
+      (error 'set-program-arguments! "too late: argv is in use"))
+    (set! argv-source (map string->utf8 strings)))
+
+  ;; Test only: forgets the images and the source, so a later
+  ;; set-program-arguments! works again. rt-rts.ss calls it at its
+  ;; end.
+  (define (reset-argv-for-tests!)
+    (set! argv-source #f)
+    (set! prog-image #f)
+    (set! full-image #f))
+
+  ;; Writes img's argc at argc-addr and its table's address at
+  ;; argv-addr. A 0 address is skipped, as GHC does.
+  (define (write-argv! img argc-addr argv-addr)
+    (unless (= argc-addr 0)
+      (foreign-set! 'int argc-addr 0 (image-count img)))
+    (unless (= argv-addr 0)
+      (foreign-set! 'uptr argv-addr 0 (pinned-bytevector-address (image-table img)))))
+
+  (define (rts:getProgArgv argc-addr argv-addr)
+    (ensure-images!)
+    (write-argv! prog-image argc-addr argv-addr))
+
+  (define (rts:getFullProgArgv argc-addr argv-addr)
+    (ensure-images!)
+    (write-argv! full-image argc-addr argv-addr))
+
+  ;; setProgArgv: a new prog-image with copies of the argc C strings
+  ;; at argv-addr. They are read first: they may be in the old image.
+  ;; The old one is then dropped, as GHC frees it.
+  (define (rts:setProgArgv argc argv-addr)
+    (ensure-images!)
+    (let ([args (map (lambda (i)
+                       (c-string->bytevector
+                        (foreign-ref 'uptr argv-addr (* i ptr-size))))
+                     (iota (max argc 0)))])
+      (set! prog-image (bytes->image args))))
+
+  ;; GHC's prog_name: the bytes of argv[0] after the last /, or
+  ;; empty with no args (rts/RtsFlags.c setProgName).
+  (define (prog-name)
+    (ensure-images!)
+    (let ([strs (image-strings prog-image)])
+      (if (null? strs)
+          (bytevector)
+          (let* ([s (car strs)]
+                 [end (- (bytevector-length s) 1)])
+            (let loop ([i end])
+              (cond
+                [(= i 0) (sub-bytevector s 0 end)]
+                [(= (bytevector-u8-ref s (- i 1)) (char->integer #\/))
+                 (sub-bytevector s i end)]
+                [else (loop (- i 1))]))))))
+
+  ;;; Messages
+  ;;; GHC's errorBelch: `<prog-name>: <msg>\n` on stderr
+  ;;; (rts/RtsMessages.c rtsErrorMsgFn). It goes through write(2):
+  ;;; no buffer, so it lands in order with base's own fd 2 writes.
+
+  ;; Writes `<prog-name>: msg\n` to fd 2. msg is a string, written as
+  ;; UTF-8.
+  (define (error-belch! msg)
+    (let ([bv (call-with-bytevector-output-port
+               (lambda (p)
+                 (put-bytevector p (prog-name))
+                 (put-bytevector p (string->utf8 ": "))
+                 (put-bytevector p (string->utf8 msg))
+                 (put-u8 p (char->integer #\newline))))]
+          [c-write (foreign-procedure-for "write" '(int32 unlifted word64) 'int64)])
+      ;; write may take only part: write the rest. Stop on an error.
+      (let loop ([bv bv])
+        (let ([n (c-write 2 bv (bytevector-length bv))])
+          (when (and (> n 0) (< n (bytevector-length bv)))
+            (loop (sub-bytevector bv n (bytevector-length bv))))))))
+
+  ;; reportStackOverflow: GHC's StackOverflowHook text for
+  ;; -rtsopts=some (rts/hooks/StackOverflow.c). The size is 0: M3 has
+  ;; no stack size, and only a user throw gets here. t is the thread.
+  (define (rts:reportStackOverflow t)
+    (error-belch! "Stack space overflow: current size 0 bytes.")
+    (error-belch! "Relink with -rtsopts and use `+RTS -Ksize -RTS' to increase it."))
+
+  ;; reportHeapOverflow: GHC's OutOfHeapHook with no -M
+  ;; (rts/hooks/OutOfHeap.c). The message ends in \n, so we print an
+  ;; empty line too.
+  (define (rts:reportHeapOverflow)
+    (error-belch! "Out of memory\n"))
+
+  ;; setNumCapabilities: one capability only. Any other n gets GHC's
+  ;; non-threaded message (rts/Schedule.c).
+  (define (rts:setNumCapabilities n)
+    (unless (= n 1)
+      (error-belch! "setNumCapabilities: not supported in the non-threaded RTS")))
+
+  ;;; Exit
+  ;;; base's topHandler ends the program with shutdownHaskellAndExit
+  ;;; or shutdownHaskellAndSignal (rts/RtsStartup.c). GHC's hs_exit
+  ;;; flushes stdout and stderr through base's flushStdHandles first,
+  ;;; unless fast is set. M3 has nothing else to shut down.
+
+  ;; Runs base's flushStdHandles, found by name (D234 (7)), if it is
+  ;; bound. A Haskell exception from it is dropped, as GHC drops
+  ;; rts_evalIO's result: our catch# frame takes it, not one under
+  ;; us. A Chez error or a panic goes through.
+  (define (flush-std-handles!)
+    (when (top-level-bound? flush-std-handles-name)
+      (prim:catch^ (top-level-value flush-std-handles-name) (lambda (e s) (void)))
+      (void)))
+
+  ;; shutdownHaskellAndExit: flush unless fast, then exit with code.
+  (define (rts:shutdownHaskellAndExit code fast)
+    (when (= fast 0)
+      (flush-std-handles!))
+    (exit code))
+
+  ;; x86_64 Linux constants. T02's item 26 table replaces them.
+  ;; The signals we can't die by, as they stop or continue the
+  ;; process: SIGSTOP, SIGTSTP, SIGTTIN, SIGTTOU, SIGCONT.
+  (define no-die-signals '(19 20 21 22 18))
+  (define sig-dfl 0)
+  (define sig-unblock 1)
+  (define sigset-size 128)
+
+  ;; shutdownHaskellAndSignal: flush unless fast, then die by signal
+  ;; sig, as GHC's exitBySignal: default action, unblocked, kill
+  ;; ourselves. Stop/continue signals can't kill us: exit 255. Same
+  ;; if kill returns (the default action is ignore). Chez's console
+  ;; port is flushed first: kill skips Chez's own exit.
+  (define (rts:shutdownHaskellAndSignal sig fast)
+    (when (= fast 0)
+      (flush-std-handles!))
+    (unless (memv sig no-die-signals)
+      (let ([sigset (make-bytevector sigset-size 0)]
+            [c-signal (foreign-procedure-for "signal" '(int32 addr) 'addr)]
+            [c-sigemptyset (foreign-procedure-for "sigemptyset" '(unlifted) 'int32)]
+            [c-sigaddset (foreign-procedure-for "sigaddset" '(unlifted int32) 'int32)]
+            [c-sigprocmask
+             (foreign-procedure-for "sigprocmask" '(int32 unlifted addr) 'int32)]
+            [c-getpid (foreign-procedure-for "getpid" '() 'int32)]
+            [c-kill (foreign-procedure-for "kill" '(int32 int32) 'int32)])
+        (c-signal sig sig-dfl)
+        (c-sigemptyset sigset)
+        (c-sigaddset sigset sig)
+        (c-sigprocmask sig-unblock sigset 0)
+        (flush-output-port (console-output-port))
+        (c-kill (c-getpid) sig)))
+    (exit 255)))

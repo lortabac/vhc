@@ -6,8 +6,16 @@
 ;;; global: the store tests empty them before and after
 ;;; (reset-stores-for-tests!), so they never see or leave fake
 ;;; pointers.
+;;;
+;;; argv, the messages on stderr and the exits also run in a child
+;;; process (run-child): it has its own argv, stderr and exit status.
+;;; The argv tests end with reset-argv-for-tests!, so a later file
+;;; can still call set-program-arguments!.
 (import (chezscheme) (tests harness) (tests rt-util)
+        (only (tests unit-util) run-capture scheme-command slurp)
         (vhc runtime prims)
+        (vhc runtime exception)
+        (vhc runtime control)
         (vhc runtime ffi)
         (vhc runtime rts))
 
@@ -34,7 +42,12 @@
                  rts:stopHeapProfTimer rts:requestHeapCensus
                  rts:requestTickyCounterSamples rts:flushEventLog rts:lookupIPE
                  rts:libdwGetBacktrace rts:libdwLookupLocation rts:libdwPoolTake
-                 rts:libdwPoolClear rts:libdwPoolRelease rts:backtraceFree))
+                 rts:libdwPoolClear rts:libdwPoolRelease rts:backtraceFree
+                 rts:getProgArgv rts:setProgArgv rts:getFullProgArgv
+                 set-program-arguments! cmdline->argv reset-argv-for-tests!
+                 rts:reportStackOverflow rts:reportHeapOverflow rts:setNumCapabilities
+                 flush-std-handles! rts:shutdownHaskellAndExit
+                 rts:shutdownHaskellAndSignal))
               (sort-symbols exports))
 
 (check-equal! "no export is a (chezscheme) name" '()
@@ -196,3 +209,308 @@
 (check-equal! "libdwLookupLocation: 1, GHC's stub" 1
               ((foreign-call "libdwLookupLocation" '(addr addr addr) 'int32) 0 0 0))
 (check-equal! "libdwPoolTake: NULL" 0 ((foreign-call "libdwPoolTake" '() 'addr)))
+
+;;; argv
+
+(define get-prog-argv (foreign-call "getProgArgv" '(addr addr) 'void))
+(define get-full-prog-argv (foreign-call "getFullProgArgv" '(addr addr) 'void))
+(define set-prog-argv (foreign-call "setProgArgv" '(int32 addr) 'void))
+
+;; Where get writes argc (an int) and argv (a pointer).
+(define argc-cell (make-pinned-bytevector 8 0))
+(define argv-cell (make-pinned-bytevector 8 0))
+
+;; get's argc and its table's address.
+(define (argv-pair get)
+  (get (pinned-bytevector-address argc-cell) (pinned-bytevector-address argv-cell))
+  (cons (foreign-ref 'int (pinned-bytevector-address argc-cell) 0)
+        (foreign-ref 'uptr (pinned-bytevector-address argv-cell) 0)))
+
+;; The args of get as bytevectors. Checks the table's final NULL too.
+(define (argv-of get label)
+  (let* ([p (argv-pair get)] [argc (car p)] [table (cdr p)])
+    (check-equal! (string-append label ": NULL after the args") 0
+                  (foreign-ref 'uptr table (* argc 8)))
+    (map (lambda (i) (c-string->bytevector (foreign-ref 'uptr table (* i 8))))
+         (iota argc))))
+
+(define start-args (map string->utf8 (command-line)))
+
+(check-equal! "getProgArgv: NULL pointers, one value" 1
+              (length (vals (lambda () (get-prog-argv 0 0)))))
+(check-equal! "getFullProgArgv: NULL pointers, one value" 1
+              (length (vals (lambda () (get-full-prog-argv 0 0)))))
+(check-equal! "getProgArgv: (command-line)" start-args
+              (argv-of get-prog-argv "getProgArgv"))
+(check-equal! "getFullProgArgv: (command-line)" start-args
+              (argv-of get-full-prog-argv "getFullProgArgv"))
+(check! "getProgArgv, getFullProgArgv: two images"
+        (not (= (cdr (argv-pair get-prog-argv)) (cdr (argv-pair get-full-prog-argv)))))
+
+(bytevector-fill! argc-cell 255)
+(get-prog-argv (pinned-bytevector-address argc-cell) 0)
+(check-equal! "getProgArgv: argc only" (length start-args)
+              (foreign-ref 'int (pinned-bytevector-address argc-cell) 0))
+(check-equal! "getProgArgv: argc is a C int, byte 4 untouched" 255
+              (bytevector-u8-ref argc-cell 4))
+
+(check! "set-program-arguments!: raises once argv is in use"
+        (chez-error? (lambda () (set-program-arguments! '("x")))))
+
+;; A table of new C strings (literals: the registry keeps them).
+(define (c-table strs)
+  (let ([table (make-pinned-bytevector (* 8 (+ (length strs) 1)) 0)])
+    (for-each
+     (lambda (str i)
+       (foreign-set! 'uptr (pinned-bytevector-address table) (* i 8)
+                     (string-literal-address (make-string-literal (string->utf8 str)))))
+     strs (iota (length strs)))
+    table))
+
+(let ([table (c-table '("/a/b/prog" "x" "é"))])
+  (check-equal! "setProgArgv: one value" 1
+                (length (vals (lambda ()
+                                (set-prog-argv 3 (pinned-bytevector-address table))))))
+  (check-equal! "setProgArgv: getProgArgv sees it"
+                (map string->utf8 '("/a/b/prog" "x" "é"))
+                (argv-of get-prog-argv "after setProgArgv"))
+  (check-equal! "setProgArgv: getFullProgArgv does not" start-args
+                (argv-of get-full-prog-argv "full after setProgArgv")))
+
+;; set from the current image's own table: it reads before it
+;; replaces, so the args stay.
+(set-prog-argv 2 (cdr (argv-pair get-prog-argv)))
+(check-equal! "setProgArgv: from its own table" (map string->utf8 '("/a/b/prog" "x"))
+              (argv-of get-prog-argv "own table"))
+(set-prog-argv 0 0)
+(check-equal! "setProgArgv: 0 args" '() (argv-of get-prog-argv "0 args"))
+
+;; Back to the start.
+(let ([table (c-table (command-line))])
+  (set-prog-argv (length start-args) (pinned-bytevector-address table))
+  (check-equal! "setProgArgv: back" start-args (argv-of get-prog-argv "back")))
+
+;; The source: /proc/self/cmdline's last entries, else (command-line).
+(define (bvs . strs) (map string->utf8 strs))
+
+(check-equal! "cmdline->argv: the last entries"
+              (bvs "t.ss" "a")
+              (cmdline->argv (string->utf8 "scheme\x0;--script\x0;t.ss\x0;a\x0;")
+                             '("t.ss" "a")))
+(check-equal! "cmdline->argv: raw bytes stay"
+              (list (string->utf8 "t.ss") (bytevector 120 255 121))
+              (cmdline->argv (bytevector 115 0 116 46 115 115 0 120 255 121 0)
+                             '("t.ss" "x\xfffd;y")))
+(check-equal! "cmdline->argv: an empty arg" (bvs "t.ss" "" "b")
+              (cmdline->argv (string->utf8 "s\x0;t.ss\x0;\x0;b\x0;") '("t.ss" "" "b")))
+(check-equal! "cmdline->argv: no final NUL" (bvs "t.ss" "b")
+              (cmdline->argv (string->utf8 "s\x0;t.ss\x0;b") '("t.ss" "b")))
+(check-equal! "cmdline->argv: no /proc, UTF-8" (bvs "t.ss" "é")
+              (cmdline->argv #f '("t.ss" "é")))
+(check-equal! "cmdline->argv: too few entries, UTF-8" (bvs "a" "b" "é")
+              (cmdline->argv (string->utf8 "b\x0;c\x0;") '("a" "b" "é")))
+(check-equal! "cmdline->argv: no args" '() (cmdline->argv (string->utf8 "s\x0;") '()))
+(check-equal! "cmdline->argv: an entry that differs, UTF-8" (bvs "a" "c")
+              (cmdline->argv (string->utf8 "s\x0;a\x0;b\x0;") '("a" "c")))
+;; The REPL's (command-line) is (""): not the real argv.
+(check-equal! "cmdline->argv: the REPL, UTF-8" (bvs "")
+              (cmdline->argv (string->utf8 "scheme\x0;-q\x0;--libexts\x0;.sls\x0;")
+                             '("")))
+
+;;; Exit, in this process: exit-handler is parameterized.
+
+;; What thunk passes to exit, or 'returned.
+(define (exit-code thunk)
+  (call/cc
+   (lambda (k)
+     (parameterize ([exit-handler (lambda args (k (if (null? args) 'none (car args))))])
+       (thunk)
+       'returned))))
+
+(define shutdown (foreign-call "shutdownHaskellAndExit" '(int32 int32) 'void))
+
+;; base's flushStdHandles, faked by a Scheme IO action. The real one
+;; (if a test before this one loaded base) is put back at the end.
+(define saved-flush
+  (and (top-level-bound? flush-std-handles-name)
+       (top-level-value flush-std-handles-name)))
+(define events '())
+(define (note! x) (set! events (cons x events)))
+(define-top-level-value flush-std-handles-name (lambda (s) (note! 'flush) 0))
+
+(set! events '())
+(check-equal! "shutdownHaskellAndExit: the code" 3
+              (exit-code (lambda () (note! (shutdown 3 0)))))
+(check-equal! "shutdownHaskellAndExit: flush, then exit" '(flush) (reverse events))
+
+(set! events '())
+(check-equal! "shutdownHaskellAndExit fast: the code" 4
+              (exit-code (lambda () (shutdown 4 1))))
+(check-equal! "shutdownHaskellAndExit fast: no flush" '() events)
+
+(set! events '())
+(check-equal! "flush-std-handles!: one value" 1 (length (vals flush-std-handles!)))
+(check-equal! "flush-std-handles!: flushes" '(flush) events)
+(check-clean! "flush-std-handles!")
+
+;; A flush that raises a Haskell exception: our frame takes it, not
+;; the catch# under us (topHandler's, in base). exit is not a Haskell
+;; exception, so that catch# never sees it: its frame stays, and
+;; reset! clears it (the tool rule, docs/runtime.md).
+(define-top-level-value flush-std-handles-name
+  (lambda (s) (raise-haskell-exception 'boom "boom")))
+(let* ([outer? #f]
+       [code (exit-code
+              (lambda ()
+                (prim:catch^ (lambda (s) (shutdown 5 0))
+                             (lambda (e s) (set! outer? #t)))))])
+  (check-equal! "shutdownHaskellAndExit: a flush that raises still exits" 5 code)
+  (check! "shutdownHaskellAndExit: the outer catch# is not entered" (not outer?))
+  (reset!))
+
+;; A Chez error in the flush goes through.
+(define-top-level-value flush-std-handles-name (lambda (s) (error 'flush "bad")))
+(check! "shutdownHaskellAndExit: a Chez error goes through"
+        (chez-error? (lambda () (exit-code (lambda () (shutdown 6 0))))))
+(reset!)
+
+(define-top-level-value flush-std-handles-name (or saved-flush (lambda (s) 0)))
+
+;;; In a child process: argv from /proc, stderr, exit status.
+;;; The script is build/test-rts-child/dir/t.ss, so its prog-name is
+;;; t.ss. Its first arg picks what it does.
+
+(define child-dir "build/test-rts-child/dir")
+(define child-script (string-append child-dir "/t.ss"))
+(define child-status "build/test-rts-child/status")
+
+(system (string-append "rm -rf build/test-rts-child && mkdir -p " child-dir))
+(with-output-to-file child-script
+  (lambda ()
+    (for-each
+     write
+     '((import (chezscheme) (vhc runtime))
+       (define mode (cadr (command-line)))
+       (define (call name reps res . args)
+         (apply (foreign-call name reps res) args))
+       ;; get's args, as lists of bytes.
+       (define (args-of name)
+         (let ([cell (foreign-alloc 16)])
+           (call name '(addr addr) 'void cell (+ cell 8))
+           (let ([argc (foreign-ref 'int cell 0)] [table (foreign-ref 'uptr cell 8)])
+             (map (lambda (i)
+                    (bytevector->u8-list
+                     (c-string->bytevector (foreign-ref 'uptr table (* i 8)))))
+                  (iota argc)))))
+       ;; A C string table of strs.
+       (define (c-table strs)
+         (let ([table (foreign-alloc (* 8 (+ (length strs) 1)))])
+           (for-each
+            (lambda (s i)
+              (let ([lit (make-string-literal (string->utf8 s))])
+                (foreign-set! 'uptr table (* i 8) (string-literal-address lit))))
+            strs (iota (length strs)))
+           (foreign-set! 'uptr table (* 8 (length strs)) 0)
+           table))
+       (define (fake-flush!)
+         (define-top-level-value flush-std-handles-name
+           (lambda (s) (display "flushed") (flush-output-port) 0)))
+       (cond
+         [(string=? mode "argv")
+          (write (list (args-of "getProgArgv") (args-of "getFullProgArgv")))]
+         [(string=? mode "early")
+          (set-program-arguments! '("/p/q/né" "z"))
+          (write (args-of "getProgArgv"))
+          (call "reportHeapOverflow" '() 'void)]
+         [(string=? mode "set")
+          (call "setProgArgv" '(int32 addr) 'void 2 (c-table '("/a/b/prog" "x")))
+          (call "reportHeapOverflow" '() 'void)
+          (write (length (args-of "getFullProgArgv")))]
+         [(string=? mode "heap") (call "reportHeapOverflow" '() 'void)]
+         [(string=? mode "stack")
+          (call "reportStackOverflow" '(unlifted) 'void (bytevector))]
+         [(string=? mode "caps")
+          (call "setNumCapabilities" '(word32) 'void 1)
+          (call "setNumCapabilities" '(word32) 'void 4)]
+         [(string=? mode "exit-unbound")
+          (call "shutdownHaskellAndExit" '(int32 int32) 'void 7 0)]
+         [(string=? mode "exit")
+          (fake-flush!)
+          (call "shutdownHaskellAndExit" '(int32 int32) 'void 3 0)]
+         [(string=? mode "signal")
+          (fake-flush!)
+          (call "shutdownHaskellAndSignal" '(int32 int32) 'void
+                (string->number (caddr (command-line)))
+                (string->number (cadddr (command-line))))]
+         [else (display "bad mode")]))))
+  'replace)
+
+;; Runs the child with args (shell words), killed after 60 s (a
+;; stopped child would hang the run). The list of its exit status
+;; (from the shell: 128 + n for signal n), stdout and stderr.
+(define (run-child args)
+  (let-values ([(status out err)
+                (run-capture (string-append "timeout -s KILL 60 " (scheme-command)
+                                            " --script " child-script " " args
+                                            "; echo $? >" child-status))])
+    (list (string->number (first-line (slurp child-status))) out err)))
+
+;; str up to its first newline.
+(define (first-line str)
+  (let loop ([i 0])
+    (cond
+      [(= i (string-length str)) str]
+      [(char=? (string-ref str i) #\newline) (substring str 0 i)]
+      [else (loop (+ i 1))])))
+
+;; argv[1] is x, 0xFF, y: not UTF-8. base gets the bytes.
+(let ([r (run-child "argv \"$(printf 'x\\377y')\" ''")])
+  (check-equal! "child argv: the raw bytes, from /proc"
+                (let ([args (list (bytevector->u8-list (string->utf8 child-script))
+                                  (bytevector->u8-list (string->utf8 "argv"))
+                                  '(120 255 121)
+                                  '())])
+                  (list 0 (list args args) ""))
+                (list (car r) (read (open-input-string (cadr r))) (caddr r))))
+
+(check-equal! "child set-program-arguments!: before the first use"
+              (list 0 (list (bytevector->u8-list (string->utf8 "/p/q/né")) '(122))
+                    "né: Out of memory\n\n")
+              (let ([r (run-child "early")])
+                (list (car r) (read (open-input-string (cadr r))) (caddr r))))
+
+(check-equal! "child setProgArgv: prog-name is the new basename, full argv stays"
+              '(0 "2" "prog: Out of memory\n\n")
+              (run-child "set"))
+
+(check-equal! "child reportHeapOverflow" '(0 "" "t.ss: Out of memory\n\n")
+              (run-child "heap"))
+(check-equal! "child reportStackOverflow"
+              (list 0 ""
+                    (string-append
+                     "t.ss: Stack space overflow: current size 0 bytes.\n"
+                     "t.ss: Relink with -rtsopts and use `+RTS -Ksize -RTS'"
+                     " to increase it.\n"))
+              (run-child "stack"))
+(check-equal! "child setNumCapabilities: 1 is fine, 4 is not"
+              '(0 "" "t.ss: setNumCapabilities: not supported in the non-threaded RTS\n")
+              (run-child "caps"))
+
+(check-equal! "child shutdownHaskellAndExit: no flushStdHandles" '(7 "" "")
+              (run-child "exit-unbound"))
+(check-equal! "child shutdownHaskellAndExit: flush, exit 3" '(3 "flushed" "")
+              (run-child "exit"))
+(check-equal! "child shutdownHaskellAndSignal: SIGTERM, 128 + 15" '(143 "flushed" "")
+              (run-child "signal 15 0"))
+(check-equal! "child shutdownHaskellAndSignal fast: no flush" '(143 "" "")
+              (run-child "signal 15 1"))
+(check-equal! "child shutdownHaskellAndSignal: SIGTSTP stops, so exit 255"
+              '(255 "" "")
+              (run-child "signal 20 1"))
+(check-equal! "child shutdownHaskellAndSignal: SIGSTOP, exit 255" '(255 "" "")
+              (run-child "signal 19 1"))
+
+(system "rm -rf build/test-rts-child")
+
+;; Later files may call set-program-arguments!.
+(reset-argv-for-tests!)

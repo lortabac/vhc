@@ -388,7 +388,8 @@
                      ("ghc-internal" "GHC.Internal.IO.Exception"
                       "blockedIndefinitelyOnMVar")
                      ("ghc-internal" "GHC.Internal.IO.Exception"
-                      "blockedIndefinitelyOnSTM")))
+                      "blockedIndefinitelyOnSTM")
+                     ("ghc-internal" "GHC.Internal.TopHandler" "flushStdHandles")))
               runtime-roots)
 
 (check-equal! "runtime-roots decode to base's names"
@@ -402,7 +403,8 @@
                 (e "ghc-internal" "GHC.Internal.Exception.Type" "overflowException")
                 (e "ghc-internal" "GHC.Internal.Exception.Type" "underflowException")
                 (e "ghc-internal" "GHC.Internal.IO.Exception" "blockedIndefinitelyOnMVar")
-                (e "ghc-internal" "GHC.Internal.IO.Exception" "blockedIndefinitelyOnSTM"))
+                (e "ghc-internal" "GHC.Internal.IO.Exception" "blockedIndefinitelyOnSTM")
+                (e "ghc-internal" "GHC.Internal.TopHandler" "flushStdHandles"))
               (map (lambda (s) (opt-name->list (decode-top s))) runtime-roots))
 
 ;;; capi names (Note [capi names])

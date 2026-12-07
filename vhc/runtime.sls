@@ -16,7 +16,8 @@
 (library (vhc runtime)
   (export
     ;; (vhc runtime exception)
-    display-exception-name haskell-exception-payload haskell-exception?
+    display-exception-name flush-std-handles-name haskell-exception-payload
+    haskell-exception?
     haskell-panic-message haskell-panic? make-haskell-exception make-haskell-panic
     raise-base-exception
     raise-blocked-on-mvar raise-blocked-on-stm raise-div-zero raise-haskell-exception
@@ -295,7 +296,11 @@
     rts:requestTickyCounterSamples rts:rtsSupportsBoundThreads rts:rts_isThreaded
     rts:rts_setMainThread rts:setAllocLimitKill rts:setIOManagerControlFd
     rts:setIOManagerWakeupFd rts:setTimerManagerControlFd rts:startHeapProfTimer
-    rts:startProfTimer rts:stopHeapProfTimer rts:stopProfTimer reset-stores-for-tests!)
+    rts:startProfTimer rts:stopHeapProfTimer rts:stopProfTimer reset-stores-for-tests!
+    rts:getProgArgv rts:setProgArgv rts:getFullProgArgv set-program-arguments!
+    cmdline->argv reset-argv-for-tests! rts:reportStackOverflow rts:reportHeapOverflow
+    rts:setNumCapabilities flush-std-handles! rts:shutdownHaskellAndExit
+    rts:shutdownHaskellAndSignal)
   (import (vhc runtime exception)
           (vhc runtime thunk)
           (vhc runtime apply)

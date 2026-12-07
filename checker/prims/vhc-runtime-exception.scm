@@ -19,6 +19,7 @@
   (runtime-roots : (list symbol))
   (display-exception-name : symbol)
   (some-exception-dict-name : symbol)
+  (flush-std-handles-name : symbol)
   (make-haskell-panic (string) -> condition)
   (haskell-panic? (condition) -> bool)
   ;; partial: test haskell-panic? first
