@@ -459,10 +459,49 @@ and the Haskell side calls the wrapper with a plain ccall.
   is needed unless a header asks for one (`HsBase.h` does). Note
   [capi stubs] in `(vhc backend capi)`.
 - The .vbi's capi flag is `#t` when the module has a stub.
-- vhc-backend never runs cc. The package build compiles the stubs into
-  the unit's C library (S05/S06). Until then the module loads, and the
-  first call of a stub raises Chez's `foreign-call: unresolved foreign
-  symbol vhc_capi_…` (not a Haskell exception).
+- vhc-backend never runs cc. `tools/native-lib.sh` compiles the
+  stubs into the unit's C library (see below). Without that library
+  the module still loads, but the first call of a stub raises Chez's
+  `foreign-call: unresolved foreign symbol vhc_capi_…` (not a Haskell
+  exception).
+
+## The package's C library
+
+`tools/native-lib.sh` builds `OUT/<unit>/libvhc-<unit>.so` and the C
+seed `OUT/libvhcrts.so` (spec §5.5, D246). Linux only in M3.
+
+    native-lib.sh seed -o OUT/libvhcrts.so
+    native-lib.sh lib --seed OUT/libvhcrts.so [--pkg PKGDIR] [-I DIR]…
+                  [--rts-include DIR] -o OUT/<unit>/libvhc-<unit>.so
+                  [--] [FILE.c]…
+
+- `seed` compiles `vhc/runtime/c/vhcrts.c` with `-Wall -Wextra`, no
+  `-Werror` (the unit test has it). OUT must be named `libvhcrts.so`
+  (the SONAME).
+- `lib` compiles `PKGDIR/cbits/*.c` (C order) and the FILE.c given
+  (the unit's `.capi.c` stubs) with `cc -fPIC -O2
+  -fno-strict-aliasing -include ghcversion.h`, as GHC does. Then it
+  links with `-shared -Wl,--no-undefined -lm`, the seed by path
+  (DT_NEEDED) and a RUNPATH (`--enable-new-dtags`) to the seed's
+  absolute dir. That dir must not have `,`, `:` or `$`.
+- Include dirs, in order: `PKGDIR/include`, each `-I`, then GHC's rts
+  dir: `--rts-include` (exit 2 if it is not a dir), else
+  `${GHC_PKG:-ghc-pkg} field rts include-dirs` (exit 1 if that
+  fails). For ghc-internal pass `-I
+  $(BOOT_DIR)/dist/ghc-internal/build/include`; base has no C of its
+  own, so give it no `--pkg` and both of ghc-internal's include dirs.
+- Skipped by basename: `consUtils.c`, `Win32Utils.c`, `IOutils.c`,
+  `DarwinUtils.c`, `Stack_c.c`, `RtsIface.c`, `gmp_wrappers.c`.
+  `.cmm` is never looked at. C++ or assembly in `cbits/` is refused
+  (exit 2).
+- OUT is replaced by a rename only when everything worked, so a
+  failed build leaves the old one, and no temp dir is left (also on
+  HUP, INT, TERM). Each run rebuilds all. Quiet on success; exit 1
+  when cc fails, 2 on a usage error.
+- Only `seed_src` and `seed_link_setup` in the script know where the
+  seed is and how it links.
+- `tests/unit/native-lib.ss` runs it on a fake package (when cc is on
+  PATH).
 
 ## Label literals
 

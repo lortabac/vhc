@@ -50,6 +50,7 @@
                  rts:libdwPoolClear rts:libdwPoolRelease rts:backtraceFree
                  rts:getProgArgv rts:setProgArgv rts:getFullProgArgv
                  set-program-arguments! cmdline->argv reset-argv-for-tests!
+                 sync-prog-name-to-c!
                  rts:reportStackOverflow rts:reportHeapOverflow rts:setNumCapabilities
                  flush-std-handles! rts:shutdownHaskellAndExit
                  rts:shutdownHaskellAndSignal
@@ -311,6 +312,14 @@
 (let ([table (c-table (command-line))])
   (set-prog-argv (length start-args) (pinned-bytevector-address table))
   (check-equal! "setProgArgv: back" start-args (argv-of get-prog-argv "back")))
+
+;; libvhcrts is never loaded in this process, so the push does nothing
+;; (setProgArgv above called it too). native-lib.ss tests it with the
+;; library, in a child.
+(check! "sync-prog-name-to-c!: no libvhcrts here"
+        (not (foreign-entry? "vhc_rts_set_prog_name")))
+(check-equal! "sync-prog-name-to-c!: without libvhcrts, nothing" 1
+              (length (vals sync-prog-name-to-c!)))
 
 ;; The source: /proc/self/cmdline's last entries, else (command-line).
 (define (bvs . strs) (map string->utf8 strs))

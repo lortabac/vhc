@@ -1351,6 +1351,15 @@ The program name is GHC's `prog_name`: the bytes of argv[0] of the
 prog image after the last `/`, or empty when there are no args. So
 `setProgArgv` changes it.
 
+`(sync-prog-name-to-c!)` copies the program name to the C seed's
+`prog_name` (see libvhcrts below), so C's `errorBelch` prints the
+same prefix. It does nothing when the seed is not loaded, or while
+the images are not built. It never builds them, so
+`set-program-arguments!` still works after it. The images push when
+they are first built, and `setProgArgv` after each change. T05's
+`vhc-run` must call it after loading the `--native` libraries, for
+images built before the load.
+
 ### Messages
 
 The stderr helper is GHC's `errorBelch`: it writes `<prog>: <msg>`
@@ -1553,7 +1562,9 @@ alone (a C int: byte 4 untouched), `set-program-arguments!` raising once argv is
 image's own table, with 0 args, and back. `cmdline->argv`: the last
 entries, raw bytes, an empty arg, no final NUL, no `/proc`, too
 few entries, an entry that differs and the REPL's `("")` (UTF-8),
-no args. At the end it resets argv (`reset-argv-for-tests!`).
+no args. `sync-prog-name-to-c!` does nothing without the seed
+(`native-lib.ss` tests it with the seed, in a child). At the end it
+resets argv (`reset-argv-for-tests!`).
 
 Exit in the test process, with `exit-handler` parameterized and a
 fake `flushStdHandles` (a Scheme IO action; the real one is put
@@ -3027,6 +3038,48 @@ enclosing `catch#`.
 primops.txt marks some of these `no_effect` (`getCCSOf#`, `clearCCS#`,
 `annotateStack#`, `whereFrom#`): a duplicated or dropped call changes
 nothing visible, and the results are always used.
+
+## libvhcrts: the C seed (vhc/runtime/c/vhcrts.c)
+
+The RTS functions that package C code calls from C (spec §5.5,
+D246). A ccall from Haskell never comes here: it goes to the `rts:`
+entries. `make build` doesn't compile it; `tools/native-lib.sh seed
+-o OUT/libvhcrts.so` does (see docs/backend.md, "The package's C
+library"). Each `libvhc-<unit>.so` needs it (DT_NEEDED and a
+RUNPATH): Chez loads libraries with RTLD_LOCAL, so loading the seed
+first would not help.
+
+No GHC header: M8 ships the file without `Rts.h`. The prototypes are
+GHC 9.14.1's; `native-lib.ss` compiles the file after `Rts.h` to
+check.
+
+| Symbol | Why | What |
+|---|---|---|
+| `errorBelch`, `verrorBelch` | `PrelIOUtils.c` (`errorBelch2`) | `<prog_name>: `, the message, a newline, on C's stderr. No prefix while `prog_name` is NULL. GHC's `rtsErrorMsgFn` |
+| `debugBelch`, `vdebugBelch` | `PrelIOUtils.c` (`debugBelch2`) | the message, then `fflush`. No prefix, no newline. GHC's `rtsDebugMsgFn` |
+| `_assertFail` | `inputReady.c` (`CHECK`) | `<prog>: internal error: ASSERTION FAILED: file F, line N`, an empty line, `abort()`. GHC's two version lines are dropped |
+| `getProcessElapsedTime` | `inputReady.c` (`fdReady`'s timeout) | `CLOCK_MONOTONIC` in ns, GHC's `Time` |
+| `hs_init`, `hs_exit` | §5.5, for C code | count only (atomic). Arguments ignored. One `hs_exit` too many: `warning: too many hs_exit()s` |
+| `prog_name` | GHC's `Rts.h` name | the program name, or NULL |
+| `vhc_rts_set_prog_name` | VHC | copies its argument into `prog_name`; NULL clears. Frees only its own earlier copy (C code may set `prog_name` itself) |
+
+The first four are what a `--no-undefined` link of `ghc-internal`'s
+cbits and the store's capi stubs left outside libc and libm.
+
+The Scheme side pushes the name with `sync-prog-name-to-c!` (above,
+in Program arguments). The `vhc_rts_` prefix is reserved.
+
+One OS thread in M3: `vhc_rts_set_prog_name` frees the old name with
+no lock. M12 needs a lock, or never frees. The `hs_*` counters are
+atomic already.
+
+Seed names and `rts:` names never meet: an `rts:` entry named like a
+seed symbol would take the Haskell calls and leave C's to the seed.
+`native-lib.ss` checks it, in a child process. The real `ghc-internal`
+library does define four `rts:` names (`__hscore_get_errno`,
+`__hscore_set_errno`, `rintDouble`, `rintFloat`). For Haskell, `rts:`
+wins. No unit test may load that library: all unit files share one
+process, and `rt-ffi.ss` checks the rule there.
 
 ## Not in the runtime
 

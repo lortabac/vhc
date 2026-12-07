@@ -63,7 +63,7 @@
     rts:libdwPoolRelease rts:backtraceFree
     ;; Program arguments
     rts:getProgArgv rts:setProgArgv rts:getFullProgArgv
-    set-program-arguments! cmdline->argv reset-argv-for-tests!
+    set-program-arguments! cmdline->argv reset-argv-for-tests! sync-prog-name-to-c!
     ;; Messages
     rts:reportStackOverflow rts:reportHeapOverflow rts:setNumCapabilities
     ;; Exit
@@ -292,13 +292,15 @@
   (define prog-image #f)
   (define full-image #f)
 
-  ;; Builds the two images if they are not there yet. Lazy init: the
-  ;; callers that only read (prog-name) keep their names without !.
+  ;; Builds the two images if they are not there yet, and pushes the
+  ;; program name to C. Lazy init: the callers that only read
+  ;; (prog-name) keep their names without !.
   (define (ensure-images!)
     (unless prog-image
       (let ([args (or argv-source (default-argv))])
         (set! prog-image (bytes->image args))
-        (set! full-image (bytes->image args)))))
+        (set! full-image (bytes->image args))
+        (sync-prog-name-to-c!))))
 
   ;; The args of this process, as bytevectors. Chez's (command-line)
   ;; has decoded them already, but base wants the raw bytes (it
@@ -392,7 +394,8 @@
                        (c-string->bytevector
                         (foreign-ref 'uptr argv-addr (* i ptr-size))))
                      (iota (max argc 0)))])
-      (set! prog-image (bytes->image args))))
+      (set! prog-image (bytes->image args))
+      (sync-prog-name-to-c!)))
 
   ;; GHC's prog_name: the bytes of argv[0] after the last /, or
   ;; empty with no args (rts/RtsFlags.c setProgName).
@@ -409,6 +412,24 @@
                 [(= (bytevector-u8-ref s (- i 1)) (char->integer #\/))
                  (sub-bytevector s i end)]
                 [else (loop (- i 1))]))))))
+
+  ;; Pushes (prog-name) to the C seed's prog_name, so C's errorBelch
+  ;; prints the same prefix (D246). Does nothing when libvhcrts is not
+  ;; loaded, or while the images are not built: it never builds them,
+  ;; so set-program-arguments! still works after it. ensure-images!
+  ;; calls it when it builds them, and setProgArgv after each change,
+  ;; as GHC's setProgArgv calls setProgName. vhc-run must call it
+  ;; after loading the --native libraries (T05), for images built
+  ;; before.
+  (define (sync-prog-name-to-c!)
+    (when (and prog-image (foreign-entry? "vhc_rts_set_prog_name"))
+      (let* ([set-name (foreign-procedure-for "vhc_rts_set_prog_name" '(unlifted) 'void)]
+             [name (prog-name)]
+             [n (bytevector-length name)]
+             ;; name and a NUL.
+             [c-name (make-bytevector (+ n 1) 0)])
+        (bytevector-copy! name 0 c-name 0 n)
+        (set-name c-name))))
 
   ;;; Messages
   ;;; GHC's errorBelch: `<prog-name>: <msg>\n` on stderr
