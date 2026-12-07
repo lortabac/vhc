@@ -177,11 +177,12 @@
   (define (chr-schema-modules index)
     (chr-index-schema-modules index))
 
-  ;; The programs of the run, in path order: one per directory of its `.chr`
-  ;; files, under the name the build gives it (§6.5). A directory of one name
-  ;; and a directory of another are one list, and the table the Scheme index
-  ;; builds keys them; the run hands that table over the same way it hands the
-  ;; schema libraries (code-explorer main).
+  ;; The program candidates of the run, in path order: one per directory of its
+  ;; `.chr` files, under the name the build gives it (§6.5). A directory of one
+  ;; name and a directory of another are one list, and the table the Scheme
+  ;; index builds keys them; `main` keeps the candidates the run's Scheme files
+  ;; import, and hands that table over the same way it hands the schema
+  ;; libraries (code-explorer main).
   (define (chr-programs index)
     (chr-index-programs index))
 

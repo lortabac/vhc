@@ -308,9 +308,12 @@
 
   ;; A variable's occurrence inside a span: the clause number the script groups
   ;; by, and the text (spec §9, Note [A clause and its variables] in
-  ;; (code-explorer chr-decl)). Its class is `variable` (§4.3).
+  ;; (code-explorer chr-decl)). Its class is `variable`, which highlight->class
+  ;; spells as it spells every run's (§4.3).
   (define (put-occurrence-span! port clause text)
-    (put-string port "<span class=\"tok variable\" data-occ=\"")
+    (put-string port "<span class=\"tok ")
+    (put-string port (highlight->class cx:hl_variable))
+    (put-string port "\" data-occ=\"")
     (put-string port (number->string clause))
     (put-string port "\">")
     (put-escaped! port text)

@@ -1758,10 +1758,11 @@
     ;; A name the language has is plain text in a body (spec §6.3's miss rule,
     ;; §4.7): `infer.chr` imports `lists`, so `length/1` is that library's name
     ;; and the page draws it as the source spells it — no span, no class and no
-    ;; link. The needle is the name, its own parenthesis and the markup of the
-    ;; argument after it: a marked `length` writes its closing tag there, and a
-    ;; link writes its own.
-    (define plain-length-at (position-of occ-page "(length(<" 0))
+    ;; link. The needle is the name and its own parenthesis, and nothing after
+    ;; it: what stands there is the argument's markup, which is another check's
+    ;; business (a variable's span, a link's, or plain text), and this check
+    ;; must not redden for one of those.
+    (define plain-length-at (position-of occ-page "(length(" 0))
     ;; A marked run of the name, whatever its class: the page writes the name's
     ;; text between a tag's `>` and its `<` (§4.3).
     (define marked-length-at (position-of occ-page ">length<" 0))

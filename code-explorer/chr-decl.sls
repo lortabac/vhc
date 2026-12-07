@@ -352,13 +352,9 @@
   ;; name alone (`def:top`, `def:top-bndr`, `def:vhc-core`).
   (define (anchor-name-of kind name arity)
     (match kind
-      [(cr:dk_constraint) (with-arity name arity)]
-      [(cr:dk_function) (with-arity name arity)]
+      [(cr:dk_constraint) (name-arity name arity)]
+      [(cr:dk_function) (name-arity name arity)]
       [else name]))
-
-  ;; name/arity, the spelling §6.2 gives a constraint and a function.
-  (define (with-arity name arity)
-    (string-append name "/" (number->string arity)))
 
   ;; A declaration about to be minted, but for the token it stands on: what
   ;; §6.2's row says about it. ty is the type a constructor or a field belongs
@@ -1199,7 +1195,7 @@
   no file of the repo has one.
   |#
 
-  ;; What one `use_module` gives the walk (Note [What a use_module gives a
+  ;; What one `use_module` gives the walk (Note [What a `use_module` gives a
   ;; page]): the module's name, the entries of its list, and the import they
   ;; make. The directive's whole argument list is one group, `use_module(...)`
   ;; — `module`'s own shape, and why the header is read with a `group-at` too
@@ -1989,7 +1985,7 @@
   ;; `use_site` that links to it, and any other stays unplaced (Note [What is
   ;; no site]). An import's entry names another module's declaration, so it is
   ;; no type name of this file's and the lookup places it (Note [What a
-  ;; use_module gives a page]).
+  ;; `use_module` gives a page]).
   (define (place-sites declarations sites imports)
     (map (lambda (site)
            (if (import-entry-site? site imports)

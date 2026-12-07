@@ -1202,7 +1202,7 @@
                 (filter (lambda (s) (eq? (car s) cr:unplaced_site))
                         (sites-of ":- chr_type n ---> n(x :: number).\n")))
 
-  ;;; The sites a `use_module` makes (Note [What a use_module gives a page])
+  ;;; The sites a `use_module` makes (Note [What a `use_module` gives a page])
 
   ;; The directive itself declares nothing: one site for the module's name, and
   ;; no file yet — §6.3's lookup is what fills `path`, and a one-file walk asks
@@ -1254,7 +1254,7 @@
                             (info-of ":- use_module(library(lists)).\n")))))
 
   ;; An entry names the other module's declaration and not this file's: a type
-  ;; of the same name here does not claim its site (Note [What a use_module
+  ;; of the same name here does not claim its site (Note [What a `use_module`
   ;; gives a page]).
   (check-equal! "chr-decl: an entry of a type this file declares stays unplaced"
                 (list (list cr:unplaced_site "thing" 0 #f #f))

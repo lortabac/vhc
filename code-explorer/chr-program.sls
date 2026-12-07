@@ -25,7 +25,7 @@
     ;; Which of a name's programs a file means, and why it is a guess (§6.3)
     find-program)
   (import (chezscheme) (vhc std)
-          (code-explorer note-lookup)
+          (code-explorer text) (code-explorer note-lookup)
           (prefix (ychr ground-types cx_chr) cr:))
 
   #| Note [What a program's library exports]
@@ -35,9 +35,9 @@
   - the maker `P`, which is no constraint of any file: the build makes it, and
     it links to `P.chr`'s page when the program has one, else it is plain text;
   - each exported constraint of the program as `MOD:NAME/ARITY`, where MOD is
-    any module of the program. The file is that module's own, and the anchor is
-    the one the declaration minted, so a name never leaves the page that holds
-    it (§4.4), and no lookup picks a file for it;
+    the module that declares it. The file is that module's own, and the anchor
+    is the one the declaration minted, so a name never leaves the page that
+    holds it (§4.4), and no lookup picks a file for it;
   - the short `NAME/ARITY` of a pair unique across the program, and YCHR's
     internal names. No Scheme file of the repo uses one, and the explorer does
     not resolve them: a use is the plain text a name of a library with no
@@ -165,16 +165,13 @@
   ;; One constraint as the name the library offers (§6.5), or none for a
   ;; declaration with no anchor, which the run's `.chr` files always have.
   (define (constraint-name module decl)
-    (let* ([label (with-arity (cr:declaration-name decl) (cr:declaration-arity decl))]
+    (let* ([label (name-arity (cr:declaration-name decl)
+                             (cr:declaration-arity decl))]
            [anchor (cr:declaration-anchor decl)])
       (if anchor
           (some (cr:make-schema_name (string-append module ":" label) anchor
                                      (string-append "constraint " label)))
           none)))
-
-  ;; name/arity, the spelling §6.2 gives a constraint (§6.5's `NAME/ARITY`).
-  (define (with-arity name arity)
-    (string-append name "/" (number->string arity)))
 
   ;; One name per entry, keyed by the name: a module does not declare one
   ;; constraint's name twice, and YCHR refuses a schema where it does.

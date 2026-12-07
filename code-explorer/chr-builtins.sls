@@ -92,14 +92,10 @@
 
   ;;; The questions §6.3's miss rule asks
 
-  ;; The key a name and an arity make, as the three files spell it.
-  (define (name-arity-key name arity)
-    (string-append name "/" (number->string arity)))
-
   ;; Is name/arity one the prelude exports? Every module has the prelude.
   (define (prelude-builtin? builtins name arity)
     (hashtable-contains? (builtins-prelude builtins)
-                         (name-arity-key name arity)))
+                         (name-arity name arity)))
 
   ;; Is name/arity one the library exports? A caller passes the library name
   ;; its own import spells. A library the tables do not carry answers #f.
@@ -109,7 +105,7 @@
         [(not names) #f]
         [else
          (some? (memp (lambda (entry)
-                        (string=? entry (name-arity-key name arity)))
+                        (string=? entry (name-arity name arity)))
                       names))])))
 
   ;; Is name/arity a builtin for a file with these imports? §6.3's miss rule,

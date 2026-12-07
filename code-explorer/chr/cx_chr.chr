@@ -431,13 +431,15 @@
                                     imports :: list(chr_import),
                                     variables :: list(variable_occurrence)).
 
-% One YCHR program of the run (spec §6.5), which is one directory of it: a
-% directory whose base name some Scheme file of the run imports as `(ychr
-% generated P)`. name is that base name, the one the build gives the group —
-% `(ychr generated checker)` is `checker/` — and the library's maker is the
-% same word, since a maker is no name a file declares.
-% dir is the program's directory, the path a `.chr` file's own directory is
-% compared with (§6.5, Note [A program is a directory]).
+% One candidate YCHR program (spec §6.5), which is one directory of the run's
+% `.chr` files. name is that directory's base name, the one the build gives the
+% group — `(ychr generated checker)` is `checker/` — and the library's maker is
+% the same word, since a maker is no name a file declares. A directory is a
+% program only when a Scheme file of the run imports it as `(ychr generated
+% P)`: the walk builds every candidate, and `main` keeps the names the run
+% imports (Note [A program is a directory]).
+% dir is that directory, the path a `.chr` file's own directory is compared
+% with (§6.5).
 % path is the file its maker links to: `P.chr` in that directory, or none when
 % the run has no such file and the maker is plain text.
 % modules are the directory's `.chr` files and the repo's `chr/`, each one

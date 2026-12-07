@@ -11,6 +11,8 @@
   (export
     ;; Strings
     char-index starts-with? ends-with?
+    ;; A name and an arity, as §6.2 spells a pair
+    name-arity
     ;; Lines
     split-lines line-and-rest
     ;; A file's content
@@ -41,6 +43,12 @@
   (define (ends-with? str suffix)
     (let ([n (string-length str)] [m (string-length suffix)])
       (and (>= n m) (string=? (substring str (- n m) n) suffix))))
+
+  ;; name/arity: §6.2's spelling of a constraint or a function, which is the key
+  ;; YCHR's tables are kept by and the anchor half of a name (chr-builtins,
+  ;; chr-decl, chr-program).
+  (define (name-arity name arity)
+    (string-append name "/" (number->string arity)))
 
   ;;; Lines
 

@@ -331,7 +331,7 @@
 % files may define it, and so may one file, and then a `host:` call has no one
 % definition to link to. A `.chr` declaration of a name is that language's and
 % has no entry here (§6.2). Nothing walks the table (§13).
-% programs is the ninth and the second kind of library that is no Scheme file:
+% programs is the eighth and the second kind of library that is no Scheme file:
 % `(ychr generated P)`, whose names §6.5 makes from the program's exported
 % constraints. Keyed by the program's name, and the value is one program per
 % directory of the run that has that name, in path order, since the build names
