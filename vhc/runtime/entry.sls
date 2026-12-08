@@ -1,6 +1,7 @@
 ;;; Program entry and exit (spec §9.1, D247): hs-main, our
 ;;; rts/RtsMain.c. vhc-run --main calls it once the modules are
-;;; loaded; vhc-link's trailer will too. It never returns.
+;;; loaded, and so does the trailer of vhc-link's executable (D248).
+;;; It never returns.
 ;;;
 ;;; The runtime is checked --no-types. So this library can break some
 ;;; STYLE rules, and does:

@@ -25,10 +25,18 @@ main/DIR is one Main with :Main.main = runMainIO @() main (not in
 killed), and its expected `stdout`, `stderr` and `status`; `args`
 holds shell words passed after `--`, and a `native` file means the
 case needs the C library (built by the test when cc is on PATH,
-skipped otherwise). Each runs at level 3 and 2. A case with both
-stdout and stderr also runs with 2>&1, to check the order: stdout
-first, or stderr first when the case has a `stderr-first` file
-(killed: GHC prints the message, then the exit flushes).
+skipped otherwise). A case with an `order` file has more modules,
+compiled as the programs above; else only main.vcore. Each runs at
+level 3 and 2. A case with both stdout and stderr also runs with
+2>&1, to check the order: stdout first, or stderr first when the case
+has a `stderr-first` file (killed: GHC prints the message, then the
+exit flushes).
+
+Each main/ case is also linked with vhc-link into an executable named
+`main` and run from the repo root (D248). The expected files are
+vhc-run's, with two changes: a stderr line `vhc-run: …` is `main: …`
+(the exe's name), and for args the first line of stdout is the path
+the exe was run as.
 
 | Case | What ends main | Status |
 |---|---|---|
@@ -41,6 +49,7 @@ first, or stderr first when the case has a `stderr-first` file
 | killed | an exception escapes main (no runMainIO); stderr-first | 250 |
 | args | returns; prints argv from getProgArgv | 0 |
 | uncaught | ErrorMsg: C errorBelch2 with the prog name (native) | 1 |
+| static-root | returns; prints the static pointer table's size, 1: Lib, which nothing names, loads for its static form | 0 |
 
 Each NAME.vcore is built from src/NAME.ss by `make
 gen-vcore-fixtures`; edit the .ss. The sources import (tests

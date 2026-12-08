@@ -1498,10 +1498,12 @@ window around them; M12 a lock.
 
 `(hs-main natives argv main-sym who)` runs a program, GHC's
 `hs_main` (rts/RtsMain.c), and never returns (D247). `vhc-run
---main` calls it once the modules are loaded; vhc-link's trailer will
-too. `natives`: absolute paths of C libraries. `argv`: the program's
-argv, or `#f` for `(command-line)`. `main-sym`: `:Main.main`'s
-mangled name. `who`: the prefix of its own messages (`vhc-run`).
+--main` calls it once the modules are loaded, and so does the trailer
+of a vhc-link executable (D248), with argv `#f` and its own basename
+as `who`. `natives`: absolute paths of C libraries. `argv`: the
+program's argv, or `#f` for `(command-line)`. `main-sym`:
+`:Main.main`'s mangled name. `who`: the prefix of its own messages
+(`vhc-run`, or the exe's name).
 
 The start, in order (Note [Program start]): `set-program-arguments!`,
 `setlocale(LC_CTYPE, "")` as `hs_init_ghc`, the default signal

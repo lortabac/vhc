@@ -1,14 +1,15 @@
 ;;; Helpers for the command lines of the tools: messages, usage,
 ;;; argument and path checks, and the guard at the tool's edge. Users:
 ;;; (vhc core main), (vhc backend main), (vhc backend run), (vhc
-;;; backend load), tools/boot-check.ss and tools/run-check.ss. tool
-;;; is the name in front of a message ("vhc-core").
+;;; backend link), (vhc backend program), (vhc backend load),
+;;; tools/boot-check.ss and tools/run-check.ss. tool is the name in
+;;; front of a message ("vhc-core").
 (library (vhc cli)
   (export
     ;; Messages
     tool-say! tool-usage! print-diags! print-lines! condition->string
     ;; Arguments
-    option-arg? dir-arg? path-problems
+    option-arg? dir-arg? path-problems absolute-path
     ;; The edge
     tool-edge!)
   (import (chezscheme)
@@ -67,6 +68,13 @@
                     [else acc]))
                 '()
                 paths))
+
+  ;; path made absolute against the current directory, so dlopen
+  ;; never searches for it.
+  (define (absolute-path path)
+    (if (and (> (string-length path) 0) (char=? (string-ref path 0) #\/))
+        path
+        (string-append (current-directory) "/" path)))
 
   ;;; The edge
 

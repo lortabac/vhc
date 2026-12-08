@@ -1,5 +1,7 @@
 ;;; The programs of tests/run/core, end to end (S05.T03): hand-written
-;;; Core compiled with bin/vhc-backend and run with bin/vhc-run.
+;;; Core compiled with bin/vhc-backend and run with bin/vhc-run, and
+;;; the main/ ones also linked with bin/vhc-link and run as
+;;; executables.
 ;;;
 ;;; ghc-internal/ (small GHC.Internal.Types and GHC.Internal.Tuple) is
 ;;; compiled once. Each program is compiled against it (--iface-dir),
@@ -29,7 +31,8 @@
           (list-sort string<? (directory-list dir))))
 
 (define (vhc-backend args)
-  (run-capture (string-append "timeout 300 " (scheme-bin) " --script bin/vhc-backend " args)))
+  (run-capture (string-append "timeout 300 " (scheme-bin) " --script bin/vhc-backend "
+                              args)))
 
 (define (vhc-run args)
   (run-capture (string-append "timeout 120 " (scheme-bin) " --script bin/vhc-run " args)))
@@ -44,7 +47,8 @@
                    (vhc-backend
                     (string-append "compile --level " level " --out " out
                                    (apply string-append
-                                          (map (lambda (d) (string-append " --iface-dir " d))
+                                          (map (lambda (d)
+                                                 (string-append " --iface-dir " d))
                                                iface-dirs))
                                    (apply string-append
                                           (map (lambda (f) (string-append " " dir "/" f))
@@ -101,12 +105,13 @@
               [label (string-append p " at " level)])
           (compile-dir! dir level out (list ghc-out))
           (let-values ([(st o e)
-                        (vhc-run (string-append "--obj " out " --obj " ghc-out " --core " dir
-                                                "/main.vcore --"
-                                                (apply string-append
-                                                       (map (lambda (n)
-                                                              (string-append " " (sh-quote n)))
-                                                            names))))])
+                        (vhc-run (string-append
+                                  "--obj " out " --obj " ghc-out " --core " dir
+                                  "/main.vcore --"
+                                  (apply string-append
+                                         (map (lambda (n)
+                                                (string-append " " (sh-quote n)))
+                                              names))))])
             (check-text! (string-append label ": stdout") expected o
                          (string-append out "/stdout"))
             (check-equal! (string-append label ": status") status st)
@@ -140,7 +145,9 @@
 ;;; optional. A native case needs a C library with errorBelch2 and the
 ;;; seed, so it runs only when cc is on PATH. A case with both stdout
 ;;; and stderr runs a second time with 2>&1, to check their order:
-;;; stdout first, or stderr first with a stderr-first file.
+;;; stdout first, or stderr first with a stderr-first file. A case with
+;;; an order file compiles its files as the programs above do; else
+;;; only main.vcore.
 
 (define main-root (string-append root "/main"))
 
@@ -212,7 +219,9 @@
           (let* ([out (string-append work "/main-" c "-" level)]
                  [label (string-append "main/" c " at " level)]
                  [cmd (main-args dir out native?)])
-            (compile-file! dir "main.vcore" level out (list ghc-out))
+            (if (file-exists? (string-append dir "/order"))
+                (compile-dir! dir level out (list ghc-out))
+                (compile-file! dir "main.vcore" level out (list ghc-out)))
             (let-values ([(st o e) (vhc-run cmd)])
               (check-text! (string-append label ": stdout") (string-append dir "/stdout")
                            o (string-append out "/stdout"))
@@ -321,3 +330,232 @@
                             (list (string-append "load native " (current-directory) "/"
                                                  lib)))
                     (split-lines e)))))
+
+;;; static-root: Lib loads only for its static form. Without it the
+;;; table is empty.
+
+(let ([dir (string-append work "/static-root-no-lib")])
+  (system (string-append "rm -rf " dir " && cp -r " work "/main-static-root-3 " dir
+                         " && rm " dir "/main/Lib.vbi " dir "/main/Lib.so"))
+  (let-values ([(st o e) (vhc-run (string-append "--main --obj " dir " --obj " ghc-out
+                                                 " --core " main-root
+                                                 "/static-root/main.vcore"))])
+    (check-equal! "main: static-root without Lib" '(0 "0\n" "") (list st o e))))
+
+;; A bad .vbi anywhere in the --obj dirs stops the static scan.
+(define junk-gi
+  (ghc-copy! "junk-vbi"
+             (lambda (dir)
+               (with-output-to-file (gi-vbi dir "Junk") (lambda () (display "junk"))
+                 'replace))))
+
+(let-values ([(st o e) (run-normal junk-gi "")])
+  (check-equal! "main: a bad .vbi in the dirs"
+                (list 2 "" (string-append "vhc-run: " (gi-vbi junk-gi "Junk")
+                                          ": not a backend interface\n"))
+                (list st o e)))
+
+;;; vhc-link (D248)
+;;; Each main case, at both levels, linked from the objects above and
+;;; run as an executable named main, from the repo root. The exe says
+;;; its own name where vhc-run says vhc-run, and its argv[0] is the
+;;; path it was run as.
+
+;; Runs bin/vhc-link with args. Returns the status, stdout and stderr.
+(define (vhc-link args)
+  (run-capture (string-append "timeout 120 " (scheme-bin) " --script bin/vhc-link "
+                              args)))
+
+;; Runs the exe at path with the shell words args, from directory cd
+;; (#f: the current one).
+(define (run-exe cd path args)
+  (run-capture (string-append (if cd (string-append "cd " cd " && ") "")
+                              "timeout 120 " path args)))
+
+;; text with "vhc-run: " at the start of a line made "main: ".
+(define (as-exe-stderr text)
+  (apply string-append
+         (map (lambda (l)
+                (string-append (if (starts-with? l "vhc-run: ")
+                                   (string-append "main: "
+                                                  (substring l 9 (string-length l)))
+                                   l)
+                               "\n"))
+              (split-lines text))))
+
+;; The stdout of case c run as exe: for args, argv[0] is exe.
+(define (as-exe-stdout c text exe)
+  (if (string=? c "args")
+      (apply string-append exe "\n" (map (lambda (l) (string-append l "\n"))
+                                         (cdr (split-lines text))))
+      text))
+
+;; Links case dir, compiled into out, to exe. extra: more options.
+(define (link-case dir out exe extra)
+  (vhc-link (string-append "--obj " out " --obj " ghc-out extra " --out " exe " "
+                           dir "/main.vcore")))
+
+;; The Chez binary the #! line should name: scheme-bin, symlinks
+;; resolved.
+(define link-scheme
+  (let-values ([(st o e) (run-capture (string-append "readlink -f \"$(command -v "
+                                                     (scheme-bin) ")\""))])
+    (car (split-lines o))))
+
+(for-each
+ (lambda (c)
+   (let* ([dir (string-append main-root "/" c)]
+          [native? (file-exists? (string-append dir "/native"))]
+          [stderr-first? (file-exists? (string-append dir "/stderr-first"))]
+          [status (string->number (first-line (string-append dir "/status")))]
+          [args-file (string-append dir "/args")]
+          [args (if (file-exists? args-file)
+                    (string-append " " (first-line args-file))
+                    "")]
+          [stderr (as-exe-stderr (slurp (string-append dir "/stderr")))])
+     (when (or cc? (not native?))
+       (for-each
+        (lambda (level)
+          (let* ([out (string-append work "/main-" c "-" level)]
+                 [exe-dir (string-append work "/link-" c "-" level)]
+                 [exe (string-append exe-dir "/main")]
+                 [stdout (as-exe-stdout c (slurp (string-append dir "/stdout")) exe)]
+                 [label (string-append "link/" c " at " level)])
+            (system (string-append "mkdir -p " exe-dir))
+            (let-values ([(st o e)
+                          (link-case dir out exe
+                                     (if native?
+                                         (string-append " --native " native-lib)
+                                         ""))])
+              (check-equal! (string-append label ": link") '(0 "" "") (list st o e)))
+            (let-values ([(st o e) (run-exe #f exe args)])
+              (check-equal! (string-append label ": stdout") stdout o)
+              (check-equal! (string-append label ": stderr") stderr e)
+              (check-equal! (string-append label ": status") status st))
+            (unless (or (string=? stdout "") (string=? stderr ""))
+              (let-values ([(st o e) (run-exe #f exe (string-append args " 2>&1"))])
+                (check-equal! (string-append label ": order")
+                              (if stderr-first?
+                                  (string-append stderr stdout)
+                                  (string-append stdout stderr))
+                              o)))))
+        '("3" "2")))))
+ cases)
+
+;; The #! line and the mode, on exit-failure.
+(let ([exe (string-append work "/link-exit-failure-3/main")])
+  (let-values ([(st o e) (run-capture (string-append "head -n 1 " exe))])
+    (check-equal! "link: the #! line"
+                  (string-append "#!" link-scheme " --script\n")
+                  o))
+  (check-equal! "link: executable" 0 (system (string-append "test -x " exe))))
+
+;; Another cwd, and an exe with another name.
+(define elsewhere (string-append work "/elsewhere"))
+(define cwd2 (string-append work "/cwd2"))
+(system (string-append "rm -rf " elsewhere " " cwd2 " && mkdir -p " elsewhere " " cwd2))
+(define prog-x (string-append (current-directory) "/" elsewhere "/prog-x"))
+
+;; Links case c (compiled at 3) to prog-x and runs it from cwd2.
+(define (link-run-x c)
+  (let-values ([(st o e) (link-case (string-append main-root "/" c)
+                                    (string-append work "/main-" c "-3") prog-x "")])
+    (check-equal! (string-append "link: " c " as prog-x") '(0 "" "") (list st o e)))
+  (run-exe cwd2 prog-x ""))
+
+(let-values ([(st o e) (link-run-x "killed")])
+  (check-equal! "link: killed, elsewhere"
+                '("flushed\n" "prog-x: main thread exited (uncaught exception)\n" 250)
+                (list o e st)))
+(let-values ([(st o e) (link-run-x "panic")])
+  (check-equal! "link: panic, elsewhere"
+                '("flushed\n" "prog-x: internal error: panic: boom\n" 2)
+                (list o e st)))
+(let-values ([(st o e) (link-run-x "exit-failure")])
+  (check-equal! "link: exit-failure, elsewhere" '("written\n" "" 3) (list o e st)))
+
+;; A LIB that is gone when the exe runs.
+(when cc?
+  (let ([lib (string-append work "/native-gone.so")]
+        [exe (string-append work "/link-uncaught-3/gone")])
+    (system (string-append "cp " native-lib " " lib))
+    (let-values ([(st o e) (link-case (string-append main-root "/uncaught")
+                                      (string-append work "/main-uncaught-3") exe
+                                      (string-append " --native " lib))])
+      (check-equal! "link: a LIB to delete" '(0 "" "") (list st o e)))
+    (delete-file lib)
+    (let-values ([(st o e) (run-exe #f exe "")])
+      (check-equal! "link: a deleted LIB: status, stdout" '(2 "") (list st o))
+      (check! "link: a deleted LIB: the message"
+              (starts-with? e (string-append "gone: " (current-directory) "/" lib
+                                             ": load failed: "))))))
+
+;;; vhc-link problems: exit 2, the EXE that was there keeps its bytes,
+;;; and no EXE.tmp
+
+(define bad-exe (string-append work "/link-bad/main"))
+(system (string-append "rm -rf " work "/link-bad && mkdir -p " work "/link-bad"))
+
+;; Writes "OLD" at bad-exe, runs vhc-link with args and checks that it
+;; fails with no stdout and leaves bad-exe as it was. Gives stderr.
+(define (link-fails label args)
+  (with-output-to-file bad-exe (lambda () (display "OLD")) 'replace)
+  (let-values ([(st o e) (vhc-link args)])
+    (check-equal! (string-append label ": status, stdout") '(2 "") (list st o))
+    (check-equal! (string-append label ": EXE kept") "OLD" (slurp bad-exe))
+    e))
+
+;; link-fails with stderr, and no EXE.tmp left.
+(define (check-link-fails! label args stderr)
+  (check-equal! label stderr (link-fails label args))
+  (check! (string-append label ": no EXE.tmp")
+          (not (file-exists? (string-append bad-exe ".tmp")))))
+
+;; The args that link main/normal with gi as the second --obj.
+(define (normal-link-args gi)
+  (string-append "--obj " normal-out " --obj " gi " --out " bad-exe " " normal-core))
+
+(check-link-fails! "link: a root module missing"
+                   (normal-link-args (string-append work "/no-root"))
+                   (string-append "vhc-link: no object for ghc-internal:"
+                                  "GHC.Internal.IO.Exception (a runtime root)\n"))
+(check-link-fails! "link: a root binder missing"
+                   (normal-link-args (string-append work "/no-root-binder"))
+                   (string-append "vhc-link: unresolved external ghc-internal:"
+                                  "GHC.Internal.IO.Exception.blockedIndefinitelyOnSTM\n"))
+(check-link-fails! "link: a bad .vbi in the dirs" (normal-link-args junk-gi)
+                   (string-append "vhc-link: " (gi-vbi junk-gi "Junk")
+                                  ": not a backend interface\n"))
+(check-link-fails! "link: not a main module"
+                   (string-append "--obj " normal-out " --out " bad-exe " " root
+                                  "/arith/main.vcore")
+                   (string-append "vhc-link: " root "/arith/main.vcore: no :Main.main in"
+                                  " main:Main (not a main module)\n"))
+(check-link-fails! "link: --out in a missing dir"
+                   (string-append "--obj " normal-out " --out " work "/nope/main "
+                                  normal-core)
+                   (string-append "vhc-link: " work "/nope: no such directory\n"))
+
+;; The trial load (D248 (5)): a module .so that doesn't load is exit 2
+;; at link time. A Main.so from another runtime build would be the
+;; real case; junk is a cheap stand-in for any load failure.
+(let ([dir (string-append work "/main-normal-junk")])
+  (system (string-append "rm -rf " dir " && cp -r " normal-out " " dir))
+  (with-output-to-file (string-append dir "/main/Main.so") (lambda () (display "junk"))
+    'replace)
+  (let ([e (link-fails "link: a .so that doesn't load"
+                       (string-append "--obj " dir " --obj " ghc-out " --out " bad-exe " "
+                                      normal-core))])
+    (check! "link: a .so that doesn't load: the message"
+            (starts-with? e (string-append "vhc-link: " dir
+                                           "/main/Main.so: load failed: ")))
+    (check! "link: a .so that doesn't load: no EXE.tmp"
+            (not (file-exists? (string-append bad-exe ".tmp"))))))
+
+;; A failure inside the write: EXE.tmp is a directory.
+(let ([tmp (string-append bad-exe ".tmp")])
+  (system (string-append "mkdir -p " tmp))
+  (let ([e (link-fails "link: EXE.tmp a directory" (normal-link-args ghc-out))])
+    (check! "link: EXE.tmp a directory: the message"
+            (starts-with? e "vhc-link: i/o error: ")))
+  (system (string-append "rm -rf " tmp)))

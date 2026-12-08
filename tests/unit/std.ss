@@ -19,7 +19,8 @@
                   get-u8-opt get-datum/eof eof-datum? get-annotated-datum-opt
                   read-file->string read-file->bytevector
                   call-with-binary-input-file call-with-binary-output-file
-                  bytevector->string/strict ensure-directory! lexical-error-position path->sfd))
+                  bytevector->string/strict ensure-directory! library-imports
+                  self-executable-path lexical-error-position path->sfd))
               (sort-symbols (environment-symbols (environment '(vhc std)))))
 
 ;;; Pairs
@@ -274,6 +275,19 @@
   (check-error! "ensure-directory! file in the way of a parent"
                 (lambda () (ensure-directory! (string-append dir "/f/g"))))
   (system (string-append "rm -rf " dir)))
+
+;;; The running Chez
+
+(check-equal! "library-imports" '((chezscheme))
+              (begin (environment '(vhc std)) (library-imports '(vhc std))))
+;; Chez gives (rnrs (6)): the version is dropped.
+(eval '(library (std-test-rnrs) (export) (import (rnrs))))
+(check-equal! "library-imports drops versions" '((rnrs))
+              (library-imports '(std-test-rnrs)))
+(let ([exe (self-executable-path)])
+  (check! "self-executable-path is absolute"
+          (and exe (char=? (string-ref exe 0) #\/)))
+  (check! "self-executable-path is a file" (and exe (file-regular? exe))))
 
 ;;; Source positions
 

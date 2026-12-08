@@ -130,9 +130,10 @@
 % At load, the module puts each entry in the static pointer table,
 % when the runtime exports spt-insert! (step 7 of Note [Module forms]
 % in (vhc backend codegen)). The entries come from the occs of the
-% tops (static-entries in (vhc backend statics)). Not done yet: a
-% module with an entry is a root of the link (D99, D124), so nothing
-% may drop it or its top.
+% tops (static-entries in (vhc backend statics)). A module with an
+% entry is a root of vhc-run --main and vhc-link (D99, D124, D248:
+% static-modules in (vhc backend load)), so nothing may drop it or
+% its top.
 % capi is #t when the module has a capi stub, a C file next to its
 % object (D227, D228): when its IR has at least one capi entry
 % (ir->iface in (vhc backend ir-iface)). A Core-only iface says #f; it

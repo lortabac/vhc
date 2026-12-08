@@ -14,9 +14,9 @@ guide: how to run it, what it says, where the tests are.
 `bin/vhc-check` loads the objects in `build/` and never compiles to
 disk (a source newer than its object is loaded in memory). After an
 edit, run `make build`, or it may run old code (an edited `.chr` file
-for sure). The same goes for `bin/vhc-core`, `bin/vhc-backend` and
-`bin/vhc-run`: the launchers load `bin/launch.ss`, which sets the
-library paths.
+for sure). The same goes for `bin/vhc-core`, `bin/vhc-backend`,
+`bin/vhc-run` and `bin/vhc-link`: the launchers load `bin/launch.ss`,
+which sets the library paths.
 
 `PATH` is a file or a directory. A directory gives every `*.sls` under
 it. Options may come anywhere. The libraries a checked file imports are
@@ -183,9 +183,10 @@ the targets and variables.
   Lint and printer CLI (a launcher like `bin/vhc-check`, needs `make
   build`; its code, `(vhc core main)`, is in the checked set). See
   `tests/core/README.md`.
-- `bin/vhc-backend` and `bin/vhc-run` (launchers like `bin/vhc-core`,
-  need `make build`): compile `.vcore` files to Chez objects, and
-  load and print a program. See `docs/backend.md`.
+- `bin/vhc-backend`, `bin/vhc-run` and `bin/vhc-link` (launchers like
+  `bin/vhc-core`, need `make build`): compile `.vcore` files to Chez
+  objects, load and print or run a program, and write its
+  executable. See `docs/backend.md`.
 - `make run-check`: compiles the 11 primitive modules and runs the
   `tests/run/hs/` programs. Not in `ci`. Needs the boot store
   (`BOOT_DIR`) and GHC. `RUN_CHECK_OBJ` (default `$(BOOT_DIR)/obj`; a

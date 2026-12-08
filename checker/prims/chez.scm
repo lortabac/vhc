@@ -265,6 +265,7 @@
   (path-parent (string) -> string)
   (path-root (string) -> string)
   (path-last (string) -> string)
+  (chmod (string number) -> void)
   (getenv (string) -> (opt string))            ; #f when not set
 
   ;; Conditions. One opaque type, condition; raise takes only those, so
@@ -323,6 +324,9 @@
   ;; Libraries (the checker's scope)
   (library-exports ((list symbol)) -> (list symbol))
   (library-list () -> (list (list symbol)))
+  ;; vhc-link copies the runtime's objects. #f for a built-in library,
+  ;; or one loaded from source.
+  (library-object-filename ((list symbol)) -> (opt string))
   ;; vhc-backend loads (vhc runtime) with it, to read its exports. One
   ;; library name only; the environment is opaque (no eval).
   (opaque environment)

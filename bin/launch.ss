@@ -1,7 +1,7 @@
 ;;; The shared body of the launchers (bin/vhc-check, bin/vhc-core,
-;;; bin/vhc-backend, bin/vhc-run). A launcher defines tool (its name,
-;;; for messages) and loads this file, then imports its main library
-;;; and calls main.
+;;; bin/vhc-backend, bin/vhc-run, bin/vhc-link). A launcher defines
+;;; tool (its name, for messages) and loads this file, then imports
+;;; its main library and calls main.
 ;;; This file sets root and the library paths.
 ;;;
 ;;; It can't be a library (the paths must be set before the import),

@@ -3,11 +3,12 @@
 vhc-backend compiles .vcore files (Core exported with the externals
 option) to Chez objects and backend interfaces, and prints interfaces.
 vhc-run loads the objects of a program and prints some of its binders,
-or runs its `main`. They are developer tools until `vhc` (M8). The
-file also has the object layout, the name mangling, the debug level,
-the portable runtime and a recipe for a Scheme REPL. Spec: §2.2, §9.1,
+or runs its `main`. vhc-link writes a program's executable. They are
+developer tools until `vhc` (M8). The file also has the object
+layout, the name mangling, the debug level, the portable runtime and
+a recipe for a Scheme REPL. Spec: §2.2, §9.1,
 §9.2, D124, D191 (2), D195, D210, D216, D217, D218, D219, D220, D221
-(6) and (7), D227, D228, D229, D247.
+(6) and (7), D227, D228, D229, D247, D248.
 
 ## Commands
 
@@ -17,6 +18,7 @@ the portable runtime and a recipe for a Scheme REPL. Spec: §2.2, §9.1,
     vhc-run [--obj DIR]... [--trace] --core FILE.vcore [--] [NAME...]
     vhc-run --main [--obj DIR]... [--native LIB]... [--trace]
             --core FILE.vcore [--] [ARG...]
+    vhc-link [--obj DIR]... [--native LIB]... --out EXE [--] ROOT.vcore
     make run-check [BOOT_DIR=/abs/path] [RUN_CHECK_OBJ=DIR]
     make extid-sweep [BOOT_DIR=/abs/path]
 
@@ -281,11 +283,17 @@ It runs `:Main.main` (GHC's `runMainIO main`, D195 (5)). It loads
 the modules of NAMEs mode, and also the modules of the roots:
 `runMainIO` and the names the runtime looks up (exception values,
 `displayException` and its dictionary, `flushStdHandles`). The list
-is `program-roots` in `(vhc backend roots)`. Checks before the
-program runs, each exit 2:
+is `program-roots` in `(vhc backend roots)`. Then the static modules:
+every `<unit>/<Module>.vbi` in the `--obj` dirs with a static entry
+(the first dir wins), even if nothing refers to it, since its load
+fills the static pointer table (D248). Checks before the program
+runs, each exit 2:
 
 - no `:Main.main` in the `--core` file: `PATH: no :Main.main in U:M
   (not a main module)`;
+- a bad `.vbi` anywhere in the `--obj` dirs (the static scan reads
+  them all): the reader's message; a dir it can't read: `DIR: can't
+  read the directory`;
 - a root's module missing: `no object for U:M (a runtime root)`;
 - a root with no binder in its `.vbi`, or not bound after load:
   `unresolved external U:M.occ`;
@@ -302,6 +310,49 @@ errors print the `--main` usage line once `--main` was seen.
 
 `tests/run/core/main` has hand-written programs for each of these,
 with a small TopHandler that buffers stdout (tests/run/core/README.md).
+
+## vhc-link
+
+    vhc-link [--obj DIR]... [--native LIB]... --out EXE [--] ROOT.vcore
+
+Writes EXE, the development executable of the main program whose root
+module is ROOT.vcore (§9.1, D86, D248). It loads the same modules as
+`vhc-run --main`, with the same checks and messages (prefix
+`vhc-link: `). It also loads them in its own process, as vhc-run
+does, so an object that would not load in the exe (say one built
+against another build of the runtime) is exit 2 now, not a Chez
+error when the exe starts. Then it writes:
+
+1. `#!S --script`. S is the Chez binary that runs vhc-link
+   (`/proc/self/exe`, symlinks resolved). The line must be at most 255
+   bytes, and S can't have a space, a tab or a newline (Linux's rules
+   for `#!`), else exit 2;
+2. the objects of the runtime's libraries, each after its imports;
+3. the program's objects, in load order;
+4. a trailer compiled at link time, `(hs-main (list LIB...) #f
+   'U:Main.main (path-last (car (command-line))))`.
+
+The objects are copied as they are: Chez's `load` skips the `#!` line
+and reads every fasl object to the end of the file.
+
+- `--obj DIR` (default `.`): as vhc-run's; the first DIR with the
+  module wins.
+- `--native LIB`: a C library the exe loads before `main`, after the
+  modules, by its absolute path. Repeat it for several.
+- `--out EXE`: written as `EXE.tmp`, made 755, then renamed. On a
+  problem EXE is left as it was. Its directory must exist.
+
+Exit status: 0 and nothing printed, or 2 with `vhc-link: MSG`. There
+is no `--trace`.
+
+The exe runs anywhere on this machine, from any cwd, while Chez and
+the LIBs stay where they are. Its status is the program's, as with
+`vhc-run --main`. Its messages, and the C prog name, use its own
+basename (a renamed exe says its new name). A LIB that is gone is
+`PROG: LIB: load failed: TEXT`, exit 2. If the runtime is rebuilt
+after the link, the exe still runs: it holds its own copy of the
+runtime's objects. Only a new Chez at another path breaks it (the
+`#!` line): link again.
 
 ## run-check
 
@@ -449,8 +500,8 @@ and the site becomes `$static:K @tvs`. As in GHC, the top is the
   compile time, like primops); without it nothing is emitted. The
   runtime side (`spt-insert!`, `hs_spt_lookup` and friends) is `(vhc
   runtime spt)` (`docs/runtime.md`).
-- Not done yet: a module with static entries is a root for
-  `vhc-link`.
+- A module with static entries is a root of `vhc-run --main` and
+  `vhc-link`, even when nothing refers to it (D248).
 - Internal errors (exit 2): a free variable of `loc` or `e` bound by
   a lambda, an alt or a case that is no strict let, or by a let that
   needs one (the message names the form's variable). Also: an under-

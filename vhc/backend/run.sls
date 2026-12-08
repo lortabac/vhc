@@ -4,10 +4,11 @@
 ;;; [Program entry]). bin/vhc-run sets the library paths and calls
 ;;; main.
 ;;;
-;;; The loading is (vhc backend load)'s, the printing (vhc backend
-;;; show)'s. This library and show use the runtime only through two
-;;; signature tables: the umbrella's (checker/prims/vhc-runtime.scm)
-;;; and exception's (checker/prims/vhc-runtime-exception.scm).
+;;; The loading is (vhc backend load)'s, the --main plan (vhc backend
+;;; program)'s, the printing (vhc backend show)'s. This library and
+;;; show use the runtime only through two signature tables: the
+;;; umbrella's (checker/prims/vhc-runtime.scm) and exception's
+;;; (checker/prims/vhc-runtime-exception.scm).
 ;;; load-runtime-exports! (from (vhc backend iface)) loads the runtime
 ;;; instance the objects link against.
 (library (vhc backend run)
@@ -16,13 +17,11 @@
           (vhc std)
           (vhc match)
           (vhc cli)
-          (only (vhc core lint) vcore-externals?)
-          (only (vhc backend iface) read-core input-hash input-value input-diags
-                load-runtime-exports! runtime-fingerprint)
-          (only (vhc backend names) top-symbol module-key decode-top)
-          (only (vhc backend rep) nospec-name?)
+          (only (vhc backend iface) load-runtime-exports! runtime-fingerprint)
+          (only (vhc backend names) top-symbol)
           (only (vhc backend imports) name-text)
           (vhc backend load)
+          (vhc backend program)
           (vhc backend show)
           (only (vhc backend roots) program-roots)
           (only (vhc runtime exception) haskell-exception? haskell-exception-payload
@@ -30,8 +29,7 @@
           (only (vhc runtime) reset-haskell-state! re-raise-update!
                 display-exception-text hs-main)
           (prefix (ychr ground-types core) core:)
-          (prefix (ychr ground-types core_file) cf:)
-          (prefix (ychr ground-types iface) iface:))
+          (prefix (ychr ground-types core_file) cf:))
 
   ;; The usage line of each mode: names, and --main.
   (define usage-line
@@ -131,13 +129,6 @@
                                       core rest)
                       (run-file! dirs (opts-trace? o) core rest)))))
 
-  ;; path made absolute against the current directory, so dlopen
-  ;; never searches for it.
-  (define (absolute-path path)
-    (if (and (> (string-length path) 0) (char=? (string-ref path 0) #\/))
-        path
-        (string-append (current-directory) "/" path)))
-
   #| Note [Running]
 
   vhc-run reads the --core file once (read-core): its header names
@@ -192,25 +183,8 @@
 
   ;; Runs the program of the .vcore at path.
   (define (run-file! dirs trace? path names)
-    (read-vcore-then path (lambda (v hash) (run-vcore! dirs trace? path hash v names))))
-
-  ;; Reads the .vcore at path, then (k v hash). A read diag, or no
-  ;; externals section, is exit 2.
-  (define (read-vcore-then path k)
-    (let* ([in (read-core path)]
-           [v (input-value in)])
-      (cond
-        [(not v)
-         (print-diags! (input-diags in))
-         2]
-        [(pair? (input-diags in))
-         (print-diags! (input-diags in))
-         2]
-        [(not (vcore-externals? v))
-         (say! (string-append path ": no externals section: run the exporter with the"
-                              " externals option"))
-         2]
-        [else (k v (input-hash in))])))
+    (read-vcore-then "vhc-run" path
+                     (lambda (v hash) (run-vcore! dirs trace? path hash v names))))
 
   ;; Runs v, read from path with hash hash.
   (define (run-vcore! dirs trace? path hash v names)
@@ -226,7 +200,7 @@
          2]
         [else
          (let* ([rhash (runtime-fingerprint (load-runtime-exports!))]
-                [p (plan-load unit mname path hash rhash '()
+                [p (plan-load "vhc-run" unit mname path hash rhash '() '()
                               (lambda (u m) (find-obj dirs u m)))])
            (cond
              [(plan-problem p) => (lambda (msg) (say! msg) 2)]
@@ -235,16 +209,12 @@
   #| Note [Program entry]
 
   vhc-run --main runs the program of the --core file, as its
-  executable would. The checks before load are those of Note
-  [Running], plus:
-
-  - the --core file has :Main.main (D195 (5)): else "PATH: no
-    :Main.main in U:M (not a main module)", exit 2. That is GHC's
-    `runMainIO main`, so -main-is works too. There is no fallback;
-  - the closure also has the modules of program-roots ((vhc backend
-    roots)): runMainIO and the names the runtime looks up. A missing
-    one is "no object for U:M (a runtime root)", a missing binder
-    "unresolved external U:M.occ", exit 2.
+  executable would (vhc-link, D248). The checks before load are
+  plan-program's (Note [Program plan] in (vhc backend program)), with
+  program-roots ((vhc backend roots)): runMainIO and the names the
+  runtime looks up. The closure also has the static modules of the
+  --obj dirs (Note [Load order] in (vhc backend load)). Each problem
+  is exit 2.
 
   After load, :Main.main and each root must be bound (top-level-bound?),
   else "unresolved external". With --trace, "load native LIB" for each
@@ -264,58 +234,34 @@
 
   ;; Runs the program of the .vcore at path (Note [Program entry]).
   (define (run-main-file! dirs natives trace? path args)
-    (read-vcore-then path
+    (read-vcore-then "vhc-run" path
                      (lambda (v hash) (run-main! dirs natives trace? path hash v args))))
 
   ;; Checks v, read from path with hash hash, loads it and runs it.
   (define (run-main! dirs natives trace? path hash v args)
-    (let* ([h (cf:vcore-header v)]
-           [unit (core:header-unit h)]
-           [mname (core:header-module h)])
+    (let ([prog (plan-program "vhc-run" dirs path hash v program-roots)])
       (cond
-        [(not (find-binder v unit ":Main" "main"))
-         (say! (string-append path ": no :Main.main in " unit ":" mname
-                              " (not a main module)"))
+        [(pair? (program-problems prog))
+         (for-each say! (program-problems prog))
          2]
         [else
-         (let* ([rhash (runtime-fingerprint (load-runtime-exports!))]
-                [p (plan-load unit mname path hash rhash program-roots
-                              (lambda (u m) (find-obj dirs u m)))])
+         (let ([bad (load-program! prog program-roots trace?)])
            (cond
-             [(plan-problem p) => (lambda (msg) (say! msg) 2)]
+             [(pair? bad)
+              (for-each say! bad)
+              2]
              [else
-              (let ([missing (append (missing-extids v (plan-objs p))
-                                     (missing-root-names (plan-objs p) program-roots))])
-                (cond
-                  [(pair? missing)
-                   (say-unresolved! missing)
-                   2]
-                  [(load-objs! (plan-objs p) trace?) => (lambda (msg) (say! msg) 2)]
-                  [else
-                   (let* ([entry (top-symbol (core:make-e unit ":Main" "main"))]
-                          [bad (filter (lambda (sym) (not (top-level-bound? sym)))
-                                       (cons entry program-roots))])
-                     (cond
-                       [(pair? bad)
-                        (say-unresolved! (map symbol-text bad))
-                        2]
-                       [else
-                        (when trace?
-                          (for-each (lambda (lib)
-                                      (trace-line! (string-append "load native " lib)))
-                                    natives))
-                        (flush-output-port (current-error-port))
-                        (hs-main natives (some (cons (program-name path) args)) entry
-                                 "vhc-run")]))]))]))])))
+              (when trace?
+                (for-each (lambda (lib)
+                            (trace-line! (string-append "load native " lib)))
+                          natives))
+              (flush-output-port (current-error-port))
+              (hs-main natives (some (cons (program-name path) args)) (program-entry prog)
+                       "vhc-run")]))])))
 
   ;; Writes msg and a newline to stderr, with no prefix (--trace).
   (define (trace-line! msg)
     (display (string-append msg "\n") (current-error-port)))
-
-  ;; The "U:M.occ" of a mangled top.
-  (define (symbol-text sym)
-    (let ([name (decode-top sym)])
-      (if name (name-text name) (symbol->string sym))))
 
   ;; argv[0] for the .vcore at path: path without .vcore.
   (define (program-name path)
@@ -343,29 +289,7 @@
 
   ;; Says "unresolved external T" for each text T.
   (define (say-unresolved! texts)
-    (for-each (lambda (t) (say! (string-append "unresolved external " t))) texts))
-
-  ;; The binder of the top named occ in v, whose module is unit:mname,
-  ;; or none.
-  (define (find-binder v unit mname occ)
-    (let ([own? (lambda (b)
-                  (match b
-                    [(core:id (core:e u m o) _ _ _)
-                     (and (string=? o occ) (string=? m mname) (string=? u unit))]
-                    [(core:id (core:l _ _) _ _ _) #f]
-                    [(core:tybndr _ _) #f]
-                    [(core:cobndr _ _) #f]))])
-      (let loop ([binds (cf:vcore-binds v)])
-        (cond
-          [(null? binds) none]
-          [(find own? (bind-binders (car binds))) => (lambda (b) (some b))]
-          [else (loop (cdr binds))]))))
-
-  ;; The binders of a top-level bind.
-  (define (bind-binders b)
-    (match b
-      [(core:nonrec bndr _) (list bndr)]
-      [(core:rec defs) (map core:def-bndr defs)]))
+    (for-each (lambda (t) (say! (unresolved-text t))) texts))
 
   ;; The texts "U:M.occ" of the NAMEs of unit:mname whose variable is
   ;; not bound (Note [Running]).
@@ -373,41 +297,6 @@
     (map name-text
          (filter (lambda (name) (not (top-level-bound? (top-symbol name))))
                  (map (lambda (n) (core:make-e unit mname n)) names))))
-
-  ;; The texts "U:M.occ" of the vanilla and classop extids of v whose
-  ;; module is one of objs but has no such binder (Note [Running]).
-  (define (missing-extids v objs)
-    (let ([ifaces (make-hashtable string-hash string=?)])
-      (for-each (lambda (o)
-                  (let ([x (obj-iface o)])
-                    (hashtable-set! ifaces
-                                    (module-key (iface:iface-unit x)
-                                                (iface:iface-module x))
-                                    x)))
-                objs)
-      (map name-text
-           (filter (lambda (name) (missing-binder? ifaces name))
-                   (map core:extid-name (filter value-extid? (cf:vcore-extids v)))))))
-
-  ;; Is x a vanilla or classop extid?
-  (define (value-extid? x)
-    (match (core:extid-kind x)
-      [(core:vanilla) #t]
-      [(core:classop) #t]
-      [(core:worker) #f]
-      [(core:primop) #f]))
-
-  ;; Is name, an extid, of a module of ifaces whose .vbi has no binder
-  ;; for it? nospec never counts.
-  (define (missing-binder? ifaces name)
-    (match name
-      [(core:e u m occ)
-       (let ([x (hashtable-lookup ifaces (module-key u m))])
-         (and x
-              (not (nospec-name? name))
-              (not (exists (lambda (b) (string=? (iface:binder-occ b) occ))
-                           (iface:iface-binders x)))))]
-      [(core:l _ _) #f]))
 
   ;; Prints each NAME of unit:mname, a binder of v (Note [Running]).
   ;; Gives 1 if one raised, else 0.
