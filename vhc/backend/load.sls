@@ -6,7 +6,7 @@
     ;; Objects
     make-obj obj-iface make-found find-obj
     ;; Plans
-    plan-objs plan-problem closure-order plan-load
+    plan-objs plan-problem closure-order plan-load missing-root-names
     ;; Loading
     load-objs!)
   (import (chezscheme)
@@ -21,15 +21,17 @@
 
   #| Note [Load order]
 
-  A program is its root module (the header of the --core file) and
-  every module the root refers to, transitively: the refs of each
-  .vbi (D99, Note [Static refs] in iface.chr). GHC.Internal.Prim is
-  never a ref. closure-order finds them, then orders them in two
-  steps:
+  A program is its root module (the header of the --core file), the
+  modules of its root names (vhc-run --main: program-roots in (vhc
+  backend roots)), and every module these refer to, transitively: the
+  refs of each .vbi (D99, Note [Static refs] in iface.chr).
+  GHC.Internal.Prim is never a ref. closure-order finds them, then
+  orders them in two steps:
 
-  1. A depth-first post-order over all refs from the root, in each
-     .vbi's ref order, skipping a module already seen. Deps come
-     first, but in an hs-boot cycle one edge has to go the wrong way.
+  1. A depth-first post-order over all refs from the root, then from
+     each root name's module in list order, in each .vbi's ref order,
+     skipping a module already seen. Deps come first, but in an
+     hs-boot cycle one edge has to go the wrong way.
   2. Each module of step 1, in turn, after its static deps, depth
      first, static refs only. A static ref is static data (a con
      top's field) that reads another module's top at load, so that
@@ -49,8 +51,9 @@
   stops at the first problem (each is exit 2 in vhc-run):
 
   - every module of the closure has a .vbi: "no object for U:M
-    (needed by U:N)", or "(the module of PATH)" for the root. A bad
-    .vbi gives the reader's message;
+    (needed by U:N)", or "(the module of PATH)" for the root, or "(a
+    runtime root)" for a root name's module. A bad .vbi gives the
+    reader's message;
   - no static cycle (Note [Load order]);
   - the root's core_hash is the hash of the --core file: else "VBI:
     compiled from another .vcore than PATH: compile it again";
@@ -58,8 +61,9 @@
     its .vbi, and its runtime hash is this run's (Note [Runtime hash]
     in iface.chr).
 
-  vhc-run then checks the root's extids against the .vbi binders
-  (Note [Running] in (vhc backend run)).
+  vhc-run then checks the root's extids and the root names against
+  the .vbi binders (missing-root-names; Note [Running] and Note
+  [Program entry] in (vhc backend run)).
 
   Then load-objs! loads each .so in order. Chez also checks the
   runtime: a .so compiled against another build of (vhc runtime)
@@ -127,24 +131,42 @@
   ;; a found. A missing or bad module, or a static cycle, is the
   ;; problem.
   (define (closure-order unit module why lookup)
-    (let-values ([(table problem) (closure (make-need unit module why) lookup)])
+    (needs-order (list (make-need unit module why)) lookup))
+
+  ;; The closure of needs (the root first) in load order.
+  (define (needs-order needs lookup)
+    (let-values ([(table problem) (closure needs lookup)])
       (if problem
           (make-plan '() (some problem))
           (let-values ([(keys cycle)
-                        (static-order table (post-order table (module-key unit module)))])
+                        (static-order table (post-order table (map need-key needs)))])
             (if cycle
                 (make-plan '() (some cycle))
                 (make-plan (map (lambda (k) (table-obj table k)) keys) none))))))
 
-  ;; The objs from root, by module-key, and none; or the problem of the
-  ;; first module not found or bad.
-  (define (closure root lookup)
+  ;; The module-key of n.
+  (define (need-key n)
+    (module-key (need-unit n) (need-module n)))
+
+  ;; The need of the module of root name sym (a mangled top).
+  (define (root-need sym)
+    (match (root-name sym)
+      [(core:e u m _) (make-need u m "a runtime root")]
+      [(core:l _ _) (error 'root-need "not a top" sym)]))
+
+  ;; The name of root name sym.
+  (define (root-name sym)
+    (or (decode-top sym) (error 'root-name "not a top symbol" sym)))
+
+  ;; The objs from needs, by module-key, and none; or the problem of
+  ;; the first module not found or bad.
+  (define (closure needs lookup)
     (let ([table (make-hashtable string-hash string=?)])
-      (let loop ([todo (list root)])
+      (let loop ([todo needs])
         (match todo
           [() (values table none)]
           [(cons n rest)
-           (let ([key (module-key (need-unit n) (need-module n))])
+           (let ([key (need-key n)])
              (if (hashtable-contains? table key)
                  (loop rest)
                  (let ([f (lookup (need-unit n) (need-module n))])
@@ -185,8 +207,8 @@
   (define (any-ref? r) #t)
 
   ;; Step 1 of Note [Load order]: depth-first post-order over all refs
-  ;; from root, a key each.
-  (define (post-order table root)
+  ;; from each of roots in turn, a key each.
+  (define (post-order table roots)
     (let ([seen (make-hashtable string-hash string=?)]
           [acc (box '())])
       (define (visit! key)
@@ -194,7 +216,7 @@
           (hashtable-set! seen key #t)
           (for-each visit! (ref-keys table key any-ref?))
           (set-box! acc (cons key (unbox acc)))))
-      (visit! root)
+      (for-each visit! roots)
       (reverse (unbox acc))))
 
   ;; Step 2 of Note [Load order]: the keys of post, each after its
@@ -244,10 +266,12 @@
 
   ;; The plan to load the program whose root is unit:module (Note
   ;; [Load checks]). core-path: the --core file, core-hash its hash.
-  ;; rhash: this run's runtime hash. lookup: as closure-order's.
-  (define (plan-load unit module core-path core-hash rhash lookup)
-    (let ([p (closure-order unit module (string-append "the module of " core-path)
-                            lookup)])
+  ;; rhash: this run's runtime hash. root-names: mangled tops whose
+  ;; modules load too ('() for none). lookup: as closure-order's.
+  (define (plan-load unit module core-path core-hash rhash root-names lookup)
+    (let* ([why (string-append "the module of " core-path)]
+           [p (needs-order (cons (make-need unit module why) (map root-need root-names))
+                           lookup)])
       (if (plan-problem p)
           p
           (let ([root (table-root (plan-objs p) unit module)])
@@ -286,6 +310,26 @@
                               (hash-hex r) ", this vhc-run has #x" (hash-hex rhash)
                               "): compile it again"))]
         [else none])))
+
+  ;; The texts "U:M.occ" of the root names whose module, one of objs,
+  ;; has no such binder in its .vbi. Read before any load.
+  (define (missing-root-names objs root-names)
+    (map name-text
+         (filter (lambda (name) (not (has-binder? objs name)))
+                 (map root-name root-names))))
+
+  ;; Has the .vbi of name's module, one of objs, a binder for it?
+  (define (has-binder? objs name)
+    (match name
+      [(core:e u m occ)
+       (let ([o (find (lambda (o)
+                        (and (string=? (iface:iface-unit (obj-iface o)) u)
+                             (string=? (iface:iface-module (obj-iface o)) m)))
+                      objs)])
+         (and o
+              (exists (lambda (b) (string=? (iface:binder-occ b) occ))
+                      (iface:iface-binders (obj-iface o)))))]
+      [(core:l _ _) #f]))
 
   ;;; Loading
 

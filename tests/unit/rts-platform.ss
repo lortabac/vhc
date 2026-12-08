@@ -52,7 +52,8 @@
                         stg-sig-dfl stg-sig-ign stg-sig-err stg-sig-han stg-sig-rst
                         sigpipe sigkill sigstop sigtstp sigttin sigttou sigcont
                         sig-dfl sig-unblock sizeof-sigset
-                        pollin pollout))
+                        pollin pollout
+                        lc-ctype))
               (let ([lib (call-with-input-file none-file read)])
                 (list (cadr lib) (caddr lib))))
 (check-equal! "no store: every export is defined"
@@ -127,6 +128,7 @@
       (for-each
        (lambda (l) (display l) (newline))
        '("#include <errno.h>"
+         "#include <locale.h>"
          "#include <poll.h>"
          "#include <signal.h>"
          "#include <stdio.h>"
@@ -145,6 +147,7 @@
          "  printf(\"(sizeof-sigset . %d)\\n\", (int)sizeof(sigset_t));"
          "  printf(\"(pollin . %d)\\n\", POLLIN);"
          "  printf(\"(pollout . %d)\\n\", POLLOUT);"
+         "  printf(\"(lc-ctype . %d)\\n\", LC_CTYPE);"
          "  return 0;"
          "}")))
     'replace)

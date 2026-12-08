@@ -25,4 +25,7 @@
   (re-raise-update! (a b string) -> void)
   ;; displayException payload when base is loaded, else #f; runs
   ;; Haskell code
-  (display-exception-text (a) -> (opt string)))
+  (display-exception-text (a) -> (opt string))
+  ;; For vhc-run --main: runs the program (natives argv main-sym who),
+  ;; never returns (vhc runtime entry)
+  (hs-main ((list string) (opt (list string)) symbol string) -> a))

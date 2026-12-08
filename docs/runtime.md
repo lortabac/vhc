@@ -10,7 +10,7 @@ The checker runs `--no-types` on them
 `vhc/runtime.sls` is the one library generated code imports: each
 module starts with `(import (vhc runtime))` (spec §9.1). It
 re-exports exception, thunk, apply, data, ffi, thread, control,
-mvar, mutvar, stm, weak, stable, spt, rts and every primops-
+mvar, mutvar, stm, weak, stable, spt, rts, entry and every primops-
 library. Not prims (Chez internals, for the runtime only), not
 version and not platform (the C constants, generated under
 build/gen; see (vhc runtime platform)). R6RS has no "export all",
@@ -1340,12 +1340,12 @@ So a standalone `main` (§9.1, on `Sscheme_start`) must set
 only.
 
 `(set-program-arguments! strings)` is for a tool that runs a program
-with its own args (T05's `vhc-run --main`). The strings go in as
-UTF-8. It must come first: once the images are built it raises.
+with its own args (`hs-main`, for `vhc-run --main`). The strings go in
+as UTF-8. It must come first: once the images are built it raises.
 `(reset-argv-for-tests!)` drops the images and the source, for the
-tests only; `rt-rts.ss` calls it at its end. For T05: all unit files
-share one process, so an in-process test of `set-program-arguments!`
-works only while no earlier file left argv built without that reset.
+tests only; `rt-rts.ss` calls it at its end. All unit files share one
+process, so an in-process test of `set-program-arguments!` works only
+while no earlier file left argv built without that reset.
 
 The program name is GHC's `prog_name`: the bytes of argv[0] of the
 prog image after the last `/`, or empty when there are no args. So
@@ -1356,9 +1356,9 @@ prog image after the last `/`, or empty when there are no args. So
 same prefix. It does nothing when the seed is not loaded, or while
 the images are not built. It never builds them, so
 `set-program-arguments!` still works after it. The images push when
-they are first built, and `setProgArgv` after each change. T05's
-`vhc-run` must call it after loading the `--native` libraries, for
-images built before the load.
+they are first built, and `setProgArgv` after each change. `hs-main`
+calls it after loading the `--native` libraries, for images built
+before the load.
 
 ### Messages
 
@@ -1375,17 +1375,20 @@ two lines, GHC's hook text for `-rtsopts=some`:
 The size is 0: M3 has no stack size and never raises
 `StackOverflow` itself, so only a user `throw` gets there.
 
+`(error-belch! msg)` is that helper, exported for `hs-main`'s
+"main thread exited (uncaught exception)".
+
 ### Exit
 
 `(flush-std-handles!)` runs `base`'s `flushStdHandles` (exception's
 `flush-std-handles-name`, looked up with `top-level-bound?`, as
 `raise-base-exception` does). If the name is not bound (no `base`, a
-hand-written Core fixture), it does nothing. It runs the action
-under `prim:catch^` with a handler that drops the exception. So a
-Haskell exception from the flush stops there, not in `topHandler`'s
-`catch#`. GHC also ignores it (`hs_exit` drops `rts_evalIO`'s
-result). A Chez error or a panic goes through. T05 calls it for the normal
-exit.
+hand-written Core fixture), it does nothing. It runs the action under
+`prim:catch^` with a handler that drops the exception. So a Haskell
+exception from the flush stops there, not in `topHandler`'s `catch#`.
+GHC also ignores it (`hs_exit` drops `rts_evalIO`'s result). A Chez
+error or a panic goes through. `hs-main`'s normal exit calls it
+through `shutdownHaskellAndExit`.
 
 `shutdownHaskellAndExit code fast` flushes when `fast` is 0, then
 calls `(exit code)`. `shutdownHaskellAndSignal sig fast` flushes the
@@ -1426,8 +1429,8 @@ rts/include/rts/Signals.h, through platform).
 `SIG_IGN` at boot, which does the same for us, but `SIG_IGN` is kept
 across `exec`, so a program we start would get it too. A handler is
 not kept, so the child gets the default back, as with GHC. It is not
-run at load: `vhc-run --main` (T05) calls it at program start, as
-`hs_init` does. Calling it twice is fine. M4 adds SIGINT.
+run at load: `hs-main` calls it at program start, as `hs_init`
+does. Calling it twice is fine. M4 adds SIGINT.
 
 `(reset-signals-for-tests!)` empties the table, for the tests only.
 
@@ -1491,6 +1494,36 @@ arenas and the last arena id) is in top-level variables and tables, the RTS's ow
 M3 has one thread, so nothing interleaves. M4 needs an interrupt
 window around them; M12 a lock.
 
+## (vhc runtime entry)
+
+`(hs-main natives argv main-sym who)` runs a program, GHC's
+`hs_main` (rts/RtsMain.c), and never returns (D247). `vhc-run
+--main` calls it once the modules are loaded; vhc-link's trailer will
+too. `natives`: absolute paths of C libraries. `argv`: the program's
+argv, or `#f` for `(command-line)`. `main-sym`: `:Main.main`'s
+mangled name. `who`: the prefix of its own messages (`vhc-run`).
+
+The start, in order (Note [Program start]): `set-program-arguments!`,
+`setlocale(LC_CTYPE, "")` as `hs_init_ghc`, the default signal
+handlers, `load-shared-object` of each native (a failure is `WHO:
+LIB: load failed: TEXT`, exit 2), the argv images built and the prog
+name pushed to the seed, then `(apply1 (whnf main) 0)` with no
+`catch#` frame of its own.
+
+The exit (Note [Program exit]):
+
+| How main ends | What happens | Status |
+|---|---|---|
+| returns | `shutdownHaskellAndExit 0 0`: flush, exit | 0 |
+| `exitWith`, an uncaught exception | `base`'s `topHandler`, in Haskell | n, 0 or 1 |
+| a Haskell exception escapes (no `runMainIO`) | `<prog>: main thread exited (uncaught exception)`, then `shutdownHaskellAndExit 250 0` | 250 |
+| a panic or a Chez error | the tool rule, a flush (its raises dropped), `WHO: internal error: [panic: ]MSG` | 2 |
+
+A panic or Chez error in the exit's own flush takes the last row.
+hs-main's own messages go to fd 2 with `write(2)`; a stderr that
+can't be written doesn't change the exit code. A raise during the
+start is `WHO: internal error: TEXT`, exit 2.
+
 ## (vhc runtime platform)
 
 The C constants the runtime itself uses (spec §14 item 26, D243). It
@@ -1512,6 +1545,7 @@ with the store it runs.
 | `sig-dfl`, `sig-unblock` | 0, 1 | `<signal.h>` | `shutdownHaskellAndSignal` |
 | `sizeof-sigset` | 128 | `sizeof(sigset_t)` | `shutdownHaskellAndSignal`, `stg_sig_install` |
 | `pollin`, `pollout` | 1, 4 | `<poll.h>` | primops-misc's waits |
+| `lc-ctype` | 0 | `<locale.h>` (glibc) | `hs-main`'s `setlocale` |
 
 - The `CONST_*` values come from
   `$(BOOT_DIR)/dist/ghc-internal/build/include/HsBaseConfig.h` when

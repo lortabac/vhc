@@ -1,8 +1,11 @@
 #!/usr/bin/env -S scheme --script
 ;;; vhc-run [--obj DIR]... [--trace] --core FILE.vcore [--] [NAME...]:
 ;;; loads a compiled program and forces the named binders of its root
-;;; module, printing "NAME = VALUE" each. The work is in (vhc backend
-;;; run); see docs/backend.md.
+;;; module, printing "NAME = VALUE" each.
+;;; vhc-run --main [--obj DIR]... [--native LIB]... [--trace]
+;;;         --core FILE.vcore [--] [ARG...]:
+;;; runs the program's main, with argv FILE (no .vcore) and the ARGs.
+;;; The work is in (vhc backend run); see docs/backend.md.
 ;;;
 ;;; This is only a launcher: the shared part is bin/launch.ss (see
 ;;; there for why it breaks some STYLE rules, and why it needs make
@@ -11,7 +14,8 @@
 ;;; --obj DIR (default .) is where the .vbi and .so files are, as
 ;;; vhc-backend compile's --out: the first DIR with the module wins.
 ;;; --trace prints each object it loads on stderr. With no NAME it
-;;; only loads.
+;;; only loads. --native LIB (--main only) loads a C library before
+;;; main runs.
 ;;;
 ;;; Exit status: 0 ok, 1 forcing some NAME raised (printed as
 ;;; "NAME = *** exception: MSG"), 2 bad usage, a missing file or dir,
@@ -20,6 +24,10 @@
 ;;; static data, a load error, an unresolved external, no build, or
 ;;; an internal error. A broken build (a library not found on import)
 ;;; is an uncaught Chez error: 255.
+;;; With --main, once the program runs, its exit status is the
+;;; program's (0, n for exitWith, 1 for an uncaught exception, 250 for
+;;; an exception that escapes main), or 2 for a panic, a Chez error or
+;;; a LIB that doesn't load.
 (import (chezscheme))
 
 (define tool "vhc-run")

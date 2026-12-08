@@ -26,7 +26,13 @@
     prim-decls types-decls tuple-decls
     ;; Static pointers (tests/run/core/static)
     addr-t word64-u int32-u sp-name sp-t info-t loc-t
-    static-prim-decls staticptr-decls static-extdecls)
+    static-prim-decls staticptr-decls static-extdecls
+    ;; Main programs (tests/run/core/main)
+    exc-name th-name unit-t exc-t dict-t buf-t lifted-lev
+    exception-decls tophandler-decls main-extdecls io-of io-res-of io-unit prim solo-st-t
+    fresh! io-top! io-top-rec! bind-io then-io then-st then-void io-lam ret-unit str-lit
+    ccall put-buf raise-io catch-io error-msg exit-fail
+    main-module main-top run-main-top)
   (import (chezscheme))
 
   ;;; Names
@@ -311,6 +317,140 @@
                       `((,(list-t char-t) lifted) (,(list-t char-t) lifted)
                         (,loc-t lifted)))))))
 
+  ;;; Main programs
+  ;;; tests/run/core/main: Mains that run through runMainIO, and the
+  ;;; small ghc-internal modules they need (Exception.Type,
+  ;;; Control.Exception.Base, IO.Exception, TopHandler). IO a is
+  ;;; written out: State# RealWorld -> (# State# RealWorld, a #), no
+  ;;; newtype.
+
+  (define (exc-name occ) `(e "ghc-internal" "GHC.Internal.Exception.Type" ,occ))
+  (define (th-name occ) `(e "ghc-internal" "GHC.Internal.TopHandler" ,occ))
+  (define exc-t `(tcon ,(exc-name "SomeException")))
+  (define dict-t `(tcon ,(exc-name "ExcDict")))
+  (define buf-t `(tcon ,(th-name "Buf")))
+  (define lifted-lev (prom "Lifted"))
+
+  ;; A closed stand-in for GHC's SomeException, with ExitCode folded in:
+  ;; data SomeException = ErrorMsg Addr# | ExitOk | ExitFail Int#
+  ;; data ExcDict = ExcDict (SomeException -> [Char])
+  (define exception-decls
+    (list (data (exc-name "SomeException") '()
+                (list (con (exc-name "ErrorMsg") 1 exc-t `((,addr-t addr)))
+                      (con (exc-name "ExitOk") 2 exc-t '())
+                      (con (exc-name "ExitFail") 3 exc-t `((,int-u int)))))
+          (data (exc-name "ExcDict") '()
+                (list (con (exc-name "ExcDict") 1 dict-t
+                           `((,(arr exc-t (list-t char-t)) lifted)))))))
+
+  ;; data Buf = Buf (MutableByteArray# RealWorld): stdout's buffer.
+  (define tophandler-decls
+    (list (data (th-name "Buf") '()
+                (list (con (th-name "Buf") 1 buf-t `((,mba-t unlifted)))))))
+
+  ;; Serials: each top numbers its local binders from 0 in text order.
+  ;; The builders call fresh! in that order (let*), and io-top! and
+  ;; io-top-rec! reset the counter. A mutable global is fine here: a
+  ;; source runs once, top to bottom.
+  (define counter 0)
+  (define (fresh!) (let ([k counter]) (set! counter (+ k 1)) k))
+  ;; A top of name and type ty, its rhs from (build).
+  (define (io-top! name ty build) (set! counter 0) (top-bind name ty (build)))
+  (define (io-top-rec! name ty build) (set! counter 0) (top-rec name ty (build)))
+
+  ;; (# State# RealWorld, a #), a lifted
+  (define (io-res-of a) (utup2-t zero-rr lifted-rr state-t a))
+  ;; IO a
+  (define (io-of a) (arr state-t (io-res-of a)))
+  ;; (# State# RealWorld, () #)
+  (define io-unit (io-res-of unit-t))
+  ;; occ args..., occ a GHC.Internal.Prim name
+  (define (prim occ . args) (apply app (gvar (prim-name occ)) args))
+  ;; (# State# RealWorld #): a void C call's result
+  (define solo-st-t (types-t "Solo#" zero-rr state-t))
+
+  ;; Builders. ty is the type of the case they build; k builds the body.
+
+  ;; case (scrut) of t { (# s1, x #) -> k s1 x }. x has type xty, rep
+  ;; `rep`, RuntimeRep `rr`.
+  (define (bind-io scrut xty rep rr ty k)
+    (let* ([e (scrut)] [t (fresh!)] [s1 (fresh!)] [x (fresh!)])
+      (case-of e (id "t" t (utup2-t zero-rr rr state-t xty) `(tuple zero ,rep)) ty
+        (list (alt-con (types-name "(#,#)")
+                       (list (id "s1" s1 state-t 'zero) (id "x" x xty rep))
+                (k (loc "s1" s1) (loc "x" x)))))))
+
+  ;; The same for an IO () result: k gets s1.
+  (define (then-io scrut ty k)
+    (bind-io scrut unit-t 'lifted lifted-rr ty (lambda (s x) (k s))))
+
+  ;; case (scrut) of s1 { DEFAULT -> k s1 }, scrut a State#
+  (define (then-st scrut ty k)
+    (let* ([e (scrut)] [s1 (fresh!)])
+      (case-of e (id "s1" s1 state-t 'zero) ty (list (alt-default (k (loc "s1" s1)))))))
+
+  ;; case (scrut) of t { (# s1 #) -> k s1 }, scrut a void C call
+  (define (then-void scrut ty k)
+    (let* ([e (scrut)] [t (fresh!)] [s1 (fresh!)])
+      (case-of e (id "t" t solo-st-t '(tuple zero)) ty
+        (list (alt-con (types-name "MkSolo#") (list (id "s1" s1 state-t 'zero))
+                (k (loc "s1" s1)))))))
+
+  ;; \s -> body s
+  (define (io-lam body)
+    (let* ([s (fresh!)])
+      (lam (list (id "s" s state-t 'zero)) (body (loc "s" s)))))
+
+  ;; (# s, () #)
+  (define (ret-unit s)
+    (app (gvar (types-name "(#,#)")) (tyarg zero-rr) (tyarg lifted-rr) (tyarg state-t)
+         (tyarg unit-t) s (gvar (tuple-name "()"))))
+
+  ;; "text"#, an Addr# literal
+  (define (str-lit text) `(lit (string ,(string->utf8 text))))
+
+  ;; A ccall of label, of type ty.
+  (define (ccall label ty) `(fcall ccall unsafe (static ,label #t) #f ,ty))
+
+  ;; putBuf "text"# s
+  (define (put-buf text s) (app (gvar (th-name "putBuf")) (str-lit text) s))
+
+  ;; raiseIO# @Lifted @LiftedRep @SomeException @a payload s
+  (define (raise-io a payload s)
+    (app (gvar (prim-name "raiseIO#")) (tyarg lifted-lev) (tyarg lifted-rr) (tyarg exc-t)
+         (tyarg a) payload s))
+
+  ;; catch# @LiftedRep @Lifted @a @SomeException io h s
+  (define (catch-io a io h s)
+    (app (gvar (prim-name "catch#")) (tyarg lifted-rr) (tyarg lifted-lev) (tyarg a)
+         (tyarg exc-t) io h s))
+
+  ;; ErrorMsg "text"#
+  (define (error-msg text) (app (gvar (exc-name "ErrorMsg")) (str-lit text)))
+  ;; ExitFail n#
+  (define (exit-fail n) (app (gvar (exc-name "ExitFail")) (int n)))
+
+  ;; The lines of a main.vcore: the header, the extids (occs plus
+  ;; (#,#), () and MkSolo#, and TopHandler's two), all extdecls, then
+  ;; tops.
+  (define (main-module occs tops)
+    `((vhc-core 2)
+      (header "main" "Main" (flags 1 () ())
+              ((dep "ghc-internal" "GHC.Internal.TopHandler")) () #t)
+      ,@(sorted-extids (append (ghc-extids (append '("(#,#)" "()" "MkSolo#") occs))
+                                  th-extids))
+      ,@main-extdecls
+      ,@tops))
+
+  ;; main :: IO (), its rhs from (build).
+  (define (main-top build) (io-top! (main-name "Main" "main") (io-of unit-t) build))
+
+  ;; :Main.main = runMainIO @() main
+  (define run-main-top
+    (top-bind `(e "main" ":Main" "main") (io-of unit-t)
+              (app (gvar (th-name "runMainIO")) (tyarg unit-t)
+                   (gvar (main-name "Main" "main")))))
+
   ;;; Extids and extdecls
 
   (define (vanilla-extid name ty) `(extid ,name ,ty lifted vanilla))
@@ -451,6 +591,13 @@
            (primop "writeIntArray#"
                    (forall-d (lambda (d)
                                (arrs (prim-t "MutableByteArray#" d) int-u int-u
+                                     (prim-t "State#" d) (prim-t "State#" d)))))
+           (primop ">=#" int-op)
+           (primop "plusAddr#" (arrs addr-t int-u addr-t))
+           (primop "indexAddrOffAddr#" (arrs addr-t int-u addr-t))
+           (primop "writeCharArray#"
+                   (forall-d (lambda (d)
+                               (arrs (prim-t "MutableByteArray#" d) int-u char-u
                                      (prim-t "State#" d) (prim-t "State#" d)))))
            (primop "indexCharOffAddr#" (arrs addr-t int-u char-u))
            (primop "indexWord64OffAddr#" (arrs addr-t int-u word64-u))
@@ -625,7 +772,8 @@
                                               (tv "k3" 3) (tv "a" 4) (tv "b" 5) (tv "c" 6)
                                               (tv "d" 7)))))))))))
               lifted worker))
-          (worker-extids (append types-decls tuple-decls)))))
+          (worker-extids (append types-decls tuple-decls exception-decls
+                                 tophandler-decls)))))
 
   ;; The extids of GHC's names occs, sorted.
   (define (ghc-extids occs)
@@ -652,4 +800,16 @@
   ;; ghc-extdecls with the static decls too, sorted.
   (define static-extdecls
     (as-extdecls (append prim-decls static-prim-decls types-decls tuple-decls
-                         staticptr-decls))))
+                         staticptr-decls)))
+
+  ;; Every decl a Main or a mini module may name, as extdecls.
+  (define main-extdecls
+    (as-extdecls (append prim-decls static-prim-decls types-decls tuple-decls
+                         exception-decls tophandler-decls)))
+
+  ;; The two TopHandler names a Main calls.
+  (define th-extids
+    (list (vanilla-extid (th-name "runMainIO")
+                         (let ([io-a (io-of (tv "a" 0))])
+                           (forall "a" 0 type-lifted (arr io-a io-a))))
+          (vanilla-extid (th-name "putBuf") (arr addr-t (io-of unit-t))))))

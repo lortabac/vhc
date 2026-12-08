@@ -304,12 +304,14 @@
     rts:startProfTimer rts:stopHeapProfTimer rts:stopProfTimer reset-stores-for-tests!
     rts:getProgArgv rts:setProgArgv rts:getFullProgArgv set-program-arguments!
     cmdline->argv reset-argv-for-tests! sync-prog-name-to-c!
-    rts:reportStackOverflow rts:reportHeapOverflow
+    error-belch! rts:reportStackOverflow rts:reportHeapOverflow
     rts:setNumCapabilities flush-std-handles! rts:shutdownHaskellAndExit
     rts:shutdownHaskellAndSignal rts:stg_sig_install install-default-signal-handlers!
     reset-signals-for-tests! rts:lockFile rts:unlockFile reset-locks-for-tests!
     rts:newArena rts:arenaAlloc rts:arenaFree rts:freeHaskellFunctionPtr
-    rts:RtsFlags rts:enabled_capabilities)
+    rts:RtsFlags rts:enabled_capabilities
+    ;; (vhc runtime entry)
+    hs-main)
   (import (vhc runtime exception)
           (vhc runtime thunk)
           (vhc runtime apply)
@@ -330,4 +332,5 @@
           (vhc runtime weak)
           (vhc runtime stable)
           (vhc runtime spt)
-          (vhc runtime rts)))
+          (vhc runtime rts)
+          (vhc runtime entry)))

@@ -7,6 +7,7 @@
         (vhc core read)
         (vhc backend primops)
         (only (vhc runtime exception) runtime-roots)
+        (only (vhc backend roots) program-roots)
         (prefix (ychr ground-types primops) p:)
         (only (tests core-util) term->datum vcore-files golden-dir)
         (prefix (ychr ground-types core) core:))
@@ -418,6 +419,15 @@
                 (e "ghc-internal" "GHC.Internal.IO.Exception" "blockedIndefinitelyOnSTM")
                 (e "ghc-internal" "GHC.Internal.TopHandler" "flushStdHandles"))
               (map (lambda (s) (opt-name->list (decode-top s))) runtime-roots))
+
+;; program-roots ((vhc backend roots)): runMainIO, then runtime-roots.
+(check-equal! "program-roots: runMainIO first, mangled"
+              (top-symbol (e "ghc-internal" "GHC.Internal.TopHandler" "runMainIO"))
+              (car program-roots))
+(check-equal! "program-roots: then runtime-roots" runtime-roots (cdr program-roots))
+(check-equal! "program-roots: 11 names" 11 (length program-roots))
+(check! "program-roots: all decode"
+        (for-all (lambda (s) (some? (decode-top s))) program-roots))
 
 ;;; capi names (Note [capi names])
 

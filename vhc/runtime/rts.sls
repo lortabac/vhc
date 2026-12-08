@@ -65,7 +65,7 @@
     rts:getProgArgv rts:setProgArgv rts:getFullProgArgv
     set-program-arguments! cmdline->argv reset-argv-for-tests! sync-prog-name-to-c!
     ;; Messages
-    rts:reportStackOverflow rts:reportHeapOverflow rts:setNumCapabilities
+    error-belch! rts:reportStackOverflow rts:reportHeapOverflow rts:setNumCapabilities
     ;; Exit
     flush-std-handles! rts:shutdownHaskellAndExit rts:shutdownHaskellAndSignal
     ;; Signals
@@ -354,7 +354,7 @@
         (if (eof-object? bv) (bytevector) bv))))
 
   ;; Sets the args the images start from, for a tool that runs a
-  ;; program with its own args (vhc-run --main). strings are encoded
+  ;; program with its own args (hs-main). strings are encoded
   ;; as UTF-8. Raises once the images are built: call it first.
   (define (set-program-arguments! strings)
     (when prog-image
@@ -418,9 +418,9 @@
   ;; loaded, or while the images are not built: it never builds them,
   ;; so set-program-arguments! still works after it. ensure-images!
   ;; calls it when it builds them, and setProgArgv after each change,
-  ;; as GHC's setProgArgv calls setProgName. vhc-run must call it
-  ;; after loading the --native libraries (T05), for images built
-  ;; before.
+  ;; as GHC's setProgArgv calls setProgName. hs-main ((vhc runtime
+  ;; entry)) calls it after loading the --native libraries, for images
+  ;; built before.
   (define (sync-prog-name-to-c!)
     (when (and prog-image (foreign-entry? "vhc_rts_set_prog_name"))
       (let* ([set-name (foreign-procedure-for "vhc_rts_set_prog_name" '(unlifted) 'void)]
@@ -437,7 +437,7 @@
   ;;; no buffer, so it lands in order with base's own fd 2 writes.
 
   ;; Writes `<prog-name>: msg\n` to fd 2. msg is a string, written as
-  ;; UTF-8.
+  ;; UTF-8. hs-main uses it too, for a main thread that died.
   (define (error-belch! msg)
     (let ([bv (call-with-bytevector-output-port
                (lambda (p)
@@ -565,8 +565,8 @@
   ;; doesn't kill us. Chez boots with SIGPIPE ignored, which does the
   ;; same, but SIG_IGN survives exec: a program we start would get it.
   ;; A handler is reset on exec, so the child gets the default, as
-  ;; with GHC. Not run at load: vhc-run --main
-  ;; calls it at program start, as hs_init. Safe to call twice. M4
+  ;; with GHC. Not run at load: hs-main ((vhc runtime entry)) calls
+  ;; it at program start, as hs_init. Safe to call twice. M4
   ;; adds SIGINT here.
   (define (install-default-signal-handlers!)
     (register-signal-handler sigpipe (lambda (sig) (void))))

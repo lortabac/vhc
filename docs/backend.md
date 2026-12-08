@@ -2,12 +2,12 @@
 
 vhc-backend compiles .vcore files (Core exported with the externals
 option) to Chez objects and backend interfaces, and prints interfaces.
-vhc-run loads the objects of a program and prints some of its
-binders. They are developer tools until `vhc` (M8). The file also
-has the object layout, the name mangling, the debug level, the
-portable runtime and a recipe for a Scheme REPL. Spec: §2.2,
-§9.1, §9.2, D124, D191 (2), D195, D210, D216, D217, D218, D219,
-D220, D221 (6) and (7), D227, D228, D229.
+vhc-run loads the objects of a program and prints some of its binders,
+or runs its `main`. They are developer tools until `vhc` (M8). The
+file also has the object layout, the name mangling, the debug level,
+the portable runtime and a recipe for a Scheme REPL. Spec: §2.2, §9.1,
+§9.2, D124, D191 (2), D195, D210, D216, D217, D218, D219, D220, D221
+(6) and (7), D227, D228, D229, D247.
 
 ## Commands
 
@@ -15,6 +15,8 @@ D220, D221 (6) and (7), D227, D228, D229.
                         [--dump-ir] [--dump-scheme] [--timings] FILE...
     vhc-backend iface FILE.vbi
     vhc-run [--obj DIR]... [--trace] --core FILE.vcore [--] [NAME...]
+    vhc-run --main [--obj DIR]... [--native LIB]... [--trace]
+            --core FILE.vcore [--] [ARG...]
     make run-check [BOOT_DIR=/abs/path] [RUN_CHECK_OBJ=DIR]
     make extid-sweep [BOOT_DIR=/abs/path]
 
@@ -258,6 +260,48 @@ code runs) it is undefined behaviour or a Chez error while forcing.
 Any rebuild of the runtime makes every object stale: Chez refuses to
 load a .so compiled against another build of (vhc runtime). vhc-run
 says "run make build, then compile it again".
+
+### vhc-run --main
+
+Runs the program, as its executable would (D247). `--main` may come
+anywhere among the options. The rest (or what follows `--`) are the
+program's ARGs. argv is the `--core` path without `.vcore`, then the
+ARGs: `Main.vcore` runs as `Main`, like `ghc Main.hs`'s executable.
+The ARGs are re-encoded as UTF-8 from Chez's decoded command line, so
+a byte that is not UTF-8 arrives as U+FFFD (GHC passes raw bytes).
+
+- `--native LIB`: a C library to load before `main` runs, after the
+  modules (the package's `libvhc-<unit>.so`, from
+  `tools/native-lib.sh`). Repeat it for several, loaded in order. A
+  relative LIB is made absolute. Only with `--main`.
+- `--trace`: also `load native LIB` for each LIB, after the module
+  lines.
+
+It runs `:Main.main` (GHC's `runMainIO main`, D195 (5)). It loads
+the modules of NAMEs mode, and also the modules of the roots:
+`runMainIO` and the names the runtime looks up (exception values,
+`displayException` and its dictionary, `flushStdHandles`). The list
+is `program-roots` in `(vhc backend roots)`. Checks before the
+program runs, each exit 2:
+
+- no `:Main.main` in the `--core` file: `PATH: no :Main.main in U:M
+  (not a main module)`;
+- a root's module missing: `no object for U:M (a runtime root)`;
+- a root with no binder in its `.vbi`, or not bound after load:
+  `unresolved external U:M.occ`;
+- the NAMEs-mode checks, a missing or bad LIB, or a LIB that does not
+  load (`LIB: load failed: TEXT`).
+
+Then `hs-main` ((vhc runtime entry), docs/runtime.md) runs it and
+the exit status is the program's: 0 when `main` returns, n for
+`exitWith (ExitFailure n)`, 1 for an uncaught exception (`base`'s
+`topHandler`, which flushes stdout first), 250 for an exception that
+escapes `main` (no `runMainIO`), 2 for a panic or a Chez error
+(`vhc-run: internal error: …`, after a flush of stdout). The usage
+errors print the `--main` usage line once `--main` was seen.
+
+`tests/run/core/main` has hand-written programs for each of these,
+with a small TopHandler that buffers stdout (tests/run/core/README.md).
 
 ## run-check
 

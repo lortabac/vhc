@@ -1,7 +1,8 @@
-;;; vhc-run's main (spec §9.1, D191 (2), D218, D219): reads a
+;;; vhc-run's main (spec §9.1, D191 (2), D218, D219, D247): reads a
 ;;; program's .vcore, loads the objects of its modules in order and
-;;; prints the named binders. bin/vhc-run sets the library paths and
-;;; calls main.
+;;; prints the named binders, or with --main runs the program (Note
+;;; [Program entry]). bin/vhc-run sets the library paths and calls
+;;; main.
 ;;;
 ;;; The loading is (vhc backend load)'s, the printing (vhc backend
 ;;; show)'s. This library and show use the runtime only through two
@@ -18,68 +19,124 @@
           (only (vhc core lint) vcore-externals?)
           (only (vhc backend iface) read-core input-hash input-value input-diags
                 load-runtime-exports! runtime-fingerprint)
-          (only (vhc backend names) top-symbol module-key)
+          (only (vhc backend names) top-symbol module-key decode-top)
           (only (vhc backend rep) nospec-name?)
           (only (vhc backend imports) name-text)
           (vhc backend load)
           (vhc backend show)
+          (only (vhc backend roots) program-roots)
           (only (vhc runtime exception) haskell-exception? haskell-exception-payload
                 haskell-panic? haskell-panic-message)
           (only (vhc runtime) reset-haskell-state! re-raise-update!
-                display-exception-text)
+                display-exception-text hs-main)
           (prefix (ychr ground-types core) core:)
           (prefix (ychr ground-types core_file) cf:)
           (prefix (ychr ground-types iface) iface:))
 
+  ;; The usage line of each mode: names, and --main.
   (define usage-line
     "usage: vhc-run [--obj DIR]... [--trace] --core FILE.vcore [--] [NAME...]")
+  (define main-usage-line
+    (string-append "usage: vhc-run --main [--obj DIR]... [--native LIB]... [--trace]"
+                   " --core FILE.vcore [--] [ARG...]"))
+
+  ;; The options of a run. dirs and natives newest first; main?:
+  ;; --main was given.
+  (define-record-type opts
+    (fields dirs natives trace? core main?)
+    (sealed #t))
+
+  ;; No dirs, no natives, no trace, no core, NAMEs mode.
+  (define no-opts (make-opts '() '() #f none #f))
+
+  ;; o with one field changed.
+  (define (opts-add-dir o dir)
+    (make-opts (cons dir (opts-dirs o)) (opts-natives o) (opts-trace? o) (opts-core o)
+               (opts-main? o)))
+  (define (opts-add-native o lib)
+    (make-opts (opts-dirs o) (cons lib (opts-natives o)) (opts-trace? o) (opts-core o)
+               (opts-main? o)))
+  (define (opts-with-trace o)
+    (make-opts (opts-dirs o) (opts-natives o) #t (opts-core o) (opts-main? o)))
+  (define (opts-with-core o core)
+    (make-opts (opts-dirs o) (opts-natives o) (opts-trace? o) (some core) (opts-main? o)))
+  (define (opts-with-main o)
+    (make-opts (opts-dirs o) (opts-natives o) (opts-trace? o) (opts-core o) #t))
 
   ;; Runs vhc-run. args: the command-line arguments. Returns the exit
   ;; status: 0 ok, 1 some NAME raised while it was printed, 2 anything
   ;; else (bad usage, files, a NAME with no binder, a load problem, an
-  ;; unresolved external, an internal error). See Note [Running].
-  ;; Options come first; the NAMEs are the rest, or what follows --.
+  ;; unresolved external, an internal error). See Note [Running]. With
+  ;; --main it doesn't return: the program's exit is vhc-run's (Note
+  ;; [Program entry]). Options come first, in any order; the NAMEs
+  ;; (ARGs with --main) are the rest, or what follows --. All the
+  ;; option parsing is here.
   (define (main args)
-    (let loop ([args args] [dirs '()] [trace? #f] [core none])
+    (let loop ([args args] [o no-opts])
       (cond
-        [(null? args) (start! (reverse dirs) trace? core '())]
+        [(null? args) (start! o '())]
         [(string=? (car args) "--obj")
          (if (dir-arg? (cdr args))
-             (loop (cddr args) (cons (cadr args) dirs) trace? core)
-             (usage! "--obj needs a DIR"))]
-        [(string=? (car args) "--trace") (loop (cdr args) dirs #t core)]
+             (loop (cddr args) (opts-add-dir o (cadr args)))
+             (usage! o "--obj needs a DIR"))]
+        [(string=? (car args) "--native")
+         ;; dir-arg? fits a LIB too: not empty, not an option.
+         (if (dir-arg? (cdr args))
+             (loop (cddr args) (opts-add-native o (cadr args)))
+             (usage! o "--native needs a LIB"))]
+        [(string=? (car args) "--trace") (loop (cdr args) (opts-with-trace o))]
+        [(string=? (car args) "--main") (loop (cdr args) (opts-with-main o))]
         [(string=? (car args) "--core")
          (cond
-           [core (usage! "--core given twice")]
+           [(opts-core o) (usage! o "--core given twice")]
            ;; dir-arg? fits a FILE too: not empty, not an option.
-           [(dir-arg? (cdr args)) (loop (cddr args) dirs trace? (some (cadr args)))]
-           [else (usage! "--core needs a FILE")])]
-        [(string=? (car args) "--") (start! (reverse dirs) trace? core (cdr args))]
-        [(option-arg? (car args)) (usage! (string-append "unknown option " (car args)))]
-        [else (start! (reverse dirs) trace? core args)])))
+           [(dir-arg? (cdr args)) (loop (cddr args) (opts-with-core o (cadr args)))]
+           [else (usage! o "--core needs a FILE")])]
+        [(string=? (car args) "--") (start! o (cdr args))]
+        [(option-arg? (car args)) (usage! o (string-append "unknown option " (car args)))]
+        [else (start! o args)])))
 
-  ;; Prints the problem and the usage. Returns 2.
-  (define (usage! problem)
-    (tool-usage! "vhc-run" usage-line problem))
+  ;; Prints the problem and the usage of o's mode so far. Returns 2.
+  (define (usage! o problem)
+    (tool-usage! "vhc-run" (if (opts-main? o) main-usage-line usage-line) problem))
 
-  ;; Checks the dirs (none: ".") and the --core path, then runs.
-  (define (start! dirs trace? core names)
-    (cond
-      [(not core) (usage! "no --core FILE given")]
-      [else
-       (let ([dirs (if (null? dirs) '(".") dirs)])
-         (cond
-           [(find (lambda (d) (not (file-directory? d))) dirs)
-            => (lambda (d) (say! (string-append d ": no such directory")) 2)]
-           [else
-            (let ([bad (path-problems (list core))])
-              (cond
-                [(pair? bad)
-                 (for-each say! bad)
-                 2]
-                [else
-                 (tool-edge! "vhc-run"
-                             (lambda () (run-file! dirs trace? core names)))]))]))]))
+  ;; Checks the options, the dirs (none: "."), the --core path and the
+  ;; LIBs, then runs. rest: the NAMEs, or the ARGs with --main.
+  (define (start! o rest)
+    (let ([core (opts-core o)])
+      (cond
+        [(and (pair? (opts-natives o)) (not (opts-main? o)))
+         (usage! o "--native needs --main")]
+        [(not core) (usage! o "no --core FILE given")]
+        [else
+         (let ([dirs (if (null? (opts-dirs o)) '(".") (reverse (opts-dirs o)))]
+               [natives (reverse (opts-natives o))])
+           (cond
+             [(find (lambda (d) (not (file-directory? d))) dirs)
+              => (lambda (d) (say! (string-append d ": no such directory")) 2)]
+             [else
+              (let ([bad (path-problems (cons core natives))])
+                (cond
+                  [(pair? bad)
+                   (for-each say! bad)
+                   2]
+                  [else (run-checked! o dirs natives core rest)]))]))])))
+
+  ;; Runs, once start! checked the options and paths.
+  (define (run-checked! o dirs natives core rest)
+    (tool-edge! "vhc-run"
+                (lambda ()
+                  (if (opts-main? o)
+                      (run-main-file! dirs (map absolute-path natives) (opts-trace? o)
+                                      core rest)
+                      (run-file! dirs (opts-trace? o) core rest)))))
+
+  ;; path made absolute against the current directory, so dlopen
+  ;; never searches for it.
+  (define (absolute-path path)
+    (if (and (> (string-length path) 0) (char=? (string-ref path 0) #\/))
+        path
+        (string-append (current-directory) "/" path)))
 
   #| Note [Running]
 
@@ -135,6 +192,11 @@
 
   ;; Runs the program of the .vcore at path.
   (define (run-file! dirs trace? path names)
+    (read-vcore-then path (lambda (v hash) (run-vcore! dirs trace? path hash v names))))
+
+  ;; Reads the .vcore at path, then (k v hash). A read diag, or no
+  ;; externals section, is exit 2.
+  (define (read-vcore-then path k)
     (let* ([in (read-core path)]
            [v (input-value in)])
       (cond
@@ -148,7 +210,7 @@
          (say! (string-append path ": no externals section: run the exporter with the"
                               " externals option"))
          2]
-        [else (run-vcore! dirs trace? path (input-hash in) v names)])))
+        [else (k v (input-hash in))])))
 
   ;; Runs v, read from path with hash hash.
   (define (run-vcore! dirs trace? path hash v names)
@@ -164,11 +226,103 @@
          2]
         [else
          (let* ([rhash (runtime-fingerprint (load-runtime-exports!))]
-                [p (plan-load unit mname path hash rhash
+                [p (plan-load unit mname path hash rhash '()
                               (lambda (u m) (find-obj dirs u m)))])
            (cond
              [(plan-problem p) => (lambda (msg) (say! msg) 2)]
              [else (load-and-force! v unit mname names (plan-objs p) trace?)]))])))
+
+  #| Note [Program entry]
+
+  vhc-run --main runs the program of the --core file, as its
+  executable would. The checks before load are those of Note
+  [Running], plus:
+
+  - the --core file has :Main.main (D195 (5)): else "PATH: no
+    :Main.main in U:M (not a main module)", exit 2. That is GHC's
+    `runMainIO main`, so -main-is works too. There is no fallback;
+  - the closure also has the modules of program-roots ((vhc backend
+    roots)): runMainIO and the names the runtime looks up. A missing
+    one is "no object for U:M (a runtime root)", a missing binder
+    "unresolved external U:M.occ", exit 2.
+
+  After load, :Main.main and each root must be bound (top-level-bound?),
+  else "unresolved external". With --trace, "load native LIB" for each
+  LIB comes after the module lines. Then vhc-run flushes its own
+  stderr and calls hs-main ((vhc runtime entry)): Note [Program
+  start] and Note [Program exit] there. The natives load inside it,
+  after the modules, as in vhc-link's executable (D242 (4)); module
+  load runs no C, so the order is not seen.
+
+  argv is the --core path without .vcore, then the ARGs: `Main.vcore`
+  runs as `Main`, the name `ghc Main.hs` gives its executable. The
+  ARGs come decoded from (command-line) and go back to bytes as UTF-8,
+  so a byte that is not UTF-8 reaches the program as U+FFFD. GHC, and
+  vhc-link (argv from /proc), pass the raw bytes. A LIB path is made
+  absolute first.
+  |#
+
+  ;; Runs the program of the .vcore at path (Note [Program entry]).
+  (define (run-main-file! dirs natives trace? path args)
+    (read-vcore-then path
+                     (lambda (v hash) (run-main! dirs natives trace? path hash v args))))
+
+  ;; Checks v, read from path with hash hash, loads it and runs it.
+  (define (run-main! dirs natives trace? path hash v args)
+    (let* ([h (cf:vcore-header v)]
+           [unit (core:header-unit h)]
+           [mname (core:header-module h)])
+      (cond
+        [(not (find-binder v unit ":Main" "main"))
+         (say! (string-append path ": no :Main.main in " unit ":" mname
+                              " (not a main module)"))
+         2]
+        [else
+         (let* ([rhash (runtime-fingerprint (load-runtime-exports!))]
+                [p (plan-load unit mname path hash rhash program-roots
+                              (lambda (u m) (find-obj dirs u m)))])
+           (cond
+             [(plan-problem p) => (lambda (msg) (say! msg) 2)]
+             [else
+              (let ([missing (append (missing-extids v (plan-objs p))
+                                     (missing-root-names (plan-objs p) program-roots))])
+                (cond
+                  [(pair? missing)
+                   (say-unresolved! missing)
+                   2]
+                  [(load-objs! (plan-objs p) trace?) => (lambda (msg) (say! msg) 2)]
+                  [else
+                   (let* ([entry (top-symbol (core:make-e unit ":Main" "main"))]
+                          [bad (filter (lambda (sym) (not (top-level-bound? sym)))
+                                       (cons entry program-roots))])
+                     (cond
+                       [(pair? bad)
+                        (say-unresolved! (map symbol-text bad))
+                        2]
+                       [else
+                        (when trace?
+                          (for-each (lambda (lib)
+                                      (trace-line! (string-append "load native " lib)))
+                                    natives))
+                        (flush-output-port (current-error-port))
+                        (hs-main natives (some (cons (program-name path) args)) entry
+                                 "vhc-run")]))]))]))])))
+
+  ;; Writes msg and a newline to stderr, with no prefix (--trace).
+  (define (trace-line! msg)
+    (display (string-append msg "\n") (current-error-port)))
+
+  ;; The "U:M.occ" of a mangled top.
+  (define (symbol-text sym)
+    (let ([name (decode-top sym)])
+      (if name (name-text name) (symbol->string sym))))
+
+  ;; argv[0] for the .vcore at path: path without .vcore.
+  (define (program-name path)
+    (let ([n (string-length path)])
+      (if (and (> n 6) (string=? (substring path (- n 6) n) ".vcore"))
+          (substring path 0 (- n 6))
+          path)))
 
   ;; Checks the root's extids, loads objs, checks the NAMEs and forces
   ;; them (Note [Running]).

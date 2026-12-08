@@ -7,7 +7,7 @@
 #             (build/gen/vhc/runtime/platform.sls)
 # The CONST_* values come from $BOOT_DIR's HsBaseConfig.h when it is
 # there, else from the fallback values below (x86_64-linux). The rest
-# are fixed below, from the C headers and GHC's
+# are fixed below, from the C headers (glibc) and GHC's
 # rts/include/rts/Signals.h. tests/unit/rts-platform.ss checks them.
 # FILE is only written when its text changes, so nothing recompiles
 # for nothing.
@@ -73,7 +73,8 @@ cat > "$tmp" <<EOF || exit 1
     stg-sig-dfl stg-sig-ign stg-sig-err stg-sig-han stg-sig-rst
     sigpipe sigkill sigstop sigtstp sigttin sigttou sigcont
     sig-dfl sig-unblock sizeof-sigset
-    pollin pollout)
+    pollin pollout
+    lc-ctype)
   (import (chezscheme))
 
   ;; HsBaseConfig.h
@@ -102,7 +103,10 @@ cat > "$tmp" <<EOF || exit 1
 
   ;; <poll.h>
   (define pollin 1)
-  (define pollout 4))
+  (define pollout 4)
+
+  ;; <locale.h>
+  (define lc-ctype 0))
 EOF
 
 if cmp -s "$tmp" "$file"; then
