@@ -51,7 +51,8 @@
                  rts:getProgArgv rts:setProgArgv rts:getFullProgArgv
                  set-program-arguments! cmdline->argv reset-argv-for-tests!
                  sync-prog-name-to-c!
-                 error-belch! rts:reportStackOverflow rts:reportHeapOverflow
+                 write-stderr-line! error-belch! rts:reportStackOverflow
+                 rts:reportHeapOverflow
                  rts:setNumCapabilities
                  flush-std-handles! rts:shutdownHaskellAndExit
                  rts:shutdownHaskellAndSignal

@@ -142,12 +142,12 @@
 ;;; main/: vhc-run --main (D247)
 ;;; Each case has main.vcore and the expected stdout, stderr and
 ;;; status; args (shell words after --), native and stderr-first are
-;;; optional. A native case needs a C library with errorBelch2 and the
-;;; seed, so it runs only when cc is on PATH. A case with both stdout
-;;; and stderr runs a second time with 2>&1, to check their order:
-;;; stdout first, or stderr first with a stderr-first file. A case with
-;;; an order file compiles its files as the programs above do; else
-;;; only main.vcore.
+;;; optional. A native case needs a C library with errorBelch2 (and
+;;; native_label_text) and the seed, so it runs only when cc is on
+;;; PATH. A case with both stdout and stderr runs a second time with
+;;; 2>&1, to check their order: stdout first, or stderr first with a
+;;; stderr-first file. A case with an order file compiles its files as
+;;; the programs above do; else only main.vcore.
 
 (define main-root (string-append root "/main"))
 
@@ -175,14 +175,17 @@
 
 ;; Builds the C library for the native cases, checking each step: the
 ;; seed, and a libvhc-ghc-internal.so with only base's errorBelch2
-;; (cbits/PrelIOUtils.c).
+;; (cbits/PrelIOUtils.c) and the C string native_label_text, for
+;; main/native-label.
 (define (build-native!)
   (system (string-append "mkdir -p " native-dir "/ghc-internal"))
   (with-output-to-file (string-append native-dir "/errorbelch2.c")
     (lambda ()
       (display "#include \"Rts.h\"\n")
       (display "void errorBelch2(const char *s, char *t);\n")
-      (display "void errorBelch2(const char *s, char *t) { errorBelch(s, t); }\n"))
+      (display "void errorBelch2(const char *s, char *t) { errorBelch(s, t); }\n")
+      (display "extern const char native_label_text[];\n")
+      (display "const char native_label_text[] = \"text from a native label\\n\";\n"))
     'replace)
   (native-lib! "native: the seed" (string-append "seed -o " native-dir "/libvhcrts.so"))
   (native-lib! "native: libvhc-ghc-internal.so"

@@ -92,14 +92,17 @@
                             #f)])
       (if e (entry-index e) 0)))
 
+  ;; The size of a C pointer, in bytes.
+  (define ptr-size (foreign-sizeof 'uptr))
+
   ;; Writes the addresses of the first n key blocks, in insertion
-  ;; order, as pointers at keys, keys + 8, ... Returns how many: n
-  ;; or the count if smaller, 0 if n < 0.
+  ;; order, as pointers at keys, keys + ptr-size, ... Returns how
+  ;; many: n or the count if smaller, 0 if n < 0.
   (define (rts:hs_spt_keys keys n)
     (let ([m (max 0 (min n (hashtable-size table)))])
       (let loop ([es (reverse order)] [i 0])
         (when (< i m)
-          (foreign-set! 'uptr keys (* 8 i)
+          (foreign-set! 'uptr keys (* ptr-size i)
                         (pinned-bytevector-address (entry-block (car es))))
           (loop (cdr es) (+ i 1))))
       m))

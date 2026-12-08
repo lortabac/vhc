@@ -38,28 +38,22 @@
     (string-append "usage: vhc-run --main [--obj DIR]... [--native LIB]... [--trace]"
                    " --core FILE.vcore [--] [ARG...]"))
 
-  ;; The options of a run. dirs and natives newest first; main?:
-  ;; --main was given.
+  ;; vhc-run's own options. main?: --main was given. --obj and
+  ;; --native are parse-program-options's.
   (define-record-type opts
-    (fields dirs natives trace? core main?)
+    (fields trace? core main?)
     (sealed #t))
 
-  ;; No dirs, no natives, no trace, no core, NAMEs mode.
-  (define no-opts (make-opts '() '() #f none #f))
+  ;; No trace, no core, NAMEs mode.
+  (define no-opts (make-opts #f none #f))
 
   ;; o with one field changed.
-  (define (opts-add-dir o dir)
-    (make-opts (cons dir (opts-dirs o)) (opts-natives o) (opts-trace? o) (opts-core o)
-               (opts-main? o)))
-  (define (opts-add-native o lib)
-    (make-opts (opts-dirs o) (cons lib (opts-natives o)) (opts-trace? o) (opts-core o)
-               (opts-main? o)))
   (define (opts-with-trace o)
-    (make-opts (opts-dirs o) (opts-natives o) #t (opts-core o) (opts-main? o)))
+    (make-opts #t (opts-core o) (opts-main? o)))
   (define (opts-with-core o core)
-    (make-opts (opts-dirs o) (opts-natives o) (opts-trace? o) (some core) (opts-main? o)))
+    (make-opts (opts-trace? o) (some core) (opts-main? o)))
   (define (opts-with-main o)
-    (make-opts (opts-dirs o) (opts-natives o) (opts-trace? o) (opts-core o) #t))
+    (make-opts (opts-trace? o) (opts-core o) #t))
 
   ;; Runs vhc-run. args: the command-line arguments. Returns the exit
   ;; status: 0 ok, 1 some NAME raised while it was printed, 2 anything
@@ -67,58 +61,45 @@
   ;; unresolved external, an internal error). See Note [Running]. With
   ;; --main it doesn't return: the program's exit is vhc-run's (Note
   ;; [Program entry]). Options come first, in any order; the NAMEs
-  ;; (ARGs with --main) are the rest, or what follows --. All the
-  ;; option parsing is here.
+  ;; (ARGs with --main) are the rest, or what follows --. The option
+  ;; parsing is here and in parse-program-options ((vhc cli)).
   (define (main args)
-    (let loop ([args args] [o no-opts])
-      (cond
-        [(null? args) (start! o '())]
-        [(string=? (car args) "--obj")
-         (if (dir-arg? (cdr args))
-             (loop (cddr args) (opts-add-dir o (cadr args)))
-             (usage! o "--obj needs a DIR"))]
-        [(string=? (car args) "--native")
-         ;; dir-arg? fits a LIB too: not empty, not an option.
-         (if (dir-arg? (cdr args))
-             (loop (cddr args) (opts-add-native o (cadr args)))
-             (usage! o "--native needs a LIB"))]
-        [(string=? (car args) "--trace") (loop (cdr args) (opts-with-trace o))]
-        [(string=? (car args) "--main") (loop (cdr args) (opts-with-main o))]
-        [(string=? (car args) "--core")
-         (cond
-           [(opts-core o) (usage! o "--core given twice")]
-           ;; dir-arg? fits a FILE too: not empty, not an option.
-           [(dir-arg? (cdr args)) (loop (cddr args) (opts-with-core o (cadr args)))]
-           [else (usage! o "--core needs a FILE")])]
-        [(string=? (car args) "--") (start! o (cdr args))]
-        [(option-arg? (car args)) (usage! o (string-append "unknown option " (car args)))]
-        [else (start! o args)])))
+    (parse-program-options args no-opts own-option start! usage!))
+
+  ;; vhc-run's own options, for parse-program-options.
+  (define (own-option arg rest o next unknown)
+    (cond
+      [(string=? arg "--trace") (next rest (opts-with-trace o))]
+      [(string=? arg "--main") (next rest (opts-with-main o))]
+      [(string=? arg "--core")
+       (cond
+         [(opts-core o) (usage! o "--core given twice")]
+         ;; dir-arg? fits a FILE too: not empty, not an option.
+         [(dir-arg? rest) (next (cdr rest) (opts-with-core o (car rest)))]
+         [else (usage! o "--core needs a FILE")])]
+      [else (unknown)]))
 
   ;; Prints the problem and the usage of o's mode so far. Returns 2.
   (define (usage! o problem)
     (tool-usage! "vhc-run" (if (opts-main? o) main-usage-line usage-line) problem))
 
-  ;; Checks the options, the dirs (none: "."), the --core path and the
-  ;; LIBs, then runs. rest: the NAMEs, or the ARGs with --main.
-  (define (start! o rest)
+  ;; Checks the options, the dirs, the --core path and the LIBs, then
+  ;; runs. rest: the NAMEs, or the ARGs with --main.
+  (define (start! o dirs natives rest)
     (let ([core (opts-core o)])
       (cond
-        [(and (pair? (opts-natives o)) (not (opts-main? o)))
+        [(and (pair? natives) (not (opts-main? o)))
          (usage! o "--native needs --main")]
         [(not core) (usage! o "no --core FILE given")]
+        [(find (lambda (d) (not (file-directory? d))) dirs)
+         => (lambda (d) (say! (string-append d ": no such directory")) 2)]
         [else
-         (let ([dirs (if (null? (opts-dirs o)) '(".") (reverse (opts-dirs o)))]
-               [natives (reverse (opts-natives o))])
+         (let ([bad (path-problems (cons core natives))])
            (cond
-             [(find (lambda (d) (not (file-directory? d))) dirs)
-              => (lambda (d) (say! (string-append d ": no such directory")) 2)]
-             [else
-              (let ([bad (path-problems (cons core natives))])
-                (cond
-                  [(pair? bad)
-                   (for-each say! bad)
-                   2]
-                  [else (run-checked! o dirs natives core rest)]))]))])))
+             [(pair? bad)
+              (for-each say! bad)
+              2]
+             [else (run-checked! o dirs natives core rest)]))])))
 
   ;; Runs, once start! checked the options and paths.
   (define (run-checked! o dirs natives core rest)

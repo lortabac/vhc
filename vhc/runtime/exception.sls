@@ -90,8 +90,9 @@
   (define flush-std-handles-name
     'ghc-internal:GHC.Internal.TopHandler.flushStdHandles)
 
-  ;; The mangled names the runtime looks up, sorted, for the roots
-  ;; (D99, S05.T06).
+  ;; The mangled names the runtime looks up, for the roots (D99,
+  ;; S05.T06). In load order: the closure loads their modules in this
+  ;; order (D247 (2)).
   (define runtime-roots
     (list nested-atomically-name non-termination-name
           some-exception-dict-name display-exception-name

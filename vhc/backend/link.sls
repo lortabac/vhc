@@ -81,65 +81,48 @@
   ;; Linux's limit on the #! line, in bytes, without the newline.
   (define shebang-limit 255)
 
-  ;; The options of a run. dirs and natives newest first.
+  ;; vhc-link's own option, --out. --obj and --native are
+  ;; parse-program-options's.
   (define-record-type opts
-    (fields dirs natives out)
+    (fields out)
     (sealed #t))
 
-  ;; No dirs, no natives, no out.
-  (define no-opts (make-opts '() '() none))
-
-  ;; o with a dir or a native added, or out set.
-  (define (opts-add-dir o dir)
-    (make-opts (cons dir (opts-dirs o)) (opts-natives o) (opts-out o)))
-  (define (opts-add-native o lib)
-    (make-opts (opts-dirs o) (cons lib (opts-natives o)) (opts-out o)))
-  (define (opts-with-out o out)
-    (make-opts (opts-dirs o) (opts-natives o) (some out)))
+  ;; No out.
+  (define no-opts (make-opts none))
 
   ;; Runs vhc-link. args: the command-line arguments. Returns the exit
   ;; status: 0 written, 2 anything else. Options come first, in any
   ;; order; then ROOT.vcore, or after --.
   (define (main args)
-    (let loop ([args args] [o no-opts])
-      (cond
-        [(null? args) (start! o '())]
-        [(string=? (car args) "--obj")
-         (if (dir-arg? (cdr args))
-             (loop (cddr args) (opts-add-dir o (cadr args)))
-             (usage! "--obj needs a DIR"))]
-        [(string=? (car args) "--native")
-         ;; dir-arg? fits a LIB too: not empty, not an option.
-         (if (dir-arg? (cdr args))
-             (loop (cddr args) (opts-add-native o (cadr args)))
-             (usage! "--native needs a LIB"))]
-        [(string=? (car args) "--out")
-         (cond
-           [(opts-out o) (usage! "--out given twice")]
-           [(dir-arg? (cdr args)) (loop (cddr args) (opts-with-out o (cadr args)))]
-           [else (usage! "--out needs an EXE")])]
-        [(string=? (car args) "--") (start! o (cdr args))]
-        [(option-arg? (car args)) (usage! (string-append "unknown option " (car args)))]
-        [else (start! o args)])))
+    (parse-program-options args no-opts own-option start! usage!))
 
-  ;; Prints the problem and the usage. Returns 2.
-  (define (usage! problem)
+  ;; vhc-link's own option, for parse-program-options.
+  (define (own-option arg rest o next unknown)
+    (cond
+      [(string=? arg "--out")
+       (cond
+         [(opts-out o) (usage! o "--out given twice")]
+         [(dir-arg? rest) (next (cdr rest) (make-opts (some (car rest))))]
+         [else (usage! o "--out needs an EXE")])]
+      [else (unknown)]))
+
+  ;; Prints the problem and the usage. Returns 2. o is not used:
+  ;; vhc-link has one usage line.
+  (define (usage! o problem)
     (tool-usage! "vhc-link" usage-line problem))
 
   ;; Checks the options and paths, then links. rest: the ROOT.vcore.
-  (define (start! o rest)
+  (define (start! o dirs natives rest)
     (let ([out (opts-out o)])
       (cond
-        [(not out) (usage! "no --out EXE given")]
-        [(null? rest) (usage! "no ROOT.vcore given")]
+        [(not out) (usage! o "no --out EXE given")]
+        [(null? rest) (usage! o "no ROOT.vcore given")]
         [(pair? (cdr rest))
-         (usage! (string-append "more than one ROOT.vcore: " (cadr rest)))]
+         (usage! o (string-append "more than one ROOT.vcore: " (cadr rest)))]
         [else
-         (let ([dirs (if (null? (opts-dirs o)) '(".") (reverse (opts-dirs o)))]
-               [natives (reverse (opts-natives o))]
-               [root (car rest)]
+         (let ([root (car rest)]
                [out-dir (path-parent out)]
-               [bad (path-problems (cons (car rest) (reverse (opts-natives o))))])
+               [bad (path-problems (cons (car rest) natives))])
            (cond
              [(find (lambda (d) (not (file-directory? d))) dirs)
               => (lambda (d) (say! (string-append d ": no such directory")) 2)]

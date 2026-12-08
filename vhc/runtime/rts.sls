@@ -65,7 +65,8 @@
     rts:getProgArgv rts:setProgArgv rts:getFullProgArgv
     set-program-arguments! cmdline->argv reset-argv-for-tests! sync-prog-name-to-c!
     ;; Messages
-    error-belch! rts:reportStackOverflow rts:reportHeapOverflow rts:setNumCapabilities
+    write-stderr-line! error-belch! rts:reportStackOverflow rts:reportHeapOverflow
+    rts:setNumCapabilities
     ;; Exit
     flush-std-handles! rts:shutdownHaskellAndExit rts:shutdownHaskellAndSignal
     ;; Signals
@@ -436,21 +437,27 @@
   ;;; (rts/RtsMessages.c rtsErrorMsgFn). It goes through write(2):
   ;;; no buffer, so it lands in order with base's own fd 2 writes.
 
-  ;; Writes `<prog-name>: msg\n` to fd 2. msg is a string, written as
-  ;; UTF-8. hs-main uses it too, for a main thread that died.
-  (define (error-belch! msg)
+  ;; Writes `prefix: msg\n` to fd 2 with write(2). prefix is a
+  ;; bytevector, msg a string (written as UTF-8). A short write: write
+  ;; the rest. An error (say fd 2 is closed): stop, quietly.
+  ;; error-belch! uses it, and so do hs-main's own messages.
+  (define (write-stderr-line! prefix msg)
     (let ([bv (call-with-bytevector-output-port
                (lambda (p)
-                 (put-bytevector p (prog-name))
+                 (put-bytevector p prefix)
                  (put-bytevector p (string->utf8 ": "))
                  (put-bytevector p (string->utf8 msg))
                  (put-u8 p (char->integer #\newline))))]
           [c-write (foreign-procedure-for "write" '(int32 unlifted word64) 'int64)])
-      ;; write may take only part: write the rest. Stop on an error.
       (let loop ([bv bv])
         (let ([n (c-write 2 bv (bytevector-length bv))])
           (when (and (> n 0) (< n (bytevector-length bv)))
             (loop (sub-bytevector bv n (bytevector-length bv))))))))
+
+  ;; Writes `<prog-name>: msg\n` to fd 2. msg is a string, written as
+  ;; UTF-8. hs-main uses it too, for a main thread that died.
+  (define (error-belch! msg)
+    (write-stderr-line! (prog-name) msg))
 
   ;; reportStackOverflow: GHC's StackOverflowHook text for
   ;; -rtsopts=some (rts/hooks/StackOverflow.c). The size is 0: M3 has

@@ -19,7 +19,7 @@
           (only (vhc runtime ffi) foreign-procedure-for)
           (only (vhc runtime rts) set-program-arguments! sync-prog-name-to-c!
                 rts:getProgArgv install-default-signal-handlers! flush-std-handles!
-                rts:shutdownHaskellAndExit error-belch!)
+                rts:shutdownHaskellAndExit error-belch! write-stderr-line!)
           (only (vhc runtime platform) lc-ctype))
 
   #| Note [Program start]
@@ -135,13 +135,10 @@
     (exit 2))
 
   ;; Writes "WHO: msg" and a newline to fd 2 with write(2), as UTF-8.
-  ;; Best effort: a failed or short write is dropped.
+  ;; Best effort: a failed write is dropped.
   (define (say! who msg)
     (guard (e [else (void)])
-      (let ([bv (string->utf8 (string-append who ": " msg "\n"))]
-            [c-write (foreign-procedure-for "write" '(int32 unlifted word64) 'int64)])
-        (c-write 2 bv (bytevector-length bv))
-        (void))))
+      (write-stderr-line! (string->utf8 who) msg)))
 
   ;; What Chez prints for c.
   (define (condition-text c)

@@ -133,7 +133,7 @@ uses nothing from prims, so it is the same in both variants.
 | `(raise-nested-atomically)` | `nestedAtomically`, placeholder `NestedAtomically`, message "Control.Concurrent.STM.atomically was nested". For `atomically#` inside a transaction |
 | `display-exception-name`, `some-exception-dict-name` | values: the mangled names of the class op `displayException` (its selector) and of the `Exception SomeException` dictionary. control's `display-exception-text` calls them |
 | `flush-std-handles-name` | a value: the mangled name of `base`'s `flushStdHandles`. rts's `flush-std-handles!` runs it at exit |
-| `runtime-roots` | a value: the sorted list of the ten mangled names above, for the roots (D99, S05.T06) |
+| `runtime-roots` | a value: the ten mangled names above, for the roots (D99, S05.T06). In load order: the closure loads their modules in this order (D247 (2)) |
 | `(make-haskell-panic message)`, `(haskell-panic? c)`, `(haskell-panic-message c)` | `&haskell-panic`: parent `&serious`, a message string. Not a `&haskell-exception` |
 | `(raise-haskell-panic message)` | raises `&haskell-panic` and `&message`. A plain Scheme `raise`: never looks at the frames, so `catch#` never catches it. Never returns |
 
@@ -1230,7 +1230,7 @@ The RTS entry table:
 | `getRTSStatsEnabled` | `int (void)` (RtsAPI.h) | Stats.hsc | 0: no `+RTS -T` |
 | `rts_setMainThread` | `void (StgWeak*)` (TopHandler.h) | TopHandler.hs | keeps the Weak# (an object), as GHC's `topHandlerPtr`. M4's deadlock check reads it |
 | `setAllocLimitKill` | `void (bool, bool)` (rts/storage/GC.h) | AllocationLimitHandler.hs | keeps the two flags. Nothing reads them: no allocation limit |
-| `forkOS_createThread` | `int (HsStablePtr)` (rts/OSThreads.h) | Conc/Bound.hs | -1, as GHC's non-threaded RTS. Unreachable: `forkOS` checks `rtsSupportsBoundThreads` first |
+| `forkOS_createThread` | `int (HsStablePtr)` (rts/OSThreads.h) | Conc/Bound.hs | -1, as GHC's non-threaded RTS. Unreachable: `forkOS` checks `rtsSupportsBoundThreads` first. So `forkOS_entry` (Conc/Sync.hs, the ccall re-import of a `foreign export`) has no entry: it is unreachable too |
 | `getMonotonicNSec` | `StgWord64 (void)` (rts/GetTime.h) | Clock.hsc | `(current-time 'time-monotonic)` in ns. GHC uses `CLOCK_MONOTONIC`; `delay#` uses the same clock |
 | `performGC` | `void (void)` (rts/storage/GC.h) | System/Mem.hs (`performMinorGC`) | `(collect 0)` |
 | `performMajorGC`, `performBlockingMajorGC` | `void (void)` (rts/storage/GC.h) | System/Mem.hs | `(collect (collect-maximum-generation))` |
@@ -1376,7 +1376,10 @@ The size is 0: M3 has no stack size and never raises
 `StackOverflow` itself, so only a user `throw` gets there.
 
 `(error-belch! msg)` is that helper, exported for `hs-main`'s
-"main thread exited (uncaught exception)".
+"main thread exited (uncaught exception)". It calls
+`(write-stderr-line! prefix msg)`, which writes `prefix: msg` and a
+newline (prefix a bytevector) and loops on a short write. `hs-main`'s
+own `WHO: ...` messages use it too.
 
 ### Exit
 
@@ -1522,8 +1525,9 @@ The exit (Note [Program exit]):
 | a panic or a Chez error | the tool rule, a flush (its raises dropped), `WHO: internal error: [panic: ]MSG` | 2 |
 
 A panic or Chez error in the exit's own flush takes the last row.
-hs-main's own messages go to fd 2 with `write(2)`; a stderr that
-can't be written doesn't change the exit code. A raise during the
+hs-main's own messages go to fd 2 with `write(2)`
+(`write-stderr-line!`); a stderr that can't be written doesn't change
+the exit code. A raise during the
 start is `WHO: internal error: TEXT`, exit 2.
 
 ## (vhc runtime platform)
@@ -2582,7 +2586,7 @@ same in both variants.
 |---|---|
 | `(spt-insert! k1 k2 v)` | puts `v` under the key (k1, k2), two exact integers in [0, 2⁶⁴); else a Chez error. `v` is not forced. One unspecified value |
 | `(rts:hs_spt_lookup addr)` | reads k1 at `addr` and k2 at `addr+8` (native-endian u64) and returns the entry's stable-pointer index, or 0 |
-| `(rts:hs_spt_keys keys n)` | writes up to n key block addresses at `keys`, `keys+8`, …, in insertion order, and returns how many: n or the count if smaller, 0 if n < 0 |
+| `(rts:hs_spt_keys keys n)` | writes up to n key block addresses at `keys`, `keys + ptr-size`, …, in insertion order, and returns how many: n or the count if smaller, 0 if n < 0 |
 | `(rts:hs_spt_key_count)` | the number of keys |
 | `(reset-spt-for-tests!)` | empties the table and frees its stable pointers |
 
