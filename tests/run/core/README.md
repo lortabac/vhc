@@ -93,3 +93,5 @@ and is not forced.
 | makeStablePtr#, deRefStablePtr# | control stable |
 | static forms and the static pointer table: hs_spt_key_count, hs_spt_lookup (by a key read from a StaticPtr and by a literal key, before anything forced the entry), addrToAny#, a missing key, hs_spt_keys; a StaticPtr printed | static count, byLiteral, found, missing, sameIndex, keys; ptr, inc, val |
 | unresolved external | fail/unresolved |
+
+The overlay fixture is in `tests/overlay/` (see its README).

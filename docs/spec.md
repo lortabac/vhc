@@ -217,7 +217,8 @@ errors, `format` and `guard` in the checker, D145), 2026-11-15
 > line), §14 item 40; D247; D218, D227, D234, D241, D243 and D246
 > amended), 2026-12-08 (M3/S05.T06: `bin/vhc-link`, the development
 > executable; static-entry modules as roots of both tools: §9.1, §14
-> item 40; D248; D86, D99, D124, D138, D227 and D247 amended).
+> item 40; D248; D86, D99, D124, D138, D227 and D247 amended),
+> 2026-12-08 (M3/S05.T07: the overlay layout, §5.3).
 > Decisions, open questions and spikes are subject to change.
 
 This document records the design decisions taken so far, the open
@@ -2444,6 +2445,19 @@ versions:
 
 The overlay is kept as small as possible: every overlaid module must be
 re-checked at each GHC upgrade.
+
+A replaced module lives at `overlay/<package>/<Module>.hs`, `<package>`
+being the package name (`base`, `ghc-internal`), not the store's unit
+dir, which has a hash that changes. `tools/trunk-build.ss` maps the name
+to the unit dir of the store through the `name:` of the boot DB's
+`.conf`, exports the module with the plugin against the boot DB, and
+uses its `.vcore` instead of the store's. The overlay keeps the module's
+exports and types: the rest of the store was exported against the
+original and may have inlined it (if that matters, re-export the
+store). There is none yet (D226 (6)). In M3 a module is added only
+when an RTS function in Scheme cannot do the job; later also hot paths
+and the IO-manager fallback above. Its test fixture is `tests/overlay/`,
+a fake overlay (hand-written Core).
 
 **`Integer` / `Natural` are not overlaid initially** (D30). `base` runs
 the original *native* bignum backend on `ByteArray#` (in 9.14 it lives

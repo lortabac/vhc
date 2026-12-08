@@ -524,13 +524,14 @@ gen-primops:
 
 # Writes each DIR/NAME.vcore from DIR/src/NAME.ss
 # (tools/vcore-build.ss), for every DIR with a src/: tests/DIR,
-# tests/run/core/DIR, tests/run/core/fail/DIR and
-# tests/run/core/main/DIR. Not in ci:
+# tests/run/core/DIR, tests/run/core/fail/DIR,
+# tests/run/core/main/DIR and tests/overlay/UNIT. Not in ci:
 # tests/unit/vcore-build.ss builds them again and compares. Goes on
 # after a bad source; fails at the end.
 VCORE_SRC := $(sort $(wildcard tests/*/src/*.ss tests/run/core/*/src/*.ss \
                                tests/run/core/fail/*/src/*.ss \
-                               tests/run/core/main/*/src/*.ss))
+                               tests/run/core/main/*/src/*.ss \
+                               tests/overlay/*/src/*.ss))
 gen-vcore-fixtures: build
 	@st=0; \
 	for f in $(VCORE_SRC); do \
