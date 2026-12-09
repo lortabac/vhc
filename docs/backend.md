@@ -8,7 +8,7 @@ developer tools until `vhc` (M8). The file also has the object
 layout, the name mangling, the debug level, the portable runtime and
 a recipe for a Scheme REPL. Spec: §2.2, §9.1,
 §9.2, D124, D191 (2), D195, D210, D216, D217, D218, D219, D220, D221
-(6) and (7), D227, D228, D229, D247, D248, D249, D250.
+(6) and (7), D227, D228, D229, D247, D248, D249, D250, D251.
 
 ## Commands
 
@@ -23,6 +23,7 @@ a recipe for a Scheme REPL. Spec: §2.2, §9.1,
     make trunk-build [BOOT_DIR=/abs/path] [TRUNK_OBJ=DIR]
     make trunk-check [BOOT_DIR=/abs/path] [TRUNK_OBJ=DIR] [TRUNK_CHECK_KEEP=1]
     make extid-sweep [BOOT_DIR=/abs/path]
+    tools/trunk-hc.sh GHC-ARG...
 
 Options come before the files. A path that starts with `-` is given
 as `./-x`.
@@ -726,6 +727,89 @@ on any non-zero, so read the last line, `trunk-check: status N`.
 (global db, no store), one of them into a path with a space. On a
 fake store it checks `stamp-problem` and `native-libs` (stale stamps,
 an overlay, stubs, the seed, cbits) and the tool's exit 2 problems.
+
+## trunk-hc
+
+`tools/trunk-hc.sh` is a `ghc` for the trunk (D251). It takes GHC's
+arguments and gives a VHC executable:
+
+    BOOT_DIR=/abs/main/build/boot TRUNK_OBJ=/abs/scratch/obj \
+      tools/trunk-hc.sh -O1 --make Main.hs -outputdir /tmp/o -o /tmp/prog
+    /tmp/prog
+
+Environment: `BOOT_DIR` (absolute; default `build/boot`), `TRUNK_OBJ`
+(absolute; default `$BOOT_DIR/obj`), `VHC_PLUGIN` (absolute; default
+`build/plugin/libvhc-export.so`), `GHC`, `SCHEME` (the Chez of `make
+build`). `VHC_TRUNK_DB` (default `$BOOT_DIR/db`) is for the tests
+only. trunk-hc sets `VHC_TRUNK_HC` for GHC; if it is already set,
+exit 2 (`GHC` is trunk-hc itself, which would loop). Needs `make
+build` and `make plugin`, and a current `make trunk-build` in
+`TRUNK_OBJ`.
+
+A build, with V the VHC dir (`-outputdir D`, else `-odir D`, gives
+`D/vhc-trunk`; else `-o EXE` gives `EXE.vhc-trunk`; else the one
+source `S.hs` gives `S.vhc-trunk`):
+
+1. Check the store, as trunk-check does: every package stamp and C
+   library must be current (`tools/trunk-native.ss`, which also gives
+   the `--native` libraries). Else exit 2, "run make trunk-build".
+   About 0.3 s.
+2. GHC with `-package-env - -clear-package-db -package-db
+   $BOOT_DIR/db -no-link` and the plugin, then the user's arguments.
+   Ours come first, so a user `+RTS` with no `-RTS` can't take them.
+   The `.vcore` files go in `V/core/<unit>/`. GHC never links: its
+   link would need the store's `libHS*.a`.
+3. The root is the `.vcore` that defines `:Main.main`. None and an
+   `-o`: GHC's own error ("Output was redirected with -o..."), exit 1.
+   None and no `-o`: no link, as GHC. More than one: exit 2.
+4. `vhc-backend compile --out V/obj --iface-dir $TRUNK_OBJ` over every
+   `.vcore`, in one run.
+5. `vhc-link --obj V/obj --obj $TRUNK_OBJ --native LIB... --out EXE
+   ROOT`, unless the user gave `-no-link`. EXE is `-o`, else `S`.
+
+V holds a marker file, `.trunk-hc`. `V/core`, `V/obj` and `V/work`
+are wiped on each build, but only in a V with the marker: an existing
+V without it is exit 2, and nothing is removed. stdout is GHC's; our
+messages and the VHC tools' go to stderr. Exit 0 done; 1 GHC failed,
+a vhc-backend diag, or no Main with `-o`; 2 anything else (bad usage,
+the store, a vhc-link failure). A GHC status above 128 is passed on.
+
+Info flags (`--numeric-version`, `--info`, `--print-*`, ...) go to
+GHC as they are, with no check. GHC's other modes (`--show-packages`,
+`--backpack`, `-fno-code`, `-M`, `-E`, `--interactive`, ...) run GHC
+with the boot db and no VHC step; the exit status is GHC's. GHC reads
+its mode flags before the others, so trunk-hc does too: `-c` counts
+even right after a flag that wants a value. Refused (exit 2): `@FILE`,
+`-c`, `-unit`, `-working-dir`, `-l`, and GHC's other inputs and
+objects (`.c .cc .cpp .cxx .m .mm .S .s .cmm .cmmcpp .hc .js .ll .bc
+.C .M .lm_s .o .a .so`). A file with any other extension goes to
+GHC's linker, so VHC drops it. A flag that takes its value as
+the next argument (`-o`, `-package`, `-optc`, ... as GHC 9.14.1's
+flag table says) has that value skipped, and so does all between
+`+RTS` and `-RTS`.
+
+How it differs from GHC (D251):
+- the boot db replaces the global db, and there is no default package
+  environment;
+- `-outputdir` and `-odir` count only as separate arguments
+  (`-odir d`, not `-odird` or `-odir=d`); with no `-o`, several
+  sources and a Main, it asks for `-o`;
+- the flags above are refused;
+- the executable takes no `+RTS` (`-rtsopts` and `-with-rtsopts` do
+  nothing);
+- `-dynamic`, `-prof` and Template Haskell fail;
+- a build is slower: GHC's own code generation, then ours.
+
+As `BENCH_HC` for `make bench-build` (bench/README.md "For M2"): the
+Makefile passes `SCHEME`, `BOOT_DIR`, `TRUNK_OBJ` and `VHC_PLUGIN`.
+Only the ghc and compile-only shapes; a cabal project needs the
+Cabal route, which is not there yet. `bench-run` does not work yet:
+the runner passes `+RTS -s` (an open question for S07).
+
+`make test` (`tests/unit/trunk-hc.ss`) runs the real GHC and plugin
+against GHC's global db, with a fake `SCHEME` for the helper,
+vhc-backend and vhc-link. The helper passes only on a real store, so
+`make test` runs it only on its failures.
 
 ## dataToTag# at a type variable
 

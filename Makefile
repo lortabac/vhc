@@ -422,6 +422,8 @@ bench-core: build
 # mode (the first line of its args). bench-step0: timing builds with
 # -ddump-timings, in their own build root and output dir (step0/), never
 # a B row (bench/README.md, "Step 0").
+# SCHEME, BOOT_DIR, TRUNK_OBJ and VHC_PLUGIN are for
+# BENCH_HC=tools/trunk-hc.sh (docs/backend.md "trunk-hc").
 GROUP ?=
 PROGS ?=
 BENCH_HC ?= $(GHC)
@@ -445,6 +447,8 @@ $(BENCH_TARGETS):
 	  BENCH_REF='$(BENCH_REF)' BENCH_OFFLINE='$(BENCH_OFFLINE)' \
 	  BENCH_JOBS='$(BENCH_JOBS)' BENCH_FETCH_TIMEOUT='$(BENCH_FETCH_TIMEOUT)' \
 	  GHC='$(GHC)' CABAL='$(CABAL)' BENCH_TIMEOUT_CMD='$(TIMEOUT)' \
+	  SCHEME='$(SCHEME)' BOOT_DIR='$(BOOT_DIR)' TRUNK_OBJ='$(TRUNK_OBJ)' \
+	  VHC_PLUGIN='$(CURDIR)/build/plugin/libvhc-export.so' \
 	  YCHR_DIR='$(YCHR_DIR)' sh tools/bench-suite.sh $(@:bench-%=%) '$(GROUP)' '$(PROGS)'
 
 # Makes bench/a from the nofib checkout in NOFIB_DIR and bench/nofib/
