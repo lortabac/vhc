@@ -51,7 +51,7 @@
            [exported (exported-occs unit mname (ir:module-exports m))]
            [all (ir:module-binds m)]
            [tops (filter (lambda (t)
-                           (not (root-main? unit (ir:var-name (ir:top-bndr t)))))
+                           (not (root-main? (ir:var-name (ir:top-bndr t)))))
                          all)]
            [funs (fun-params tops)])
       (iface:make-iface unit mname (ir:module-level m) core-hash runtime

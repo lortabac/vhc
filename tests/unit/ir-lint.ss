@@ -212,13 +212,34 @@
                 (top-messages (list (con-top (top-var "Other" "x"))) '()))
   (check-equal! "ir lint: the root main" '()
                 (top-messages (list (con-top (top-var ":Main" "main"))) '()))
-  (check-equal! "ir lint: the root main of another unit" '("top of another module")
+  (check-equal! "ir lint: a :Main.main not in unit main" '("top of another module")
                 (top-messages
                  (list (con-top (ir:make-var (core:make-e "other" ":Main" "main")
                                              core:lifted #t)))
                  '()))
   (check-equal! "ir lint: an l name top" '("top with an l name")
                 (top-messages (list (con-top (le "t" 0))) '())))
+
+;; A module of another unit (as cabal gives an exe): GHC's root main
+;; is still main::Main.main (rOOT_MAIN). The env is other-unit's.
+(let* ([unit "hello-0.1-inplace-hello"]
+       [v2 (let-values ([(v diags)
+                         (read-core-file "tests/run/core/main/other-unit/main.vcore")])
+             (check-equal! "other-unit: reads" '() (map diag->line diags))
+             (unless v (error 'ir-lint "other-unit does not read"))
+             v)]
+       [env2 (lint-env-with-stubs v2)]
+       [unit-con (ghc "GHC.Internal.Tuple" "()")]
+       [messages (lambda (u)
+                   (let ([t (ir:make-top (ir:make-var (core:make-e u ":Main" "main")
+                                                      core:lifted #t)
+                                         (con unit-con))])
+                     (map lint-problem-message
+                          (lint-ir env2 (ir:make-module unit "Main" 1 '() '() (list t)
+                                                        '() '())))))])
+  (check-equal! "ir lint: the root main in a module of another unit" '() (messages "main"))
+  (check-equal! "ir lint: U::Main.main in a module of unit U" '("top of another module")
+                (messages unit)))
 
 ;;; Reps
 

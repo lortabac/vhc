@@ -1,7 +1,8 @@
-# Shared by trunk-hc.sh (sourced, not run): the store, the plugin and
-# the VHC steps after GHC (docs/backend.md "trunk-hc", D251). The
-# caller sets prog (its name, for messages) and root (the repo root,
-# absolute), and defines die (prints "$prog: MSG", exit 2).
+# Shared by trunk-hc.sh and trunk-cabal.sh (sourced, not run): the
+# store, the plugin and the VHC steps after GHC (docs/backend.md
+# "trunk-hc" and "trunk-cabal", D251). The caller sets prog (its name,
+# for messages) and root (the repo root, absolute), and defines die
+# (prints "$prog: MSG", exit 2).
 
 # trunk_env: reads the environment into trunk_boot, trunk_obj,
 # trunk_db, trunk_plugin, trunk_ghc and trunk_scheme, with the

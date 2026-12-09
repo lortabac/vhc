@@ -24,6 +24,7 @@ a recipe for a Scheme REPL. Spec: §2.2, §9.1,
     make trunk-check [BOOT_DIR=/abs/path] [TRUNK_OBJ=DIR] [TRUNK_CHECK_KEEP=1]
     make extid-sweep [BOOT_DIR=/abs/path]
     tools/trunk-hc.sh GHC-ARG...
+    tools/trunk-cabal.sh PROJECT-DIR WORK-DIR EXE-NAME [CABAL-ARG...]
 
 Options come before the files. A path that starts with `-` is given
 as `./-x`.
@@ -282,7 +283,10 @@ a byte that is not UTF-8 arrives as U+FFFD (GHC passes raw bytes).
 - `--trace`: also `load native LIB` for each LIB, after the module
   lines.
 
-It runs `:Main.main` (GHC's `runMainIO main`, D195 (5)). It loads
+It runs `:Main.main` (GHC's `runMainIO main`, D195 (5)). That name
+is always in unit `main`, whatever the unit of the `--core` module
+(GHC's `rOOT_MAIN`): cabal compiles an exe in a unit of its own, such
+as `hello-0.1-inplace-hello` (D251 (10)). It loads
 the modules of NAMEs mode, and also the modules of the roots:
 `runMainIO` and the names the runtime looks up (exception values,
 `displayException` and its dictionary, `flushStdHandles`). The list
@@ -333,7 +337,7 @@ error when the exe starts. Then it writes:
 2. the objects of the runtime's libraries, each after its imports;
 3. the program's objects, in load order;
 4. a trailer compiled at link time, `(hs-main (list LIB...) #f
-   'U:Main.main (path-last (car (command-line))))`.
+   'main::Main.main (path-last (car (command-line))))`.
 
 The objects are copied as they are: Chez's `load` skips the `#!` line
 and reads every fasl object to the end of the file.
@@ -802,14 +806,69 @@ How it differs from GHC (D251):
 
 As `BENCH_HC` for `make bench-build` (bench/README.md "For M2"): the
 Makefile passes `SCHEME`, `BOOT_DIR`, `TRUNK_OBJ` and `VHC_PLUGIN`.
-Only the ghc and compile-only shapes; a cabal project needs the
-Cabal route, which is not there yet. `bench-run` does not work yet:
+Only the ghc and compile-only shapes; the bench can't build a cabal
+project this way (see "trunk-cabal" for a manual build). `bench-run` does not work yet:
 the runner passes `+RTS -s` (an open question for S07).
 
 `make test` (`tests/unit/trunk-hc.ss`) runs the real GHC and plugin
 against GHC's global db, with a fake `SCHEME` for the helper,
 vhc-backend and vhc-link. The helper passes only on a real store, so
 `make test` runs it only on its failures.
+
+## trunk-cabal
+
+`tools/trunk-cabal.sh` builds one executable of a cabal project for
+the trunk (D251 (9)):
+
+    BOOT_DIR=/abs/main/build/boot TRUNK_OBJ=/abs/scratch/obj \
+      tools/trunk-cabal.sh tests/run/cabal/hello /tmp/w hello
+    /tmp/w/hello
+
+Usage: `trunk-cabal.sh PROJECT-DIR WORK-DIR EXE-NAME [CABAL-ARG...]`.
+The CABAL-ARGs go to `cabal build` (say `-O0` or `-v2`). Environment:
+as trunk-hc, plus `GHC_PKG` (default: the one next to `GHC`) and
+`CABAL` (default `cabal`). `GHC` and `GHC_PKG` must be found as
+absolute paths. `GHC` set to trunk-hc is exit 2.
+
+All it writes goes in WORK-DIR, which holds the marker `.trunk-cabal`
+(as trunk-hc's V: an existing dir without it is exit 2):
+
+1. Wipe `dist`, `vhc`, `hc`, `cabal`, `store` and the old EXE-NAME
+   (a failed run leaves no exe). So EXE-NAME can't be one of these,
+   or `.trunk-cabal`: exit 2.
+2. Check the store, as trunk-hc.
+3. Write two shims in `hc/`: `ghc` runs GHC with `-clear-package-db
+   -package-db $BOOT_DIR/db`, `ghc-pkg` runs ghc-pkg with
+   `--global-package-db=$BOOT_DIR/db`. So the boot db is cabal's
+   global db. cabal's own `--package-db` flags are not enough: a
+   library fails at register.
+4. In PROJECT-DIR: `cabal build --offline` with the shims, static,
+   `-no-link` and the plugin, for `exe:EXE-NAME`. cabal gets
+   `CABAL_DIR=WORK-DIR/cabal` (a config with no repository) and
+   `--store-dir WORK-DIR/store`, so it never reads or writes
+   `~/.cabal`. The `.vcore` files go in `vhc/core/<unit>/`: the
+   library in `hello-0.1-inplace`, the exe in
+   `hello-0.1-inplace-hello`.
+5. The root, compile and link as trunk-hc, into `WORK-DIR/EXE-NAME`.
+
+stdout is cabal's. Exit 0 done; 1 cabal failed or a vhc-backend diag;
+2 anything else, and no root or more than one. A cabal status above
+128 is passed on.
+
+Limits:
+- dependencies are the boot packages only: a Hackage package built
+  in the store would not get the plugin (M5);
+- one exe per run;
+- no `c-sources` or other C of the project: there is no C library per
+  package yet (M5);
+- no Template Haskell (M5, M9);
+- static only: the store has no `.dyn_hi`;
+- each run builds everything again, and cabal's compile and link
+  calls both export the exe's modules.
+
+`make test` (`tests/unit/trunk-cabal.ss`) builds `tests/run/cabal/hello`
+with the real cabal, GHC and plugin against GHC's global db, and the
+fake `SCHEME` of trunk-hc's test.
 
 ## dataToTag# at a type variable
 

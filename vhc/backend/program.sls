@@ -17,7 +17,8 @@
           (only (vhc core lint) vcore-externals?)
           (only (vhc backend iface) read-core input-hash input-value input-diags
                 load-runtime-exports! runtime-fingerprint)
-          (only (vhc backend names) top-symbol module-key decode-top)
+          (only (vhc backend names) top-symbol module-key decode-top root-main-name
+                root-main?)
           (only (vhc backend rep) nospec-name?)
           (only (vhc backend imports) name-text)
           (vhc backend load)
@@ -32,7 +33,9 @@
 
   1. the .vcore has :Main.main (D195 (5)): else "PATH: no :Main.main
      in U:M (not a main module)". That is GHC's `runMainIO main`, so
-     -main-is works too. There is no fallback;
+     -main-is works too. There is no fallback. Its unit is always
+     main, whatever U is (GHC's rOOT_MAIN): a Cabal exe's U is not
+     main;
   2. static-modules over the dirs (Note [Load order] in (vhc backend
      load)): a bad .vbi is its problem;
   3. plan-load with the root, the roots ((vhc backend roots)) and the
@@ -81,9 +84,9 @@
     (let* ([h (cf:vcore-header v)]
            [unit (core:header-unit h)]
            [mname (core:header-module h)]
-           [entry (top-symbol (core:make-e unit ":Main" "main"))])
+           [entry (top-symbol root-main-name)])
       (cond
-        [(not (find-binder v unit ":Main" "main"))
+        [(not (has-root-main? v))
          (make-program '() entry
                        (list (string-append path ": no :Main.main in " unit ":" mname
                                             " (not a main module)")))]
@@ -124,8 +127,7 @@
   (define (unresolved-text t)
     (string-append "unresolved external " t))
 
-  ;; The binder of the top named occ in v, whose module is unit:mname,
-  ;; or none.
+  ;; The binder of the top unit:mname.occ in v, or none.
   (define (find-binder v unit mname occ)
     (define (own? b)
       (match b
@@ -139,6 +141,15 @@
         [(null? binds) none]
         [(find own? (bind-binders (car binds))) => (lambda (b) (some b))]
         [else (loop (cdr binds))])))
+
+  ;; Does v bind GHC's root main?
+  (define (has-root-main? v)
+    (define (root? b)
+      (match b
+        [(core:id name _ _ _) (root-main? name)]
+        [(core:tybndr _ _) #f]
+        [(core:cobndr _ _) #f]))
+    (exists (lambda (bind) (exists root? (bind-binders bind))) (cf:vcore-binds v)))
 
   ;; The binders of a top-level bind.
   (define (bind-binders b)
