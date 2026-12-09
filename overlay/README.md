@@ -31,9 +31,47 @@ in the callers. If that matters, re-export the store.
 
 ## How trunk-build uses it
 
-`tools/trunk-build.ss` (M3/S06.T01) exports each overlay module with
-the plugin against the boot DB, and compiles that `.vcore` instead of
-the store's. The rest of the package is unchanged.
+`tools/trunk-build.ss` exports each overlay module on every run and
+compiles that `.vcore` instead of the store's. The rest of the package
+is unchanged. The export is a hook: `VHC_OVERLAY_EXPORT`, default
+`tools/overlay-export.sh`. It is called as
 
-The test has no GHC. It uses `tests/overlay/`, a fake overlay (see its
-README).
+    BOOT_DIR=/abs/boot VHC_PLUGIN=/abs/libvhc-export.so \
+      sh HOOK OUTDIR UNIT NAME MODULE SRC DEP-ID...
+
+and must write `OUTDIR/<UNIT>/<MODULE>.vcore` (exit 1 if it can't).
+An overlay may also replace a module the store has as `<M>.error` (a
+failed export).
+UNIT is the store's unit dir name (`ghc-internal`,
+`base-4.22.0.0-2cc2`), NAME the package name, DEP-ID the ids of the
+package's deps. `VHC_OVERLAY_DIR` picks another overlay dir (`""`: none).
+
+## The default script
+
+`tools/overlay-export.sh` runs `ghc -c` once on a copy of the module,
+with the flags of the store's export: `-O2`, Haskell2010 and
+NoImplicitPrelude, `-this-unit-id UNIT`, only the boot db, the other
+modules' `.hi` from `$(BOOT_DIR)/dist/<package>/build`, the package's
+include dirs and cabal macros, and the plugin. GHC writes only to a
+temp dir; nothing in the store changes. It needs `GHC` (9.14.1) and
+`make plugin`.
+
+On the store, a copy of a module's own source gives its `.vcore` byte
+for byte, for 474 of 481 modules. The other 7 modules have the same
+Core; only their `extdecl`s are narrower: they reach a type defined
+through an hs-boot cycle (`Enum`, `Ratio`, `Handle`), which one-shot
+GHC sees as abstract. That is harmless for the compile. Modules made
+from `.hsc` were not tried.
+
+The script exits 1 when GHC or the plugin fails, 2 on a usage error
+or its own failure, and GHC's status when it is above 128 (a signal,
+or one of the GHC RTS's own exits, 251-254).
+
+## ghc-options
+
+`overlay/<package>/ghc-options`: extra GHC flags for that package's
+overlays, one per line, added after the others. Use it for a
+`LANGUAGE` or `-D` the module needs and the `.cabal` gives.
+
+The test has no GHC. It uses `tests/overlay/`, a fake overlay, and a
+stand-in hook (see its README).

@@ -463,13 +463,16 @@ CORE-DIR, the store, OBJ-DIR or a dir above one of them (links and
    has a `trunk-build.stamp` whose `root` is this checkout (a unit
    whose id changed). Other such dirs stay, with a note. Plain files
    stay.
-4. Per package, in order: skip it when a dep is not ok. Else compile
-   it when stale, in one `vhc-backend compile --timings --out OBJ
-   --iface-dir OBJ` over every `.vcore` of the unit dir (hidden
-   modules too). Before the compile the stamps (`trunk-build.stamp`,
-   `run-check.stamp`) and the old `.so` (not `libvhc-*.so`), `.vbi`,
-   `.capi.c` and `.tmp` files go, so a module that fails has no old
-   pair and no stray `.vbi` stays.
+4. Per package, in order: skip it when a dep is not ok. Else export
+   its overlays (see "Overlays" below), then compile it when stale, in
+   one `vhc-backend compile --timings --out OBJ --iface-dir OBJ` over
+   every `.vcore` of the unit dir (hidden modules too). Before the
+   compile the stamps (`trunk-build.stamp`, `run-check.stamp`) and the
+   old `.so` (not `libvhc-*.so`), `.vbi`, `.capi.c` and `.tmp` files
+   go, so a module that fails has no old pair and no stray `.vbi`
+   stays.
+5. When the package is ok, build its C library when stale (see "C
+   libraries" below).
 
 A package is stale when `OBJ/<unit>/trunk-build.stamp` is missing or
 is not the key followed by the output lines. The stamp is text, one
@@ -483,6 +486,7 @@ fact per line, so a diff says what changed:
     plugin none
     dep ghc-internal <sha256 of its stamp>
     vcore Fake.B store <sha256>
+    vcore Fake.C overlay <sha256>
     error Fake.E <sha256>
     output Fake.B.so 30440 1796831234.512345678
     output Fake.B.vbi 1702 1796831234.498765432
@@ -491,9 +495,10 @@ fact per line, so a diff says what changed:
 Hashes are of the content (`sha256sum`), so a `touch` of the store
 rebuilds nothing, but `make build` after a backend or runtime change rebuilds
 everything. A new plugin alone does not: the store doesn't change
-(see "After a plugin change"). The `output` lines are the size and
-mtime of each `.so` and `.vbi`: a file that something else rewrote
-makes the package stale. The stamp is written after a compile with
+(see "After a plugin change"). Only a package with an overlay has the
+plugin's sha in its `plugin` line. The `output` lines are the size and
+mtime of each `.so`, `.vbi` and `.capi.c`: a file that something else
+rewrote, or a stub gone, makes the package stale. The stamp is written after a compile with
 status 0 that gave every module its `.so` and `.vbi`.
 
 A `<M>.error` in the store (a module the export could not write) is a
@@ -508,21 +513,28 @@ It prints a module table, a package table and the totals:
     unit                  module                                         action    read  lower codegen   chez iface  status
     ghc-internal          GHC.Internal.CString                         compiled       1      0       0      2    12  ok
     ...
-    unit                   modules   action    cpu ms   wall ms  rss MB  status
-    ghc-internal                 3 compiled        23       133      52  ok
-    fake-b                       2   reused         -         -       -  ok
+    unit                   modules   action    cpu ms   wall ms  rss MB  native  status
+    ghc-internal                 3 compiled        23       133      52    none  ok
+    fake-d                       1   reused         -         -       -   built  ok
 
 Module status: ok, compile (no `.so` or `.vbi` after the compile),
-export, skipped. Package status: ok, export, compile (`vhc-backend`
-status 1, or a module with no `.so` or `.vbi`: say, a header that
-names another unit), error (status 2), timeout, killed (a signal
-before the cap: an OOM kill looks like this), skipped. With no
+export (a `.error`, or the overlay's export failed), skipped. Package
+status: ok, export, compile (`vhc-backend` status 1, or a module with
+no `.so` or `.vbi`: say, a header that names another unit), native
+(`native-lib.sh` status 1), error (status 2, or a hook that wrote no
+good `.vcore`), timeout, killed (a signal before the cap: an OOM kill
+looks like this), skipped. Native: none, built, reused, failed,
+removed (the package compiled but is not ok: its old library goes,
+since its stubs are new), skipped. With no
 `/usr/bin/time` the RSS is `-` (empty in the TSV). The rows are also in
-`build/trunk-build/modules.tsv` (unit, module, source, action, read,
-lower, codegen, chez, iface ms, status) and `packages.tsv` (unit, id,
-modules, action, CPU ms, wall ms, peak RSS MB, status). A compile's
-stdout and stderr are in `build/trunk-build/<unit>.compile.out` and
-`.err`; the notes on stderr show the first 20 lines.
+`build/trunk-build/modules.tsv` (unit, module, source (`store` or
+`overlay`), action, read, lower, codegen, chez, iface ms, status) and
+`packages.tsv` (unit, id, modules, action, CPU ms, wall ms, peak RSS
+MB, native, status). A compile's stdout and stderr are in
+`build/trunk-build/<unit>.compile.out` and `.err`, an export's in
+`<unit>.<M>.export.log`, native-lib's in `<unit>.native.out` and
+`.err` (`seed.native.*` for the seed); the notes on stderr show the
+first 20 lines.
 
 The tool exits 0 all ok, 1 a failed row, 2 a tool problem
 (`vhc-backend` status 2, a timeout or a kill included). Make fails on any
@@ -538,9 +550,82 @@ so their `output` lines change and trunk-build compiles `ghc-internal`
 (and its dependents) again. Pass your own `TRUNK_OBJ` or
 `RUN_CHECK_OBJ` to avoid the churn.
 
+### Overlays
+
+`overlay/<name>/<M>.hs` replaces module M of the package named name
+(`VHC_OVERLAY_DIR`, default `overlay`; `""` turns them off). See
+`overlay/README.md`. Before any work, exit 2 for an overlay dir that
+names no package (or two, or one with no modules), a `.hs` whose
+module is not in the store, or no hook.
+
+Each run exports every overlay again with the hook
+(`VHC_OVERLAY_EXPORT`, default `tools/overlay-export.sh`):
+
+    BOOT_DIR=/abs/boot VHC_PLUGIN=/abs/plugin.so \
+      sh HOOK OUTDIR UNIT NAME MODULE SRC DEP-ID...
+
+OUTDIR is `build/trunk-build/overlay`; the hook must write
+`OUTDIR/<UNIT>/<MODULE>.vcore`. That file is compiled instead of the
+store's, and its sha and the plugin's go in the key. An overlay may
+also replace a module the store has as `<M>.error`: then there is no
+`export` row for it. Hook status 1:
+an `export` row, the package is not compiled, status 1. No file, a
+header with another unit or module, or another status: status 2.
+
+`tools/overlay-export.sh` runs `ghc -c` with the flags of the store's
+export (-O2, `-this-unit-id`, the boot db, the build dir's `.hi`
+files, the cabal macros), plus the lines of
+`overlay/<name>/ghc-options`. GHC writes only under OUTDIR. On the
+store, a copy of a module's own source gives its `.vcore` byte for
+byte for 474 of 481 modules. The other 7 modules have the same Core;
+only their `extdecl`s are narrower. They reach a type defined through
+an hs-boot cycle, which one-shot GHC sees as abstract. That is
+harmless for the compile.
+
+### C libraries
+
+When a package is ok (compiled or reused) and has C (sources that
+`native-lib.sh sources --pkg $(BOOT_DIR)/pkg/<name>` lists, or
+`.capi.c` stubs in `OBJ/<unit>`), `tools/native-lib.sh` builds
+`OBJ/<unit>/libvhc-<unit>.so` (see "The package's C library"). The
+first one of a run builds the seed `OBJ/libvhcrts.so` first. Flags:
+`--pkg` (and the `cbits/*.h` lines in the key) when `native-lib.sh
+sources` lists a file, `-I` for the conf `include-dirs` of
+the package and of all its deps (not rts), `--rts-include` the rts
+conf's include dir.
+
+Each has a stamp like the package's: `OBJ/libvhcrts.stamp` (the sha of
+`vhcrts.c` and `native-lib.sh`, `cc`) and
+`OBJ/<unit>/libvhc-<unit>.stamp`:
+
+    native-lib 1
+    seed <sha256 of libvhcrts.so>
+    script <sha256 of native-lib.sh>
+    cc cc
+    rts-include /ghc/lib/rts-1.0.3/include
+    pkg /abs/boot/pkg/ghc-internal
+    include /abs/boot/pkg/ghc-internal/include
+    c <sha256> /abs/boot/pkg/ghc-internal/cbits/...c
+    h <sha256> /abs/boot/pkg/ghc-internal/include/HsBase.h
+    capi <sha256> GHC.Internal.Foo.capi.c
+    output libvhc-ghc-internal.so 812345 1796831234.5
+
+A compile rewrites the stubs, so their content counts, not their time:
+same stubs, no new library. The package stamp's output lines cover
+the stubs too, so a stub changed or gone by hand makes the package
+compile again. `CC` (default `cc`) picks the compiler. A package with
+no C loses its old library, and so does a package that compiled but
+is not ok (native `removed`): an old library with new stubs would
+call the wrong wrapper. A failed build leaves no library and makes the
+package `native` (status 1), but its dependents still compile: they
+don't need it. A failed `native-lib.sh sources` run makes the package
+`error` (or `timeout`, `killed`), and its library goes.
+
 `make test` runs `tests/unit/trunk-build.ss`: a fake store with an
 rts, a small `ghc-internal` (Types, Tuple, hidden CString), `fake-b`
-and `fake-d` (Core in `tests/trunk-build`), no C.
+and `fake-d` (Core in `tests/trunk-build`); overlays through a sh
+stand-in for the hook (no GHC: `tests/overlay/README.md`); a `cbits`
+file for `fake-d` when `cc` is on PATH.
 
 ## dataToTag# at a type variable
 
@@ -676,6 +761,7 @@ seed `OUT/libvhcrts.so` (spec §5.5, D246). Linux only in M3.
     native-lib.sh lib --seed OUT/libvhcrts.so [--pkg PKGDIR] [-I DIR]…
                   [--rts-include DIR] -o OUT/<unit>/libvhc-<unit>.so
                   [--] [FILE.c]…
+    native-lib.sh sources --pkg PKGDIR
 
 - `seed` compiles `vhc/runtime/c/vhcrts.c` with `-Wall -Wextra`, no
   `-Werror` (the unit test has it). OUT must be named `libvhcrts.so`
@@ -692,6 +778,8 @@ seed `OUT/libvhcrts.so` (spec §5.5, D246). Linux only in M3.
   fails). For ghc-internal pass `-I
   $(BOOT_DIR)/dist/ghc-internal/build/include`; base has no C of its
   own, so give it no `--pkg` and both of ghc-internal's include dirs.
+- `sources` prints the `cbits` files that `lib --pkg` compiles, one
+  per line (trunk-build uses it to know if a package has C).
 - Skipped by basename: `consUtils.c`, `Win32Utils.c`, `IOutils.c`,
   `DarwinUtils.c`, `Stack_c.c`, `RtsIface.c`, `gmp_wrappers.c`.
   `.cmm` is never looked at. C++ or assembly in `cbits/` is refused
@@ -704,6 +792,8 @@ seed `OUT/libvhcrts.so` (spec §5.5, D246). Linux only in M3.
   seed is and how it links.
 - `tests/unit/native-lib.ss` runs it on a fake package (when cc is on
   PATH).
+- `make trunk-build` runs it for each package with C, with a stamp
+  (see "trunk-build", "C libraries").
 
 ## Label literals
 

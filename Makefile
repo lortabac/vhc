@@ -492,8 +492,11 @@ run-check: build plugin
 # Compiles every package of the boot store (tools/trunk-build.ss,
 # D249): the packages and their order come from $(BOOT_DIR)/db, each
 # compiles from $(BOOT_DIR)/core/<unit> into $(TRUNK_OBJ)/<unit> in
-# one vhc-backend run, only when its stamp is stale. Prints a module
-# and a package table; the rows also go to build/trunk-build. The tool
+# one vhc-backend run, only when its stamp is stale, then its C library
+# (tools/native-lib.sh). Overlays (overlay/<name>/<M>.hs) are exported
+# with tools/overlay-export.sh (GHC, the plugin) and replace the store's
+# .vcore. Prints a module and a package table; the rows also go to
+# build/trunk-build. The tool
 # exits 0 all ok, 1 a failed row, 2 a tool problem; the last line is
 # "trunk-build: status N". A worktree passes the main checkout's
 # BOOT_DIR and its own TRUNK_OBJ. TRUNK_COMPILE_TIMEOUT caps one
@@ -503,6 +506,7 @@ trunk-build: build plugin
 	@$(BOOT_DIR_CHECK); \
 	st=0; \
 	SCHEME='$(SCHEME)' TIMEOUT='$(TIMEOUT)' TRUNK_COMPILE_TIMEOUT='$(TRUNK_COMPILE_TIMEOUT)' \
+	  GHC='$(GHC)' \
 	  $(TIMEOUT) $(TRUNK_BUILD_TIMEOUT) $(CHEZ) --program tools/trunk-build.ss \
 	    '$(BOOT_DIR)/core' '$(TRUNK_OBJ)' build/trunk-build || st=$$?; \
 	echo "trunk-build: status $$st"; \

@@ -1,7 +1,8 @@
 ;;; The parts of tools/trunk-build.ss that are worth a unit test: the
 ;;; package db (Cabal's .conf text), the package order, the unit dir of
-;;; a package, content hashes and the package stamp's key (D249,
-;;; docs/backend.md "trunk-build").
+;;; a package, content hashes, the package stamp's key, an overlay's
+;;; header and the keys of the C libraries (D249, docs/backend.md
+;;; "trunk-build").
 (library (tests trunk)
   (export
     ;; The db
@@ -11,10 +12,14 @@
     package-order unit-name-ok? unit-dir
     ;; Paths
     real-paths path-within?
-    ;; Hashes
-    sha256-files
+    ;; Hashes and sh
+    sha256-files sh-words
     ;; The stamp
-    make-key-input key-text stamp-path stamp-file-name output-lines
+    make-key-input key-text stamp-path stamp-file-name output-lines file-output-lines
+    ;; Overlays
+    vcore-header-names
+    ;; The native step
+    include-closure rts-include make-native-input native-key-text seed-key-text
     ;; Compile results
     compile-status rss-kb)
   (import (chezscheme) (tests unit-util)
@@ -253,17 +258,18 @@
   ;;   runtime  the runtime hash, hex
   ;;   backend  (sha . path) of each .so of the build
   ;;   plugin   the plugin's sha, or #f: only a package with an
-  ;;            overlay counts it (no overlay yet)
+  ;;            overlay counts it
   ;;   deps     (unit . sha of its stamp file) of each dep with modules
-  ;;   vcores   (module . sha) of each .vcore, sorted by module
+  ;;   vcores   (module source sha) of each .vcore, sorted by module;
+  ;;            source is store or overlay
   ;;   errors   (module . sha) of each .error, sorted by module
   (define-record-type key-input
     (fields root runtime backend plugin deps vcores errors)
     (sealed #t))
 
   ;; The key as text, one fact per line, so two keys can be diffed.
-  ;; "store" in a vcore line is where the file comes from, as in the
-  ;; module table's source column.
+  ;; The source in a vcore line is where the file comes from (store or
+  ;; overlay), as in the module table's source column.
   (define (key-text k)
     (call-with-string-output-port
      (lambda (port)
@@ -276,7 +282,8 @@
        (for-each (lambda (b) (line "backend" (car b) (cdr b))) (key-input-backend k))
        (line "plugin" (or (key-input-plugin k) "none"))
        (for-each (lambda (d) (line "dep" (car d) (cdr d))) (key-input-deps k))
-       (for-each (lambda (v) (line "vcore" (car v) "store" (cdr v))) (key-input-vcores k))
+       (for-each (lambda (v) (line "vcore" (car v) (cadr v) (caddr v)))
+                 (key-input-vcores k))
        (for-each (lambda (v) (line "error" (car v) (cdr v))) (key-input-errors k)))))
 
   ;; The stamp's name, in OBJ/<unit>.
@@ -287,15 +294,28 @@
     (string-append obj "/" unit "/" stamp-file-name))
 
   ;; "output FILE SIZE MTIME" for the .so and .vbi of each module of
-  ;; modules in obj/unit, one per line. #f when one is missing. The
-  ;; stamp ends with them, so a file that another tool rewrote makes
-  ;; the package stale.
+  ;; modules in obj/unit, then for each .capi.c stub there, one per
+  ;; line. #f when a .so or .vbi is missing. The stamp ends with them,
+  ;; so a file that another tool rewrote, or a stub changed or gone,
+  ;; makes the package stale.
   (define (output-lines obj unit modules)
-    (let ([files (apply append
-                        (map (lambda (m) (list (string-append m ".so")
-                                               (string-append m ".vbi")))
-                             modules))]
-          [dir (string-append obj "/" unit "/")])
+    (let ([dir (string-append obj "/" unit)])
+      (file-output-lines
+       dir
+       (append (apply append
+                      (map (lambda (m) (list (string-append m ".so")
+                                             (string-append m ".vbi")))
+                           modules))
+               (if (file-directory? dir)
+                   (list-sort string<?
+                              (filter (lambda (f) (ends-with? f ".capi.c"))
+                                      (directory-list dir)))
+                   '())))))
+
+  ;; "output FILE SIZE MTIME" for each file of files (names) in dir.
+  ;; #f when one is missing.
+  (define (file-output-lines dir files)
+    (let ([dir (string-append dir "/")])
       (and (for-all (lambda (f) (file-exists? (string-append dir f))) files)
            (call-with-string-output-port
             (lambda (port)
@@ -310,6 +330,90 @@
       (string-append "output " f " " (number->string size) " "
                      (number->string (time-second t)) "."
                      (number->string (time-nanosecond t)) "\n")))
+
+  ;;; Overlays
+
+  ;; The unit and module that the header of the .vcore at path names,
+  ;; as (unit . module). #f when line 2 is not a header. Reads only
+  ;; the first two lines.
+  (define (vcore-header-names path)
+    (guard (c [else #f])
+      (call-with-input-file path
+        (lambda (port)
+          (get-line port)
+          (let ([l (get-line port)])
+            (and (string? l)
+                 (let ([x (read (open-string-input-port l))])
+                   (and (pair? x) (eq? (car x) 'header)
+                        (>= (length x) 3)
+                        (string? (cadr x)) (string? (caddr x))
+                        (cons (cadr x) (caddr x))))))))))
+
+  ;;; The native step
+
+  ;; Is p the rts? Its include dirs are GHC's, passed on their own.
+  (define (rts? p)
+    (string=? (pkg-name p) "rts"))
+
+  ;; The include dirs for p's C code: its own, then its deps' and
+  ;; theirs (Cabal does the same), with no rts and no repeat. pkgs is
+  ;; the whole db.
+  (define (include-closure pkgs p)
+    (define (by-id id)
+      (find (lambda (q) (string=? (pkg-id q) id)) pkgs))
+    ;; Breadth first. acc: the dirs, newest first.
+    (let loop ([todo (list p)] [seen '()] [acc '()])
+      (cond
+        [(null? todo) (reverse acc)]
+        [(or (id-in? (pkg-id (car todo)) seen) (rts? (car todo)))
+         (loop (cdr todo) seen acc)]
+        [else
+         (let ([q (car todo)])
+           (loop (append (cdr todo)
+                         (filter pkg? (map by-id (pkg-depends q))))
+                 (cons (pkg-id q) seen)
+                 (fold-left (lambda (a d) (if (id-in? d a) a (cons d a)))
+                            acc (pkg-include-dirs q))))])))
+
+  ;; GHC's rts include dir: the first include dir of the rts package,
+  ;; or #f (then native-lib.sh asks ghc-pkg).
+  (define (rts-include pkgs)
+    (let ([r (find rts? pkgs)])
+      (and r (pair? (pkg-include-dirs r)) (car (pkg-include-dirs r)))))
+
+  ;; What a package's C library is made of (its stamp, libvhc-<unit>.stamp).
+  ;;   seed      the seed .so's sha
+  ;;   script    native-lib.sh's sha
+  ;;   cc        $CC, or cc
+  ;;   rts       the rts include dir, or #f
+  ;;   includes  the -I dirs
+  ;;   pkg-dir   the --pkg dir (it has cbits/), or #f
+  ;;   files     (kind sha path) per input: c (a file of cbits/), h (a
+  ;;             header of the -I dirs), capi (a stub)
+  (define-record-type native-input
+    (fields seed script cc rts includes pkg-dir files)
+    (sealed #t))
+
+  (define (lines-text lines)
+    (apply string-append (map (lambda (l) (string-append (join-with l " ") "\n")) lines)))
+
+  ;; The library's key as text, one fact per line.
+  (define (native-key-text k)
+    (lines-text
+     (append (list (list "native-lib" "1")
+                   (list "seed" (native-input-seed k))
+                   (list "script" (native-input-script k))
+                   (list "cc" (native-input-cc k))
+                   (list "rts-include" (or (native-input-rts k) "ghc-pkg"))
+                   (list "pkg" (or (native-input-pkg-dir k) "none")))
+             (map (lambda (d) (list "include" d)) (native-input-includes k))
+             (native-input-files k))))
+
+  ;; The seed's key (libvhcrts.stamp): its source's sha, the script's
+  ;; sha and the C compiler.
+  (define (seed-key-text src script cc)
+    (lines-text (list (list "native-seed" "1") (list "src" src) (list "script" script)
+                      (list "cc" cc))))
 
   ;;; Compile results
 

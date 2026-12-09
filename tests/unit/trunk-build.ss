@@ -1,10 +1,11 @@
 ;;; tools/trunk-build.ss and (tests trunk): the conf parser, the
-;;; order, unit dirs, hashes and the key; then the tool on a fake store
-;;; (hand-written Core, no C): the problems before any work, a first
-;;; build, a reuse, the dep chain, old outputs and strays, a failed
-;;; package and its dependents, the stamp's output lines, the guards
-;;; on WORK-DIR and unit names. make trunk-build runs the real thing
-;;; (D249).
+;;; order, unit dirs, hashes, the keys and an overlay's header; then
+;;; the tool on a fake store (hand-written Core): the problems before
+;;; any work, a first build, a reuse, overlays through a stand-in hook
+;;; (no GHC), the dep chain, old outputs and strays, a failed package
+;;; and its dependents, the stamp's output lines, the guards on
+;;; WORK-DIR and unit names; then, when cc is on PATH, the C libraries.
+;;; make trunk-build runs the real thing (D249).
 (import (chezscheme) (tests harness) (tests unit-util) (tests trunk)
         (only (tests run-hs) sh-quote))
 
@@ -133,12 +134,13 @@
 
 (define (key plugin deps)
   (key-text (make-key-input "/r" "00ff" '(("s1" . "build/x.so")) plugin deps
-                            '(("A" . "h1")) '(("E" . "h2")))))
+                            '(("A" "store" "h1") ("B" "overlay" "h3"))
+                            '(("E" . "h2")))))
 
 (check-equal! "key-text"
               (string-append "trunk-build 1\nroot /r\nruntime 00ff\n"
                              "backend s1 build/x.so\nplugin none\ndep u d1\n"
-                             "vcore A store h1\nerror E h2\n")
+                             "vcore A store h1\nvcore B overlay h3\nerror E h2\n")
               (key #f '(("u" . "d1"))))
 (check! "key-text: a plugin" (contains? (key "p1" '()) "\nplugin p1\n"))
 (check! "key-text: another dep stamp, another key"
@@ -155,6 +157,69 @@
               (output-lines (string-append work "/ol") "u" '("M")))
 (check-equal! "output-lines: a file missing" #f
               (output-lines (string-append work "/ol") "u" '("M" "N")))
+
+;; file-output-lines: any files.
+(check-equal! "file-output-lines"
+              "output M.so 2 1000000000.0\n"
+              (file-output-lines (string-append work "/ol/u") '("M.so")))
+(check-equal! "file-output-lines: a file missing" #f
+              (file-output-lines (string-append work "/ol/u") '("X.so")))
+
+;;; An overlay's header
+
+(write-file (string-append work "/h.vcore")
+            (string-append "(vhc-core 2)\n"
+                           "(header \"fake-b\" \"Fake.B\" (flags 1 () ()) () () #t)\n"
+                           "(x)\n"))
+(check-equal! "vcore-header-names" '("fake-b" . "Fake.B")
+              (vcore-header-names (string-append work "/h.vcore")))
+(write-file (string-append work "/h.vcore") "(vhc-core 2)\n(extid 1)\n")
+(check-equal! "vcore-header-names: not a header" #f
+              (vcore-header-names (string-append work "/h.vcore")))
+(write-file (string-append work "/h.vcore") "(vhc-core 2)\n(header \"u\"\n")
+(check-equal! "vcore-header-names: cut short" #f
+              (vcore-header-names (string-append work "/h.vcore")))
+(check-equal! "vcore-header-names: no file" #f
+              (vcore-header-names (string-append work "/none.vcore")))
+
+;;; The C libraries' keys
+
+(define (conf-pkg id name deps incs) (make-pkg name id deps incs '("M") "c"))
+
+(define inc-pkgs
+  (list (conf-pkg "rts-1" "rts" '() '("/rts/include"))
+        (conf-pkg "gi" "ghc-internal" '("rts-1") '("/gi/a" "/gi/b"))
+        (conf-pkg "prim" "ghc-prim" '("gi") '())
+        (conf-pkg "base" "base" '("gi" "prim") '("/gi/a" "/base"))))
+
+(check-equal! "include-closure: own, then the deps', no rts, no repeat"
+              '("/gi/a" "/base" "/gi/b")
+              (include-closure inc-pkgs (list-ref inc-pkgs 3)))
+(check-equal! "include-closure: rts alone has none" '()
+              (include-closure inc-pkgs (car inc-pkgs)))
+(check-equal! "rts-include" "/rts/include" (rts-include inc-pkgs))
+(check-equal! "rts-include: no rts" #f (rts-include (cdr inc-pkgs)))
+
+(define (native-key seed capi-sha)
+  (native-key-text (make-native-input seed "s2" "cc" "/rts" '("/gi/a") "/p"
+                                      (list (list "c" "c1" "/p/cbits/a.c")
+                                            (list "h" "h1" "/gi/a/x.h")
+                                            (list "capi" capi-sha "M.capi.c")))))
+
+(check-equal! "native-key-text"
+              (string-append "native-lib 1\nseed s1\nscript s2\ncc cc\n"
+                             "rts-include /rts\npkg /p\ninclude /gi/a\n"
+                             "c c1 /p/cbits/a.c\nh h1 /gi/a/x.h\ncapi k1 M.capi.c\n")
+              (native-key "s1" "k1"))
+(check! "native-key-text: another stub, another key"
+        (not (string=? (native-key "s1" "k1") (native-key "s1" "k2"))))
+(check! "native-key-text: another seed, another key"
+        (not (string=? (native-key "s1" "k1") (native-key "s9" "k1"))))
+(check! "native-key-text: no rts, no pkg"
+        (contains? (native-key-text (make-native-input "a" "b" "cc" #f '() #f '()))
+                   "\nrts-include ghc-pkg\npkg none\n"))
+(check-equal! "seed-key-text" "native-seed 1\nsrc a\nscript b\ncc gcc\n"
+              (seed-key-text "a" "b" "gcc"))
 
 ;;; Compile results
 
@@ -327,8 +392,20 @@
 ;; The (unit id modules action status) of each packages.tsv row.
 (define (package-rows)
   (map (lambda (r) (list (list-ref r 0) (list-ref r 1) (list-ref r 2) (list-ref r 3)
-                         (list-ref r 7)))
+                         (list-ref r 8)))
        (tsv (string-append out "/packages.tsv"))))
+
+;; The (unit native status) of each package.
+(define (package-natives)
+  (map (lambda (r) (list (list-ref r 0) (list-ref r 7) (list-ref r 8)))
+       (tsv (string-append out "/packages.tsv"))))
+
+;; The (unit module source action status) of each modules.tsv row of unit.
+(define (source-rows unit)
+  (map (lambda (r) (list (list-ref r 0) (list-ref r 1) (list-ref r 2) (list-ref r 3)
+                         (list-ref r 9)))
+       (filter (lambda (r) (string=? (car r) unit))
+               (tsv (string-append out "/modules.tsv")))))
 
 ;; The (unit action status) of each package.
 (define (package-actions)
@@ -378,6 +455,13 @@
   (check! "first run: the stamp starts with the key"
           (starts-with? (stamp-of "fake-b") "trunk-build 1\nroot "))
   (check! "first run: plugin none" (contains? (stamp-of "fake-b") "\nplugin none\n"))
+  (check! "first run: vcore lines say store"
+          (contains? (stamp-of "fake-b") "\nvcore Fake.B store "))
+  (check-equal! "first run: no C, so native none"
+                '(("ghc-internal" "none" "ok") ("fake-b" "none" "ok")
+                  ("fake-d" "none" "ok"))
+                (package-natives))
+  (check-equal! "first run: no seed" #f (contains? o "seed "))
   (check! "first run: the stamp ends with the output lines"
           (contains? (stamp-of "fake-b") "\noutput Fake.C.vbi "))
   (check! "first run: the compile's output is kept"
@@ -398,6 +482,244 @@
           (not (exists (lambda (u)
                          (file-exists? (string-append out "/" u ".compile.out")))
                        '("ghc-internal" "fake-b" "fake-d")))))
+
+;; A .capi.c stub that the stamp doesn't know (added, changed or
+;; gone: the output lines cover the stubs): fake-b is stale, and its
+;; compile deletes the stray stub.
+(write-file (obj-file "fake-b" "Fake.B.capi.c") "/* stray */\n")
+
+(let-values ([(st o e) (run-store store)])
+  (check-equal! "stray stub: status 0" 0 st)
+  (check-equal! "stray stub: fake-b and fake-d compile"
+                '(("ghc-internal" "reused" "ok") ("fake-b" "compiled" "ok")
+                  ("fake-d" "compiled" "ok"))
+                (package-actions))
+  (check-equal! "stray stub: gone" #f (file-exists? (obj-file "fake-b" "Fake.B.capi.c"))))
+
+;;; Overlays, through a stand-in for tools/overlay-export.sh: the test
+;;; has no GHC, so the hook copies the hand-written export of
+;;; tests/overlay (README there). HOOK_MODE picks a failure.
+
+(define hook (string-append work "/hook.sh"))
+(define hook-args (string-append work "/hook.args"))
+
+(write-file hook
+            (string-append
+             "# OUTDIR UNIT NAME MODULE SRC DEP-ID...\n"
+             "echo \"$*\" > " hook-args "\n"
+             "echo \"BOOT_DIR=$BOOT_DIR\" >> " hook-args "\n"
+             "case ${HOOK_MODE:-copy} in\n"
+             "  fail) echo 'no luck' >&2; exit 1;;\n"
+             "  none) exit 0;;\n"
+             "  other) mkdir -p \"$1/$2\" &&\n"
+             "    cp tests/trunk-build/Fake.D.vcore \"$1/$2/$4.vcore\";;\n"
+             "  *) mkdir -p \"$1/$2\" &&\n"
+             "    cp tests/overlay/fake-b/$4.vcore \"$1/$2/$4.vcore\";;\n"
+             "esac\n"))
+
+(define (overlay-env mode)
+  (string-append "VHC_OVERLAY_DIR=tests/overlay VHC_OVERLAY_EXPORT=" hook
+                 " HOOK_MODE=" mode))
+
+(define (run-store-env env)
+  (trunk-build-env env (string-append store "/core " store "/obj " store "/work")))
+
+(define abs-store (string-append (current-directory) "/" store))
+
+(let-values ([(st o e) (run-store-env (overlay-env "copy"))])
+  (check-equal! "overlay: status 0" 0 st)
+  (check-equal! "overlay: fake-b and fake-d compile"
+                '(("ghc-internal" "reused" "ok") ("fake-b" "compiled" "ok")
+                  ("fake-d" "compiled" "ok"))
+                (package-actions))
+  (check-equal! "overlay: Fake.B comes from the overlay"
+                '(("fake-b" "Fake.B" "overlay" "compiled" "ok")
+                  ("fake-b" "Fake.C" "store" "compiled" "ok"))
+                (source-rows "fake-b"))
+  (check-equal! "overlay: the hook's args and BOOT_DIR"
+                (string-append abs-store "/work/overlay fake-b fake-b Fake.B"
+                               " tests/overlay/fake-b/Fake.B.hs ghc-internal-0.1\n"
+                               "BOOT_DIR=" abs-store "\n")
+                (slurp hook-args))
+  (check! "overlay: the vcore line"
+          (contains? (stamp-of "fake-b") "\nvcore Fake.B overlay "))
+  (check-equal! "overlay: the plugin counts" #f
+                (contains? (stamp-of "fake-b") "\nplugin none\n"))
+  (check! "overlay: no plugin line for ghc-internal"
+          (contains? (stamp-of "ghc-internal") "\nplugin none\n")))
+
+(check-equal! "vhc-run: d sees the overlay" "d = 42\n" (run-d))
+
+(let-values ([(st o e) (run-store-env (overlay-env "copy"))])
+  (check-equal! "overlay again: status 0" 0 st)
+  (check-equal! "overlay again: all reused"
+                '(("ghc-internal" "reused" "ok") ("fake-b" "reused" "ok")
+                  ("fake-d" "reused" "ok"))
+                (package-actions)))
+
+(let-values ([(st o e) (run-store-env (overlay-env "fail"))])
+  (check-equal! "overlay hook fails: status 1" 1 st)
+  (check-equal! "overlay hook fails: fake-b not compiled, fake-d skipped"
+                '(("ghc-internal" "reused" "ok") ("fake-b" "skipped" "export")
+                  ("fake-d" "skipped" "skipped"))
+                (package-actions))
+  (check-equal! "overlay hook fails: the rows"
+                '(("fake-b" "Fake.B" "overlay" "skipped" "export")
+                  ("fake-b" "Fake.C" "store" "skipped" "skipped"))
+                (source-rows "fake-b"))
+  (check! "overlay hook fails: the note" (contains? e "the hook's status is 1"))
+  (check! "overlay hook fails: the hook's output" (contains? e "no luck")))
+
+(let-values ([(st o e) (run-store-env (overlay-env "none"))])
+  (check-equal! "overlay hook writes nothing: status 2" 2 st)
+  (check-equal! "overlay hook writes nothing: fake-b"
+                '("fake-b" "skipped" "error") (cadr (package-actions)))
+  (check! "overlay hook writes nothing: the note" (contains? e "the hook wrote no ")))
+
+(let-values ([(st o e) (run-store-env (overlay-env "other"))])
+  (check-equal! "overlay of another module: status 2" 2 st)
+  (check! "overlay of another module: the note"
+          (contains? e "doesn't name unit fake-b and module Fake.B")))
+
+;; The default hook's usage errors (its real run needs GHC and a store).
+(define (default-hook env args)
+  (run-capture (string-append env " sh tools/overlay-export.sh " args)))
+
+(define (default-hook-usage! label env args text)
+  (let-values ([(st o e) (default-hook env args)])
+    (check-equal! (string-append "overlay-export.sh: " label ": status 2") 2 st)
+    (check! (string-append "overlay-export.sh: " label ": message") (contains? e text))))
+
+(default-hook-usage! "few args" "" "o u n" "usage: ")
+(default-hook-usage! "no BOOT_DIR" "VHC_PLUGIN=/p" "o u n M s"
+                     "BOOT_DIR must be set and absolute")
+(default-hook-usage! "BOOT_DIR relative" "BOOT_DIR=b VHC_PLUGIN=/p" "o u n M s"
+                     "BOOT_DIR must be set and absolute")
+(default-hook-usage! "VHC_PLUGIN relative" "BOOT_DIR=/b VHC_PLUGIN=p" "o u n M s"
+                     "VHC_PLUGIN must be set and absolute")
+(default-hook-usage! "no source" "BOOT_DIR=/b VHC_PLUGIN=/p"
+                     (string-append work "/o u n M /no/such.hs") "no source: ")
+
+;; Without the overlay: the store's Fake.B again.
+(let-values ([(st o e) (run-store store)])
+  (check-equal! "overlay gone: status 0" 0 st)
+  (check-equal! "overlay gone: fake-b and fake-d compile"
+                '(("ghc-internal" "reused" "ok") ("fake-b" "compiled" "ok")
+                  ("fake-d" "compiled" "ok"))
+                (package-actions))
+  (check! "overlay gone: plugin none" (contains? (stamp-of "fake-b") "\nplugin none\n")))
+
+(check-equal! "vhc-run: d back to the store's" "d = 7\n" (run-d))
+
+;; The default hook with a fake GHC that kills itself: its status
+;; (137) is passed on, and trunk-build says killed. An OUTDIR it can't
+;; make is its own failure: 2.
+(define fake-ghc (string-append abs-store "/fake-ghc.sh"))
+(define fake-plugin (string-append abs-store "/fake-plugin.so"))
+(write-file fake-ghc "#!/bin/sh\nkill -9 $$\n")
+(system (string-append "chmod +x " fake-ghc))
+(write-file fake-plugin "x")
+(system (string-append "mkdir -p " store "/dist/fake-b/build"))
+
+(define (fake-hook-env)
+  (string-append "BOOT_DIR=" abs-store " VHC_PLUGIN=" fake-plugin " GHC=" fake-ghc))
+
+(let-values ([(st o e)
+              (default-hook (fake-hook-env)
+                            (string-append work "/hook-out fake-b fake-b Fake.B"
+                                           " tests/overlay/fake-b/Fake.B.hs"))])
+  (check-equal! "overlay-export.sh: GHC killed: its status" 137 st))
+
+(write-file (string-append work "/plain") "")
+(let-values ([(st o e)
+              (default-hook (fake-hook-env)
+                            (string-append work "/plain/out fake-b fake-b Fake.B"
+                                           " tests/overlay/fake-b/Fake.B.hs"))])
+  (check-equal! "overlay-export.sh: an OUTDIR it can't make: status 2" 2 st))
+
+(let-values ([(st o e)
+              (run-store-env (string-append "VHC_OVERLAY_DIR=tests/overlay "
+                                            "VHC_PLUGIN=" fake-plugin " GHC=" fake-ghc))])
+  (check-equal! "default hook, GHC killed: status 2" 2 st)
+  (check-equal! "default hook, GHC killed: fake-b"
+                '("fake-b" "skipped" "killed") (cadr (package-actions))))
+
+;; An overlay replaces a module the store has as .error (a failed
+;; export): its .vcore is compiled, with no export row. fake-b gets two
+;; deps here, so the hook gets two ids.
+(rename-file (string-append core "/fake-b/Fake.B.vcore")
+             (string-append core "/fake-b/Fake.B.error"))
+(write-file (string-append store "/db/fake-b.conf")
+            (conf "fake-b" "fake-b" "Fake.B Fake.C" "ghc-internal-0.1 rts-1.0"))
+
+(let-values ([(st o e) (run-store-env (overlay-env "copy"))])
+  (check-equal! "overlay of a .error: status 0" 0 st)
+  (check-equal! "overlay of a .error: the rows"
+                '(("fake-b" "Fake.B" "overlay" "compiled" "ok")
+                  ("fake-b" "Fake.C" "store" "compiled" "ok"))
+                (source-rows "fake-b"))
+  (check-equal! "overlay of a .error: no error line" #f
+                (contains? (stamp-of "fake-b") "\nerror "))
+  (check! "overlay of a .error: two dep ids"
+          (contains? (slurp hook-args) "Fake.B.hs ghc-internal-0.1 rts-1.0\n")))
+
+(check-equal! "vhc-run: d through the overlay of a .error" "d = 42\n" (run-d))
+
+(rename-file (string-append core "/fake-b/Fake.B.error")
+             (string-append core "/fake-b/Fake.B.vcore"))
+(write-file (string-append store "/db/fake-b.conf")
+            (conf "fake-b" "fake-b" "Fake.B Fake.C" "ghc-internal-0.1"))
+
+(let-values ([(st o e) (run-store store)])
+  (check-equal! "store's Fake.B back: fake-b compiles"
+                '("fake-b" "compiled" "ok") (cadr (package-actions))))
+
+
+;; Bad overlay dirs: exit 2 before any work (the work dir stays).
+(define (overlay-problem! label env text)
+  (write-file (string-append out "/mark") "")
+  (let-values ([(st o e) (run-store-env env)])
+    (check-equal! (string-append label ": status 2") 2 st)
+    (check! (string-append label ": message") (contains? e text))
+    (check! (string-append label ": no work done")
+            (file-exists? (string-append out "/mark")))))
+
+(define (overlay-dir! name files)
+  (let ([dir (string-append work "/" name)])
+    (system (string-append "rm -rf " dir))
+    (for-each (lambda (f)
+                (system (string-append "mkdir -p "
+                                       (path-parent (string-append dir "/" f))))
+                (write-file (string-append dir "/" f) "module X where\n"))
+              files)
+    dir))
+
+(overlay-problem! "overlay dir missing"
+                  (string-append "VHC_OVERLAY_DIR=" work "/no-such-dir")
+                  "is not a dir")
+(overlay-problem! "overlay of an unknown package"
+                  (string-append "VHC_OVERLAY_DIR=" (overlay-dir! "ov1" '("nope/X.hs")))
+                  "no package named nope in the db")
+(overlay-problem! "overlay of a package with no modules"
+                  (string-append "VHC_OVERLAY_DIR=" (overlay-dir! "ov2" '("rts/X.hs")))
+                  "package rts has no modules")
+(overlay-problem! "overlay of a module not in the store"
+                  (string-append "VHC_OVERLAY_DIR="
+                                 (overlay-dir! "ov3" '("fake-b/Fake.X.hs")))
+                  "Fake.X.hs: the store has no Fake.X.vcore or Fake.X.error in ")
+(overlay-problem! "overlay with no hook"
+                  (string-append "VHC_OVERLAY_DIR=tests/overlay VHC_OVERLAY_EXPORT="
+                                 work "/no-hook.sh")
+                  "no overlay hook ")
+;; A dir with no .hs, and files that are not .hs, are left alone.
+(define ov4 (overlay-dir! "ov4" '("nope/README" "fake-b/ghc-options")))
+
+(let-values ([(st o e) (run-store-env (string-append "VHC_OVERLAY_DIR=" ov4))])
+  (check-equal! "overlay dir with no .hs: status 0" 0 st)
+  (check-equal! "overlay dir with no .hs: all reused"
+                '(("ghc-internal" "reused" "ok") ("fake-b" "reused" "ok")
+                  ("fake-d" "reused" "ok"))
+                (package-actions)))
 
 ;; A dep's .vcore changes (the overlay's Fake.B, answer 42; the same
 ;; modules): fake-b and fake-d compile again.
@@ -564,3 +886,192 @@
   (check-equal! "backend status 2: fake-b's row"
                 '("fake-b" "fake-b" "2" "compiled" "error")
                 (cadr (package-rows))))
+
+;;; The C libraries, when cc is on PATH. fake-d gets a cbits/ file
+;;; that includes a header from ghc-internal's include dir (a dep's
+;;; -I). The rts include dir is a fake one with an empty ghcversion.h.
+
+(copy! "tests/trunk-build/Fake.C.vcore" (string-append core "/fake-b/Fake.C.vcore"))
+
+(define (on-path? cmd)
+  (zero? (system (string-append "command -v " cmd " >/dev/null 2>&1"))))
+
+(define (write-file-mkdir! path text)
+  (system (string-append "mkdir -p " (sh-quote (path-parent path))))
+  (write-file path text))
+
+(define rts-inc (string-append abs-store "/rts-include"))
+(define gi-inc (string-append abs-store "/pkg/ghc-internal/include"))
+(define answer-c (string-append store "/pkg/fake-d/cbits/answer.c"))
+
+(define (answer-h! n)
+  (write-file-mkdir! (string-append gi-inc "/fake-answer.h")
+                     (string-append "#define FAKE_ANSWER " n "\n")))
+
+(when (on-path? "cc")
+  (write-file-mkdir! (string-append rts-inc "/ghcversion.h") "")
+  (answer-h! "42")
+  (write-file-mkdir! answer-c
+                     (string-append "#include \"fake-answer.h\"\n"
+                                    "int fake_answer(void) { return FAKE_ANSWER; }\n"))
+  (write-file (string-append store "/db/rts-1.0.conf")
+              (string-append "name: rts\nid: rts-1.0\ninclude-dirs: " rts-inc "\n"))
+  (write-file (string-append store "/db/ghc-internal-0.1.conf")
+              (string-append (ghc-internal-conf "") "include-dirs: " gi-inc "\n"))
+
+  (let-values ([(st o e) (run-store store)])
+    (check-equal! "C: status 0" 0 st)
+    (check-equal! "C: fake-d's library is built"
+                  '(("ghc-internal" "none" "ok") ("fake-b" "none" "ok")
+                    ("fake-d" "built" "ok"))
+                  (package-natives))
+    (check! "C: the seed is built" (contains? o "/libvhcrts.so: built"))
+    (check! "C: the seed's stamp" (file-exists? (string-append obj "/libvhcrts.stamp")))
+    (check! "C: the library" (file-exists? (obj-file "fake-d" "libvhc-fake-d.so")))
+    (let ([s (slurp (obj-file "fake-d" "libvhc-fake-d.stamp"))])
+      (check! "C: the stamp has the dep's -I"
+              (contains? s (string-append "\ninclude " gi-inc "\n")))
+      (check! "C: the stamp has the rts dir"
+              (contains? s (string-append "\nrts-include " rts-inc "\n")))
+      (check! "C: the stamp has the C file" (contains? s "/pkg/fake-d/cbits/answer.c\n"))
+      (check! "C: the stamp has the header" (contains? s "/fake-answer.h\n"))
+      (check! "C: the stamp ends with the output line"
+              (contains? s "\noutput libvhc-fake-d.so "))))
+
+  (let-values ([(st o e) (run-store store)])
+    (check-equal! "C again: status 0" 0 st)
+    (check-equal! "C again: reused"
+                  '(("ghc-internal" "none" "ok") ("fake-b" "none" "ok")
+                    ("fake-d" "reused" "ok"))
+                  (package-natives))
+    (check! "C again: the seed is reused" (contains? o "/libvhcrts.so: reused")))
+
+  ;; A dep's header changes: only the library is built again.
+  (answer-h! "43")
+  (let-values ([(st o e) (run-store store)])
+    (check-equal! "C header: status 0" 0 st)
+    (check-equal! "C header: fake-d reused, its library built"
+                  '("fake-d" "reused" "ok") (list-ref (package-actions) 2))
+    (check-equal! "C header: native built" '("fake-d" "built" "ok")
+                  (list-ref (package-natives) 2)))
+
+  ;; cc fails: status 1, no library, fake-d native.
+  (write-file-mkdir! answer-c "int broken(void) { return }\n")
+  (let-values ([(st o e) (run-store store)])
+    (check-equal! "C fails: status 1" 1 st)
+    (check-equal! "C fails: fake-d" '("fake-d" "failed" "native")
+                  (list-ref (package-natives) 2))
+    (check-equal! "C fails: no library" #f
+                  (file-exists? (obj-file "fake-d" "libvhc-fake-d.so")))
+    (check! "C fails: the note" (contains? e "fake-d: native-lib.sh failed")))
+
+  ;; No C any more: the library and its stamp go.
+  (system (string-append "rm -rf " store "/pkg/fake-d"))
+  (let-values ([(st o e) (run-store store)])
+    (check-equal! "C gone: status 0" 0 st)
+    (check-equal! "C gone: native none" '("fake-d" "none" "ok")
+                  (list-ref (package-natives) 2))
+    (check-equal! "C gone: no stamp" #f
+                  (file-exists? (obj-file "fake-d" "libvhc-fake-d.stamp")))))
+
+;;; More C, when cc is on PATH: a cbits dir with only a skipped file
+;;; (native-lib.sh's own list decides), a capi-only package (base's
+;;; shape: stubs, no --pkg), stubs and the stamp, a failed compile that
+;;; removes the library, and a new seed that rebuilds the libraries.
+
+(define fake-e-vcore (string-append core "/fake-e/Fake.E.vcore"))
+
+;; Fake.E: tests/codegen/capisys.vcore as a module of fake-e.
+(define (write-fake-e!)
+  (system (string-append
+           "mkdir -p " core "/fake-e && sed"
+           " -e 's/(e \"main\" \"Capisys\"/(e \"fake-e\" \"Fake.E\"/g'"
+           " -e 's/(header \"main\" \"Capisys\" (flags 1 () ())"
+           " ((dep \"ghc-internal\" \"GHC.Internal.Base\"))/"
+           "(header \"fake-e\" \"Fake.E\" (flags 1 () ()) ()/'"
+           " tests/codegen/capisys.vcore > " fake-e-vcore)))
+
+;; The (unit action native status) of unit's package row.
+(define (package-of unit)
+  (let ([r (find (lambda (r) (string=? (car r) unit))
+                 (tsv (string-append out "/packages.tsv")))])
+    (and r (list (list-ref r 0) (list-ref r 3) (list-ref r 7) (list-ref r 8)))))
+
+(when (on-path? "cc")
+  (write-file-mkdir! (string-append store "/pkg/fake-d/cbits/Win32Utils.c")
+                     "#error not compiled\n")
+  (write-fake-e!)
+  (write-file (string-append store "/db/fake-e.conf")
+              (conf "fake-e" "fake-e" "Fake.E" "ghc-internal-0.1"))
+
+  (let-values ([(st o e) (run-store store)])
+    (check-equal! "capi: status 0" 0 st)
+    (check-equal! "capi: a skipped cbits file is no C"
+                  '("fake-d" "reused" "none" "ok") (package-of "fake-d"))
+    (check-equal! "capi: fake-e's library is built"
+                  '("fake-e" "compiled" "built" "ok") (package-of "fake-e"))
+    (check! "capi: the stub" (file-exists? (obj-file "fake-e" "Fake.E.capi.c")))
+    (check! "capi: the library" (file-exists? (obj-file "fake-e" "libvhc-fake-e.so")))
+    (let ([s (slurp (obj-file "fake-e" "libvhc-fake-e.stamp"))])
+      (check! "capi: no --pkg" (contains? s "\npkg none\n"))
+      (check! "capi: the stub's line" (contains? s "\ncapi "))
+      (check! "capi: the dep's -I"
+              (contains? s (string-append "\ninclude " gi-inc "\n"))))
+    (check! "capi: the package stamp has the stub"
+            (contains? (stamp-of "fake-e") "\noutput Fake.E.capi.c ")))
+
+  (let-values ([(st o e) (run-store store)])
+    (check-equal! "capi again: reused" '("fake-e" "reused" "reused" "ok")
+                  (package-of "fake-e")))
+
+  ;; A stub changed by hand: the package compiles again and writes the
+  ;; same stub, so the library is reused.
+  (call-with-output-file (obj-file "fake-e" "Fake.E.capi.c")
+    (lambda (p) (put-string p "/* changed */\n"))
+    'append)
+  (let-values ([(st o e) (run-store store)])
+    (check-equal! "stub changed: compiled, library reused"
+                  '("fake-e" "compiled" "reused" "ok") (package-of "fake-e")))
+
+  ;; A stub gone: the same.
+  (delete-file (obj-file "fake-e" "Fake.E.capi.c"))
+  (let-values ([(st o e) (run-store store)])
+    (check-equal! "stub gone: compiled, library reused"
+                  '("fake-e" "compiled" "reused" "ok") (package-of "fake-e"))
+    (check! "stub gone: back" (file-exists? (obj-file "fake-e" "Fake.E.capi.c"))))
+
+  ;; A failed compile: the old library goes with the old stubs.
+  (write-file fake-e-vcore "(vhc-core 2)\n")
+  (let-values ([(st o e) (run-store store)])
+    (check-equal! "failed compile: status 1" 1 st)
+    (check-equal! "failed compile: the library is removed"
+                  '("fake-e" "compiled" "removed" "compile") (package-of "fake-e"))
+    (check-equal! "failed compile: no library" #f
+                  (file-exists? (obj-file "fake-e" "libvhc-fake-e.so")))
+    (check-equal! "failed compile: no library stamp" #f
+                  (file-exists? (obj-file "fake-e" "libvhc-fake-e.stamp"))))
+
+  (let-values ([(st o e) (run-store store)])
+    (check-equal! "failed again: nothing to remove"
+                  '("fake-e" "compiled" "skipped" "compile") (package-of "fake-e")))
+
+  (write-fake-e!)
+  (let-values ([(st o e) (run-store store)])
+    (check-equal! "recovered: built" '("fake-e" "compiled" "built" "ok")
+                  (package-of "fake-e")))
+
+  ;; A new seed (other bytes, from a flag that is not in any key):
+  ;; fake-e's library is built again. CC is the same wrapper in both
+  ;; runs, so only the seed's sha changes.
+  (let ([wrap (string-append abs-store "/cc-wrap.sh")])
+    (write-file wrap "#!/bin/sh\nexec cc ${WRAP_FLAG:-} \"$@\"\n")
+    (system (string-append "chmod +x " wrap))
+    (let-values ([(st o e) (run-store-env (string-append "CC=" wrap))])
+      (check-equal! "wrapped cc: status 0" 0 st)
+      (check! "wrapped cc: the seed is built" (contains? o "/libvhcrts.so: built")))
+    (delete-file (string-append obj "/libvhcrts.so"))
+    (let-values ([(st o e) (run-store-env (string-append "CC=" wrap " WRAP_FLAG=-g"))])
+      (check-equal! "new seed: status 0" 0 st)
+      (check! "new seed: the seed is built" (contains? o "/libvhcrts.so: built"))
+      (check-equal! "new seed: fake-e's library is built"
+                    '("fake-e" "reused" "built" "ok") (package-of "fake-e")))))
