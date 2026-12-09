@@ -224,7 +224,8 @@ errors, `format` and `guard` in the checker, D145), 2026-11-15
 > and C libraries, `tools/overlay-export.sh`: §5.3; D249 amended),
 > 2026-12-09 (M3/S06.T04b: `tools/trunk-check.ss` and `make
 > trunk-check`, the programs of `tests/run/main`: §4, §11 (one new
-> line), §14 items 29 and 30; D250).
+> line), §14 items 29 and 30; D250), 2026-12-09 (M3/S06.T05: the
+> first `make trunk-check`, §14 items 29 and 30 closed).
 > Decisions, open questions and spikes are subject to change.
 
 This document records the design decisions taken so far, the open
@@ -7110,13 +7111,19 @@ milestones' "decided in Mx" items remain.
     one of the 11 primitive modules, so in M2 the program does not
     compile ("no interface for …"). Enums, one-con products and a
     derived `Ord` alone are fine. The run programs give such a type a
-    hand-written `Eq` (D220). Carried to M3, with `base`. Checked by
-    `tests/run/main/Show.hs` in `make trunk-check` (D250).
+    hand-written `Eq` (D220). Carried to M3, with `base`.
+    Closed (M3/S06.T05, D250): `tests/run/main/Show.hs` has a derived
+    `Eq` on a sum with fields and compares values with different
+    cons; its Core calls `patError` at `-O0` and `-O1`. It is `ok` in
+    `make trunk-check` at both levels on the boot store, and
+    `tests/unit/run-main.ss` checks the Core shape in `make test`.
 30. **Rewrite rules at `-O1`.** With rules on, a list literal becomes a
     call to `GHC.Internal.Base.build`, outside the 11. The run programs
     export at `-O1 -fno-enable-rewrite-rules` (D220). Carried to M3,
-    with `base`. Checked by `tests/run/main/Lists.hs` at `-O1` in `make
-    trunk-check` (D250).
+    with `base`. Closed (M3/S06.T05, D250): `tests/run/main/Lists.hs`
+    at `-O1` (rules on) calls `GHC.Internal.Base.build` in its Core. It
+    is `ok` in `make trunk-check` at both levels on the boot store, and
+    `tests/unit/run-main.ss` checks the Core shape in `make test`.
 31. **`quotInt#` by zero.** The runtime raises "divide by zero"
     (§8.3); GHC traps (SIGFPE) and the process dies. So that line of a
     run program's `.expected` can't be checked against GHC (D220).
