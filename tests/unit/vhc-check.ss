@@ -115,14 +115,8 @@
   (check-equal! "bad UTF-8: message"
                 "vhc-check: tests/unit/data/bad-utf8.txt: not valid UTF-8\n" err))
 
-;; Are we root? Root reads a chmod 000 file, and the CI container runs
-;; as root.
-(define root?
-  (let-values ([(status out err) (run-capture "id -u")])
-    (string=? out "0\n")))
-
 ;; A file with no read permission. Skipped as root.
-(unless root?
+(unless (root?)
   (let ([path (write-test-file! "locked.sls" (if-library "locked"))])
     (system (string-append "chmod 000 " path))
     (let-values ([(status out err) (vhc-check path)])

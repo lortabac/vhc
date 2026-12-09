@@ -187,11 +187,12 @@
                 (list '() (string-append d2 "/main/Bad.vbi: not a backend interface"))
                 (list mods problem)))
 
-;; A unit dir it can't read.
-(define d3 (string-append work "/d3"))
-(system (string-append "mkdir -p " d3 "/locked && chmod 000 " d3 "/locked"))
-(let-values ([(mods problem) (static-modules (list d1 d3))])
-  (check-equal! "statics: a dir it can't read"
-                (list '() (string-append d3 "/locked: can't read the directory"))
-                (list mods problem)))
-(system (string-append "chmod 755 " d3 "/locked"))
+;; A unit dir it can't read. Skipped as root.
+(unless (root?)
+  (let ([d3 (string-append work "/d3")])
+    (system (string-append "mkdir -p " d3 "/locked && chmod 000 " d3 "/locked"))
+    (let-values ([(mods problem) (static-modules (list d1 d3))])
+      (check-equal! "statics: a dir it can't read"
+                    (list '() (string-append d3 "/locked: can't read the directory"))
+                    (list mods problem)))
+    (system (string-append "chmod 755 " d3 "/locked"))))
