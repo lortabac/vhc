@@ -36,9 +36,22 @@
 ;;; verify: ok on a good export (and nothing run). Fails on a stale stamp,
 ;;; a missing unit dir, an extra dir in core/, an extra module file.
 ;;; The source tree is not written.
+;;; boot-prune: usage errors exit 2. A failed verify refuses and
+;;; removes nothing.
+;;; boot-prune with a tree stamp: the src dir stays.
+;;; boot-prune with a sha stamp (boot-source on a fake tarball):
+;;; -n removes nothing. A prune removes exactly the src tree's contents
+;;; and the objects verify doesn't check. Verify is ok after. The
+;;; trunk-build and C library keys don't change. A second prune does
+;;; nothing. boot-source extracts the tree again.
+;;; boot-prune keeps the tree when the tarball is gone or has another
+;;; sha. It leaves symlinks and their targets alone (the tree, src,
+;;; dist, dist/base, dist/base/build). An object with a space goes. A failing rm leaves
+;;; the whole tree in src/.prune-old, and the next prune removes it. A
+;;; verify that fails after the prune gives exit 1.
 ;;; The scripts run without the user's GHC_PACKAGE_PATH, BOOT_JOBS,
 ;;; VHC_PLUGIN and VHC_GHC_SRC.
-(import (chezscheme) (tests harness) (tests unit-util))
+(import (chezscheme) (tests harness) (tests unit-util) (tests trunk))
 
 (define work "build/test-boot-export")
 (define cwd (current-directory))
@@ -1054,3 +1067,353 @@ esac
 
 (let-values ([(status out err) (run-verify)])
   (check-equal! "verify again: status 0" 0 status))
+
+;;; boot-prune
+
+;; Runs tools/boot-prune.sh on the store, with ARGS before BOOT_DIR.
+;; ENV is a string of VAR=value assignments.
+(define (run-prune-env env args)
+  (run-capture (string-append clean-env " GHC=" fake-ghc " GHC_PKG=" fake-pkg
+                              " VHC_PLUGIN=" plugin " " env " sh tools/boot-prune.sh "
+                              args " " boot)))
+(define (run-prune args) (run-prune-env "" args))
+
+;; Every path under BOOT_DIR but the dirs, with size and mtime: a
+;; prune changes the mtimes of the dirs it removes from.
+(define (store-files)
+  (let-values ([(s o e) (run-capture (string-append "find " boot
+                                                    " ! -type d -printf '%p %s %T@\\n'"
+                                                    " | LC_ALL=C sort"))])
+    (split-lines o)))
+
+;; Writes "x" to each file under BOOT_DIR, making its dir.
+(define (put-files! fs)
+  (for-each (lambda (f)
+              (setup! (string-append "mkdir -p $(dirname " (in-boot f) ") && echo x > "
+                                     (in-boot f))))
+            fs))
+
+;; Objects that go, and files next to them that stay: GHC reads the
+;; .hi files, and the C library key hashes the headers. The three
+;; objects that verify checks stay too.
+(define gone-objs
+  '("dist/ghc-internal/build/GHC/Internal/X.o"
+    "dist/ghc-internal/build/GHC/Internal/X.o-boot"
+    "dist/ghc-internal/build/GHC/Internal/X.dyn_o"
+    "dist/ghc-internal/build/GHC/Internal/X.p_o"
+    "dist/ghc-internal/build/cbits/x.o"
+    "dist/base/build/Data/Y.o"))
+(define kept-files
+  '("dist/ghc-internal/build/GHC/Internal/X.hi"
+    "dist/ghc-internal/build/GHC/Internal/X.hi-boot"
+    "dist/ghc-internal/build/GHC/Internal/X.dyn_hi"
+    "dist/ghc-internal/build/autogen/cabal_macros.h"
+    "dist/base/build/Data/Y.hi"
+    "dist/ghc-internal/build/GHC/Internal/Base.o"
+    "dist/ghc-prim/build/Dummy.o"
+    "dist/base/build/Prelude.o"))
+
+;; Usage: exit 2.
+(let-values ([(status out err) (run-capture "sh tools/boot-prune.sh")])
+  (check-equal! "prune no args: status 2" 2 status))
+(let-values ([(status out err) (run-capture "sh tools/boot-prune.sh -x /tmp")])
+  (check-equal! "prune bad flag: status 2" 2 status))
+(let-values ([(status out err) (run-capture "sh tools/boot-prune.sh build/x")])
+  (check-equal! "prune relative dir: status 2" 2 status))
+(let-values ([(status out err) (run-capture "sh tools/boot-prune.sh '/tmp/a&b'")])
+  (check-equal! "prune odd char: status 2" 2 status)
+  (check! "prune odd char: says so" (contains? err "may only have")))
+
+;; A failed verify refuses: nothing goes.
+(put-files! (append gone-objs kept-files))
+(call-with-output-file prim-stamp (lambda (p) (display "old\nrun 1 1\n" p)) 'replace)
+(let ([files (store-files)])
+  (let-values ([(status out err) (run-prune "")])
+    (check-equal! "prune stale: status 1" 1 status)
+    (check! "prune stale: verify says why" (contains? err "ghc-prim is not up to date"))
+    (check! "prune stale: refused" (contains? err "nothing removed")))
+  (check-equal! "prune stale: nothing removed" files (store-files)))
+(call-with-output-file prim-stamp (lambda (p) (display prim-stamp-text p)) 'replace)
+
+;; A tree stamp: an old src/ghc-9.14.1 stays, the objects go.
+(setup! (string-append "mkdir -p " boot "/src/ghc-9.14.1 && echo x > "
+                       boot "/src/ghc-9.14.1/old"))
+(let-values ([(status out err) (run-prune "")])
+  (check-equal! "prune tree: status 0" 0 status)
+  (check! "prune tree: says the src dir stays" (contains? out "tree stamp"))
+  (check! "prune tree: verify ok after" (contains? out "verify ok after")))
+(check! "prune tree: src kept" (file-exists? (in-boot "src/ghc-9.14.1/old")))
+(check! "prune tree: objects gone"
+        (for-all (lambda (f) (not (file-exists? (in-boot f)))) gone-objs))
+(check! "prune tree: the rest kept"
+        (for-all (lambda (f) (file-exists? (in-boot f))) kept-files))
+
+;; A sha stamp: boot-source extracts a fake tarball (its sha is the
+;; pin) kept in src/, as a download leaves it. Every step runs again
+;; (the source id is in the keys).
+(define tar-dir (abs-path (string-append work "/tar")))
+(define tarball (in-boot "src/ghc-9.14.1-src.tar.xz"))
+(define pin (abs-path (string-append work "/pin")))
+(setup! (string-append "rm -rf " tar-dir " " boot "/src/ghc-9.14.1 " boot "/src/.done"
+                       " && mkdir -p " tar-dir " && cp -R " tree " " tar-dir "/ghc-9.14.1"
+                       " && tar -cJf " tarball " -C " tar-dir " ghc-9.14.1"
+                       " && sha256sum " tarball " | cut -d ' ' -f 1 > " pin))
+(define (run-source)
+  (run-capture (string-append clean-env " GHC_SRC_SHA256_FILE=" pin
+                              " GHC_SRC_URL=file:///nonexistent"
+                              " sh tools/boot-source.sh " boot)))
+(let-values ([(status out err) (run-source)])
+  (check-equal! "sha source: status 0" 0 status)
+  (check! "sha source: extracted" (contains? out "extracted")))
+(define done-text (slurp (in-boot "src/.done")))
+(check-equal! "sha source: stamp is the sha" (slurp pin) done-text)
+(let-values ([(status out err) (run-all "")])
+  (check-equal! "sha all: status 0" 0 status))
+(let-values ([(status out err) (run-verify)])
+  (check-equal! "sha verify: status 0" 0 status))
+
+(define key-work (abs-path (string-append work "/keys")))
+(setup! (string-append "mkdir -p " key-work))
+
+;; The vcores and errors of a unit dir, as package-key-input wants them.
+(define (unit-vcores dir)
+  (map (lambda (m) (list m "store" (string-append dir "/" m ".vcore")))
+       (names-with-ext dir ".vcore")))
+(define (unit-errors dir)
+  (map (lambda (m) (cons m (string-append dir "/" m ".error")))
+       (names-with-ext dir ".error")))
+
+;; The keys trunk-build and trunk-check compute from the store: each
+;; unit's package key, and ghc-internal's C library key (it hashes the
+;; headers of the include dirs and cbits).
+(define (store-keys)
+  (let* ([common (current-key-common key-work)]
+         [units (list-sort string<? (directory-list (in-boot "core")))]
+         [pkg-keys
+          (map (lambda (u)
+                 (let ([dir (in-boot (string-append "core/" u))])
+                   (key-text (package-key-input key-work common key-work
+                                                (unit-vcores dir) (unit-errors dir)
+                                                '() #f))))
+               units)]
+         [pdir (in-boot "pkg/ghc-internal")]
+         [lib-key (library-key key-work fake-cc "cc" #f
+                               (list (string-append pdir "/include")
+                                     (in-boot "dist/ghc-internal/build/include")
+                                     (in-boot "dist/ghc-internal/build/autogen"))
+                               pdir (find-files (string-append pdir "/cbits") "*.c")
+                               key-work '())])
+    (cons lib-key pkg-keys)))
+
+;; The extra files again (the steps cleared dist/), then the state
+;; before the prune.
+(put-files! (append gone-objs kept-files))
+(define src-tree (in-boot "src/ghc-9.14.1"))
+(define tree-entries (list-sort string<? (directory-list src-tree)))
+(define keys-before (store-keys))
+(define files-before (store-files))
+(check! "sha: the keys hash some headers" (contains? (car keys-before) "HsBaseConfig.h"))
+
+;; Does -n's output list path?
+(define (listed? out path)
+  (contains? out (string-append "would remove " path " (")))
+
+;; -n lists, removes nothing. The tree is one entry: its contents.
+(let-values ([(status out err) (run-prune "-n")])
+  (check-equal! "prune -n: status 0" 0 status)
+  (check! "prune -n: lists the tree" (listed? out (string-append src-tree "/*")))
+  (check! "prune -n: lists the objects"
+          (for-all (lambda (f) (listed? out (in-boot f))) gone-objs))
+  (check! "prune -n: not the kept files"
+          (not (exists (lambda (f) (contains? out (in-boot f))) kept-files)))
+  (check! "prune -n: the total"
+          (contains? out (string-append "would remove "
+                                        (number->string (+ 1 (length gone-objs)))
+                                        " entries, "))))
+(check-equal! "prune -n: nothing removed" files-before (store-files))
+
+;; A prune removes exactly those.
+(let-values ([(status out err) (run-prune "")])
+  (check-equal! "prune sha: status 0" 0 status)
+  (check! "prune sha: MB freed" (contains? out " MB freed"))
+  (check! "prune sha: verify ok after" (contains? out "verify ok after")))
+;; Is the store-files line one of a removed file?
+(define (gone? line)
+  (or (starts-with? line (string-append src-tree "/"))
+      (exists (lambda (f) (starts-with? line (string-append (in-boot f) " ")))
+              gone-objs)))
+(check-equal! "prune sha: exactly the candidates go"
+              (filter (lambda (l) (not (gone? l))) files-before) (store-files))
+(check! "prune sha: the src dir stays, empty"
+        (and (file-directory? src-tree) (null? (directory-list src-tree))))
+(check! "prune sha: tarball and stamp kept"
+        (and (file-exists? tarball) (string=? done-text (slurp (in-boot "src/.done")))))
+(let-values ([(status out err) (run-verify)])
+  (check-equal! "prune sha: verify ok" 0 status))
+(check-equal! "prune sha: the keys don't change" keys-before (store-keys))
+
+;; A second prune does nothing.
+(define files-pruned (store-files))
+(let-values ([(status out err) (run-prune "")])
+  (check-equal! "prune again: status 0" 0 status)
+  (check! "prune again: nothing" (contains? out "nothing to remove")))
+(check-equal! "prune again: nothing removed" files-pruned (store-files))
+
+;; boot-source extracts the tree again, with the same stamp.
+(let-values ([(status out err) (run-source)])
+  (check-equal! "source after prune: status 0" 0 status)
+  (check! "source after prune: extracted" (contains? out "extracted")))
+(check-equal! "source after prune: the tree is back" tree-entries
+              (list-sort string<? (directory-list src-tree)))
+(check-equal! "source after prune: same stamp" done-text (slurp (in-boot "src/.done")))
+(let-values ([(status out err) (run-verify)])
+  (check-equal! "source after prune: verify ok" 0 status))
+
+;; No tarball: the tree stays.
+(setup! (string-append "mv " tarball " " work "/tarball-away"))
+(let-values ([(status out err) (run-prune "-n")])
+  (check-equal! "prune no tarball: status 0" 0 status)
+  (check! "prune no tarball: says so" (contains? out "the src tree stays"))
+  (check! "prune no tarball: tree not listed"
+          (not (listed? out (string-append src-tree "/*")))))
+(setup! (string-append "mv " work "/tarball-away " tarball))
+
+;; A tarball with another sha: the tree stays.
+(setup! (string-append "mv " tarball " " work "/tarball-away && echo other > " tarball))
+(let-values ([(status out err) (run-prune "-n")])
+  (check-equal! "prune other sha: status 0" 0 status)
+  (check! "prune other sha: says so" (contains? out "is not src/.done's"))
+  (check! "prune other sha: tree not listed"
+          (not (listed? out (string-append src-tree "/*")))))
+(setup! (string-append "mv " work "/tarball-away " tarball))
+
+;; Symlinks: a symlinked tree and a symlinked dist/base/build stay, and
+;; so do their targets.
+(define real-tree (abs-path (string-append work "/real-tree")))
+(define base-build (in-boot "dist/base/build"))
+(define real-build (abs-path (string-append work "/real-build")))
+(setup! (string-append "rm -rf " real-tree " " real-build
+                       " && mv " src-tree " " real-tree
+                       " && ln -s " real-tree " " src-tree
+                       " && mv " base-build " " real-build " && ln -s " real-build " "
+                       base-build))
+(put-files! (append gone-objs kept-files))
+(let-values ([(status out err) (run-prune "")])
+  (check-equal! "prune links: status 0" 0 status)
+  (check! "prune links: says the tree stays"
+          (contains? out (string-append src-tree " is a symlink: it stays")))
+  (check! "prune links: says the build dir stays"
+          (contains? out (string-append base-build " is a symlink: it stays"))))
+(check-equal! "prune links: the tree's target is whole" tree-entries
+              (list-sort string<? (directory-list real-tree)))
+(check! "prune links: the build dir's target is whole"
+        (file-exists? (string-append real-build "/Data/Y.o")))
+(check! "prune links: other objects gone"
+        (not (file-exists? (in-boot "dist/ghc-internal/build/GHC/Internal/X.o"))))
+(setup! (string-append "rm " src-tree " " base-build " && mv " real-tree " " src-tree
+                       " && mv " real-build " " base-build))
+
+;; A symlinked src and a symlinked dist/base: their targets stay whole.
+;; Without these checks the tree in the target and the objects under
+;; the link would go.
+(define boot-src (in-boot "src"))
+(define real-src (abs-path (string-append work "/real-src")))
+(define base-dist (in-boot "dist/base"))
+(define real-base (abs-path (string-append work "/real-base")))
+(setup! (string-append "rm -rf " real-src " " real-base
+                       " && mv " boot-src " " real-src " && ln -s " real-src " " boot-src
+                       " && mv " base-dist " " real-base " && ln -s " real-base " "
+                       base-dist))
+(put-files! gone-objs)
+(let-values ([(status out err) (run-prune "")])
+  (check-equal! "prune src link: status 0" 0 status)
+  (check! "prune src link: says src stays"
+          (contains? out (string-append boot-src " is a symlink: it stays")))
+  (check! "prune dist/base link: says it stays"
+          (contains? out (string-append base-dist " is a symlink: it stays"))))
+(check-equal! "prune src link: the target's tree is whole" tree-entries
+              (list-sort string<? (directory-list (string-append real-src
+                                                                 "/ghc-9.14.1"))))
+(check! "prune dist/base link: the target's object stays"
+        (file-exists? (string-append real-base "/build/Data/Y.o")))
+(setup! (string-append "rm " boot-src " " base-dist " && mv " real-src " " boot-src
+                       " && mv " real-base " " base-dist))
+
+;; A symlinked dist: no object in its target goes.
+(define boot-dist (in-boot "dist"))
+(define real-dist (abs-path (string-append work "/real-dist")))
+(setup! (string-append "rm -rf " real-dist " && mv " boot-dist " " real-dist
+                       " && ln -s " real-dist " " boot-dist))
+(put-files! gone-objs)
+(let-values ([(status out err) (run-prune "")])
+  (check-equal! "prune dist link: status 0" 0 status)
+  (check! "prune dist link: says so"
+          (contains? out (string-append boot-dist " is a symlink: it stays"))))
+(check! "prune dist link: the target's objects stay"
+        (file-exists? (string-append real-dist "/ghc-internal/build/GHC/Internal/X.o")))
+(setup! (string-append "rm " boot-dist " && mv " real-dist " " boot-dist))
+
+;; A space in an object's name: it goes, its .hi stays.
+(define spaced-o (in-boot "dist/ghc-internal/build/GHC/Internal/A B.o"))
+(define spaced-hi (in-boot "dist/ghc-internal/build/GHC/Internal/A B.hi"))
+(setup! (string-append "echo x > '" spaced-o "' && echo x > '" spaced-hi "'"))
+(let-values ([(status out err) (run-prune "-n")])
+  (check! "prune space -n: listed" (listed? out spaced-o)))
+(let-values ([(status out err) (run-prune "")])
+  (check-equal! "prune space: status 0" 0 status))
+(check! "prune space: the object goes" (not (file-exists? spaced-o)))
+(check! "prune space: the .hi stays" (file-exists? spaced-hi))
+
+;; The tree back for the tests below.
+(let-values ([(status out err) (run-source)])
+  (check-equal! "source again: status 0" 0 status))
+
+;; A fake rm: FAKE_RM_FAIL fails every call, FAKE_RM_BREAK=FILE runs the
+;; real rm and then writes a stale key to FILE.
+(define rm-bin (abs-path (string-append work "/rm-bin")))
+(define real-rm
+  (let-values ([(s o e) (run-capture "command -v rm")]) (car (split-lines o))))
+(setup! (string-append "mkdir -p " rm-bin))
+(call-with-output-file (string-append rm-bin "/rm")
+  (lambda (p)
+    (display (string-append "#!/bin/sh
+[ -z \"${FAKE_RM_FAIL:-}\" ] || exit 1
+" real-rm " \"$@\" || exit
+[ -z \"${FAKE_RM_BREAK:-}\" ] || printf 'old\\nrun 1 1\\n' > \"$FAKE_RM_BREAK\"
+") p))
+  'replace)
+(setup! (string-append "chmod +x " rm-bin "/rm"))
+(define rm-path (string-append "PATH=" rm-bin ":$PATH"))
+(define prune-old (in-boot "src/.prune-old"))
+
+;; rm fails: the tree was moved first, so it is whole in src/.prune-old
+;; and src/ghc-9.14.1 is empty. Never half a tree in place.
+(let-values ([(status out err)
+              (run-prune-env (string-append rm-path " FAKE_RM_FAIL=1") "")])
+  (check-equal! "prune rm fails: status 1" 1 status)
+  (check! "prune rm fails: says run again" (contains? err "run boot-prune again")))
+(check! "prune rm fails: the tree is empty"
+        (and (file-directory? src-tree) (null? (directory-list src-tree))))
+(check-equal! "prune rm fails: the old tree is whole" tree-entries
+              (list-sort string<? (directory-list prune-old)))
+
+;; The next prune lists and removes the leftover.
+(let-values ([(status out err) (run-prune "-n")])
+  (check! "prune leftover -n: listed" (listed? out prune-old)))
+(let-values ([(status out err) (run-prune "")])
+  (check-equal! "prune leftover: status 0" 0 status))
+(check! "prune leftover: gone" (not (file-exists? prune-old)))
+(let-values ([(status out err) (run-verify)])
+  (check-equal! "prune leftover: verify ok" 0 status))
+
+;; A verify that fails after the prune: exit 1. The stamps changed when
+;; every step ran for the sha stamp, so ghc-prim's is read again here.
+(define prim-stamp-sha (slurp prim-stamp))
+(put-files! gone-objs)
+(let-values ([(status out err)
+              (run-prune-env (string-append rm-path " FAKE_RM_BREAK=" prim-stamp) "")])
+  (check-equal! "prune verify after fails: status 1" 1 status)
+  (check! "prune verify after fails: says so" (contains? err "verify failed after")))
+(call-with-output-file prim-stamp (lambda (p) (display prim-stamp-sha p)) 'replace)
+(let-values ([(status out err) (run-verify)])
+  (check-equal! "prune end: verify ok" 0 status))

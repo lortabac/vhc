@@ -23,6 +23,7 @@ a recipe for a Scheme REPL. Spec: §2.2, §9.1,
     make trunk-build [BOOT_DIR=/abs/path] [TRUNK_OBJ=DIR]
     make trunk-check [BOOT_DIR=/abs/path] [TRUNK_OBJ=DIR] [TRUNK_CHECK_KEEP=1]
     make extid-sweep [BOOT_DIR=/abs/path]
+    make boot-prune [BOOT_DIR=/abs/path] [PRUNE_ARGS=-n]
     tools/trunk-hc.sh GHC-ARG...
     tools/trunk-cabal.sh PROJECT-DIR WORK-DIR EXE-NAME [CABAL-ARG...]
 
@@ -869,6 +870,25 @@ Limits:
 `make test` (`tests/unit/trunk-cabal.ss`) builds `tests/run/cabal/hello`
 with the real cabal, GHC and plugin against GHC's global db, and the
 fake `SCHEME` of trunk-hc's test.
+
+## The boot store
+
+The tools above read these parts of `$(BOOT_DIR)` (§14 item 27):
+`core/`, `db/`, `obj/`, `pkg/<name>/{cbits,include}`, in
+`dist/*/build` the `.hi`, `.hi-boot`, `include/` and `autogen/`,
+`gen/primops.txt` and `stamps/`. `boot-export.sh verify` also wants
+each step's outputs (the `Setup` binaries, the `.a` files, one object
+per package) and the dir `src/ghc-9.14.1`. `make boot-prune`
+(`tools/boot-prune.sh`, D253) removes the rest that is big: the
+contents of `src/ghc-9.14.1` when `src/.done` is a sha and the tarball
+is kept (the dir stays; `boot-source` extracts it again), and the
+other objects under `dist/*/build`: about 197 MB in all (168 MB of
+tree, 29 MB of objects). It runs verify
+before and after, and `PRUNE_ARGS=-n` only lists. It leaves symlinks
+alone, and a killed run leaves `src/.prune-old`, which the next prune
+removes. The tools' keys don't change. The human runs it, not agents.
+After a prune, re-export with `make boot-export` (it runs
+`boot-source` first), not with a `tools/boot-export.sh` step.
 
 ## dataToTag# at a type variable
 

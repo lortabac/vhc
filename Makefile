@@ -60,6 +60,8 @@ export VHC_GHC_SRC
 #                     so the last line is "boot-check: status N" (the
 #                     real code). Builds the plugin first (its sha is
 #                     in the keys verify checks). Not in ci.
+#   make boot-prune   removes what no tool reads (see the target).
+#                     PRUNE_ARGS=-n only lists. Not in ci.
 #   make extid-sweep  checks that every vanilla/classop extid of $(BOOT_DIR)/core
 #                     names a top binder of its module's .vcore (see the
 #                     target). Run it after a re-export. Not in ci.
@@ -143,7 +145,7 @@ GEN_LIBS := $(foreach f,$(CHR),'(ychr ground-types $(basename $(notdir $(f))))')
 CHR_PROG := checker
 GEN_PROGS := '(ychr generated $(CHR_PROG))'
 
-.PHONY: all build tools toolchain plugin test check print-check-typed print-check-runtime ci clean bench-check bench-core bench-fetch bench-build bench-run bench-record bench-step0 bench-report bench-import boot-check run-check trunk-build trunk-check extid-sweep boot-source boot-export gen-primops gen-vcore-fixtures
+.PHONY: all build tools toolchain plugin test check print-check-typed print-check-runtime ci clean bench-check bench-core bench-fetch bench-build bench-run bench-record bench-step0 bench-report bench-import boot-check boot-prune run-check trunk-build trunk-check extid-sweep boot-source boot-export gen-primops gen-vcore-fixtures
 
 all: build
 
@@ -477,6 +479,18 @@ boot-check: build plugin
 	fi; \
 	echo "boot-check: status $$st"; \
 	exit $$st
+
+# Removes from $(BOOT_DIR) what no tool reads (tools/boot-prune.sh,
+# D253): the src tree (when the tarball is kept) and the objects under
+# dist/*/build that verify doesn't check. Runs verify before and after.
+# PRUNE_ARGS=-n only lists them, with the MB. Builds the plugin first
+# (verify checks its sha). Not in ci.
+PRUNE_ARGS ?=
+boot-prune: plugin
+	@$(BOOT_DIR_CHECK); \
+	GHC='$(GHC)' GHC_PKG='$(GHC_PKG)' \
+	  VHC_PLUGIN='$(CURDIR)/build/plugin/libvhc-export.so' \
+	  $(TIMEOUT) $(BOOT_CHECK_TIMEOUT) sh tools/boot-prune.sh $(PRUNE_ARGS) '$(BOOT_DIR)'
 
 # Runs the programs of tests/run/hs on the 11 primitive modules
 # (tools/run-check.ss, D220). Compiles the 11 from
