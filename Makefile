@@ -26,6 +26,11 @@ RUN_CHECK_TIMEOUT ?= 1800
 # compile.
 TRUNK_BUILD_TIMEOUT ?= 14400
 TRUNK_COMPILE_TIMEOUT ?= 7200
+# trunk-check's cap for the whole run, in seconds: enough for 52 rows
+# that each hit every step's cap (120 + 120 + 60 + 60 s). TRUNK_CHECK_KEEP=1
+# keeps the executables of ok rows (else deleted: about 80 MB each).
+TRUNK_CHECK_TIMEOUT ?= 21600
+TRUNK_CHECK_KEEP ?=
 # Setup build -j for the boot packages.
 BOOT_JOBS ?= 8
 # The tools/boot-export.sh step boot-export runs (all: every step).
@@ -63,6 +68,8 @@ export VHC_GHC_SRC
 #   make trunk-build  compiles every package of $(BOOT_DIR)/core into
 #                     $(TRUNK_OBJ), in dependency order (see the
 #                     target). Not in ci.
+#   make trunk-check  runs the programs of tests/run/main as executables
+#                     against $(TRUNK_OBJ) (see the target). Not in ci.
 #   make boot-source  gets the GHC 9.14.1 source into $(BOOT_DIR)/src:
 #                     VHC_GHC_SRC=tarball or tree; else a tree stamp in
 #                     src/.done is used again; a sha stamp with the
@@ -136,7 +143,7 @@ GEN_LIBS := $(foreach f,$(CHR),'(ychr ground-types $(basename $(notdir $(f))))')
 CHR_PROG := checker
 GEN_PROGS := '(ychr generated $(CHR_PROG))'
 
-.PHONY: all build tools toolchain plugin test check print-check-typed print-check-runtime ci clean bench-check bench-core bench-fetch bench-build bench-run bench-record bench-step0 bench-report bench-import boot-check run-check trunk-build extid-sweep boot-source boot-export gen-primops gen-vcore-fixtures
+.PHONY: all build tools toolchain plugin test check print-check-typed print-check-runtime ci clean bench-check bench-core bench-fetch bench-build bench-run bench-record bench-step0 bench-report bench-import boot-check run-check trunk-build trunk-check extid-sweep boot-source boot-export gen-primops gen-vcore-fixtures
 
 all: build
 
@@ -510,6 +517,27 @@ trunk-build: build plugin
 	  $(TIMEOUT) $(TRUNK_BUILD_TIMEOUT) $(CHEZ) --program tools/trunk-build.ss \
 	    '$(BOOT_DIR)/core' '$(TRUNK_OBJ)' build/trunk-build || st=$$?; \
 	echo "trunk-build: status $$st"; \
+	exit $$st
+
+# Runs the programs of tests/run/main as executables
+# (tools/trunk-check.ss, D250): each is exported at -O0 and -O1 against
+# $(BOOT_DIR)/db, compiled against $(TRUNK_OBJ), linked with vhc-link
+# and the packages' C libraries, run under env -i LC_ALL=C.UTF-8 and
+# compared with its files. Work files and executables go in
+# build/trunk-check/<lvl>/<P>; an ok row's executable is deleted unless
+# TRUNK_CHECK_KEEP=1. Prints a table; the rows also go to
+# build/trunk-check/programs.tsv, a row's notes to stderr, as each row
+# is done. Does not run trunk-build: a missing or stale stamp (package
+# or C library) is a tool problem. The tool exits 0 all ok, 1 a failed
+# row, 2 a tool problem; the last line is "trunk-check: status N". Not
+# in ci.
+trunk-check: build plugin
+	@$(BOOT_DIR_CHECK); \
+	st=0; \
+	SCHEME='$(SCHEME)' GHC='$(GHC)' TIMEOUT='$(TIMEOUT)' TRUNK_CHECK_KEEP='$(TRUNK_CHECK_KEEP)' \
+	  $(TIMEOUT) $(TRUNK_CHECK_TIMEOUT) $(CHEZ) --program tools/trunk-check.ss \
+	    '$(BOOT_DIR)/core' '$(TRUNK_OBJ)' build/trunk-check || st=$$?; \
+	echo "trunk-check: status $$st"; \
 	exit $$st
 
 # Checks that every vanilla and classop extid of the boot Core under $(BOOT_DIR)/core

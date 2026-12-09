@@ -7,7 +7,8 @@
 ;;; WORK-DIR and unit names; then, when cc is on PATH, the C libraries.
 ;;; make trunk-build runs the real thing (D249).
 (import (chezscheme) (tests harness) (tests unit-util) (tests trunk)
-        (only (tests run-hs) sh-quote))
+        (only (tests run-hs) sh-quote)
+        (only (tests run-main) stamp-problem native-libs))
 
 (define work "build/test-trunk-build")
 
@@ -248,20 +249,22 @@
   (check-equal! "usage: status 2" 2 st)
   (check! "usage: message" (contains? e "usage: trunk-build CORE-DIR OBJ-DIR WORK-DIR")))
 
-(let-values ([(st o e) (trunk-build (string-append work "/none " work "/o " work "/w"))])
+(let-values ([(st o e)
+              (trunk-build (string-append work "/none/core " work "/o " work "/w"))])
   (check-equal! "no store: status 2" 2 st)
   (check! "no store: message" (contains? e "no boot store: "))
   (check-equal! "no store: no work dir" #f (file-exists? (string-append work "/w"))))
 
 ;; A store with only the given confs (name . text) and unit dirs.
 (define (fake-store! dir confs units)
-  (system (string-append "rm -rf " dir " && mkdir -p " dir "/db " dir "/core"))
+  (system (string-append "rm -rf " dir " " dir "-work && mkdir -p " dir "/db "
+                         dir "/core"))
   (for-each (lambda (c) (write-file (string-append dir "/db/" (car c)) (cdr c))) confs)
   (for-each (lambda (u) (system (string-append "mkdir -p " dir "/core/" u))) units))
 
 ;; Runs the tool on the store in dir, with obj and work under it.
 (define (run-store dir)
-  (trunk-build (string-append dir "/core " dir "/obj " dir "/work")))
+  (trunk-build (string-append dir "/core " dir "/obj " dir "-work")))
 
 (define bad (string-append work "/bad"))
 
@@ -275,7 +278,7 @@
 (let-values ([(st o e) (run-store bad)])
   (check-equal! "unknown dep: status 2" 2 st)
   (check! "unknown dep: message" (contains? e "depends on zz, which is not in the db"))
-  (check-equal! "unknown dep: no work dir" #f (file-exists? (string-append bad "/work"))))
+  (check-equal! "unknown dep: no work dir" #f (file-exists? (string-append bad "-work"))))
 
 (fake-store! bad '(("a.conf" . "name: a\nid: a\nexposed-modules: M\ndepends: b\n")
                    ("b.conf" . "name: b\nid: b\nexposed-modules: M\ndepends: a\n"))
@@ -297,7 +300,7 @@
 (fake-store! bad '(("a.conf" . "name: a\nid: a\nexposed-modules: M\n")) '("a"))
 (let-values ([(st o e)
               (trunk-build-env "TRUNK_COMPILE_TIMEOUT=x"
-                               (string-append bad "/core " bad "/obj " bad "/work"))])
+                               (string-append bad "/core " bad "/obj " bad "-work"))])
   (check-equal! "bad timeout: status 2" 2 st)
   (check! "bad timeout: message" (contains? e "TRUNK_COMPILE_TIMEOUT")))
 
@@ -309,6 +312,8 @@
 
 ;; A WORK-DIR that would wipe the store or the objects.
 (fake-store! bad '(("a.conf" . "name: a\nid: a\nexposed-modules: M\n")) '("a"))
+(system (string-append "mkdir -p " bad "/obj"))
+(write-file (string-append bad "/obj/keep") "")
 (for-each
  (lambda (w label)
    (let-values ([(st o e) (trunk-build (string-append bad "/core " bad "/obj " w))])
@@ -316,11 +321,27 @@
      (check! (string-append "WORK-DIR " label ": message")
              (contains? e "it would be wiped"))))
  (list (string-append bad "/core") bad (string-append bad "/obj") work
-       (string-append bad "/core/../obj/."))
+       (string-append bad "/core/../obj/.") (string-append bad "/obj/a")
+       (string-append bad "/work"))
  '("is CORE-DIR" "is the store" "is OBJ-DIR" "holds the store"
-   "is OBJ-DIR, spelled oddly"))
+   "is OBJ-DIR, spelled oddly" "is inside OBJ-DIR" "is inside the store"))
 (check! "WORK-DIR: the store is still there"
         (file-exists? (string-append bad "/db/a.conf")))
+(check! "WORK-DIR: the objects are still there"
+        (file-exists? (string-append bad "/obj/keep")))
+;; The checkout: work-problem alone, so a broken guard wipes nothing.
+(for-each
+ (lambda (w label)
+   (check! (string-append "work-problem: " label)
+           (string? (work-problem (string-append bad "/core") (string-append bad "/obj")
+                                  w))))
+ (list "." ".." (string-append bad "/core/a") (string-append bad "/db")
+       (string-append bad "/work"))
+ '("the current dir" "holds the current dir" "inside CORE-DIR" "the store's db"
+   "inside the store"))
+(check-equal! "work-problem: a dir next to the store is fine" #f
+              (work-problem (string-append bad "/core") (string-append bad "/obj")
+                            (string-append bad "-work")))
 
 
 ;;; A fake store: rts (no modules), ghc-internal (id ghc-internal-0.1,
@@ -331,7 +352,7 @@
 (define store (string-append work "/store"))
 (define core (string-append store "/core"))
 (define obj (string-append store "/obj"))
-(define out (string-append store "/work"))
+(define out (string-append store "-work"))
 
 (define (conf name id modules deps)
   (string-append "name: " name "\nid: " id "\nexposed-modules: " modules
@@ -522,7 +543,7 @@
                  " HOOK_MODE=" mode))
 
 (define (run-store-env env)
-  (trunk-build-env env (string-append store "/core " store "/obj " store "/work")))
+  (trunk-build-env env (string-append store "/core " store "/obj " store "-work")))
 
 (define abs-store (string-append (current-directory) "/" store))
 
@@ -537,7 +558,7 @@
                   ("fake-b" "Fake.C" "store" "compiled" "ok"))
                 (source-rows "fake-b"))
   (check-equal! "overlay: the hook's args and BOOT_DIR"
-                (string-append abs-store "/work/overlay fake-b fake-b Fake.B"
+                (string-append abs-store "-work/overlay fake-b fake-b Fake.B"
                                " tests/overlay/fake-b/Fake.B.hs ghc-internal-0.1\n"
                                "BOOT_DIR=" abs-store "\n")
                 (slurp hook-args))
@@ -663,6 +684,14 @@
   (check! "overlay of a .error: two dep ids"
           (contains? (slurp hook-args) "Fake.B.hs ghc-internal-0.1 rts-1.0\n")))
 
+;; trunk-check reads these stamps as current: overlays, a .error.
+(putenv "VHC_OVERLAY_DIR" "tests/overlay")
+(check-equal! "trunk-check: the stamps with an overlay of a .error are current" #f
+              (stamp-problem core obj out))
+(let-values ([(libs problem) (native-libs core obj out)])
+  (check-equal! "trunk-check: no C, no library" '(() #f) (list libs problem)))
+(putenv "VHC_OVERLAY_DIR" "")
+
 (check-equal! "vhc-run: d through the overlay of a .error" "d = 42\n" (run-d))
 
 (rename-file (string-append core "/fake-b/Fake.B.error")
@@ -673,6 +702,30 @@
 (let-values ([(st o e) (run-store store)])
   (check-equal! "store's Fake.B back: fake-b compiles"
                 '("fake-b" "compiled" "ok") (cadr (package-actions))))
+
+(check-equal! "trunk-check: the stamps are current" #f (stamp-problem core obj out))
+
+;; ghc-internal compiles again (an object's mtime changes) and gets a
+;; new stamp, as trunk-build writes it. Its dependents are now stale.
+(let* ([dir (string-append core "/ghc-internal")]
+       [mods (names-with-ext dir ".vcore")]
+       [ki (package-key-input out (current-key-common out) obj
+                              (map (lambda (m)
+                                     (list m "store" (string-append dir "/" m ".vcore")))
+                                   mods)
+                              '() '() #f)])
+  (system (string-append "touch -d '2000-01-01' "
+                         (obj-file "ghc-internal" "GHC.Internal.Types.so")))
+  (write-file (stamp-path obj "ghc-internal")
+              (string-append (key-text ki) (output-lines obj "ghc-internal" mods))))
+(check! "trunk-check: a dep's new stamp makes its dependent stale"
+        (contains? (or (stamp-problem core obj out) "")
+                   "fake-b/trunk-build.stamp is stale"))
+(let-values ([(st o e) (run-store store)])
+  (check-equal! "dep stamp: ghc-internal reused, fake-b compiles"
+                '(("ghc-internal" "reused" "ok") ("fake-b" "compiled" "ok")
+                  ("fake-d" "compiled" "ok"))
+                (package-actions)))
 
 
 ;; Bad overlay dirs: exit 2 before any work (the work dir stays).
@@ -944,7 +997,16 @@
                   '(("ghc-internal" "none" "ok") ("fake-b" "none" "ok")
                     ("fake-d" "reused" "ok"))
                   (package-natives))
-    (check! "C again: the seed is reused" (contains? o "/libvhcrts.so: reused")))
+    (check! "C again: the seed is reused" (contains? o "/libvhcrts.so: reused"))
+    ;; trunk-check reads the library and the seed as current.
+    (let-values ([(libs problem) (native-libs core obj out)])
+      (check-equal! "trunk-check: fake-d's library"
+                    (list (list (string-append (current-directory) "/"
+                                               (obj-file "fake-d" "libvhc-fake-d.so")))
+                          #f)
+                    (list libs problem)))
+    (check-equal! "trunk-check: the stamps with C are current" #f
+                  (stamp-problem core obj out)))
 
   ;; A dep's header changes: only the library is built again.
   (answer-h! "43")

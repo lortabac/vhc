@@ -22,10 +22,12 @@
 ;;; sources or .capi.c stubs). It makes the seed OBJ-DIR/libvhcrts.so
 ;;; first. See Note [C libraries].
 ;;;
-;;; WORK-DIR is wiped first. It must not be CORE-DIR, the store, OBJ-DIR
-;;; or a dir above one of them. OBJ-DIR is never wiped. A dir of OBJ-DIR
-;;; that is not a unit of the db is removed when it has a stamp from
-;;; this checkout. Other such dirs stay, with a note.
+;;; WORK-DIR is wiped first. It must not be the current dir, CORE-DIR,
+;;; the store, OBJ-DIR or a dir above one of them, nor a dir inside
+;;; the store or OBJ-DIR (work-problem in (tests trunk)). OBJ-DIR is
+;;; never wiped. A dir of OBJ-DIR that is not a unit of the db is
+;;; removed when it has a stamp from this checkout. Other such dirs
+;;; stay, with a note.
 ;;;
 ;;; Environment: SCHEME, TIMEOUT (the timeout command, default
 ;;; "timeout -k 10"), TRUNK_COMPILE_TIMEOUT (secs for one package's
@@ -66,9 +68,8 @@
 (import (chezscheme)
         (tests unit-util)
         (only (tests run-hs) sh-quote timing-lines timing-module timing-phase timing-ms
-              phase-names worst-status timeout-command so-files)
+              phase-names worst-status timeout-command)
         (tests trunk)
-        (only (vhc backend iface) runtime-fingerprint load-runtime-exports! hash-hex)
         (only (vhc cli) tool-say! condition->string))
 
 #| Note [Package stamp]
@@ -78,7 +79,8 @@ missing or is not the key followed by the output lines. The stamp is
 written only after a compile with status 0 that gave every module its
 .so and .vbi.
 
-The key (key-text in (tests trunk)) holds:
+The key (package-key-input and key-text in (tests trunk), which
+trunk-check uses too) holds:
 - the repo root: another checkout is another Chez compilation
   instance (D220);
 - the runtime hash;
@@ -191,12 +193,6 @@ the old one goes (native column removed).
          [n (string->number s)])
     (if (and n (exact? n) (integer? n) (> n 0)) n #f)))
 
-;; The names of the files of dir that end with ext, ext dropped, sorted.
-(define (names-with-ext dir ext)
-  (list-sort string<?
-             (map (lambda (f) (substring f 0 (- (string-length f) (string-length ext))))
-                  (filter (lambda (f) (ends-with? f ext)) (directory-list dir)))))
-
 (define (string-in? s xs)
   (if (memp (lambda (x) (string=? x s)) xs) #t #f))
 
@@ -225,17 +221,6 @@ the old one goes (native column removed).
        (values '() "TRUNK_COMPILE_TIMEOUT is not a positive integer")]
       [(overlay-dir-problem) => (lambda (problem) (values '() problem))]
       [else (setup-db core db)])))
-
-;; The problem with WORK-DIR, or #f. It is wiped, so it must not hold
-;; the store or the objects.
-(define (work-problem core obj work)
-  (let* ([ps (real-paths (list work core (string-append core "/..") obj))]
-         [w (car ps)])
-    (cond
-      [(exists (lambda (p) (path-within? w p)) (cdr ps))
-       (string-append "WORK-DIR " work " is or holds CORE-DIR, its parent or OBJ-DIR;"
-                      " it would be wiped")]
-      [else #f])))
 
 (define (setup-db core db)
   (let ([pkgs (guard (c [else (condition->string c)]) (read-db db))])
@@ -275,15 +260,6 @@ the old one goes (native column removed).
                      #f)))])))
 
 ;;; Finding the overlays
-
-;; The overlay dir: VHC_OVERLAY_DIR, else overlay. #f when it is "", or
-;; when the default is not there.
-(define (overlay-dir)
-  (let ([d (getenv "VHC_OVERLAY_DIR")])
-    (cond
-      [(not d) (and (file-directory? "overlay") "overlay")]
-      [(string=? d "") #f]
-      [else d])))
 
 ;; The problem with VHC_OVERLAY_DIR, or #f.
 (define (overlay-dir-problem)
@@ -454,8 +430,7 @@ the old one goes (native column removed).
 ;; plugin's path, the C compiler, and the seed's (action . status), #f
 ;; until a package needs the seed.
 (define-record-type ctx
-  (fields obj work boot secs root runtime backend ids (mutable ok) plugin cc
-          (mutable seed))
+  (fields obj work boot secs common ids (mutable ok) plugin cc (mutable seed))
   (sealed #t))
 
 ;; The job of id among the ok ones, or #f.
@@ -528,10 +503,6 @@ the old one goes (native column removed).
 ;; The rows sorted by module.
 (define (sort-rows rows)
   (list-sort (lambda (a b) (string<? (mrow-module a) (mrow-module b))) rows))
-
-;; Is the stamp file the key followed by outputs (not #f)?
-(define (stamp-matches? stamp key outputs)
-  (and outputs (file-exists? stamp) (string=? (slurp stamp) (string-append key outputs))))
 
 (define (write-stamp! stamp text)
   (call-with-output-file stamp (lambda (port) (put-string port text)) 'replace))
@@ -696,29 +667,15 @@ the old one goes (native column removed).
 (define (build-job-key! c j note! vcores errors dep-units exported)
   (let* ([obj (ctx-obj c)]
          [unit (job-unit j)]
-         [nv (length vcores)]
-         [ne (length errors)]
-         [nd (length dep-units)]
          [vpaths (map (lambda (m) (vcore-path j exported m)) vcores)]
          ;; The plugin counts only for a package with an overlay.
-         [plugin (and (pair? exported) (ctx-plugin c))]
-         [plugin-paths (if (and plugin (file-exists? plugin)) (list plugin) '())]
-         [shas (sha256-files
-                (ctx-work c)
-                (append vpaths (job-files j errors ".error")
-                        (map (lambda (u) (stamp-path obj u)) dep-units)
-                        plugin-paths))]
          [key (key-text
-               (make-key-input (ctx-root c) (ctx-runtime c) (ctx-backend c)
-                               (cond
-                                 [(not plugin) #f]
-                                 [(null? plugin-paths) "missing"]
-                                 [else (list-ref shas (+ nv ne nd))])
-                               (map cons dep-units
-                                    (list-head (list-tail shas (+ nv ne)) nd))
-                               (map (lambda (m sha) (list m (module-source j m) sha))
-                                    vcores (list-head shas nv))
-                               (map cons errors (list-head (list-tail shas nv) ne))))]
+               (package-key-input (ctx-work c) (ctx-common c) obj
+                                  (map (lambda (m path) (list m (module-source j m) path))
+                                       vcores vpaths)
+                                  (map cons errors (job-files j errors ".error"))
+                                  dep-units
+                                  (and (pair? exported) (ctx-plugin c))))]
          [stamp (stamp-path obj unit)]
          [outputs (output-lines obj unit vcores)])
     (if (stamp-matches? stamp key outputs)
@@ -798,21 +755,6 @@ the old one goes (native column removed).
 
 ;;; The C libraries
 
-(define native-script "tools/native-lib.sh")
-(define seed-src "vhc/runtime/c/vhcrts.c")
-
-;; The files under dir named like pattern (find -name), sorted. '()
-;; when there is no dir.
-(define (find-files dir pattern)
-  (if (file-directory? dir)
-      (let* ([p (process (string-append "find " (sh-quote dir) " -type f -name "
-                                        (sh-quote pattern) " | LC_ALL=C sort"))]
-             [text (get-string-all (car p))])
-        (close-port (car p))
-        (close-port (cadr p))
-        (if (eof-object? text) '() (split-lines text)))
-      '()))
-
 ;; Runs native-lib.sh with args (sh text), capped. Its stdout and
 ;; stderr go to WORK/<name>.native.out and .err. Returns its status
 ;; (as step-status) and its stderr.
@@ -840,8 +782,7 @@ the old one goes (native column removed).
 (define (make-seed! c note!)
   (let* ([obj (ctx-obj c)]
          [stamp (string-append obj "/libvhcrts.stamp")]
-         [shas (sha256-files (ctx-work c) (list seed-src native-script))]
-         [key (seed-key-text (car shas) (cadr shas) (ctx-cc c))])
+         [key (seed-key (ctx-work c) (ctx-cc c))])
     (define (outputs) (file-output-lines obj '("libvhcrts.so")))
     (if (stamp-matches? stamp key (outputs))
         '("reused" . "ok")
@@ -925,25 +866,9 @@ the old one goes (native column removed).
          [lib (car (library-files c j))]
          [stamp (cadr (library-files c j))]
          [seed (string-append (ctx-obj c) "/libvhcrts.so")]
-         [header-dirs (if pkg-dir
-                          (cons (string-append pkg-dir "/cbits") (job-includes j))
-                          (job-includes j))]
-         [headers (apply append (map (lambda (d) (find-files d "*.h")) header-dirs))]
          [capi-paths (map (lambda (f) (string-append udir "/" f)) capi)]
-         [shas (sha256-files (ctx-work c)
-                             (append (list seed native-script)
-                                     sources headers capi-paths))]
-         [ns (length sources)]
-         [nh (length headers)]
-         [rest (cddr shas)]
-         [key (native-key-text
-               (make-native-input
-                (car shas) (cadr shas) (ctx-cc c) (job-rts j) (job-includes j) pkg-dir
-                (append (map (lambda (s f) (list "c" s f)) (list-head rest ns) sources)
-                        (map (lambda (s f) (list "h" s f))
-                             (list-head (list-tail rest ns) nh) headers)
-                        (map (lambda (s f) (list "capi" s f))
-                             (list-tail rest (+ ns nh)) capi))))])
+         [key (library-key (ctx-work c) seed (ctx-cc c) (job-rts j) (job-includes j)
+                           pkg-dir sources udir capi)])
     (define (outputs) (file-output-lines udir (list (path-last lib))))
     (if (stamp-matches? stamp key (outputs))
         (values "reused" "ok")
@@ -1006,16 +931,12 @@ the old one goes (native column removed).
     (system (string-append "rm -rf " (sh-quote work) " && mkdir -p " (sh-quote work)
                            " " (sh-quote obj)))
     (clean-obj! obj (map job-unit jobs) root note!)
-    (let* ([backend-paths (append (so-files "build/obj/vhc") (so-files "build/gen"))]
-           [plugin (or (getenv "VHC_PLUGIN")
+    (let* ([plugin (or (getenv "VHC_PLUGIN")
                        (string-append root "/build/plugin/libvhc-export.so"))]
-           [cc (let ([s (getenv "CC")]) (if (and s (not (string=? s ""))) s "cc"))]
            [c (make-ctx obj work (car (real-paths (list (string-append core "/.."))))
-                        (compile-timeout) root
-                        (hash-hex (runtime-fingerprint (load-runtime-exports!)))
-                        (map cons (sha256-files work backend-paths) backend-paths)
+                        (compile-timeout) (current-key-common work)
                         (map (lambda (j) (pkg-id (job-pkg j))) jobs)
-                        '() (car (real-paths (list plugin))) cc #f)]
+                        '() (car (real-paths (list plugin))) (c-compiler) #f)]
            ;; fold-left: the jobs run in order (map has none).
            [outcomes
             (reverse

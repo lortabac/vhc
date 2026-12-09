@@ -1,8 +1,8 @@
-;;; The parts of tools/trunk-build.ss that are worth a unit test: the
-;;; package db (Cabal's .conf text), the package order, the unit dir of
-;;; a package, content hashes, the package stamp's key, an overlay's
-;;; header and the keys of the C libraries (D249, docs/backend.md
-;;; "trunk-build").
+;;; The parts of tools/trunk-build.ss that are worth a unit test, or
+;;; that tools/trunk-check.ss needs too: the package db (Cabal's .conf
+;;; text), the package order, the unit dir of a package, content
+;;; hashes, the package stamp's key, overlays and the keys of the C
+;;; libraries (D249, D250, docs/backend.md "trunk-build").
 (library (tests trunk)
   (export
     ;; The db
@@ -11,19 +11,24 @@
     ;; Order and unit dirs
     package-order unit-name-ok? unit-dir
     ;; Paths
-    real-paths path-within?
+    real-paths path-within? work-problem names-with-ext find-files
     ;; Hashes and sh
     sha256-files sh-words
     ;; The stamp
     make-key-input key-text stamp-path stamp-file-name output-lines file-output-lines
+    current-key-common key-common-root package-key-input key-input-vcores
+    key-input-plugin key-input-root key-input-runtime key-input-backend key-input-deps
+    key-input-errors stamp-matches?
     ;; Overlays
-    vcore-header-names
+    vcore-header-names overlay-dir
     ;; The native step
     include-closure rts-include make-native-input native-key-text seed-key-text
+    native-script seed-src c-compiler library-key seed-key
     ;; Compile results
     compile-status rss-kb)
   (import (chezscheme) (tests unit-util)
-          (only (tests run-hs) run-capture-in sh-quote))
+          (only (tests run-hs) run-capture-in sh-quote so-files)
+          (only (vhc backend iface) runtime-fingerprint load-runtime-exports! hash-hex))
 
   ;;; The db
 
@@ -250,6 +255,42 @@
     (or (string=? dir path)
         (starts-with? path (if (ends-with? dir "/") dir (string-append dir "/")))))
 
+  ;; The problem with WORK-DIR, or #f. Both tools wipe it, so it must
+  ;; not be or hold the current dir (the checkout), CORE-DIR, its
+  ;; parent (the store) or OBJ-DIR. It must not be inside the store
+  ;; (its db, pkg, src) or OBJ-DIR either.
+  (define (work-problem core obj work)
+    (let* ([ps (real-paths (list work (current-directory) core
+                                 (string-append core "/..") obj))]
+           [w (car ps)])
+      (cond
+        [(exists (lambda (p) (path-within? w p)) (cdr ps))
+         (string-append "WORK-DIR " work " is or holds the current dir, CORE-DIR,"
+                        " its parent or OBJ-DIR; it would be wiped")]
+        [(or (path-within? (list-ref ps 3) w) (path-within? (list-ref ps 4) w))
+         (string-append "WORK-DIR " work " is inside the store (CORE-DIR/..) or"
+                        " OBJ-DIR; it would be wiped")]
+        [else #f])))
+
+  ;; The names of the files of dir that end with ext, ext dropped,
+  ;; sorted.
+  (define (names-with-ext dir ext)
+    (list-sort string<?
+               (map (lambda (f) (substring f 0 (- (string-length f) (string-length ext))))
+                    (filter (lambda (f) (ends-with? f ext)) (directory-list dir)))))
+
+  ;; The files under dir named like pattern (find -name), sorted. '()
+  ;; when there is no dir.
+  (define (find-files dir pattern)
+    (if (file-directory? dir)
+        (let* ([p (process (string-append "find " (sh-quote dir) " -type f -name "
+                                          (sh-quote pattern) " | LC_ALL=C sort"))]
+               [text (get-string-all (car p))])
+          (close-port (car p))
+          (close-port (cadr p))
+          (if (eof-object? text) '() (split-lines text)))
+        '()))
+
   ;;; The stamp
 
   ;; What a package's key is made of (Note [Package stamp] in
@@ -285,6 +326,65 @@
        (for-each (lambda (v) (line "vcore" (car v) (cadr v) (caddr v)))
                  (key-input-vcores k))
        (for-each (lambda (v) (line "error" (car v) (cdr v))) (key-input-errors k)))))
+
+  ;; What every package key of a run shares: the repo root (the
+  ;; current dir), the runtime hash, and (sha . path) of each .so of
+  ;; the build.
+  (define-record-type key-common
+    (fields root runtime backend)
+    (sealed #t))
+
+  ;; The key-common of this checkout now. sha256sum's output goes
+  ;; through work's capture files.
+  (define (current-key-common work)
+    (let ([paths (append (so-files "build/obj/vhc") (so-files "build/gen"))])
+      (make-key-common (current-directory)
+                       (hash-hex (runtime-fingerprint (load-runtime-exports!)))
+                       (map cons (sha256-files work paths) paths))))
+
+  ;; A package's key (Note [Package stamp] in tools/trunk-build.ss).
+  ;;   vcores     (module source path) per .vcore, sorted by module;
+  ;;              source is store or overlay. A #f path gets a #f sha:
+  ;;              the caller must fill it in before key-text.
+  ;;   errors     (module . path) per .error, sorted by module
+  ;;   dep-units  the units of its deps with modules, in obj
+  ;;   plugin     #f for a package with no overlay, else the plugin's
+  ;;              path ("missing" in the key when it is not there)
+  (define (package-key-input work common obj vcores errors dep-units plugin)
+    (let* ([vpaths (filter string? (map caddr vcores))]
+           [ppaths (if (and plugin (file-exists? plugin)) (list plugin) '())]
+           [shas (sha256-files work
+                               (append vpaths (map cdr errors)
+                                       (map (lambda (u) (stamp-path obj u)) dep-units)
+                                       ppaths))]
+           [nv (length vpaths)]
+           [ne (length errors)]
+           [nd (length dep-units)])
+      (make-key-input
+       (key-common-root common) (key-common-runtime common) (key-common-backend common)
+       (cond
+         [(not plugin) #f]
+         [(null? ppaths) "missing"]
+         [else (list-ref shas (+ nv ne nd))])
+       (map cons dep-units (list-head (list-tail shas (+ nv ne)) nd))
+       (fill-shas vcores (list-head shas nv))
+       (map (lambda (e sha) (cons (car e) sha))
+            errors (list-head (list-tail shas nv) ne)))))
+
+  ;; vcores as (module source sha): each entry with a path takes the
+  ;; next of shas, one with no path gets #f.
+  (define (fill-shas vcores shas)
+    (let loop ([vs vcores] [ss shas] [acc '()])
+      (cond
+        [(null? vs) (reverse acc)]
+        [(caddr (car vs))
+         (loop (cdr vs) (cdr ss) (cons (list (caar vs) (cadar vs) (car ss)) acc))]
+        [else (loop (cdr vs) ss (cons (list (caar vs) (cadar vs) #f) acc))])))
+
+  ;; Is the stamp file the key followed by outputs (not #f)?
+  (define (stamp-matches? stamp key outputs)
+    (and outputs (file-exists? stamp)
+         (string=? (slurp stamp) (string-append key outputs))))
 
   ;; The stamp's name, in OBJ/<unit>.
   (define stamp-file-name "trunk-build.stamp")
@@ -348,6 +448,17 @@
                         (>= (length x) 3)
                         (string? (cadr x)) (string? (caddr x))
                         (cons (cadr x) (caddr x))))))))))
+
+  ;;; Overlays
+
+  ;; The overlay dir: VHC_OVERLAY_DIR, else overlay. #f when it is "",
+  ;; or when the default is not there.
+  (define (overlay-dir)
+    (let ([d (getenv "VHC_OVERLAY_DIR")])
+      (cond
+        [(not d) (and (file-directory? "overlay") "overlay")]
+        [(string=? d "") #f]
+        [else d])))
 
   ;;; The native step
 
@@ -414,6 +525,45 @@
   (define (seed-key-text src script cc)
     (lines-text (list (list "native-seed" "1") (list "src" src) (list "script" script)
                       (list "cc" cc))))
+
+  ;; The script that builds the C libraries, and the seed's source.
+  (define native-script "tools/native-lib.sh")
+  (define seed-src "vhc/runtime/c/vhcrts.c")
+
+  ;; The C compiler: CC, else cc.
+  (define (c-compiler)
+    (let ([s (getenv "CC")])
+      (if (and s (not (string=? s ""))) s "cc")))
+
+  ;; The key of a unit's C library, as text (libvhc-<unit>.stamp). seed
+  ;; is the seed's .so, cc the C compiler, rts the rts include dir or
+  ;; #f, includes the -I dirs, pkg-dir the --pkg dir or #f, sources the
+  ;; cbits files native-lib.sh compiles, capi the stubs' names in udir.
+  ;; sha256sum's output goes through work's capture files.
+  (define (library-key work seed cc rts includes pkg-dir sources udir capi)
+    (let* ([header-dirs (if pkg-dir
+                            (cons (string-append pkg-dir "/cbits") includes)
+                            includes)]
+           [headers (apply append (map (lambda (d) (find-files d "*.h")) header-dirs))]
+           [capi-paths (map (lambda (f) (string-append udir "/" f)) capi)]
+           [shas (sha256-files work (append (list seed native-script)
+                                            sources headers capi-paths))]
+           [ns (length sources)]
+           [nh (length headers)]
+           [rest (cddr shas)])
+      (native-key-text
+       (make-native-input
+        (car shas) (cadr shas) cc rts includes pkg-dir
+        (append (map (lambda (s f) (list "c" s f)) (list-head rest ns) sources)
+                (map (lambda (s f) (list "h" s f)) (list-head (list-tail rest ns) nh)
+                     headers)
+                (map (lambda (s f) (list "capi" s f))
+                     (list-tail rest (+ ns nh)) capi))))))
+
+  ;; The seed's key, as text (libvhcrts.stamp), for C compiler cc.
+  (define (seed-key work cc)
+    (let ([shas (sha256-files work (list seed-src native-script))])
+      (seed-key-text (car shas) (cadr shas) cc)))
 
   ;;; Compile results
 

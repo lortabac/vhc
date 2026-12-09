@@ -2,13 +2,20 @@
 ;;; well formed, the README names each one, and each exports at each
 ;;; level with the installed GHC and the plugin (no boot store). Two
 ;;; shapes in the Core: derived Eq on a sum with fields calls patError
-;;; (spec §14 item 29), and at -O1 rules give build (item 30).
+;;; (spec §14 item 29), and at -O1 rules give build (item 30). Then
+;;; an export into a path with a space; trunk-units, stamp-problem and
+;;; native-libs on a fake store; and tools/trunk-check.ss exits 2 on a
+;;; problem before any work.
 (import (chezscheme) (tests harness) (tests unit-util)
         (only (tests core-util) read-bytes)
         (only (vhc core read) read-core-file)
         (only (vhc backend imports) name-text)
         (prefix (ychr ground-types core) core:)
         (prefix (ychr ground-types core_file) cf:)
+        (only (tests trunk) current-key-common package-key-input make-key-input
+              key-input-root key-input-runtime key-input-backend key-input-deps
+              key-input-errors key-text stamp-path output-lines file-output-lines
+              seed-key library-key c-compiler)
         (tests run-main))
 
 (define work "build/test-run-main")
@@ -133,7 +140,7 @@
 (define (check-export! p level)
   (let ([label (string-append p " at " (car level))]
         [out (string-append work "/" (car level) "/" p "/out/main")])
-    (let-values ([(st e paths cmd) (export-main! p level work #f)])
+    (let-values ([(st e paths cmd) (export-main! p level work #f 300)])
       (check-equal! (string-append label ": export") 0 st)
       (unless (= st 0) (printf "~a\n~a" cmd e))
       (let ([ums (map vcore-unit-module paths)]
@@ -158,3 +165,233 @@
 (for-each (lambda (level)
             (for-each (lambda (p) (check-export! p level)) programs))
           main-levels)
+
+;;; A work path with a space: the export quotes its paths.
+
+(let-values ([(st e paths cmd)
+              (export-main! "Hello" (car main-levels) (string-append work "/a b")
+                            #f 300)])
+  (check-equal! "a work path with a space: export" 0 st)
+  (check-equal! "a work path with a space: Main.vcore"
+                (list (string-append work "/a b/O0/Hello/out/main/Main.vcore"))
+                paths))
+
+;;; The boot objects on a fake store: trunk-units, stamp-problem and
+;;; native-libs
+
+(define boot (string-append work "/boot"))
+(define core (string-append boot "/core"))
+(define obj (string-append work "/obj"))
+(define ov (string-append work "/overlay"))
+
+(define (write-file! path text)
+  (call-with-output-file path (lambda (p) (display text p)) 'replace))
+
+;; rts has no modules. ghc-internal's unit dir is its name; the others
+;; use their id. gi-1 waits for rts-1, so prim-1 goes first: it is
+;; ready and has the smallest id. base-1 waits for gi-1.
+(system (string-append "mkdir -p " boot "/db " core "/ghc-internal " core "/base-1 "
+                       core "/prim-1 " obj "/ghc-internal " obj "/base-1 " obj "/prim-1"))
+(write-file! (string-append boot "/db/rts.conf") "name: rts\nid: rts-1\n")
+(write-file! (string-append boot "/db/gi.conf")
+             "name: ghc-internal\nid: gi-1\nexposed-modules: A\ndepends: rts-1\n")
+(write-file! (string-append boot "/db/base.conf")
+             "name: base\nid: base-1\nexposed-modules: B\ndepends: gi-1\n")
+(write-file! (string-append boot "/db/prim.conf")
+             "name: prim\nid: prim-1\nexposed-modules: P\n")
+
+;; Each unit: its module, a .vcore in the store, a .so and .vbi in obj.
+(define unit-modules '(("prim-1" . "P") ("ghc-internal" . "A") ("base-1" . "B")))
+(for-each (lambda (um)
+            (write-file! (string-append core "/" (car um) "/" (cdr um) ".vcore") (cdr um))
+            (write-file! (string-append obj "/" (car um) "/" (cdr um) ".so") "so")
+            (write-file! (string-append obj "/" (car um) "/" (cdr um) ".vbi") "vbi"))
+          unit-modules)
+
+(define (units-or-problem core)
+  (let-values ([(units problem) (trunk-units core)]) (or problem units)))
+
+(define (libs-or-problem)
+  (let-values ([(libs problem) (native-libs core obj work)]) (or problem libs)))
+
+(check-equal! "trunk-units: deps first, no rts" '("prim-1" "ghc-internal" "base-1")
+              (units-or-problem core))
+(check! "trunk-units: no db"
+        (starts-with? (units-or-problem work) "no package db: "))
+
+;; The stamps trunk-build writes, deps first. overlay: (module sha
+;; plugin) for an overlay of base-1's B, or #f.
+(define (write-stamps! overlay)
+  (let ([common (current-key-common work)])
+    (for-each
+     (lambda (um)
+       (let* ([u (car um)]
+              [m (cdr um)]
+              [ov? (and overlay (string=? u "base-1"))]
+              [ki (package-key-input
+                   work common obj
+                   (list (list m (if ov? "overlay" "store")
+                               (if ov? #f (string-append core "/" u "/" m ".vcore"))))
+                   '()
+                   (cond [(string=? u "base-1") '("ghc-internal")] [else '()])
+                   #f)]
+              [ki (if ov?
+                      (make-key-input (key-input-root ki) (key-input-runtime ki)
+                                      (key-input-backend ki) (caddr overlay)
+                                      (key-input-deps ki)
+                                      (list (list m "overlay" (cadr overlay)))
+                                      (key-input-errors ki))
+                      ki)])
+         (write-file! (stamp-path obj u)
+                      (string-append (key-text ki) (output-lines obj u (list m))))))
+     unit-modules)))
+
+;; No overlays, whatever the repo's overlay/ holds. The overlay block
+;; below sets its own dir.
+(putenv "VHC_OVERLAY_DIR" "")
+(check! "stamps: none"
+        (contains? (stamp-problem core obj work)
+                   "prim-1/trunk-build.stamp: run make trunk-build"))
+(write-stamps! #f)
+(check-equal! "stamps: current" #f (stamp-problem core obj work))
+(write-file! (string-append core "/base-1/B.vcore") "B, changed")
+(check! "stamps: a .vcore changed"
+        (contains? (stamp-problem core obj work) "base-1/trunk-build.stamp is stale"))
+(write-file! (string-append core "/base-1/B.vcore") "B")
+(write-file! (string-append obj "/prim-1/P.so") "another so")
+(check! "stamps: an output changed"
+        (contains? (stamp-problem core obj work) "prim-1/trunk-build.stamp is stale"))
+(write-stamps! #f)
+(check-equal! "stamps: current again" #f (stamp-problem core obj work))
+
+;; An overlay: its line and the plugin line come from the stamp.
+(system (string-append "mkdir -p " ov "/base"))
+(write-file! (string-append ov "/base/B.hs") "")
+(putenv "VHC_OVERLAY_DIR" ov)
+(check! "stamps: a new overlay"
+        (contains? (stamp-problem core obj work) "base-1/trunk-build.stamp is stale"))
+(write-stamps! '("B" "0123" "4567"))
+(check-equal! "stamps: an overlay's sha is the stamp's" #f (stamp-problem core obj work))
+(putenv "VHC_OVERLAY_DIR" "")
+(check! "stamps: an overlay gone"
+        (contains? (stamp-problem core obj work) "base-1/trunk-build.stamp is stale"))
+(write-stamps! #f)
+
+;; The C libraries.
+(define seed (string-append obj "/libvhcrts.so"))
+(define prim-lib (string-append obj "/prim-1/libvhc-prim-1.so"))
+(define prim-stamp (string-append obj "/prim-1/libvhc-prim-1.stamp"))
+
+;; Writes the library stamp of prim-1 (no includes, no rts dir, no
+;; cbits) with its stub P.capi.c, and the seed's stamp.
+(define (write-native-stamps!)
+  (write-file! (string-append obj "/libvhcrts.stamp")
+               (string-append (seed-key work (c-compiler))
+                              (file-output-lines obj '("libvhcrts.so"))))
+  (write-file! prim-stamp
+               (string-append (library-key work seed (c-compiler) #f '() #f '()
+                                           (string-append obj "/prim-1") '("P.capi.c"))
+                              (file-output-lines (string-append obj "/prim-1")
+                                                 '("libvhc-prim-1.so")))))
+
+(check-equal! "native-libs: no C, no library" '() (libs-or-problem))
+(write-file! (string-append obj "/prim-1/P.capi.c") "stub")
+(check! "native-libs: a stub and no library"
+        (contains? (libs-or-problem)
+                   (string-append "no " prim-lib ", but prim-1 has C")))
+(write-file! prim-lib "lib")
+(check! "native-libs: no seed"
+        (contains? (libs-or-problem) (string-append "no " seed ":")))
+(write-file! seed "seed")
+(write-native-stamps!)
+(check-equal! "native-libs: current, absolute"
+              (list (string-append (current-directory) "/" prim-lib))
+              (libs-or-problem))
+(write-file! (string-append obj "/prim-1/P.capi.c") "another stub")
+(check! "native-libs: a stub changed"
+        (contains? (libs-or-problem) (string-append prim-lib " is stale")))
+(write-file! (string-append obj "/prim-1/P.capi.c") "stub")
+(check-equal! "native-libs: current again" 1 (length (libs-or-problem)))
+(delete-file (string-append obj "/libvhcrts.stamp"))
+(check! "native-libs: a stale seed"
+        (contains? (libs-or-problem) (string-append seed " is stale")))
+(write-native-stamps!)
+;; base-1 has a cbits source: it needs its library.
+(system (string-append "mkdir -p " boot "/pkg/base/cbits"))
+(write-file! (string-append boot "/pkg/base/cbits/b.c") "int b;\n")
+(check! "native-libs: cbits and no library"
+        (contains? (libs-or-problem) "libvhc-base-1.so, but base-1 has C"))
+(system (string-append "rm -rf " boot "/pkg"))
+
+(write-file! (string-append boot "/db/odd.conf")
+             "name: odd\nid: odd-1\nexposed-modules: O\n")
+(check! "trunk-units: no unit dir"
+        (contains? (units-or-problem core) "odd.conf: no unit dir"))
+(write-file! (string-append boot "/db/odd.conf")
+             "name: odd\nid: odd-1\nexposed-modules: O\ndepends: zz\n")
+(check! "trunk-units: an unknown dep"
+        (contains? (units-or-problem core) "depends on zz"))
+(write-file! (string-append boot "/db/odd.conf")
+             "name: odd\nid: ..\nexposed-modules: O\n")
+(check! "trunk-units: a bad unit name"
+        (contains? (units-or-problem core) "can't be a unit dir"))
+(delete-file (string-append boot "/db/odd.conf"))
+
+;;; tools/trunk-check.ss: the problems before any work are exit 2.
+;;; make trunk-check runs the real thing.
+
+(define (trunk-check args)
+  (run-capture (string-append (scheme-command) " --program tools/trunk-check.ss " args)))
+
+(define (trunk-check-env env args)
+  (run-capture (string-append "env " env " " (scheme-command)
+                              " --program tools/trunk-check.ss " args)))
+
+(define tc-work (string-append work "/tc"))
+
+;; Runs the tool with args: status 2 and message on stderr. made?: is
+;; tc-work there after it (wiped once the db reads)?
+(define (check-problem! label args message made?)
+  (system (string-append "rm -rf " tc-work))
+  (let-values ([(st o e) (trunk-check args)])
+    (check-equal! (string-append label ": status 2") 2 st)
+    (check! (string-append label ": message") (contains? e message))
+    (check-equal! (string-append label ": WORK-DIR made") made? (file-exists? tc-work))))
+
+;; The stubs changed above, and the package stamp covers them.
+(write-stamps! #f)
+(define stamps (map (lambda (u) (stamp-path obj u)) '("ghc-internal" "base-1" "prim-1")))
+
+(check-problem! "usage" "a b" "usage: trunk-check CORE-DIR OBJ-DIR WORK-DIR" #f)
+(check-problem! "no db" (string-append work "/none/core " obj " " tc-work)
+                "no package db: " #f)
+(check-problem! "WORK-DIR is OBJ-DIR" (string-append core " " obj " " obj)
+                "it would be wiped" #f)
+(check! "WORK-DIR is OBJ-DIR: OBJ still holds its stamps" (for-all file-exists? stamps))
+(check-problem! "WORK-DIR holds the store" (string-append core " " obj " " boot)
+                "it would be wiped" #f)
+(check! "WORK-DIR holds the store: the store is still there"
+        (file-exists? (string-append boot "/db/gi.conf")))
+(check-problem! "WORK-DIR inside OBJ-DIR"
+                (string-append core " " obj " " obj "/prim-1/w")
+                "it would be wiped" #f)
+(check! "WORK-DIR inside OBJ-DIR: OBJ still holds its stamps"
+        (for-all file-exists? stamps))
+(write-file! (string-append core "/base-1/B.vcore") "B, changed")
+(check-problem! "a stale stamp" (string-append core " " obj " " tc-work)
+                "base-1/trunk-build.stamp is stale" #t)
+(write-file! (string-append core "/base-1/B.vcore") "B")
+;; Another C compiler: the library's key changes, the package's not.
+(system (string-append "rm -rf " tc-work))
+(let-values ([(st o e) (trunk-check-env "CC=another-cc"
+                                        (string-append core " " obj " " tc-work))])
+  (check-equal! "a stale library: status 2" 2 st)
+  (check! "a stale library: message" (contains? e "libvhc-prim-1.so is stale")))
+(let-values ([(st o e) (trunk-check-env "GHC=false"
+                                        (string-append core " " obj " " tc-work))])
+  (check-equal! "no GHC: status 2" 2 st)
+  (check! "no GHC: the stamps passed" (contains? e "GHC does not run: false")))
+(let-values ([(st o e) (trunk-check-env "GHC=/bin/echo"
+                                        (string-append core " " obj " " tc-work))])
+  (check-equal! "another GHC: status 2" 2 st)
+  (check! "another GHC: message" (contains? e ", not 9.14.1")))

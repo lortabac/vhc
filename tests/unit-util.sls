@@ -4,7 +4,7 @@
           split-lines split-tabs
           tagged join-with ir-schema-path
           scheme-bin scheme-command ghc-bin ghc-pkg-bin run-capture root? bench-clean-env
-          pad-left pad-right)
+          pad-left pad-right sh-quote)
   (import (chezscheme))
 
   ;; The generated schema of vhc/chr/ir.chr (make build writes it).
@@ -113,6 +113,16 @@
      " -u BENCH_REF -u BENCH_BUILD_DIR -u BENCH_TIMEOUT_CMD -u GHCRTS"
      " -u BENCH_JOBS -u BENCH_FETCH_TIMEOUT -u CABAL_DIR -u CABAL_CONFIG"
      " -u GROUP -u PROGS -u YCHR_DIR"))
+
+  ;; s as one sh word.
+  (define (sh-quote s)
+    (call-with-string-output-port
+     (lambda (p)
+       (put-char p #\')
+       (string-for-each (lambda (c)
+                          (if (char=? c #\') (put-string p "'\\''") (put-char p c)))
+                        s)
+       (put-char p #\'))))
 
   ;; Pads s with spaces on the left to n columns.
   (define (pad-left s n)

@@ -47,8 +47,8 @@
   ;; The -fplugin-library flag with the given option list (Haskell
   ;; syntax), quoted for sh. GHC dlopens the path, so it is absolute.
   (define (plugin-flag options)
-    (string-append "'-fplugin-library=" (current-directory) "/" plugin-so
-                   ";vhc-export;VHC.Export.Plugin;" options "'"))
+    (sh-quote (string-append "-fplugin-library=" (current-directory) "/" plugin-so
+                             ";vhc-export;VHC.Export.Plugin;" options)))
 
   ;; Is c an ASCII letter, digit or underscore?
   (define (ascii-word? c)
@@ -166,15 +166,22 @@
 
   ;; The ghc command that exports src-dir/NAME.hs with the plugin into
   ;; out (the .vcore lands in out/<unit>/NAME.vcore), GHC's own files
-  ;; in obj-dir. flags: plain flags, level first. Use relative paths,
+  ;; in obj-dir. flags: plain flags, level first, one word each. Each
+  ;; path and flag is quoted for sh. Use relative paths,
   ;; so none gets into the Core.
   (define (ghc-export-command src-dir name out obj-dir flags)
-    (string-append
-     (ghc-bin) " -package-env - --make -no-link -i" src-dir
-     " -outputdir " obj-dir
-     " " (plugin-flag (out-options out))
-     (apply string-append (map (lambda (f) (string-append " " f)) flags))
-     " " src-dir "/" name ".hs"))
+    (call-with-string-output-port
+     (lambda (p)
+       (put-string p (ghc-bin))
+       (put-string p " -package-env - --make -no-link ")
+       (put-string p (sh-quote (string-append "-i" src-dir)))
+       (put-string p " -outputdir ")
+       (put-string p (sh-quote obj-dir))
+       (put-string p " ")
+       (put-string p (plugin-flag (out-options out)))
+       (for-each (lambda (f) (put-string p " ") (put-string p (sh-quote f))) flags)
+       (put-string p " ")
+       (put-string p (sh-quote (string-append src-dir "/" name ".hs"))))))
 
   ;; The .vcore files under dir, as paths relative to dir, sorted.
   (define (vcore-files dir)

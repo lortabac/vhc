@@ -19,7 +19,7 @@
     so-files
     ;; Timing lines and status
     timing-lines make-timing timing-module timing-phase timing-ms phase-names
-    worst-status sh-quote timeout-command)
+    worst-status sh-quote timeout-command)  ; sh-quote is (tests unit-util)'s
   (import (chezscheme) (tests unit-util)
           (only (tests core-util) fixture-name? ghc-export-command vcore-files words)
           (only (vhc core read) read-core-file)
@@ -85,16 +85,6 @@
       (lambda (port)
         (let ([l (get-line port)])
           (vhc-run-names (if (eof-object? l) "" l))))))
-
-  ;; s as one sh word.
-  (define (sh-quote s)
-    (call-with-string-output-port
-     (lambda (p)
-       (put-char p #\')
-       (string-for-each (lambda (c)
-                          (if (char=? c #\') (put-string p "'\\''") (put-char p c)))
-                        s)
-       (put-char p #\'))))
 
   ;; Runs cmd with sh, its output in dir/capture-out.txt and
   ;; capture-err.txt (not run-capture's build/ files: make test may run

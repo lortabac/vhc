@@ -8,7 +8,7 @@ developer tools until `vhc` (M8). The file also has the object
 layout, the name mangling, the debug level, the portable runtime and
 a recipe for a Scheme REPL. Spec: §2.2, §9.1,
 §9.2, D124, D191 (2), D195, D210, D216, D217, D218, D219, D220, D221
-(6) and (7), D227, D228, D229, D247, D248, D249.
+(6) and (7), D227, D228, D229, D247, D248, D249, D250.
 
 ## Commands
 
@@ -21,6 +21,7 @@ a recipe for a Scheme REPL. Spec: §2.2, §9.1,
     vhc-link [--obj DIR]... [--native LIB]... --out EXE [--] ROOT.vcore
     make run-check [BOOT_DIR=/abs/path] [RUN_CHECK_OBJ=DIR]
     make trunk-build [BOOT_DIR=/abs/path] [TRUNK_OBJ=DIR]
+    make trunk-check [BOOT_DIR=/abs/path] [TRUNK_OBJ=DIR] [TRUNK_CHECK_KEEP=1]
     make extid-sweep [BOOT_DIR=/abs/path]
 
 Options come before the files. A path that starts with `-` is given
@@ -446,8 +447,9 @@ worktree passes the main checkout's, and its own obj dir:
 
 Steps (`tools/trunk-build.ss CORE-DIR OBJ-DIR WORK-DIR`; the db is
 `CORE-DIR/../db`). WORK-DIR is wiped first, so a WORK-DIR that is
-CORE-DIR, the store, OBJ-DIR or a dir above one of them (links and
-`..` resolved) is exit 2.
+the current dir, CORE-DIR, the store, OBJ-DIR or a dir above one of
+them, or a dir inside the store or OBJ-DIR (links and `..` resolved),
+is exit 2.
 
 1. Read every `$(BOOT_DIR)/db/*.conf`: name, id, depends,
    include-dirs, exposed and hidden modules (a reexport, `M from
@@ -626,6 +628,104 @@ rts, a small `ghc-internal` (Types, Tuple, hidden CString), `fake-b`
 and `fake-d` (Core in `tests/trunk-build`); overlays through a sh
 stand-in for the hook (no GHC: `tests/overlay/README.md`); a `cbits`
 file for `fake-d` when `cc` is on PATH.
+
+## trunk-check
+
+`make trunk-check` runs the programs of `tests/run/main` as real
+executables against the objects of `make trunk-build` (D250; the
+programs and their files are in `tests/run/main/README.md`). Not in
+`make ci`. A worktree passes the main checkout's store and the obj dir
+it built:
+
+    make trunk-check BOOT_DIR=/abs/main/build/boot TRUNK_OBJ=/abs/scratch/obj
+
+It does not run trunk-build, but it checks its work. Each package
+with modules must have `$(TRUNK_OBJ)/<unit>/trunk-build.stamp`, and
+the stamp must be the key trunk-build would compute now, then the
+current output lines (the same code, in `(tests trunk)`). So a change
+to the store, an overlay, the backend or the runtime (`make build`),
+or a rewritten object, is exit 2: "run make trunk-build". Two parts
+of the key are not checked: an overlay module's `vcore` line and the
+`plugin` line are taken from the stamp, because checking them would
+mean exporting the overlay again. Which modules have an overlay is
+checked.
+
+Steps (`tools/trunk-check.ss CORE-DIR OBJ-DIR WORK-DIR`; the db is
+`CORE-DIR/../db`). Exit 2 before any program, for:
+- usage;
+- a WORK-DIR that is or holds the current dir, CORE-DIR, its parent
+  or OBJ-DIR, or is inside the store (`CORE-DIR/..`) or OBJ-DIR;
+- no db or a bad one.
+Then WORK-DIR is wiped, and exit 2 for:
+- a missing or stale package stamp (above);
+- a missing or stale C library (below);
+- no plugin; no GHC, or a GHC other than 9.14.1;
+- bad files in `tests/run/main`.
+
+For each level (`O0`, then `O1`), for each program P, in
+`build/trunk-check/<lvl>/<P>`:
+
+1. Export: GHC with the plugin, `-clear-package-db -package-db
+   $(BOOT_DIR)/db` (the db the store was built from), into `out/`;
+   GHC's own files go in `ghc/`. Exactly one `out/main/Main.vcore`,
+   every `.vcore` in unit `main`, and no `.error`.
+2. Compile: `vhc-backend compile --timings --out obj --iface-dir
+   $(TRUNK_OBJ)` over all of `out/main/*.vcore`.
+3. Link: `vhc-link --obj obj --obj $(TRUNK_OBJ) --native LIB... --out
+   P out/main/Main.vcore`. The program's own obj dir comes first, so
+   one program's static roots stay out of another's link.
+4. Run it in a fresh `cwd/`, as the README says (`env -i
+   LC_ALL=C.UTF-8`, `.args`, `.stdin` through a pipe), stdout and
+   stderr into `run/`. Compare stdout, then the exit status, then
+   stderr, byte for byte.
+
+The `--native` libraries come from the db, not from trunk-build's
+`packages.tsv` (WORK-DIR is wiped on each run). For each package with
+modules, deps first (trunk-build's order), a unit has C when
+`$(TRUNK_OBJ)/<unit>` has a `.capi.c` stub or `native-lib.sh sources
+--pkg $(BOOT_DIR)/pkg/<name>` lists a file. Such a unit must have
+`$(TRUNK_OBJ)/<unit>/libvhc-<unit>.so`, and its stamp must be the key
+trunk-build would compute now (same code; `CC` is in the key, so pass
+the one trunk-build had). When there is a library, the seed
+`$(TRUNK_OBJ)/libvhcrts.so` must be there with a current stamp. A unit
+with no C gives no library. On the store: `ghc-internal`, then `base`
+(`ghc-prim` has no C).
+
+Caps: an export 120 s, a compile 120 s, a link 60 s, a run 60 s. On
+the store each takes under 1 s. `TRUNK_CHECK_TIMEOUT` (21600 s) caps
+the whole run: enough for 52 rows that each hit every cap.
+
+It prints a table, a row as soon as it is done, then the summed
+`timing-total` phases (CPU ms) and the peak RSS of the vhc-backend
+and vhc-link runs:
+
+    program        level  export  compile   link    run    MB  status
+    Args              O0     122       16    841    589    79  ok
+    Hello             O1     101       13    740    682    79  ok
+
+export, link and run are wall ms; compile is the `timing-total` sum
+(CPU ms); MB is the executable's size. Status: ok, export (GHC
+failed, not one `Main.vcore`, a `.vcore` not in unit `main`, or a
+`.error`), compile, link, diff (stdout), run (the exit status or
+stderr). The notes say when a step hit its cap (124 or 137). Each
+row's line also goes to `build/trunk-check/programs.tsv` (program,
+level, export, compile, link, run ms, size in bytes, status), and its
+notes (diffs, the first lines of stderr) to stderr, as soon as the
+row is done. So a run that is killed keeps what it did.
+
+An ok row's executable is deleted: about 80 MB each, about 4 GB for
+all. `TRUNK_CHECK_KEEP=1` keeps them:
+
+    make trunk-check ... TRUNK_CHECK_KEEP=1
+    ./build/trunk-check/O1/Hello/Hello
+
+The tool exits 0 all ok, 1 a failed row, 2 a tool problem. Make fails
+on any non-zero, so read the last line, `trunk-check: status N`.
+
+`make test` (`tests/unit/run-main.ss`) only exports the programs
+(global db, no store), one of them into a path with a space. On a
+fake store it checks `stamp-problem` and `native-libs` (stale stamps,
+an overlay, stubs, the seed, cbits) and the tool's exit 2 problems.
 
 ## dataToTag# at a type variable
 
