@@ -22,6 +22,10 @@ BOOT_EXPORT_TIMEOUT ?= 10800
 BOOT_CHECK_TIMEOUT ?= 1800
 # run-check's cap for the whole run, in seconds.
 RUN_CHECK_TIMEOUT ?= 1800
+# trunk-build's caps, in seconds: the whole run, and one package's
+# compile.
+TRUNK_BUILD_TIMEOUT ?= 14400
+TRUNK_COMPILE_TIMEOUT ?= 7200
 # Setup build -j for the boot packages.
 BOOT_JOBS ?= 8
 # The tools/boot-export.sh step boot-export runs (all: every step).
@@ -56,6 +60,9 @@ export VHC_GHC_SRC
 #                     target). Run it after a re-export. Not in ci.
 #   make run-check    runs tests/run/hs on the 11 primitive modules
 #                     of $(BOOT_DIR)/core (see the target). Not in ci.
+#   make trunk-build  compiles every package of $(BOOT_DIR)/core into
+#                     $(TRUNK_OBJ), in dependency order (see the
+#                     target). Not in ci.
 #   make boot-source  gets the GHC 9.14.1 source into $(BOOT_DIR)/src:
 #                     VHC_GHC_SRC=tarball or tree; else a tree stamp in
 #                     src/.done is used again; a sha stamp with the
@@ -129,7 +136,7 @@ GEN_LIBS := $(foreach f,$(CHR),'(ychr ground-types $(basename $(notdir $(f))))')
 CHR_PROG := checker
 GEN_PROGS := '(ychr generated $(CHR_PROG))'
 
-.PHONY: all build tools toolchain plugin test check print-check-typed print-check-runtime ci clean bench-check bench-core bench-fetch bench-build bench-run bench-record bench-step0 bench-report bench-import boot-check run-check extid-sweep boot-source boot-export gen-primops gen-vcore-fixtures
+.PHONY: all build tools toolchain plugin test check print-check-typed print-check-runtime ci clean bench-check bench-core bench-fetch bench-build bench-run bench-record bench-step0 bench-report bench-import boot-check run-check trunk-build extid-sweep boot-source boot-export gen-primops gen-vcore-fixtures
 
 all: build
 
@@ -480,6 +487,25 @@ run-check: build plugin
 	  $(TIMEOUT) $(RUN_CHECK_TIMEOUT) $(CHEZ) --program tools/run-check.ss \
 	    '$(BOOT_DIR)/core' '$(RUN_CHECK_OBJ)' build/run-check || st=$$?; \
 	echo "run-check: status $$st"; \
+	exit $$st
+
+# Compiles every package of the boot store (tools/trunk-build.ss,
+# D249): the packages and their order come from $(BOOT_DIR)/db, each
+# compiles from $(BOOT_DIR)/core/<unit> into $(TRUNK_OBJ)/<unit> in
+# one vhc-backend run, only when its stamp is stale. Prints a module
+# and a package table; the rows also go to build/trunk-build. The tool
+# exits 0 all ok, 1 a failed row, 2 a tool problem; the last line is
+# "trunk-build: status N". A worktree passes the main checkout's
+# BOOT_DIR and its own TRUNK_OBJ. TRUNK_COMPILE_TIMEOUT caps one
+# package's compile. Not in ci.
+TRUNK_OBJ ?= $(BOOT_DIR)/obj
+trunk-build: build plugin
+	@$(BOOT_DIR_CHECK); \
+	st=0; \
+	SCHEME='$(SCHEME)' TIMEOUT='$(TIMEOUT)' TRUNK_COMPILE_TIMEOUT='$(TRUNK_COMPILE_TIMEOUT)' \
+	  $(TIMEOUT) $(TRUNK_BUILD_TIMEOUT) $(CHEZ) --program tools/trunk-build.ss \
+	    '$(BOOT_DIR)/core' '$(TRUNK_OBJ)' build/trunk-build || st=$$?; \
+	echo "trunk-build: status $$st"; \
 	exit $$st
 
 # Checks that every vanilla and classop extid of the boot Core under $(BOOT_DIR)/core

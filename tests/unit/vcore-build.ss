@@ -57,6 +57,8 @@
         (and (member "tests/run/core/main/normal" fixture-dirs) #t))
 (check! "tests/overlay/fake-b has sources"
         (and (member "tests/overlay/fake-b" fixture-dirs) #t))
+(check! "tests/trunk-build has sources"
+        (and (member "tests/trunk-build" fixture-dirs) #t))
 
 (for-each
  (lambda (dir)

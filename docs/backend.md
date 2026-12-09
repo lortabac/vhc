@@ -8,7 +8,7 @@ developer tools until `vhc` (M8). The file also has the object
 layout, the name mangling, the debug level, the portable runtime and
 a recipe for a Scheme REPL. Spec: §2.2, §9.1,
 §9.2, D124, D191 (2), D195, D210, D216, D217, D218, D219, D220, D221
-(6) and (7), D227, D228, D229, D247, D248.
+(6) and (7), D227, D228, D229, D247, D248, D249.
 
 ## Commands
 
@@ -20,6 +20,7 @@ a recipe for a Scheme REPL. Spec: §2.2, §9.1,
             --core FILE.vcore [--] [ARG...]
     vhc-link [--obj DIR]... [--native LIB]... --out EXE [--] ROOT.vcore
     make run-check [BOOT_DIR=/abs/path] [RUN_CHECK_OBJ=DIR]
+    make trunk-build [BOOT_DIR=/abs/path] [TRUNK_OBJ=DIR]
     make extid-sweep [BOOT_DIR=/abs/path]
 
 Options come before the files. A path that starts with `-` is given
@@ -434,6 +435,112 @@ exported again.
    (wired in, no binder). A module that has only a `.error` file shows
    up as a bad reference too. Not in `make ci`. The store before the
    unfoldings were stripped has 52 bad references in 33 modules.
+
+## trunk-build
+
+`make trunk-build` compiles every package of the boot store with
+`vhc-backend` (D249). Not in `make ci`. It needs the boot export; a
+worktree passes the main checkout's, and its own obj dir:
+
+    make trunk-build BOOT_DIR=/abs/main/build/boot TRUNK_OBJ=/abs/scratch/obj
+
+Steps (`tools/trunk-build.ss CORE-DIR OBJ-DIR WORK-DIR`; the db is
+`CORE-DIR/../db`). WORK-DIR is wiped first, so a WORK-DIR that is
+CORE-DIR, the store, OBJ-DIR or a dir above one of them (links and
+`..` resolved) is exit 2.
+
+1. Read every `$(BOOT_DIR)/db/*.conf`: name, id, depends,
+   include-dirs, exposed and hidden modules (a reexport, `M from
+   unit:N`, is not a module of the package). A package with no module
+   of its own (rts) has nothing to compile. Sort them so deps come
+   first (ties by id). An unknown dep, a cycle or a bad conf is exit
+   2, before any work.
+2. Find each package's unit dir: `core/<id>`, else `core/<name>`
+   (`ghc-internal`'s unit is its name). None is exit 2, and so is an
+   id or name that is empty, `.`, `..` or has a `/`. Objects go to
+   `$(TRUNK_OBJ)/<unit>` (default `$(BOOT_DIR)/obj`).
+3. Remove a dir of `$(TRUNK_OBJ)` that is not a unit of the db and
+   has a `trunk-build.stamp` whose `root` is this checkout (a unit
+   whose id changed). Other such dirs stay, with a note. Plain files
+   stay.
+4. Per package, in order: skip it when a dep is not ok. Else compile
+   it when stale, in one `vhc-backend compile --timings --out OBJ
+   --iface-dir OBJ` over every `.vcore` of the unit dir (hidden
+   modules too). Before the compile the stamps (`trunk-build.stamp`,
+   `run-check.stamp`) and the old `.so` (not `libvhc-*.so`), `.vbi`,
+   `.capi.c` and `.tmp` files go, so a module that fails has no old
+   pair and no stray `.vbi` stays.
+
+A package is stale when `OBJ/<unit>/trunk-build.stamp` is missing or
+is not the key followed by the output lines. The stamp is text, one
+fact per line, so a diff says what changed:
+
+    trunk-build 1
+    root /abs/checkout
+    runtime a6a8e0f532febb70
+    backend <sha256> build/obj/vhc/backend/lower.so
+    ...
+    plugin none
+    dep ghc-internal <sha256 of its stamp>
+    vcore Fake.B store <sha256>
+    error Fake.E <sha256>
+    output Fake.B.so 30440 1796831234.512345678
+    output Fake.B.vbi 1702 1796831234.498765432
+
+`dep` lines chain: a rebuilt `ghc-internal` rebuilds `base`.
+Hashes are of the content (`sha256sum`), so a `touch` of the store
+rebuilds nothing, but `make build` after a backend or runtime change rebuilds
+everything. A new plugin alone does not: the store doesn't change
+(see "After a plugin change"). The `output` lines are the size and
+mtime of each `.so` and `.vbi`: a file that something else rewrote
+makes the package stale. The stamp is written after a compile with
+status 0 that gave every module its `.so` and `.vbi`.
+
+A `<M>.error` in the store (a module the export could not write) is a
+row with status `export`: the rest of the package compiles, but the
+package is not ok, so its dependents are skipped. So is a module the
+conf lists (exposed or hidden, not a reexport) that has neither a
+`.vcore` nor a `.error`, with a note. GHC's virtual modules
+(`GHC.Internal.Prim`, `GHC.Prim`) have no file and are left out.
+
+It prints a module table, a package table and the totals:
+
+    unit                  module                                         action    read  lower codegen   chez iface  status
+    ghc-internal          GHC.Internal.CString                         compiled       1      0       0      2    12  ok
+    ...
+    unit                   modules   action    cpu ms   wall ms  rss MB  status
+    ghc-internal                 3 compiled        23       133      52  ok
+    fake-b                       2   reused         -         -       -  ok
+
+Module status: ok, compile (no `.so` or `.vbi` after the compile),
+export, skipped. Package status: ok, export, compile (`vhc-backend`
+status 1, or a module with no `.so` or `.vbi`: say, a header that
+names another unit), error (status 2), timeout, killed (a signal
+before the cap: an OOM kill looks like this), skipped. With no
+`/usr/bin/time` the RSS is `-` (empty in the TSV). The rows are also in
+`build/trunk-build/modules.tsv` (unit, module, source, action, read,
+lower, codegen, chez, iface ms, status) and `packages.tsv` (unit, id,
+modules, action, CPU ms, wall ms, peak RSS MB, status). A compile's
+stdout and stderr are in `build/trunk-build/<unit>.compile.out` and
+`.err`; the notes on stderr show the first 20 lines.
+
+The tool exits 0 all ok, 1 a failed row, 2 a tool problem
+(`vhc-backend` status 2, a timeout or a kill included). Make fails on any
+non-zero, so read the last line, `trunk-build: status N`.
+`TRUNK_COMPILE_TIMEOUT` (7200 s) caps one package's compile,
+`TRUNK_BUILD_TIMEOUT` (14400 s) the run.
+
+`TRUNK_OBJ` and `RUN_CHECK_OBJ` default to the same dir, and the 11
+are modules of `ghc-internal`. Neither tool reuses the other's files:
+a trunk-build compile of `ghc-internal` deletes `run-check.stamp`, so
+run-check compiles the 11 again; a run-check compile rewrites 22 files,
+so their `output` lines change and trunk-build compiles `ghc-internal`
+(and its dependents) again. Pass your own `TRUNK_OBJ` or
+`RUN_CHECK_OBJ` to avoid the churn.
+
+`make test` runs `tests/unit/trunk-build.ss`: a fake store with an
+rts, a small `ghc-internal` (Types, Tuple, hidden CString), `fake-b`
+and `fake-d` (Core in `tests/trunk-build`), no C.
 
 ## dataToTag# at a type variable
 

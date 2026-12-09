@@ -15,6 +15,8 @@
     ;; The 11 modules' objects: stamp key, staleness
     module-outputs stamp-path stamp-key export-stamp-key modules-stale?
     write-stamp!
+    ;; The build's objects (also for tools/trunk-build.ss)
+    so-files
     ;; Timing lines and status
     timing-lines make-timing timing-module timing-phase timing-ms phase-names
     worst-status sh-quote timeout-command)
