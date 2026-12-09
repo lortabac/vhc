@@ -79,8 +79,9 @@ missing or is not the key followed by the output lines. The stamp is
 written only after a compile with status 0 that gave every module its
 .so and .vbi.
 
-The key (package-key-input and key-text in (tests trunk), which
-trunk-check uses too) holds:
+The key (key-modules, key-vcores, key-errors, module-deps,
+package-key-input and key-text in (tests trunk), which trunk-check
+uses too) holds:
 - the repo root: another checkout is another Chez compilation
   instance (D220);
 - the runtime hash;
@@ -166,35 +167,12 @@ the old one goes (native column removed).
 (define (say! msg)
   (tool-say! "trunk-build" msg))
 
-;; ms with no decimals.
-(define (ms-text ms)
-  (number->string (exact (round ms))))
-
-;; ms as text, or none-text when ms is #f.
-(define (opt-ms ms none-text)
-  (if ms (ms-text ms) none-text))
-
-;; Wall ms since t0 (a monotonic time).
-(define (ms-since t0)
-  (let ([d (time-difference (current-time 'time-monotonic) t0)])
-    (+ (* (time-second d) 1000) (quotient (time-nanosecond d) 1000000))))
-
-;; A prefix that records the max RSS (kB) of a command into file, or ""
-;; when there is no /usr/bin/time, like tools/run-check.ss.
-(define (rss-prefix file)
-  (if (file-exists? "/usr/bin/time")
-      (string-append "/usr/bin/time -f %M -o " (sh-quote file) " ")
-      ""))
-
 ;; The cap of one package's compile, in seconds: TRUNK_COMPILE_TIMEOUT,
 ;; else 7200. #f when it is not a positive integer.
 (define (compile-timeout)
   (let* ([s (or (getenv "TRUNK_COMPILE_TIMEOUT") "7200")]
          [n (string->number s)])
     (if (and n (exact? n) (integer? n) (> n 0)) n #f)))
-
-(define (string-in? s xs)
-  (if (memp (lambda (x) (string=? x s)) xs) #t #f))
 
 ;;; Checks before any work
 
@@ -208,56 +186,34 @@ the old one goes (native column removed).
 
 ;; The jobs, in order, and #f; or '() and the problem.
 (define (setup core obj work)
-  (let ([db (string-append core "/../db")])
+  (let ([db (db-dir core)])
     (cond
       [(work-problem core obj work) => (lambda (problem) (values '() problem))]
       [(not (file-directory? core))
        (values '() (string-append "no boot store: no dir " core
                                   "; run make boot-export or pass BOOT_DIR=/abs/path"))]
-      [(not (and (file-directory? db)
-                 (exists (lambda (f) (ends-with? f ".conf")) (directory-list db))))
-       (values '() (string-append "no package db: " db " has no .conf"))]
+      [(db-problem db) => (lambda (problem) (values '() problem))]
       [(not (compile-timeout))
        (values '() "TRUNK_COMPILE_TIMEOUT is not a positive integer")]
       [(overlay-dir-problem) => (lambda (problem) (values '() problem))]
-      [else (setup-db core db)])))
-
-(define (setup-db core db)
-  (let ([pkgs (guard (c [else (condition->string c)]) (read-db db))])
-    (if (string? pkgs)
-        (values '() pkgs)
-        (let-values ([(order problem) (package-order pkgs)])
-          (if problem
-              (values '() problem)
-              (setup-jobs core pkgs
-                          (filter (lambda (p) (not (pkg-external? p))) order)))))))
+      [else
+       (let-values ([(all pkgs problem) (module-packages core db)])
+         (if problem
+             (values '() problem)
+             (setup-jobs core all pkgs)))])))
 
 ;; The jobs of pkgs, the packages with modules in order. all is the
 ;; whole db.
 (define (setup-jobs core all pkgs)
-  (let ([bad (find (lambda (p) (not (and (unit-name-ok? (pkg-id p))
-                                         (unit-name-ok? (pkg-name p)))))
-                   pkgs)]
-        [missing (find (lambda (p) (not (unit-dir core p))) pkgs)])
-    (cond
-      [bad
-       (values '() (string-append (pkg-conf bad) ": the id or name can't be a unit dir: "
-                                  (pkg-id bad) ", " (pkg-name bad)))]
-      [missing
-       (values '() (string-append (pkg-conf missing) ": no unit dir: neither "
-                                  core "/" (pkg-id missing) " nor "
-                                  core "/" (pkg-name missing)))]
-      [else
-       (let-values ([(ovs problem) (read-overlays (overlay-dir) all core)])
-         (if problem
-             (values '() problem)
-             (values (map (lambda (p)
-                            (let ([dir (unit-dir core p)]
-                                  [o (assp (lambda (n) (string=? n (pkg-name p))) ovs)])
-                              (make-job p (path-last dir) dir (if o (cdr o) '())
-                                        (include-closure all p) (rts-include all))))
-                          pkgs)
-                     #f)))])))
+  (let-values ([(ovs problem) (read-overlays (overlay-dir) all core)])
+    (if problem
+        (values '() problem)
+        (values (map (lambda (p)
+                       (let ([o (assp (lambda (n) (string=? n (pkg-name p))) ovs)])
+                         (make-job p (pkg-unit core p) (unit-dir core p) (if o (cdr o) '())
+                                   (include-closure all p) (rts-include all))))
+                     pkgs)
+                #f))))
 
 ;;; Finding the overlays
 
@@ -293,7 +249,7 @@ the old one goes (native column removed).
        (let* ([name (car names)]
               [dir (string-append root "/" name)]
               [ps (filter (lambda (p) (string=? (pkg-name p) name)) pkgs)]
-              [mods (names-with-ext dir ".hs")])
+              [mods (overlay-modules root name)])
          ;; Not in the store: neither a .vcore nor a .error.
          (define (not-in-store? m)
            (let ([base (string-append (unit-dir core (car ps)) "/" m)])
@@ -340,11 +296,6 @@ the old one goes (native column removed).
 ;; Totals by phase of timing-total lines, as (phase . ms).
 (define (totals lines)
   (map (lambda (ph) (cons ph (phase-ms lines "" ph))) phase-names))
-
-(define (add-totals a b)
-  (map (lambda (x y) (cons (car x) (+ (cdr x) (cdr y)))) a b))
-
-(define zero-totals (map (lambda (ph) (cons ph 0)) phase-names))
 
 ;; The ms of phase in r, or #f when r has no timing.
 (define (row-phase-ms r ph)
@@ -406,15 +357,6 @@ the old one goes (native column removed).
                             "\t")
                  "\n"))
 
-(define (totals-line label t)
-  (call-with-string-output-port
-   (lambda (p)
-     (put-string p label)
-     (for-each (lambda (x)
-                 (put-string p (string-append " " (car x) " " (ms-text (cdr x)))))
-               t)
-     (put-string p "\n"))))
-
 ;; The tool's status for a package status.
 (define (status-level s)
   (cond
@@ -426,11 +368,11 @@ the old one goes (native column removed).
 
 ;; What every package of a run shares: OBJ-DIR, WORK-DIR, the store's
 ;; absolute path (boot), the cap (secs), the common part of the key,
-;; the ids of the jobs, the jobs that are ok so far, as (id . job), the
+;; the packages of the jobs, the jobs that are ok so far, as (id . job), the
 ;; plugin's path, the C compiler, and the seed's (action . status), #f
 ;; until a package needs the seed.
 (define-record-type ctx
-  (fields obj work boot secs common ids (mutable ok) plugin cc (mutable seed))
+  (fields obj work boot secs common pkgs (mutable ok) plugin cc (mutable seed))
   (sealed #t))
 
 ;; The job of id among the ok ones, or #f.
@@ -488,18 +430,6 @@ the old one goes (native column removed).
                 " >" (sh-quote out) " 2>" (sh-quote err)))])
       (make-compiled st (slurp out) (slurp err) (ms-since t0) (rss-kb rss)))))
 
-;; The first n lines of text, and a count of the rest.
-(define (head-lines text n)
-  (let ([ls (split-lines text)])
-    (if (<= (length ls) n)
-        text
-        (string-append (join-with (list-head ls n) "\n")
-                       "\n... (" (number->string (- (length ls) n)) " more lines)\n"))))
-
-;; The paths of modules ms in j's unit dir, with extension ext.
-(define (job-files j ms ext)
-  (map (lambda (m) (string-append (job-dir j) "/" m ext)) ms))
-
 ;; The rows sorted by module.
 (define (sort-rows rows)
   (list-sort (lambda (a b) (string<? (mrow-module a) (mrow-module b))) rows))
@@ -527,12 +457,6 @@ the old one goes (native column removed).
 (define (module-source j m)
   (if (assp (lambda (k) (string=? k m)) (job-overlays j)) "overlay" "store"))
 
-;; The .vcore of module m of j: the exported one when m is in exported,
-;; as (module . path), else the store's.
-(define (vcore-path j exported m)
-  (let ([x (assp (lambda (k) (string=? k m)) exported)])
-    (if x (cdr x) (string-append (job-dir j) "/" m ".vcore"))))
-
 ;;; One package's run
 
 ;; Builds job j when stale, then its C library when it is ok. When it
@@ -557,21 +481,16 @@ the old one goes (native column removed).
 ;; The objects of job j: skipped when a dep is not ok, else the
 ;; overlays are exported and the package compiles when stale.
 (define (build-job-objects! c j note!)
+  ;; An overlay may replace a module that the store has as .error.
+  (let-values ([(vcores errors) (key-modules (job-dir j) (map car (job-overlays j)))])
+    (build-job-modules! c j note! vcores errors)))
+
+;; build-job-objects! once the modules are known.
+(define (build-job-modules! c j note! vcores errors)
   (let* ([p (job-pkg j)]
          [unit (job-unit j)]
-         [ovs (map car (job-overlays j))]
-         ;; An overlay may replace a module that the store has as .error.
-         [vcores (list-sort string<?
-                            (append (names-with-ext (job-dir j) ".vcore")
-                                    (filter (lambda (m)
-                                              (not (file-exists?
-                                                    (string-append (job-dir j) "/" m
-                                                                   ".vcore"))))
-                                            ovs)))]
-         [errors (filter (lambda (m) (not (string-in? m ovs)))
-                         (names-with-ext (job-dir j) ".error"))]
          [missing (missing-modules p (append vcores errors))]
-         [deps (filter (lambda (d) (string-in? d (ctx-ids c))) (pkg-depends p))])
+         [deps (map pkg-id (module-deps (ctx-pkgs c) p))])
     (cond
       [(exists (lambda (d) (not (ok-job c d))) deps)
        (note! (string-append unit ": skipped: a dep is not ok\n"))
@@ -667,13 +586,12 @@ the old one goes (native column removed).
 (define (build-job-key! c j note! vcores errors dep-units exported)
   (let* ([obj (ctx-obj c)]
          [unit (job-unit j)]
-         [vpaths (map (lambda (m) (vcore-path j exported m)) vcores)]
+         [vs (key-vcores (job-dir j) (map car (job-overlays j)) exported vcores)]
+         [vpaths (map caddr vs)]
          ;; The plugin counts only for a package with an overlay.
          [key (key-text
-               (package-key-input (ctx-work c) (ctx-common c) obj
-                                  (map (lambda (m path) (list m (module-source j m) path))
-                                       vcores vpaths)
-                                  (map cons errors (job-files j errors ".error"))
+               (package-key-input (ctx-work c) (ctx-common c) obj vs
+                                  (key-errors (job-dir j) errors)
                                   dep-units
                                   (and (pair? exported) (ctx-plugin c))))]
          [stamp (stamp-path obj unit)]
@@ -781,18 +699,17 @@ the old one goes (native column removed).
 ;; status): reused or built and ok, or failed and the status.
 (define (make-seed! c note!)
   (let* ([obj (ctx-obj c)]
-         [stamp (string-append obj "/libvhcrts.stamp")]
+         [stamp (seed-stamp-path obj)]
          [key (seed-key (ctx-work c) (ctx-cc c))])
-    (define (outputs) (file-output-lines obj '("libvhcrts.so")))
+    (define (outputs) (seed-outputs obj))
     (if (stamp-matches? stamp key (outputs))
         '("reused" . "ok")
         (begin
           (delete-files! (list stamp))
           (let-values ([(status err)
                         (run-native c "seed"
-                                    (string-append
-                                     "seed -o "
-                                     (sh-quote (string-append obj "/libvhcrts.so"))))])
+                                    (string-append "seed -o "
+                                                   (sh-quote (seed-path obj))))])
             (cond
               [(and (string=? status "ok") (outputs))
                (write-stamp! stamp (string-append key (outputs)))
@@ -805,8 +722,8 @@ the old one goes (native column removed).
 
 ;; The paths of j's library and its stamp.
 (define (library-files c j)
-  (let ([base (string-append (ctx-obj c) "/" (job-unit j) "/libvhc-" (job-unit j))])
-    (list (string-append base ".so") (string-append base ".stamp"))))
+  (let ([obj (ctx-obj c)] [unit (job-unit j)])
+    (list (library-path obj unit) (library-stamp-path obj unit))))
 
 ;; Deletes j's library and its stamp. Was there a library?
 (define (delete-library! c j)
@@ -816,28 +733,26 @@ the old one goes (native column removed).
 
 ;; The cbits sources of the package dir pkg-dir that native-lib.sh
 ;; compiles, from its sources mode (same skip list), and #f; or '() and
-;; the status and stderr of a failed run.
+;; the status (as step-status) and stderr of a failed run. Its stdout
+;; and stderr go to WORK/<unit>.sources.native.out and .err.
 (define (cbits-sources c unit pkg-dir)
-  (if (file-directory? pkg-dir)
-      (let-values ([(status err) (run-native c (string-append unit ".sources")
-                                             (string-append "sources --pkg "
-                                                            (sh-quote pkg-dir)))])
+  (let ([base (string-append (ctx-work c) "/" unit ".sources.native")]
+        [t0 (current-time 'time-monotonic)])
+    (let-values ([(sources st)
+                  (run-cbits-sources pkg-dir (ctx-secs c) (string-append base ".out")
+                                     (string-append base ".err"))])
+      (let ([status (step-status st (ms-since t0) (ctx-secs c) "native")])
         (if (string=? status "ok")
-            (values (split-lines (slurp (string-append (ctx-work c) "/" unit
-                                                       ".sources.native.out")))
-                    #f)
-            (values '() (cons status err))))
-      (values '() #f)))
+            (values sources #f)
+            (values '() (cons status (slurp (string-append base ".err")))))))))
 
 ;; Makes j's C library when it has C and its stamp is stale (Note [C
 ;; libraries]). Returns the native column (none, reused, built,
 ;; failed) and the package's status.
 (define (native-step! c j note!)
   (let* ([unit (job-unit j)]
-         [udir (string-append (ctx-obj c) "/" unit)]
-         [pkg-dir (string-append (ctx-boot c) "/pkg/" (pkg-name (job-pkg j)))]
-         [capi (map (lambda (m) (string-append m ".capi.c"))
-                    (names-with-ext udir ".capi.c"))])
+         [pkg-dir (store-pkg-dir (ctx-boot c) (job-pkg j))]
+         [capi (unit-stubs (ctx-obj c) unit)])
     (let-values ([(sources failure) (cbits-sources c unit pkg-dir)])
       (cond
         [failure
@@ -845,31 +760,31 @@ the old one goes (native column removed).
                                (head-lines (cdr failure) 20)))
          (delete-library! c j)
          (values "failed" (if (string=? (car failure) "native") "error" (car failure)))]
-        [(and (null? capi) (null? sources))
+        [(not (has-c? capi sources))
          (delete-library! c j)
          (values "none" "ok")]
         [else
          (let ([seed (ensure-seed! c note!)])
            (cond
              [(string=? seed "ok")
-              (build-library! c j note! udir (and (pair? sources) pkg-dir) sources
-                              capi)]
+              (build-library! c j note! (and (pair? sources) pkg-dir) sources capi)]
              [else
               (delete-library! c j)
               (values "failed" seed)]))]))))
 
 ;; native-step! once the seed is there. pkg-dir is the --pkg dir or
 ;; #f, sources the cbits files native-lib.sh compiles, capi the stubs'
-;; names in udir.
-(define (build-library! c j note! udir pkg-dir sources capi)
-  (let* ([unit (job-unit j)]
-         [lib (car (library-files c j))]
-         [stamp (cadr (library-files c j))]
-         [seed (string-append (ctx-obj c) "/libvhcrts.so")]
-         [capi-paths (map (lambda (f) (string-append udir "/" f)) capi)]
-         [key (library-key (ctx-work c) seed (ctx-cc c) (job-rts j) (job-includes j)
-                           pkg-dir sources udir capi)])
-    (define (outputs) (file-output-lines udir (list (path-last lib))))
+;; names in the unit's obj dir.
+(define (build-library! c j note! pkg-dir sources capi)
+  (let* ([obj (ctx-obj c)]
+         [unit (job-unit j)]
+         [lib (library-path obj unit)]
+         [stamp (library-stamp-path obj unit)]
+         [seed (seed-path obj)]
+         [capi-paths (map (lambda (f) (string-append obj "/" unit "/" f)) capi)]
+         [key (unit-library-key (ctx-work c) obj unit (ctx-cc c) (job-rts j)
+                                (job-includes j) pkg-dir sources capi)])
+    (define (outputs) (library-outputs obj unit))
     (if (stamp-matches? stamp key (outputs))
         (values "reused" "ok")
         (begin
@@ -931,11 +846,10 @@ the old one goes (native column removed).
     (system (string-append "rm -rf " (sh-quote work) " && mkdir -p " (sh-quote work)
                            " " (sh-quote obj)))
     (clean-obj! obj (map job-unit jobs) root note!)
-    (let* ([plugin (or (getenv "VHC_PLUGIN")
-                       (string-append root "/build/plugin/libvhc-export.so"))]
+    (let* ([plugin (trunk-plugin)]
            [c (make-ctx obj work (car (real-paths (list (string-append core "/.."))))
                         (compile-timeout) (current-key-common work)
-                        (map (lambda (j) (pkg-id (job-pkg j))) jobs)
+                        (map job-pkg jobs)
                         '() (car (real-paths (list plugin))) (c-compiler) #f)]
            ;; fold-left: the jobs run in order (map has none).
            [outcomes

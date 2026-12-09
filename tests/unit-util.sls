@@ -1,11 +1,14 @@
 ;;; Helpers for tests that run other processes and read their output.
 (library (tests unit-util)
   (export slurp slurp-or-empty read-all read-datums contains? starts-with? ends-with?
-          split-lines split-tabs
+          string-in? split-lines split-tabs
           tagged join-with ir-schema-path
           scheme-bin scheme-command ghc-bin ghc-pkg-bin run-capture root? bench-clean-env
-          pad-left pad-right sh-quote)
+          pad-left pad-right sh-quote plugin-so)
   (import (chezscheme))
+
+  ;; The plugin library of make plugin, relative to the repo root.
+  (define plugin-so "build/plugin/libvhc-export.so")
 
   ;; The generated schema of vhc/chr/ir.chr (make build writes it).
   (define ir-schema-path "build/gen/ychr/ground-types/ir.schema.scm")
@@ -49,6 +52,10 @@
           [(> (+ i m) n) #f]
           [(string=? (substring str i (+ i m)) sub) #t]
           [else (loop (+ i 1))]))))
+
+  ;; Is s one of xs?
+  (define (string-in? s xs)
+    (if (memp (lambda (x) (string=? x s)) xs) #t #f))
 
   ;; Does str start with prefix?
   (define (starts-with? str prefix)

@@ -10,8 +10,8 @@
 #
 # The CABAL-ARGs go to cabal build, before the target exe:EXE-NAME.
 #
-# Environment: as trunk-hc.sh (BOOT_DIR, TRUNK_OBJ, VHC_PLUGIN, GHC,
-# SCHEME, VHC_TRUNK_DB), and
+# Environment: as trunk-hc.sh (BOOT_DIR, TRUNK_OBJ, VHC_PLUGIN,
+# VHC_OVERLAY_DIR, GHC, SCHEME, VHC_TRUNK_DB), and
 #   GHC_PKG   GHC's ghc-pkg (default: the one next to GHC)
 #   CABAL     cabal-install (default cabal)
 #

@@ -15,18 +15,20 @@
     ;; Run and compare
     run-command run-problems
     ;; The boot objects
-    trunk-units stamp-problem native-libs)
+    trunk-units boot-problem stamp-problem native-libs)
   (import (chezscheme) (tests unit-util)
-          (only (tests core-util) fixture-name? ghc-export-command vcore-files read-bytes)
+          (only (tests core-util) fixture-name? ghc-export-command ghc-export-command-at
+                vcore-files read-bytes)
           (only (tests run-hs) run-capture-in sh-quote timeout-command)
-          (only (tests trunk) read-db package-order pkg-external? unit-dir unit-name-ok?
-                pkg-conf pkg-id pkg-name pkg-depends real-paths names-with-ext stamp-path
-                current-key-common package-key-input make-key-input key-text
-                key-input-root key-input-runtime key-input-backend key-input-plugin
-                key-input-deps key-input-vcores key-input-errors stamp-matches?
-                output-lines file-output-lines overlay-dir include-closure rts-include
-                native-script c-compiler library-key seed-key)
-          (only (vhc cli) condition->string))
+          (only (tests trunk) unit-dir pkg-unit db-dir db-problem module-packages pkg-name
+                real-paths stamp-path current-key-common package-key-input make-key-input
+                key-text key-input-root key-input-runtime key-input-backend key-input-deps
+                key-input-vcores key-input-errors stamp-matches? output-lines overlay-dir
+                include-closure rts-include key-modules key-vcores key-errors module-deps
+                overlay-modules seed-path seed-stamp-path seed-outputs library-path
+                library-stamp-path library-outputs store-pkg-dir unit-stubs has-c?
+                unit-library-key run-cbits-sources native-script c-compiler seed-key
+                first-line missing-modules))
 
   ;; The programs, relative to the repo root.
   (define main-dir "tests/run/main")
@@ -146,15 +148,18 @@
   ;; The .vcore go in work/<tag>/<P>/out, GHC's files in
   ;; work/<tag>/<P>/ghc; work is relative to the repo root. db: #f for
   ;; GHC's own dbs, else a package db to use alone. GHC gets secs
-  ;; seconds.
-  (define (export-main! p level work db secs)
+  ;; seconds. plugin: #f for build/plugin's, else its absolute path.
+  (define (export-main! p level work db secs plugin)
     (let* ([dir (string-append work "/" (car level) "/" p)]
            [out (string-append dir "/out")]
            [own (string-append main-dir "/" p)]
            [flags (append (cdr level)
                           (if (file-directory? own) (list (string-append "-i" own)) '())
                           (if db (list "-clear-package-db" "-package-db" db) '()))]
-           [ghc (ghc-export-command main-dir p out (string-append dir "/ghc") flags)]
+           [ghc (if plugin
+                    (ghc-export-command-at plugin main-dir p out (string-append dir "/ghc")
+                                           flags)
+                    (ghc-export-command main-dir p out (string-append dir "/ghc") flags))]
            [cmd (string-append (timeout-command) " " (number->string secs) " " ghc)])
       (system (string-append "rm -rf " (sh-quote dir) " && mkdir -p " (sh-quote out)))
       (let-values ([(status o e) (run-capture-in dir cmd)])
@@ -211,11 +216,6 @@
           (list (string-append "stderr differs: "
                                (first-line (utf8->string (read-bytes err-file)))))]))))
 
-  ;; The first line of text.
-  (define (first-line text)
-    (let ([ls (split-lines text)])
-      (if (null? ls) "" (car ls))))
-
   ;;; The boot objects
 
   ;; The boot db: all the packages of core/../db, and those with modules
@@ -223,47 +223,15 @@
   ;; the problem (no db, a bad conf, an unknown dep, a cycle, a bad unit
   ;; name, no unit dir).
   (define (boot-packages core)
-    (let ([db (string-append core "/../db")])
-      (if (and (file-directory? db)
-               (exists (lambda (f) (ends-with? f ".conf")) (directory-list db)))
-          (let-values ([(all problem) (read-db-or-problem db)])
-            (if problem
-                (values '() '() problem)
-                (boot-order core all)))
-          (values '() '() (string-append "no package db: " db " has no .conf")))))
+    (let ([db (db-dir core)])
+      (cond
+        [(db-problem db) => (lambda (p) (values '() '() p))]
+        [else (module-packages core db)])))
 
-  ;; read-db's packages and #f, or '() and the problem. read-db raises
-  ;; on a bad conf, so its message is the problem.
-  (define (read-db-or-problem db)
-    (guard (c [else (values '() (condition->string c))])
-      (values (read-db db) #f)))
-
-  ;; boot-packages once the db is read: all is every package.
-  (define (boot-order core all)
-    (let-values ([(order problem) (package-order all)])
-      (if problem
-          (values '() '() problem)
-          (let* ([pkgs (filter (lambda (p) (not (pkg-external? p))) order)]
-                 [bad (find (lambda (p) (not (and (unit-name-ok? (pkg-id p))
-                                                  (unit-name-ok? (pkg-name p)))))
-                            pkgs)]
-                 [missing (find (lambda (p) (not (unit-dir core p))) pkgs)])
-            (cond
-              [bad
-               (values '() '()
-                       (string-append (pkg-conf bad)
-                                      ": the id or name can't be a unit dir: "
-                                      (pkg-id bad) ", " (pkg-name bad)))]
-              [missing
-               (values '() '()
-                       (string-append (pkg-conf missing) ": no unit dir: neither "
-                                      core "/" (pkg-id missing) " nor "
-                                      core "/" (pkg-name missing)))]
-              [else (values all pkgs #f)])))))
-
-  ;; The unit of p: the name of its unit dir under core.
-  (define (pkg-unit core p)
-    (path-last (unit-dir core p)))
+  ;; The problem with the boot db, as boot-packages, or #f.
+  (define (boot-problem core)
+    (let-values ([(all pkgs problem) (boot-packages core)])
+      problem))
 
   ;; The units of the packages with modules, deps first, and #f; or '()
   ;; and the problem (as boot-packages).
@@ -271,20 +239,16 @@
     (let-values ([(all pkgs problem) (boot-packages core)])
       (values (map (lambda (p) (pkg-unit core p)) pkgs) problem)))
 
-  ;; Is s one of xs?
-  (define (string-in? s xs)
-    (if (memp (lambda (x) (string=? x s)) xs) #t #f))
-
   ;;; Package stamps
 
   ;; The problem with the package stamps in obj, or #f. Each package
-  ;; with modules must have its trunk-build.stamp, and the stamp must
-  ;; be the key trunk-build would compute now, followed by the current
-  ;; output lines (Note [Package stamp] in tools/trunk-build.ss). An
-  ;; overlay module's line and the plugin line are taken from the
-  ;; stamp: checking them would mean exporting the overlay again. Which
-  ;; modules have an overlay is checked. sha256sum's output goes
-  ;; through work's capture files.
+  ;; with modules must have no failed export (export-problem) and its
+  ;; trunk-build.stamp, and the stamp must be the key trunk-build would
+  ;; compute now, followed by the current output lines (Note [Package
+  ;; stamp] in tools/trunk-build.ss). An overlay module's line and the
+  ;; plugin line are taken from the stamp: checking them would mean
+  ;; exporting the overlay again. Which modules have an overlay is
+  ;; checked. sha256sum's output goes through work's capture files.
   (define (stamp-problem core obj work)
     (let-values ([(all pkgs problem) (boot-packages core)])
       (or problem
@@ -297,6 +261,7 @@
   (define (package-stamp-problem core obj work common pkgs p)
     (let ([stamp (stamp-path obj (pkg-unit core p))])
       (cond
+        [(export-problem core p) => (lambda (problem) problem)]
         [(not (file-exists? stamp))
          (string-append "no " stamp ": run make trunk-build")]
         [(stamp-current? core obj work common pkgs p stamp) #f]
@@ -304,45 +269,45 @@
          (string-append stamp " is stale (the store, an overlay or the build changed):"
                         " run make trunk-build")])))
 
+  ;; The problem when the store's export of p failed, or #f: a .error
+  ;; module with no overlay, or a module of the conf with no file. Such
+  ;; a package is never ok in trunk-build: it gets no C library and its
+  ;; dependents are skipped. Running trunk-build again won't help.
+  (define (export-problem core p)
+    (let ([dir (unit-dir core p)]
+          [unit (pkg-unit core p)])
+      (let-values ([(vcores errors)
+                    (key-modules dir (overlay-modules (overlay-dir) (pkg-name p)))])
+        (let ([missing (missing-modules p (append vcores errors))])
+          (cond
+            [(pair? errors)
+             (string-append unit " has export errors (" dir "/" (car errors) ".error"
+                            (if (pair? (cdr errors))
+                                (string-append " and "
+                                               (number->string (length (cdr errors)))
+                                               " more")
+                                "")
+                            "): fix the export or add an overlay")]
+            [(pair? missing)
+             (string-append unit ": " (car missing) " is in the conf, but the store has"
+                            " no .vcore or .error for it: fix the export")]
+            [else #f])))))
+
   ;; Is p's stamp the key followed by the output lines?
   (define (stamp-current? core obj work common pkgs p stamp)
     (let* ([unit (pkg-unit core p)]
            [dir (unit-dir core p)]
            [lines (map (lambda (l) (words-of l)) (split-lines (slurp stamp)))]
-           [ovs (overlay-modules (pkg-name p))]
-           [store (names-with-ext dir ".vcore")]
-           [vcores (list-sort string<?
-                              (append store
-                                      (filter (lambda (m) (not (string-in? m store)))
-                                              ovs)))]
-           [errors (filter (lambda (m) (not (string-in? m ovs)))
-                           (names-with-ext dir ".error"))]
-           [ki (package-key-input
-                work common obj
-                (map (lambda (m)
-                       (if (string-in? m ovs)
-                           (list m "overlay" #f)
-                           (list m "store" (string-append dir "/" m ".vcore"))))
-                     vcores)
-                (map (lambda (m) (cons m (string-append dir "/" m ".error"))) errors)
-                (dep-units core pkgs p)
-                #f)])
-      (stamp-matches? stamp (key-text (with-stamp-lines ki lines (pair? ovs)))
-                      (output-lines obj unit vcores))))
-
-  ;; The units of p's deps with modules, in its depends order.
-  (define (dep-units core pkgs p)
-    (fold-right (lambda (id acc)
-                  (let ([d (find (lambda (q) (string=? (pkg-id q) id)) pkgs)])
-                    (if d (cons (pkg-unit core d) acc) acc)))
-                '()
-                (pkg-depends p)))
-
-  ;; The modules of package name that have an overlay now.
-  (define (overlay-modules name)
-    (let* ([root (overlay-dir)]
-           [dir (and root (string-append root "/" name))])
-      (if (and dir (file-directory? dir)) (names-with-ext dir ".hs") '())))
+           [ovs (overlay-modules (overlay-dir) (pkg-name p))])
+      (let-values ([(vcores errors) (key-modules dir ovs)])
+        (let ([ki (package-key-input
+                   work common obj
+                   (key-vcores dir ovs '() vcores)
+                   (key-errors dir errors)
+                   (map (lambda (d) (pkg-unit core d)) (module-deps pkgs p))
+                   #f)])
+          (stamp-matches? stamp (key-text (with-stamp-lines ki lines (pair? ovs)))
+                          (output-lines obj unit vcores))))))
 
   ;; ki with the overlay shas (#f in ki) and, when overlay? is true,
   ;; the plugin taken from the stamp's lines (each a list of words).
@@ -409,58 +374,52 @@
   ;; problem.
   (define (unit-library core obj work boot all p)
     (let* ([unit (pkg-unit core p)]
-           [udir (string-append obj "/" unit)]
-           [lib (string-append udir "/libvhc-" unit ".so")]
-           [stamp (string-append udir "/libvhc-" unit ".stamp")]
-           [seed (string-append obj "/libvhcrts.so")]
-           [pkg-dir (string-append boot "/pkg/" (pkg-name p))]
-           [capi (if (file-directory? udir)
-                     (map (lambda (m) (string-append m ".capi.c"))
-                          (names-with-ext udir ".capi.c"))
-                     '())])
+           [lib (library-path obj unit)]
+           [seed (seed-path obj)]
+           [pkg-dir (store-pkg-dir boot p)]
+           [capi (unit-stubs obj unit)])
       (let-values ([(sources problem) (cbits-sources work pkg-dir)])
         (cond
           [problem (values #f problem)]
-          [(and (null? capi) (null? sources)) (values #f #f)]
+          [(not (has-c? capi sources)) (values #f #f)]
           [(not (file-exists? lib))
            (values #f (string-append "no " lib ", but " unit
                                      " has C: run make trunk-build"))]
           ;; The library's key has the seed's sha.
           [(not (file-exists? seed))
            (values #f (string-append "no " seed ": run make trunk-build"))]
-          [(stamp-matches? stamp
-                           (library-key work seed
-                                        (c-compiler) (rts-include all)
-                                        (include-closure all p)
-                                        (and (pair? sources) pkg-dir) sources udir capi)
-                           (file-output-lines udir (list (path-last lib))))
+          [(stamp-matches? (library-stamp-path obj unit)
+                           (unit-library-key work obj unit
+                                             (c-compiler) (rts-include all)
+                                             (include-closure all p)
+                                             (and (pair? sources) pkg-dir) sources capi)
+                           (library-outputs obj unit))
            (values (absolute lib) #f)]
           [else
            (values #f (string-append lib " is stale (its stamp is not the current key):"
                                      " run make trunk-build"))]))))
 
   ;; The cbits files of pkg-dir that native-lib.sh compiles (its sources
-  ;; mode), and #f; or '() and the problem. No dir: none.
+  ;; mode), and #f; or '() and the problem. No dir: none. Its output
+  ;; goes through work's capture files.
   (define (cbits-sources work pkg-dir)
-    (if (file-directory? pkg-dir)
-        (let-values ([(st o e)
-                      (run-capture-in work (string-append
-                                            (timeout-command) " 120 sh " native-script
-                                            " sources --pkg " (sh-quote pkg-dir)))])
-          (if (= st 0)
-              (values (split-lines o) #f)
-              (values '() (string-append native-script " sources --pkg " pkg-dir
-                                         ": status " (number->string st) ": " e))))
-        (values '() #f)))
+    (let ([err (string-append work "/capture-err.txt")])
+      (let-values ([(sources st)
+                    (run-cbits-sources pkg-dir 120 (string-append work "/capture-out.txt")
+                                       err)])
+        (if (= st 0)
+            (values sources #f)
+            (values '() (string-append native-script " sources --pkg " pkg-dir
+                                       ": status " (number->string st) ": "
+                                       (slurp err)))))))
 
   ;; The problem with the seed obj/libvhcrts.so, or #f.
   (define (seed-problem obj work)
-    (let ([seed (string-append obj "/libvhcrts.so")])
+    (let ([seed (seed-path obj)])
       (cond
         [(not (file-exists? seed))
          (string-append "no " seed ": run make trunk-build")]
-        [(stamp-matches? (string-append obj "/libvhcrts.stamp")
-                         (seed-key work (c-compiler))
-                         (file-output-lines obj '("libvhcrts.so")))
+        [(stamp-matches? (seed-stamp-path obj) (seed-key work (c-compiler))
+                         (seed-outputs obj))
          #f]
         [else (string-append seed " is stale: run make trunk-build")]))))

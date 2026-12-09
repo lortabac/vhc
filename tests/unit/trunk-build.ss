@@ -870,7 +870,12 @@
                 '(("ghc-internal" "reused" "ok") ("fake-b" "compiled" "export")
                   ("fake-d" "skipped" "skipped"))
                 (package-actions))
-  (check! "export: the stamp is written" (file-exists? (stamp-path obj "fake-b"))))
+  (check! "export: the stamp is written" (file-exists? (stamp-path obj "fake-b")))
+  ;; trunk-check says why: trunk-build can't make fake-b ok.
+  (check-equal! "export: trunk-check's message"
+                (string-append "fake-b has export errors (" core "/fake-b/Fake.E.error):"
+                               " fix the export or add an overlay")
+                (stamp-problem core obj out)))
 
 ;; fake-b recovers: the skipped fake-d is built.
 (delete-file (string-append core "/fake-b/Fake.E.error"))

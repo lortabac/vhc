@@ -140,7 +140,7 @@
 (define (check-export! p level)
   (let ([label (string-append p " at " (car level))]
         [out (string-append work "/" (car level) "/" p "/out/main")])
-    (let-values ([(st e paths cmd) (export-main! p level work #f 300)])
+    (let-values ([(st e paths cmd) (export-main! p level work #f 300 #f)])
       (check-equal! (string-append label ": export") 0 st)
       (unless (= st 0) (printf "~a\n~a" cmd e))
       (let ([ums (map vcore-unit-module paths)]
@@ -170,7 +170,7 @@
 
 (let-values ([(st e paths cmd)
               (export-main! "Hello" (car main-levels) (string-append work "/a b")
-                            #f 300)])
+                            #f 300 #f)])
   (check-equal! "a work path with a space: export" 0 st)
   (check-equal! "a work path with a space: Main.vcore"
                 (list (string-append work "/a b/O0/Hello/out/main/Main.vcore"))
@@ -263,6 +263,37 @@
         (contains? (stamp-problem core obj work) "prim-1/trunk-build.stamp is stale"))
 (write-stamps! #f)
 (check-equal! "stamps: current again" #f (stamp-problem core obj work))
+
+;; A failed export: trunk-build can't fix it, so the problem says so
+;; (not "run make trunk-build"). ghc-internal goes before base-1.
+(define a2-error (string-append core "/ghc-internal/A2.error"))
+(write-file! a2-error "failed")
+(check-equal! "stamps: a .error"
+              (string-append "ghc-internal has export errors (" a2-error
+                             "): fix the export or add an overlay")
+              (stamp-problem core obj work))
+(write-file! (string-append core "/ghc-internal/A3.error") "failed")
+(check! "stamps: two .error"
+        (contains? (stamp-problem core obj work) "/A2.error and 1 more): fix"))
+(delete-file (string-append core "/ghc-internal/A3.error"))
+(system (string-append "mkdir -p " ov "/ghc-internal"))
+(write-file! (string-append ov "/ghc-internal/A2.hs") "")
+(putenv "VHC_OVERLAY_DIR" ov)
+(check! "stamps: a .error with an overlay is no export error"
+        (contains? (stamp-problem core obj work)
+                   "ghc-internal/trunk-build.stamp is stale"))
+(putenv "VHC_OVERLAY_DIR" "")
+(system (string-append "rm -rf " ov "/ghc-internal"))
+(delete-file a2-error)
+(write-file! (string-append boot "/db/gi.conf")
+             "name: ghc-internal\nid: gi-1\nexposed-modules: A A4\ndepends: rts-1\n")
+(check-equal! "stamps: a module of the conf with no file"
+              (string-append "ghc-internal: A4 is in the conf, but the store has no"
+                             " .vcore or .error for it: fix the export")
+              (stamp-problem core obj work))
+(write-file! (string-append boot "/db/gi.conf")
+             "name: ghc-internal\nid: gi-1\nexposed-modules: A\ndepends: rts-1\n")
+(check-equal! "stamps: current after the export problems" #f (stamp-problem core obj work))
 
 ;; An overlay: its line and the plugin line come from the stamp.
 (system (string-append "mkdir -p " ov "/base"))
@@ -395,3 +426,25 @@
                                         (string-append core " " obj " " tc-work))])
   (check-equal! "another GHC: status 2" 2 st)
   (check! "another GHC: message" (contains? e ", not 9.14.1")))
+;; VHC_PLUGIN picks the plugin, as in trunk-build.
+(let-values ([(st o e) (trunk-check-env (string-append "VHC_PLUGIN=" work "/no-plugin.so")
+                                        (string-append core " " obj " " tc-work))])
+  (check-equal! "VHC_PLUGIN: none there: status 2" 2 st)
+  (check! "VHC_PLUGIN: none there: message"
+          (contains? e (string-append "/" work "/no-plugin.so (or it is empty)"))))
+(write-file! (string-append work "/empty.so") "")
+(let-values ([(st o e) (trunk-check-env (string-append "VHC_PLUGIN=" work "/empty.so")
+                                        (string-append core " " obj " " tc-work))])
+  (check-equal! "VHC_PLUGIN: an empty file: status 2" 2 st)
+  (check! "VHC_PLUGIN: an empty file: message"
+          (contains? e (string-append "/" work "/empty.so (or it is empty)"))))
+(write-file! (string-append work "/a;b.so") "x")
+(let-values ([(st o e) (trunk-check-env (string-append "'VHC_PLUGIN=" work "/a;b.so'")
+                                        (string-append core " " obj " " tc-work))])
+  (check-equal! "VHC_PLUGIN with a ;: status 2" 2 st)
+  (check! "VHC_PLUGIN with a ;: message" (contains? e "VHC_PLUGIN must not have ;")))
+(write-file! (string-append work "/plugin.so") "x")
+(let-values ([(st o e) (trunk-check-env (string-append "GHC=false VHC_PLUGIN=" work
+                                                       "/plugin.so")
+                                        (string-append core " " obj " " tc-work))])
+  (check! "VHC_PLUGIN: a file there passes" (contains? e "GHC does not run: false")))

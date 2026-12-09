@@ -8,7 +8,8 @@ developer tools until `vhc` (M8). The file also has the object
 layout, the name mangling, the debug level, the portable runtime and
 a recipe for a Scheme REPL. Spec: §2.2, §9.1,
 §9.2, D124, D191 (2), D195, D210, D216, D217, D218, D219, D220, D221
-(6) and (7), D227, D228, D229, D247, D248, D249, D250, D251.
+(6) and (7), D227, D228, D229, D247, D248, D249, D250, D251, D252,
+D253.
 
 ## Commands
 
@@ -654,7 +655,14 @@ or a rewritten object, is exit 2: "run make trunk-build". Two parts
 of the key are not checked: an overlay module's `vcore` line and the
 `plugin` line are taken from the stamp, because checking them would
 mean exporting the overlay again. Which modules have an overlay is
-checked.
+checked, so set `VHC_OVERLAY_DIR` as for trunk-build. A package whose
+store export failed (a `.error` with no overlay, or a module of the
+conf with no file) is exit 2 too: trunk-build can't fix it, so the
+message says "fix the export or add an overlay".
+
+Environment: `SCHEME`, `GHC`, `TIMEOUT`, `TRUNK_CHECK_KEEP`, `CC`,
+and as for trunk-build `VHC_OVERLAY_DIR` and `VHC_PLUGIN` (default
+`build/plugin/libvhc-export.so`).
 
 Steps (`tools/trunk-check.ss CORE-DIR OBJ-DIR WORK-DIR`; the db is
 `CORE-DIR/../db`). Exit 2 before any program, for:
@@ -663,9 +671,10 @@ Steps (`tools/trunk-check.ss CORE-DIR OBJ-DIR WORK-DIR`; the db is
   or OBJ-DIR, or is inside the store (`CORE-DIR/..`) or OBJ-DIR;
 - no db or a bad one.
 Then WORK-DIR is wiped, and exit 2 for:
-- a missing or stale package stamp (above);
+- a failed store export, or a missing or stale package stamp
+  (above);
 - a missing or stale C library (below);
-- no plugin; no GHC, or a GHC other than 9.14.1;
+- no plugin (or an empty file); no GHC, or a GHC other than 9.14.1;
 - bad files in `tests/run/main`.
 
 For each level (`O0`, then `O1`), for each program P, in
@@ -731,7 +740,8 @@ on any non-zero, so read the last line, `trunk-check: status N`.
 `make test` (`tests/unit/run-main.ss`) only exports the programs
 (global db, no store), one of them into a path with a space. On a
 fake store it checks `stamp-problem` and `native-libs` (stale stamps,
-an overlay, stubs, the seed, cbits) and the tool's exit 2 problems.
+an overlay, a failed export, stubs, the seed, cbits) and the tool's
+exit 2 problems.
 
 ## trunk-hc
 
@@ -744,12 +754,13 @@ arguments and gives a VHC executable:
 
 Environment: `BOOT_DIR` (absolute; default `build/boot`), `TRUNK_OBJ`
 (absolute; default `$BOOT_DIR/obj`), `VHC_PLUGIN` (absolute; default
-`build/plugin/libvhc-export.so`), `GHC`, `SCHEME` (the Chez of `make
-build`). `VHC_TRUNK_DB` (default `$BOOT_DIR/db`) is for the tests
-only. trunk-hc sets `VHC_TRUNK_HC` for GHC; if it is already set,
-exit 2 (`GHC` is trunk-hc itself, which would loop). Needs `make
-build` and `make plugin`, and a current `make trunk-build` in
-`TRUNK_OBJ`.
+`build/plugin/libvhc-export.so`), `VHC_OVERLAY_DIR` (as trunk-build's:
+the store check reads which modules have an overlay), `GHC`, `SCHEME`
+(the Chez of `make build`). `VHC_TRUNK_DB` (default `$BOOT_DIR/db`)
+is for the tests only. trunk-hc sets `VHC_TRUNK_HC` for GHC; if it is
+already set, exit 2 (`GHC` is trunk-hc itself, which would loop).
+Needs `make build` and `make plugin`, and a current `make
+trunk-build` in `TRUNK_OBJ`.
 
 A build, with V the VHC dir (`-outputdir D`, else `-odir D`, gives
 `D/vhc-trunk`; else `-o EXE` gives `EXE.vhc-trunk`; else the one
@@ -757,7 +768,8 @@ source `S.hs` gives `S.vhc-trunk`):
 
 1. Check the store, as trunk-check does: every package stamp and C
    library must be current (`tools/trunk-native.ss`, which also gives
-   the `--native` libraries). Else exit 2, "run make trunk-build".
+   the `--native` libraries). Else exit 2, "run make trunk-build" (or
+   "fix the export or add an overlay" for a failed store export).
    About 0.3 s.
 2. GHC with `-package-env - -clear-package-db -package-db
    $BOOT_DIR/db -no-link` and the plugin, then the user's arguments.
@@ -884,7 +896,8 @@ contents of `src/ghc-9.14.1` when `src/.done` is a sha and the tarball
 is kept (the dir stays; `boot-source` extracts it again), and the
 other objects under `dist/*/build`: about 197 MB in all (168 MB of
 tree, 29 MB of objects). It runs verify
-before and after, and `PRUNE_ARGS=-n` only lists. It leaves symlinks
+before and after, and `PRUNE_ARGS=-n` only lists. The last line is
+`boot-prune: status N`. It leaves symlinks
 alone, and a killed run leaves `src/.prune-old`, which the next prune
 removes. The tools' keys don't change. The human runs it, not agents.
 After a prune, re-export with `make boot-export` (it runs

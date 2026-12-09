@@ -14,6 +14,8 @@
 #                 $BOOT_DIR/obj)
 #   VHC_PLUGIN    the plugin .so (absolute; default
 #                 build/plugin/libvhc-export.so)
+#   VHC_OVERLAY_DIR  as trunk-build's: the store check reads which
+#                 modules have an overlay
 #   GHC           the 9.14.1 compiler (default ghc)
 #   SCHEME        the Chez of make build (default scheme)
 #   VHC_TRUNK_DB  the package db (default $BOOT_DIR/db). For the tests.

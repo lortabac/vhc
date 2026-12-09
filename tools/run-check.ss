@@ -38,6 +38,9 @@
 (define (say! msg)
   (tool-say! "run-check" msg))
 
+;; ms-text, opt-ms, ms-since, rss-prefix, rss-kb and the totals helpers
+;; below have copies in (tests trunk) (its rss-kb gives #f, not 0).
+
 ;; ms with no decimals.
 (define (ms-text ms)
   (number->string (exact (round ms))))

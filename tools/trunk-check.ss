@@ -20,15 +20,19 @@
 ;;; It does not build OBJ-DIR, it checks it: every package stamp and C
 ;;; library stamp must be the key trunk-build would compute now
 ;;; (stamp-problem and native-libs in (tests run-main)). Else exit 2:
-;;; run make trunk-build.
+;;; run make trunk-build. A failed store export (a .error with no
+;;; overlay) is exit 2 too: fix the export or add an overlay.
 ;;;
 ;;; WORK-DIR is wiped after the first checks (usage, WORK-DIR, the db).
 ;;; It must not be or hold the current dir, CORE-DIR, CORE-DIR/.. or
 ;;; OBJ-DIR, and must not be inside the store (CORE-DIR/..) or OBJ-DIR.
 ;;;
 ;;; Environment: SCHEME, GHC, TIMEOUT (the timeout command, default
-;;; "timeout -k 10"), TRUNK_CHECK_KEEP, CC (in the library key). Caps:
-;;; an export 120 s, a compile 120 s, a link 60 s, a run 60 s.
+;;; "timeout -k 10"), TRUNK_CHECK_KEEP, CC (in the library key),
+;;; VHC_OVERLAY_DIR (which modules have an overlay, in the stamp check),
+;;; VHC_PLUGIN (default build/plugin/libvhc-export.so), the last two as
+;;; trunk-build's. Caps: an export 120 s, a compile 120 s, a link 60 s,
+;;; a run 60 s.
 ;;;
 ;;; stdout: the table, a row as it is done, then the summed
 ;;; timing-total phases (CPU ms) and the peak RSS of the vhc-backend
@@ -41,15 +45,16 @@
 ;;; unit main, or a .error), compile, link, diff (stdout), run (the
 ;;; exit status or stderr). A timeout is noted as such.
 ;;; Exit status: 0 all ok, 1 a failed row, 2 a tool problem (usage, a
-;;; bad WORK-DIR, no db or a bad one, a missing or stale stamp or C
-;;; library, no plugin, no GHC 9.14.1, a problem with the program
-;;; files, an internal error). 2 wins.
+;;; bad WORK-DIR, no db or a bad one, a failed store export, a missing
+;;; or stale stamp or C library, no plugin, no GHC 9.14.1, a problem
+;;; with the program files, an internal error). 2 wins.
 (import (chezscheme)
         (tests unit-util)
-        (only (tests core-util) plugin-so)
         (only (tests run-hs) run-capture-in timing-lines timing-phase timing-ms
               phase-names worst-status timeout-command)
-        (only (tests trunk) work-problem vcore-header-names)
+        (only (tests trunk) work-problem vcore-header-names real-paths trunk-plugin
+              rss-prefix rss-kb ms-text opt-ms ms-since zero-totals add-totals
+              totals-line head-lines first-line)
         (tests run-main)
         (only (vhc cli) tool-say! condition->string))
 
@@ -62,34 +67,8 @@
 (define link-secs 60)
 (define run-secs 60)
 
-;; ms with no decimals.
-(define (ms-text ms)
-  (number->string (exact (round ms))))
-
-;; ms as text, or none-text when ms is #f.
-(define (opt-ms ms none-text)
-  (if ms (ms-text ms) none-text))
-
-;; Wall ms since t0 (a monotonic time).
-(define (ms-since t0)
-  (let ([d (time-difference (current-time 'time-monotonic) t0)])
-    (+ (* (time-second d) 1000) (quotient (time-nanosecond d) 1000000))))
-
-;; A prefix that records the max RSS (kB) of a command into file, or ""
-;; when there is no /usr/bin/time, like tools/run-check.ss.
-(define (rss-prefix file)
-  (if (file-exists? "/usr/bin/time")
-      (string-append "/usr/bin/time -f %M -o " (sh-quote file) " ")
-      ""))
-
-;; The max RSS in kB that rss-prefix wrote into file, or 0. GNU time
-;; puts a "Command exited ..." line first when the status is not 0.
-(define (rss-kb file)
-  (let ([ls (if (file-exists? file) (split-lines (slurp file)) '())])
-    (if (null? ls) 0 (or (string->number (list-ref ls (- (length ls) 1))) 0))))
-
 ;; What one run of a tool of bin/ gave: its exit status, stdout and
-;; stderr, wall ms and max RSS in kB.
+;; stderr, wall ms and max RSS in kB (#f with no /usr/bin/time).
 (define-record-type bin-run
   (fields status out err ms kb)
   (sealed #t))
@@ -129,9 +108,10 @@
 ;;; Checks before any work
 
 ;; The --native libraries, and #f; or '() and the problem. WORK-DIR is
-;; wiped once it is known to be safe and the db reads.
-(define (setup core obj work)
-  (let-values ([(units problem) (trunk-units core)])
+;; wiped once it is known to be safe and the db reads. plugin is the
+;; plugin's absolute path.
+(define (setup core obj work plugin)
+  (let ([problem (boot-problem core)])
     (cond
       [(work-problem core obj work) => (lambda (p) (values '() p))]
       [problem (values '() problem)]
@@ -143,30 +123,30 @@
           (let-values ([(libs problem) (native-libs core obj work)])
             (cond
               [problem (values '() problem)]
-              [(tools-problem work) => (lambda (p) (values '() p))]
+              [(tools-problem work plugin) => (lambda (p) (values '() p))]
               [else (values libs #f)]))])])))
 
 ;; The problem with the plugin, GHC or the programs' files, or #f.
-;; GHC must be 9.14.1, the GHC of the boot db.
-(define (tools-problem work)
+;; GHC must be 9.14.1, the GHC of the boot db. The plugin must be a
+;; file that is not empty, as in tools/trunk-lib.sh. Its path goes into
+;; GHC's -fplugin-library, where ; ends it.
+(define (tools-problem work plugin)
   (let-values ([(st o e) (run-capture-in work (string-append (timeout-command) " 60 "
                                                              (ghc-bin)
                                                              " --numeric-version"))])
     (let ([problems (program-problems)])
       (cond
-        [(not (file-exists? plugin-so))
-         (string-append "no plugin " plugin-so ": run make plugin")]
+        [(not (and (file-regular? plugin) (> (file-length-of plugin) 0)))
+         (string-append "no plugin " plugin " (or it is empty): run make plugin or set"
+                        " VHC_PLUGIN")]
+        [(memv #\; (string->list plugin))
+         (string-append "VHC_PLUGIN must not have ;: " plugin)]
         [(not (= st 0)) (string-append "GHC does not run: " (ghc-bin))]
         [(not (string=? o "9.14.1\n"))
          (string-append "GHC " (ghc-bin) " is " (first-line o) ", not 9.14.1")]
         [(pair? problems)
          (string-append "bad files in " main-dir ": " (join-with problems "; "))]
         [else #f]))))
-
-;; The first line of text.
-(define (first-line text)
-  (let ([ls (split-lines text)])
-    (if (null? ls) "" (car ls))))
 
 ;;; Rows
 
@@ -183,11 +163,6 @@
 ;; Totals by phase of timing-total lines, as (phase . ms).
 (define (totals lines)
   (map (lambda (ph) (cons ph (phase-ms lines ph))) phase-names))
-
-(define (add-totals a b)
-  (map (lambda (x y) (cons (car x) (+ (cdr x) (cdr y)))) a b))
-
-(define zero-totals (map (lambda (ph) (cons ph 0)) phase-names))
 
 (define header
   (string-append (pad-right "program" 14) (pad-left "level" 6) (pad-left "export" 8)
@@ -218,30 +193,14 @@
                             "\t")
                  "\n"))
 
-(define (totals-line label t)
-  (call-with-string-output-port
-   (lambda (p)
-     (put-string p label)
-     (for-each (lambda (x)
-                 (put-string p (string-append " " (car x) " " (ms-text (cdr x)))))
-               t)
-     (put-string p "\n"))))
-
-;; The first n lines of text, and a count of the rest.
-(define (head-lines text n)
-  (let ([ls (split-lines text)])
-    (if (<= (length ls) n)
-        text
-        (string-append (join-with (list-head ls n) "\n") "\n... ("
-                       (number->string (- (length ls) n)) " more lines)\n"))))
-
 ;;; One program
 
 ;; What every row shares: CORE-DIR's db, OBJ-DIR, WORK-DIR, the
-;; --native libraries, and the callbacks note! (stderr text), rss! (a
-;; max RSS in kB) and add-totals! (a compile's timing-total phases).
+;; --native libraries, the plugin's path, and the callbacks note!
+;; (stderr text), rss! (a max RSS in kB, or #f) and add-totals! (a
+;; compile's timing-total phases).
 (define-record-type ctx
-  (fields db obj work libs note! rss! add-totals!)
+  (fields db obj work libs plugin note! rss! add-totals!)
   (sealed #t))
 
 ;; One program at one level: its name, its level (an entry of
@@ -253,10 +212,6 @@
 ;; A row of g with the given times, size and status.
 (define (prog-row g ex-ms co-ms li-ms ru-ms size status)
   (make-row (prog-name g) (car (prog-level g)) ex-ms co-ms li-ms ru-ms size status))
-
-;; Is path one of paths?
-(define (path-in? path paths)
-  (if (memp (lambda (x) (string=? x path)) paths) #t #f))
 
 ;; Is every .vcore of paths in unit main? A file whose header does not
 ;; read is not.
@@ -280,10 +235,11 @@
                                 (string-append p " " (car level)))]
                 [(t0) (current-time 'time-monotonic)]
                 [(st e paths cmd)
-                 (export-main! p level (ctx-work c) (ctx-db c) export-secs)])
+                 (export-main! p level (ctx-work c) (ctx-db c) export-secs
+                               (ctx-plugin c))])
     (let* ([ex-ms (ms-since t0)]
            [main (string-append (prog-dir g) "/out/main/Main.vcore")]
-           [has-main? (path-in? main paths)]
+           [has-main? (string-in? main paths)]
            [errors (error-files (string-append (prog-dir g) "/out/main"))])
       (cond
         [(not (and (= st 0) has-main? (all-main? paths) (null? errors)))
@@ -389,7 +345,7 @@
 ;; Runs every program at every level. Each row goes to stdout, its
 ;; notes to stderr and its line to programs.tsv as soon as it is done,
 ;; so a run that is killed keeps what it did.
-(define (run core obj work libs)
+(define (run core obj work libs plugin)
   (let ([status 0]
         [peak-kb 0]
         [sums zero-totals]
@@ -397,8 +353,8 @@
     (define (note! s)
       (display s (current-error-port))
       (flush-output-port (current-error-port)))
-    (let ([c (make-ctx (string-append core "/../db") obj work libs note!
-                       (lambda (kb) (set! peak-kb (max peak-kb kb)))
+    (let ([c (make-ctx (string-append core "/../db") obj work libs plugin note!
+                       (lambda (kb) (when kb (set! peak-kb (max peak-kb kb))))
                        (lambda (t) (set! sums (add-totals sums t))))])
       (call-with-output-file tsv (lambda (port) (put-string port "")) 'replace)
       (display header)
@@ -445,11 +401,12 @@
          (say! "usage: trunk-check CORE-DIR OBJ-DIR WORK-DIR")
          2]
         [else
-         (let ([core (car args)] [obj (cadr args)] [work (caddr args)])
-           (let-values ([(libs problem) (setup core obj work)])
+         (let ([core (car args)] [obj (cadr args)] [work (caddr args)]
+               [plugin (car (real-paths (list (trunk-plugin))))])
+           (let-values ([(libs problem) (setup core obj work plugin)])
              (cond
                [problem (say! problem) 2]
-               [else (run core obj work libs)])))]))))
+               [else (run core obj work libs plugin)])))]))))
 
 (flush-output-port (current-output-port))
 (exit status)

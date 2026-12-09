@@ -1,34 +1,45 @@
 ;;; The parts of tools/trunk-build.ss that are worth a unit test, or
 ;;; that tools/trunk-check.ss needs too: the package db (Cabal's .conf
-;;; text), the package order, the unit dir of a package, content
-;;; hashes, the package stamp's key, overlays and the keys of the C
-;;; libraries (D249, D250, docs/backend.md "trunk-build").
+;;; text), its checks, the package order, the unit dir of a package,
+;;; content hashes, the package stamp's key and its inputs, overlays,
+;;; the C libraries' paths and keys, and the small helpers the trunk
+;;; tools share (timings, RSS, text) (D249, D250, docs/backend.md
+;;; "trunk-build"). One copy, so the tools can't drift apart.
 (library (tests trunk)
   (export
     ;; The db
     make-pkg pkg-name pkg-id pkg-depends pkg-include-dirs pkg-modules pkg-conf
     pkg-external? conf-fields parse-conf read-db missing-modules
     ;; Order and unit dirs
-    package-order unit-name-ok? unit-dir
+    package-order unit-name-ok? unit-dir pkg-unit units-problem
+    ;; The boot db
+    db-dir db-problem module-packages
     ;; Paths
-    real-paths path-within? work-problem names-with-ext find-files
+    real-paths path-within? work-problem names-with-ext find-files trunk-plugin
     ;; Hashes and sh
     sha256-files sh-words
     ;; The stamp
     make-key-input key-text stamp-path stamp-file-name output-lines file-output-lines
     current-key-common key-common-root package-key-input key-input-vcores
     key-input-plugin key-input-root key-input-runtime key-input-backend key-input-deps
-    key-input-errors stamp-matches?
+    key-input-errors stamp-matches? key-modules key-vcores key-errors module-deps
     ;; Overlays
-    vcore-header-names overlay-dir
+    vcore-header-names overlay-dir overlay-modules
     ;; The native step
     include-closure rts-include make-native-input native-key-text seed-key-text
     native-script seed-src c-compiler library-key seed-key
+    seed-path seed-stamp-path seed-outputs library-path library-stamp-path
+    library-outputs store-pkg-dir unit-stubs has-c? unit-library-key run-cbits-sources
     ;; Compile results
-    compile-status rss-kb)
+    compile-status rss-kb
+    ;; Tool output
+    ms-text opt-ms ms-since rss-prefix zero-totals add-totals totals-line head-lines
+    first-line)
   (import (chezscheme) (tests unit-util)
-          (only (tests run-hs) run-capture-in sh-quote so-files)
-          (only (vhc backend iface) runtime-fingerprint load-runtime-exports! hash-hex))
+          (only (tests run-hs) run-capture-in sh-quote so-files timeout-command
+                phase-names)
+          (only (vhc backend iface) runtime-fingerprint load-runtime-exports! hash-hex)
+          (only (vhc cli) condition->string))
 
   ;;; The db
 
@@ -138,7 +149,7 @@
   ;; The modules of p with no file: not in have (the modules that have
   ;; a .vcore or a .error) and not virtual.
   (define (missing-modules p have)
-    (filter (lambda (m) (not (or (id-in? m have) (id-in? m virtual-modules))))
+    (filter (lambda (m) (not (or (string-in? m have) (string-in? m virtual-modules))))
             (pkg-modules p)))
 
   ;; The packages of the db dir (its *.conf files), sorted by file
@@ -160,10 +171,6 @@
 
   ;;; Order and unit dirs
 
-  ;; Is id one of ids?
-  (define (id-in? id ids)
-    (some? (memp (lambda (x) (string=? x id)) ids)))
-
   (define (some? x) (if x #t #f))
 
   ;; The packages in dependency order: a package comes after its deps.
@@ -173,7 +180,7 @@
   ;; Cabal's PackageIndex.
   (define (package-order pkgs)
     (let ([ids (map pkg-id pkgs)])
-      (define (unknown p) (find (lambda (d) (not (id-in? d ids))) (pkg-depends p)))
+      (define (unknown p) (find (lambda (d) (not (string-in? d ids))) (pkg-depends p)))
       (cond
         [(find unknown pkgs)
          => (lambda (p)
@@ -187,7 +194,8 @@
                [acc '()])
       (cond
         [(null? left) (values (reverse acc) #f)]
-        [(find (lambda (p) (for-all (lambda (d) (id-in? d done)) (pkg-depends p))) left)
+        [(find (lambda (p) (for-all (lambda (d) (string-in? d done)) (pkg-depends p)))
+               left)
          => (lambda (p)
               (loop (remq p left) (cons (pkg-id p) done) (cons p acc)))]
         [else
@@ -198,7 +206,7 @@
   ;; Can s name a dir under CORE-DIR and OBJ-DIR? Not "", ".", ".." or
   ;; a name with a /.
   (define (unit-name-ok? s)
-    (not (or (id-in? s '("" "." ".."))
+    (not (or (string-in? s '("" "." ".."))
              (some? (memv #\/ (string->list s))))))
 
   ;; The unit dir of p under core: core/<id> when it exists, else
@@ -210,6 +218,55 @@
         [(file-directory? by-id) by-id]
         [(file-directory? by-name) by-name]
         [else #f])))
+
+  ;; The unit of p: the name of its unit dir under core.
+  (define (pkg-unit core p)
+    (path-last (unit-dir core p)))
+
+  ;; The problem with the unit dirs of pkgs (the packages with modules),
+  ;; or #f: an id or name that can't be a dir name, or no unit dir.
+  (define (units-problem core pkgs)
+    (let ([bad (find (lambda (p) (not (and (unit-name-ok? (pkg-id p))
+                                           (unit-name-ok? (pkg-name p)))))
+                     pkgs)]
+          [missing (find (lambda (p) (not (unit-dir core p))) pkgs)])
+      (cond
+        [bad
+         (string-append (pkg-conf bad) ": the id or name can't be a unit dir: "
+                        (pkg-id bad) ", " (pkg-name bad))]
+        [missing
+         (string-append (pkg-conf missing) ": no unit dir: neither "
+                        core "/" (pkg-id missing) " nor "
+                        core "/" (pkg-name missing))]
+        [else #f])))
+
+  ;;; The boot db
+
+  ;; The db of the store whose core dir is core.
+  (define (db-dir core)
+    (string-append core "/../db"))
+
+  ;; The problem with db, or #f: it must hold a .conf.
+  (define (db-problem db)
+    (if (and (file-directory? db)
+             (exists (lambda (f) (ends-with? f ".conf")) (directory-list db)))
+        #f
+        (string-append "no package db: " db " has no .conf")))
+
+  ;; All the packages of db, those with modules in order (deps first),
+  ;; and #f; or '() '() and the problem: a bad conf (read-db's
+  ;; message), an unknown dep, a cycle, or a problem of units-problem.
+  (define (module-packages core db)
+    (let ([all (guard (c [else (condition->string c)]) (read-db db))])
+      (if (string? all)
+          (values '() '() all)
+          (let-values ([(order problem) (package-order all)])
+            (if problem
+                (values '() '() problem)
+                (let ([pkgs (filter (lambda (p) (not (pkg-external? p))) order)])
+                  (cond
+                    [(units-problem core pkgs) => (lambda (p) (values '() '() p))]
+                    [else (values all pkgs #f)])))))))
 
   ;;; Hashes
 
@@ -271,6 +328,11 @@
          (string-append "WORK-DIR " work " is inside the store (CORE-DIR/..) or"
                         " OBJ-DIR; it would be wiped")]
         [else #f])))
+
+  ;; The plugin: VHC_PLUGIN, else the checkout's (the current dir's)
+  ;; build/plugin/libvhc-export.so. Not resolved: see real-paths.
+  (define (trunk-plugin)
+    (or (getenv "VHC_PLUGIN") (string-append (current-directory) "/" plugin-so)))
 
   ;; The names of the files of dir that end with ext, ext dropped,
   ;; sorted.
@@ -381,6 +443,42 @@
          (loop (cdr vs) (cdr ss) (cons (list (caar vs) (cadar vs) (car ss)) acc))]
         [else (loop (cdr vs) ss (cons (list (caar vs) (cadar vs) #f) acc))])))
 
+  ;; The modules of a package's key, from its unit dir and the modules
+  ;; that have an overlay (ovs): the .vcore ones (the store's, and the
+  ;; overlays of .error modules), sorted, and the .error ones with no
+  ;; overlay.
+  (define (key-modules dir ovs)
+    (let ([store (names-with-ext dir ".vcore")])
+      (values (list-sort string<?
+                         (append store
+                                 (filter (lambda (m) (not (string-in? m store))) ovs)))
+              (filter (lambda (m) (not (string-in? m ovs)))
+                      (names-with-ext dir ".error")))))
+
+  ;; The vcores of package-key-input for modules vcores of unit dir
+  ;; dir. A module of ovs has the .vcore its export wrote, from exported
+  ;; as (module . path), else #f. The others have the store's.
+  (define (key-vcores dir ovs exported vcores)
+    (map (lambda (m)
+           (if (string-in? m ovs)
+               (list m "overlay" (let ([x (assp (lambda (k) (string=? k m)) exported)])
+                                   (and x (cdr x))))
+               (list m "store" (string-append dir "/" m ".vcore"))))
+         vcores))
+
+  ;; The errors of package-key-input for modules errors of unit dir dir.
+  (define (key-errors dir errors)
+    (map (lambda (m) (cons m (string-append dir "/" m ".error"))) errors))
+
+  ;; The packages of pkgs that p depends on, in its depends order. With
+  ;; pkgs the packages with modules, these are the deps in p's key.
+  (define (module-deps pkgs p)
+    (fold-right (lambda (id acc)
+                  (let ([d (find (lambda (q) (string=? (pkg-id q) id)) pkgs)])
+                    (if d (cons d acc) acc)))
+                '()
+                (pkg-depends p)))
+
   ;; Is the stamp file the key followed by outputs (not #f)?
   (define (stamp-matches? stamp key outputs)
     (and outputs (file-exists? stamp)
@@ -449,8 +547,6 @@
                         (string? (cadr x)) (string? (caddr x))
                         (cons (cadr x) (caddr x))))))))))
 
-  ;;; Overlays
-
   ;; The overlay dir: VHC_OVERLAY_DIR, else overlay. #f when it is "",
   ;; or when the default is not there.
   (define (overlay-dir)
@@ -459,6 +555,13 @@
         [(not d) (and (file-directory? "overlay") "overlay")]
         [(string=? d "") #f]
         [else d])))
+
+  ;; The modules of package name that have an overlay under root (the
+  ;; .hs files of root/name), sorted. '() when root is #f or there is
+  ;; no such dir.
+  (define (overlay-modules root name)
+    (let ([dir (and root (string-append root "/" name))])
+      (if (and dir (file-directory? dir)) (names-with-ext dir ".hs") '())))
 
   ;;; The native step
 
@@ -476,14 +579,14 @@
     (let loop ([todo (list p)] [seen '()] [acc '()])
       (cond
         [(null? todo) (reverse acc)]
-        [(or (id-in? (pkg-id (car todo)) seen) (rts? (car todo)))
+        [(or (string-in? (pkg-id (car todo)) seen) (rts? (car todo)))
          (loop (cdr todo) seen acc)]
         [else
          (let ([q (car todo)])
            (loop (append (cdr todo)
                          (filter pkg? (map by-id (pkg-depends q))))
                  (cons (pkg-id q) seen)
-                 (fold-left (lambda (a d) (if (id-in? d a) a (cons d a)))
+                 (fold-left (lambda (a d) (if (string-in? d a) a (cons d a)))
                             acc (pkg-include-dirs q))))])))
 
   ;; GHC's rts include dir: the first include dir of the rts package,
@@ -565,6 +668,62 @@
     (let ([shas (sha256-files work (list seed-src native-script))])
       (seed-key-text (car shas) (cadr shas) cc)))
 
+  ;; The seed and its stamp in obj, and the stamp's output line.
+  (define (seed-path obj)
+    (string-append obj "/libvhcrts.so"))
+
+  (define (seed-stamp-path obj)
+    (string-append obj "/libvhcrts.stamp"))
+
+  (define (seed-outputs obj)
+    (file-output-lines obj '("libvhcrts.so")))
+
+  ;; unit's C library and its stamp in obj, and the stamp's output line.
+  (define (library-path obj unit)
+    (string-append obj "/" unit "/libvhc-" unit ".so"))
+
+  (define (library-stamp-path obj unit)
+    (string-append obj "/" unit "/libvhc-" unit ".stamp"))
+
+  (define (library-outputs obj unit)
+    (file-output-lines (string-append obj "/" unit)
+                       (list (string-append "libvhc-" unit ".so"))))
+
+  ;; p's dir in the store boot (absolute): it may have cbits/.
+  (define (store-pkg-dir boot p)
+    (string-append boot "/pkg/" (pkg-name p)))
+
+  ;; The .capi.c stubs of obj/unit, by name, sorted. '() when there is
+  ;; no such dir.
+  (define (unit-stubs obj unit)
+    (let ([udir (string-append obj "/" unit)])
+      (if (file-directory? udir)
+          (map (lambda (m) (string-append m ".capi.c")) (names-with-ext udir ".capi.c"))
+          '())))
+
+  ;; Does a unit have C: a stub or a cbits source?
+  (define (has-c? stubs sources)
+    (or (pair? stubs) (pair? sources)))
+
+  ;; The key of unit's library in obj (library-key with obj's seed).
+  ;; pkg-dir is the --pkg dir: #f when there is no source.
+  (define (unit-library-key work obj unit cc rts includes pkg-dir sources stubs)
+    (library-key work (seed-path obj) cc rts includes pkg-dir sources
+                 (string-append obj "/" unit) stubs))
+
+  ;; Runs native-lib.sh's sources mode on pkg-dir, with a cap of secs,
+  ;; its stdout and stderr into the files out and err. Returns the
+  ;; cbits files it lists (the ones it compiles) and its exit status.
+  ;; No pkg-dir: no run, '() and 0.
+  (define (run-cbits-sources pkg-dir secs out err)
+    (if (file-directory? pkg-dir)
+        (let ([st (system (string-append (timeout-command) " " (number->string secs)
+                                         " sh " native-script " sources --pkg "
+                                         (sh-quote pkg-dir)
+                                         " >" (sh-quote out) " 2>" (sh-quote err)))])
+          (values (split-lines (slurp out)) st))
+        (values '() 0)))
+
   ;;; Compile results
 
   ;; The package status for vhc-backend's exit status st, after ms of
@@ -580,9 +739,60 @@
       [(or (< st 0) (> st 128)) (if (>= ms (* secs 1000)) "timeout" "killed")]
       [else "error"]))
 
-  ;; The max RSS in kB that /usr/bin/time -f %M wrote into file, or #f
-  ;; when there is none (no /usr/bin/time). GNU time puts a "Command
-  ;; exited ..." line first when the status is not 0.
+  ;; A prefix that records the max RSS (kB) of a command into file, or ""
+  ;; when there is no /usr/bin/time, like tools/run-check.ss.
+  (define (rss-prefix file)
+    (if (file-exists? "/usr/bin/time")
+        (string-append "/usr/bin/time -f %M -o " (sh-quote file) " ")
+        ""))
+
+  ;; The max RSS in kB that rss-prefix wrote into file, or #f when there
+  ;; is none (no /usr/bin/time). GNU time puts a "Command exited ..."
+  ;; line first when the status is not 0.
   (define (rss-kb file)
     (let ([ls (if (file-exists? file) (split-lines (slurp file)) '())])
-      (if (null? ls) #f (string->number (list-ref ls (- (length ls) 1)))))))
+      (if (null? ls) #f (string->number (list-ref ls (- (length ls) 1))))))
+
+  ;;; Tool output
+
+  ;; ms with no decimals.
+  (define (ms-text ms)
+    (number->string (exact (round ms))))
+
+  ;; ms as text, or none-text when ms is #f.
+  (define (opt-ms ms none-text)
+    (if ms (ms-text ms) none-text))
+
+  ;; Wall ms since t0 (a monotonic time).
+  (define (ms-since t0)
+    (let ([d (time-difference (current-time 'time-monotonic) t0)])
+      (+ (* (time-second d) 1000) (quotient (time-nanosecond d) 1000000))))
+
+  ;; Timing totals by phase, as (phase . ms): none yet, and a sum.
+  (define zero-totals (map (lambda (ph) (cons ph 0)) phase-names))
+
+  (define (add-totals a b)
+    (map (lambda (x y) (cons (car x) (+ (cdr x) (cdr y)))) a b))
+
+  ;; label, then each phase and its ms, and a newline.
+  (define (totals-line label t)
+    (call-with-string-output-port
+     (lambda (p)
+       (put-string p label)
+       (for-each (lambda (x)
+                   (put-string p (string-append " " (car x) " " (ms-text (cdr x)))))
+                 t)
+       (put-string p "\n"))))
+
+  ;; The first n lines of text, and a count of the rest.
+  (define (head-lines text n)
+    (let ([ls (split-lines text)])
+      (if (<= (length ls) n)
+          text
+          (string-append (join-with (list-head ls n) "\n")
+                         "\n... (" (number->string (- (length ls) n)) " more lines)\n"))))
+
+  ;; The first line of text.
+  (define (first-line text)
+    (let ([ls (split-lines text)])
+      (if (null? ls) "" (car ls)))))

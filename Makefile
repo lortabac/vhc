@@ -484,13 +484,18 @@ boot-check: build plugin
 # D253): the src tree (when the tarball is kept) and the objects under
 # dist/*/build that verify doesn't check. Runs verify before and after.
 # PRUNE_ARGS=-n only lists them, with the MB. Builds the plugin first
-# (verify checks its sha). Not in ci.
+# (verify checks its sha). The last line is "boot-prune: status N".
+# Not in ci.
 PRUNE_ARGS ?=
 boot-prune: plugin
 	@$(BOOT_DIR_CHECK); \
+	st=0; \
 	GHC='$(GHC)' GHC_PKG='$(GHC_PKG)' \
 	  VHC_PLUGIN='$(CURDIR)/build/plugin/libvhc-export.so' \
-	  $(TIMEOUT) $(BOOT_CHECK_TIMEOUT) sh tools/boot-prune.sh $(PRUNE_ARGS) '$(BOOT_DIR)'
+	  $(TIMEOUT) $(BOOT_CHECK_TIMEOUT) sh tools/boot-prune.sh $(PRUNE_ARGS) '$(BOOT_DIR)' \
+	  || st=$$?; \
+	echo "boot-prune: status $$st"; \
+	exit $$st
 
 # Runs the programs of tests/run/hs on the 11 primitive modules
 # (tools/run-check.ss, D220). Compiles the 11 from

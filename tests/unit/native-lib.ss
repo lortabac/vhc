@@ -10,7 +10,8 @@
 ;;; in a test: it defines names that are also rts: entries (D246).
 (import (chezscheme) (tests harness)
         (only (tests unit-util) run-capture slurp contains? starts-with?
-              split-lines scheme-bin scheme-command ghc-pkg-bin))
+              split-lines scheme-bin scheme-command ghc-pkg-bin)
+        (only (tests trunk) seed-src))
 
 (define dir "build/test-native-lib")
 
@@ -136,7 +137,6 @@
     (let ([d (if (= st 0) (first-line out) "")])
       (and (file-directory? d) d))))
 
-(define seed-src "vhc/runtime/c/vhcrts.c")
 (define seed (string-append dir "/libvhcrts.so"))
 (define abs-dir (string-append (current-directory) "/" dir))
 

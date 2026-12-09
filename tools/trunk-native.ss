@@ -14,7 +14,8 @@
 ;;;
 ;;; Exit status: 0 and the libraries on stdout (maybe none), or 2 and
 ;;; the problem on stderr: usage, a bad WORK-DIR, no db or a bad one, a
-;;; missing or stale stamp or C library, an internal error.
+;;; failed store export, a missing or stale stamp or C library, an
+;;; internal error.
 (import (chezscheme)
         (only (tests unit-util) sh-quote)
         (only (tests trunk) work-problem)
