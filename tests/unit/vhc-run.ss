@@ -194,6 +194,37 @@
             (string-append "--obj " out " --core " work "/nope.vcore") 2 ""
             (string-append "vhc-run: " work "/nope.vcore: no such file or directory\n"))
 
+;;; --main usage (D247). The runs that need a main program are in
+;;; tests/unit/run-core.ss, with tests/run/core/main.
+
+(define main-usage-text
+  (string-append "usage: vhc-run --main [--obj DIR]... [--native LIB]... [--trace]"
+                 " --core FILE.vcore [--] [ARG...]\n"))
+
+(check-run! "main usage: --native without --main"
+            (string-append "--native x.so --core " loaduse) 2 ""
+            (string-append "vhc-run: --native needs --main\n" usage-text))
+(check-run! "main usage: --native after --core, no --main"
+            (string-append "--core " loaduse " --native x.so") 2 ""
+            (string-append "vhc-run: --native needs --main\n" usage-text))
+(check-run! "main usage: --native with no LIB" "--main --native" 2 ""
+            (string-append "vhc-run: --native needs a LIB\n" main-usage-text))
+(check-run! "main usage: --native before --main has no LIB" "--native" 2 ""
+            (string-append "vhc-run: --native needs a LIB\n" usage-text))
+(check-run! "main usage: no --core" "--main" 2 ""
+            (string-append "vhc-run: no --core FILE given\n" main-usage-text))
+(check-run! "main usage: an unknown option" (string-append "--main --level 2 --core " loaduse)
+            2 "" (string-append "vhc-run: unknown option --level\n" main-usage-text))
+(check-run! "main usage: a missing LIB"
+            (string-append "--main --obj " out " --native " work "/nope.so --core " loaduse) 2 ""
+            (string-append "vhc-run: " work "/nope.so: no such file or directory\n"))
+(check-run! "main usage: a LIB that is a dir"
+            (string-append "--main --obj " out " --native " work " --core " loaduse) 2 ""
+            (string-append "vhc-run: " work ": is a directory\n"))
+(check-run! "main: no :Main.main" (string-append "--main " use-args) 2 ""
+            (string-append "vhc-run: " loaduse ": no :Main.main in main:LoadUse"
+                           " (not a main module)\n"))
+
 ;;; Running
 
 (check-run! "run: a CAF across modules" (string-append use-args " r") 0 "r = N 5#\n" "")

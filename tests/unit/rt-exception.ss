@@ -17,6 +17,7 @@
                  raise-div-zero raise-overflow raise-underflow
                  raise-blocked-on-mvar raise-blocked-on-stm raise-nested-atomically
                  runtime-roots display-exception-name some-exception-dict-name
+                 flush-std-handles-name
                  make-haskell-panic haskell-panic? haskell-panic-message
                  raise-haskell-panic))
               (sort-symbols exports))
@@ -147,7 +148,7 @@
 
 ;;; runtime-roots
 
-(check-equal! "runtime-roots: the nine names, sorted"
+(check-equal! "runtime-roots: the ten names, sorted"
               '(ghc-internal:GHC.Internal.Control.Exception.Base.nestedAtomically
                 ghc-internal:GHC.Internal.Control.Exception.Base.nonTermination
                 ghc-internal:GHC.Internal.Exception.Type.$fExceptionSomeException
@@ -156,7 +157,8 @@
                 ghc-internal:GHC.Internal.Exception.Type.overflowException
                 ghc-internal:GHC.Internal.Exception.Type.underflowException
                 ghc-internal:GHC.Internal.IO.Exception.blockedIndefinitelyOnMVar
-                ghc-internal:GHC.Internal.IO.Exception.blockedIndefinitelyOnSTM)
+                ghc-internal:GHC.Internal.IO.Exception.blockedIndefinitelyOnSTM
+                ghc-internal:GHC.Internal.TopHandler.flushStdHandles)
               runtime-roots)
 
 (check-equal! "runtime-roots: sorted" (sort-symbols runtime-roots) runtime-roots)

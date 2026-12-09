@@ -1,12 +1,14 @@
 #!/bin/sh
 # Builds (vhc runtime) at Chez optimize-level LEVEL into the object
-# root OUT, outside the repo. Uses tools/build.ss and
-# tools/rts-config.sh as make build does, but never writes in build/.
+# root OUT, outside the repo. Uses tools/build.ss, tools/rts-config.sh
+# and tools/rts-platform.sh as make build does, but never writes in
+# build/.
 # Usage: SCHEME=... runtime-obj.sh LEVEL OUT
 #   LEVEL  2 or 3
 #   OUT    absolute dir outside the repo, one per level
 # Writes: OUT/stamp, OUT/obj (the .so files of vhc/runtime*),
-# OUT/build/gen (config.sls and its .so), OUT/build.log.
+# OUT/build/gen (config.sls, platform.sls and their .so),
+# OUT/build.log.
 # stdout: one row, m2.rt.runtime.objects.lLEVEL (sum of the .so bytes).
 # Exit 0 ok, 2 bad setup or build failure. See README.md, "Runtime
 # roots".
@@ -67,6 +69,10 @@ mkdir -p "$OUT/obj" || m2_die "cannot make $OUT/obj"
 (cd "$OUT" &&
    sh "$M2_ROOT/tools/rts-config.sh" internal build/gen/vhc/runtime/config.sls) \
   || m2_die "rts-config.sh failed"
+# The C constants (vhc runtime platform), with the fallback values.
+(cd "$OUT" &&
+   sh "$M2_ROOT/tools/rts-platform.sh" '' build/gen/vhc/runtime/platform.sls) \
+  || m2_die "rts-platform.sh failed"
 
 # From the repo root: build.ss checks the file names against the
 # library names, and prunes orphans in VHC_OBJ_DIR by source paths

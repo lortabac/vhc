@@ -2,8 +2,8 @@
 ;;; gen-vcore-fixtures builds it with tools/vcore-build.ss. Edit this,
 ;;; not the .vcore.
 ;;;
-;;; A static form whose e has a construct M2 doesn't lower (a label
-;;; literal). Its new top goes at the end of the module, but the diag
+;;; A static form whose e has a construct M2 doesn't lower (a dynamic
+;;; ccall). Its new top goes at the end of the module, but the diag
 ;;; must point at the line of the entry it came from (lab).
 ;;; unpackCString# is an extid already: float-statics must not add it
 ;;; again.
@@ -54,9 +54,13 @@
   ,@(sorted-extdecls (append ghc-extdecls (as-extdecls static-decls)))
   ;; val = I# 42#
   ,(top-bind (me "val") int-t (boxed 42))
-  ;; lab = makeStatic @[Char] (1, 2) (unpackCString# &foo): a label
+  ;; lab = makeStatic @[Char] (1, 2) (unpackCString# (dyn "f"#)), dyn
+  ;; a dynamic ccall
   ,(top-bind (me "lab") (sp-t (list-t char-t))
              (static (list-t char-t) 1 2
-                     (app (gvar unpack) '(lit (label "foo" isdata)))))
+                     (app (gvar unpack)
+                          (app `(fcall ccall unsafe dynamic #f
+                                       ,(arr (prim-t "Addr#") (prim-t "Addr#")))
+                               '(lit (string #vu8(102)))))))
   ;; after = val
   ,(top-bind (me "after") int-t (gvar (me "val"))))

@@ -1,0 +1,33 @@
+#!/usr/bin/env -S scheme --script
+;;; vhc-link [--obj DIR]... [--native LIB]... --out EXE [--] ROOT.vcore:
+;;; writes EXE, the development executable of the main program whose
+;;; root module is ROOT.vcore: a #! line for Chez, the runtime's
+;;; objects, the program's objects, and a trailer that runs main. The
+;;; work is in (vhc backend link); see docs/backend.md.
+;;;
+;;; This is only a launcher: the shared part is bin/launch.ss (see
+;;; there for why it breaks some STYLE rules, and why it needs make
+;;; build).
+;;;
+;;; --obj DIR (default .) is where the .vbi and .so files are, as
+;;; vhc-run's: the first DIR with the module wins. --native LIB is a C
+;;; library the exe loads before main runs, by its absolute path.
+;;;
+;;; Exit status: 0 written (and silent), 2 anything else: bad usage, a
+;;; missing file or dir, a .vcore that doesn't read or has no main, a
+;;; missing or bad .vbi or .so, a stale object, an unresolved
+;;; external, a #! line Linux can't run, no build, or an internal
+;;; error. EXE is then left as it was. A broken build (a library not
+;;; found on import) is an uncaught Chez error: 255.
+(import (chezscheme))
+
+(define tool "vhc-link")
+
+;; The shared launcher body, next to this file: sets root and the
+;; library paths.
+(load (let ([dir (path-parent (car (command-line)))])
+        (if (string=? dir "") "launch.ss" (string-append dir "/launch.ss"))))
+
+(import (vhc backend link))
+
+(exit (main (command-line-arguments)))

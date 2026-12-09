@@ -125,7 +125,7 @@ source again and compares it with the committed .vcore.
   tests/unit/capi.ss checks its stub against
   tests/codegen/Capi.capi.c.golden.
 - unsupported.vcore: what M2 does not lower (D191 (7) 6), one top
-  each: dynamic capi, dynamic, a static value, &free, a foreign import
+  each: dynamic capi, dynamic, a static value, a foreign import
   wrapper label. Each is lowered with the others stubbed and gives
   its "unsupported in M2: …" message. Same header and extdecls as
   foreign.vcore (module Foreign).
@@ -212,10 +212,18 @@ source again and compares it with the committed .vcore.
   let, of an unlifted Int#, with a static form as rhs), copied as the
   case. tests/unit/statics.ss
   checks the float, lower.ss the lowering.
-- static-diag.vcore: a static form whose e has a label literal, for
+- static-diag.vcore: a static form whose e has a dynamic ccall, for
   the diag line of a new top (tests/unit/statics.ss, through
   bin/vhc-backend), and an unpackCString# extid the float must not
   add twice.
+- labels.vcore: label literals (S05.T01c), each a lit atom. Its own
+  box Ptr. Tops: flags = Ptr &RtsFlags and finalizerFree = /\a. Ptr
+  &free (cafs that build the con), a label as a prim arg (caps) and
+  under plusAddr# (user), free again in a fun (freeAgain), and
+  RtsFlags as a function (flagsFn), a label under a cast (castFlags)
+  and as the arg of a would-be static pap of the own fun mk
+  (papFlags). lower.ss checks the IR, and that the label tops are
+  cafs in both ifaces.
 
 ## Where each construct is used
 
@@ -231,7 +239,7 @@ and known_calls #t and #f.
 |---|---|---|
 | var | `var` | everywhere; tail.vcore:15 |
 | atom | `use` | tail.vcore:15 |
-| atom | `lit` | case.vcore:21, anf.vcore:23; bignat strings.vcore:44 |
+| atom | `lit` | case.vcore:21, anf.vcore:23; bignat strings.vcore:44; label labels.vcore:38 |
 | atom | `str` | strings.vcore:29, statics.vcore:28 |
 | atom | `void` | erasure.vcore:19, magic.vcore:52, sums.vcore:34 |
 | rhs | `fun` | tail.vcore:15 |
@@ -308,8 +316,7 @@ Other lowering topics (Notes in (vhc backend lower)):
 | dynamic capi call | `dynamic capi foreign call` | unsupported.vcore:20 |
 | dynamic ccall | `dynamic foreign call` | unsupported.vcore:21; FFI:81 |
 | ccall of a value | `foreign import of the value errno` | unsupported.vcore:22 |
-| `&sym` label | `label literal free` | unsupported.vcore:23; FFI:79 |
-| wrapper | `foreign import wrapper …` | unsupported.vcore:24; FFI:83 |
+| wrapper | `foreign import wrapper …` | unsupported.vcore:23; FFI:83 |
 | dynamic primcall | `dynamic primcall` | none |
 | capi header that can't be included | `capi header H` | none (lower.ss edits capi.vcore) |
 | capi label that is no C identifier | `capi label L` | none (lower.ss edits capi.vcore) |

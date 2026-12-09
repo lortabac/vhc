@@ -11,7 +11,8 @@
     (vhc runtime primops-array) (vhc runtime primops-misc) (vhc runtime thread)
     (vhc runtime control)
     (vhc runtime mvar) (vhc runtime mutvar) (vhc runtime stm)
-    (vhc runtime weak) (vhc runtime stable)))
+    (vhc runtime weak) (vhc runtime stable) (vhc runtime spt) (vhc runtime rts)
+    (vhc runtime entry)))
 
 ;; library-exports needs the library loaded.
 (define (exports-of lib)

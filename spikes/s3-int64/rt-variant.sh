@@ -61,6 +61,10 @@ echo "$OUT/src" > "$OUT/srcdir" || m2_die "cannot write $OUT/srcdir"
 (cd "$OUT" &&
    sh "$M2_ROOT/tools/rts-config.sh" internal build/gen/vhc/runtime/config.sls) \
   || m2_die "rts-config.sh failed"
+# The C constants (vhc runtime platform), with the fallback values.
+(cd "$OUT" &&
+   sh "$M2_ROOT/tools/rts-platform.sh" '' build/gen/vhc/runtime/platform.sls) \
+  || m2_die "rts-platform.sh failed"
 
 # From the copy: build.ss prunes VHC_OBJ_DIR by source paths relative
 # to the cwd, and checks file names against library names.

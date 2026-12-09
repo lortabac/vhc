@@ -1,14 +1,17 @@
 ;;; Helpers for the command lines of the tools: messages, usage,
 ;;; argument and path checks, and the guard at the tool's edge. Users:
 ;;; (vhc core main), (vhc backend main), (vhc backend run), (vhc
-;;; backend load), tools/boot-check.ss and tools/run-check.ss. tool
-;;; is the name in front of a message ("vhc-core").
+;;; backend link), (vhc backend program), (vhc backend load),
+;;; tools/boot-check.ss and tools/run-check.ss. tool is the name in
+;;; front of a message ("vhc-core").
 (library (vhc cli)
   (export
     ;; Messages
     tool-say! tool-usage! print-diags! print-lines! condition->string
     ;; Arguments
-    option-arg? dir-arg? path-problems
+    option-arg? dir-arg? path-problems absolute-path
+    ;; The options of vhc-run and vhc-link
+    parse-program-options
     ;; The edge
     tool-edge!)
   (import (chezscheme)
@@ -67,6 +70,49 @@
                     [else acc]))
                 '()
                 paths))
+
+  ;; path made absolute against the current directory, so dlopen
+  ;; never searches for it.
+  (define (absolute-path path)
+    (if (and (> (string-length path) 0) (char=? (string-ref path 0) #\/))
+        path
+        (string-append (current-directory) "/" path)))
+
+  ;;; The options of vhc-run and vhc-link
+
+  ;; The option loop of vhc-run and vhc-link. It does the options they
+  ;; share: --obj DIR and --native LIB (both can repeat), -- and an
+  ;; unknown option. Options come first, in any order. o is the tool's
+  ;; own options, and:
+  ;; - (own arg rest o next unknown) does one of the tool's options:
+  ;;   arg is the option, rest the args after it. It calls (next rest
+  ;;   o) to go on, or (unknown) if arg is not one of its own;
+  ;; - (start! o dirs natives rest) runs once the options are done:
+  ;;   dirs in order (none: "."), natives in order, rest the args after
+  ;;   the options or after --;
+  ;; - (usage! o problem) prints a usage problem.
+  ;; Gives what start! or usage! gives: the exit status.
+  (define (parse-program-options args o own start! usage!)
+    (let loop ([args args] [o o] [dirs '()] [natives '()])
+      (define (done rest)
+        (start! o (if (null? dirs) '(".") (reverse dirs)) (reverse natives) rest))
+      (cond
+        [(null? args) (done '())]
+        [(string=? (car args) "--obj")
+         (if (dir-arg? (cdr args))
+             (loop (cddr args) o (cons (cadr args) dirs) natives)
+             (usage! o "--obj needs a DIR"))]
+        [(string=? (car args) "--native")
+         ;; dir-arg? fits a LIB too: not empty, not an option.
+         (if (dir-arg? (cdr args))
+             (loop (cddr args) o dirs (cons (cadr args) natives))
+             (usage! o "--native needs a LIB"))]
+        [(string=? (car args) "--") (done (cdr args))]
+        [(option-arg? (car args))
+         (own (car args) (cdr args) o
+              (lambda (rest o2) (loop rest o2 dirs natives))
+              (lambda () (usage! o (string-append "unknown option " (car args)))))]
+        [else (done args)])))
 
   ;;; The edge
 

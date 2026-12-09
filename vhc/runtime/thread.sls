@@ -12,7 +12,8 @@
 ;;;
 ;;; There is no spark pool: par# and spark# drop the spark. Sparks
 ;;; are optional work, so this is allowed. There is no allocation
-;;; limit either: nothing raises AllocationLimitExceeded.
+;;; limit either: the alloc-limit? flag is kept, but nothing raises
+;;; AllocationLimitExceeded.
 ;;;
 ;;; fork#, forkOn#, killThread# have no procedure here: codegen's stub
 ;;; for a primop with no export raises a Chez error (D215). M4 adds
@@ -52,6 +53,7 @@
           thread-errno thread-errno-set!
           thread-alloc-counter thread-alloc-counter-set!
           thread-trec thread-trec-set!
+          thread-alloc-limit?
           new-thread!
           ;; The handler stack
           make-handler-frame handler-frame? handler-frame-handler
@@ -71,7 +73,9 @@
           ;; RTS entries
           rts:rts_getThreadId rts:eq_thread rts:cmp_thread
           rts:stg_getThreadAllocationCounterzh
-          rts:stg_getOtherThreadAllocationCounterzh)
+          rts:stg_getOtherThreadAllocationCounterzh
+          rts:rts_enableThreadAllocationLimit
+          rts:rts_disableThreadAllocationLimit)
   (import (chezscheme))
 
   ;;; The record
@@ -87,15 +91,17 @@
   ;;   running. While it runs, thunk's head is the live one (§8.2).
   ;;   M3 never switches, so it stays #f;
   ;; - errno: the thread's errno (D115) while it is not running. While
-  ;;   it runs, the live value is a per-capability cache, like the
-  ;;   update-list head. M3 never switches, so it stays 0;
+  ;;   it runs, the live value is ffi's errno-cell (Note [errno] in
+  ;;   (vhc runtime ffi)). M3 never switches, so it stays 0;
   ;; - alloc-counter: GHC's alloc_limit, the bytes left. It counts
   ;;   down. While the thread is not running it holds the raw value
   ;;   left. While it runs it is an offset: setThreadAllocationCounter#
   ;;   stores c plus the bytes allocated so far, and the getter gives
   ;;   the stored value minus them. M4 re-bases it on each switch;
   ;; - trec: #f outside a transaction. While atomically# runs, stm.sls's
-  ;;   transaction record. M4 replaces the record, not the field.
+  ;;   transaction record. M4 replaces the record, not the field;
+  ;; - alloc-limit?: GHC's TSO_ALLOC_LIMIT flag. Set and cleared by the
+  ;;   two rts_*ThreadAllocationLimit entries. Nothing reads it.
   ;; The predicate is haskell-thread?: (chezscheme) has thread?.
   (define-record-type (thread make-thread haskell-thread?)
     (fields id
@@ -106,7 +112,8 @@
             (mutable saved-head)
             (mutable errno)
             (mutable alloc-counter)
-            (mutable trec))
+            (mutable trec)
+            (mutable alloc-limit?))
     (nongenerative vhc:thread)
     (sealed #t))
 
@@ -114,12 +121,12 @@
   (define next-id 1)
 
   ;; A fresh thread: the next id, no label, running, unmasked, no
-  ;; handlers, errno 0, counter 0, no transaction. For M4's fork# and
-  ;; the tests.
+  ;; handlers, errno 0, counter 0, no transaction, no limit flag. For
+  ;; M4's fork# and the tests.
   (define (new-thread!)
     (let ([id next-id])
       (set! next-id (+ id 1))
-      (make-thread id #f status-running 0 '() #f 0 0 #f)))
+      (make-thread id #f status-running 0 '() #f 0 0 #f #f)))
 
   ;;; The handler stack
 
@@ -196,9 +203,8 @@
   (define (prim:noDuplicate^) (void))
 
   ;;; RTS entries
-  ;;; base calls them by ccall (GHC.Internal.Conc.Sync). Nothing
-  ;;; compiled calls them yet: foreign-call does not look up rts:
-  ;;; names.
+  ;;; base calls them by ccall (GHC.Internal.Conc.Sync). foreign-call
+  ;;; finds them by name (Note [RTS dispatch] in (vhc runtime ffi)).
 
   ;; rts_getThreadId: the id.
   (define (rts:rts_getThreadId t) (thread-id t))
@@ -260,6 +266,14 @@
     (if (eq? t running)
         (own-counter)
         (thread-alloc-counter t)))
+
+  ;; rts_enableThreadAllocationLimit, rts_disableThreadAllocationLimit:
+  ;; set or clear the flag of thread t. No limit is enforced.
+  (define (rts:rts_enableThreadAllocationLimit t)
+    (thread-alloc-limit?-set! t #t))
+
+  (define (rts:rts_disableThreadAllocationLimit t)
+    (thread-alloc-limit?-set! t #f))
 
   ;; The main thread runs from the start, so its field is an offset:
   ;; seed it, so its first get is about 0 (GHC's alloc_limit is 0 at

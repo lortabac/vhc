@@ -799,11 +799,26 @@
                            (cs:resolved-definitions
                             (resolve-path "vhc/runtime/exception.sls")))))
 
-;; Two condition types, so two parents: the exception's and the panic's.
+;; Two condition types, so two parents: the exception's and the panic's. A
+;; parent is a use of another library's condition, not a definition (§5.3).
+;; exception.sls moves with the runtime's stages, so no line is named: a
+;; condition type's form gives one parent, standing on the form's own line.
 (check-equal! "scheme-resolve: a condition's parent is a use"
-              (list (list "&serious" 41 (list 'external '("chezscheme")))
-                    (list "&serious" 132 (list 'external '("chezscheme"))))
-              (named-real-sites "vhc/runtime/exception.sls" "&serious"))
+              (list #t #t #t)
+              (let* ([path "vhc/runtime/exception.sls"]
+                     [parents (named-real-sites path "&serious")]
+                     [form-lines
+                      (map (lambda (s) (car (cdr s)))
+                           (named-real-sites path "define-condition-type"))])
+                (list (and (> (length form-lines) 1)
+                           (= (length parents) (length form-lines)))
+                      (for-all (lambda (p)
+                                 (if (memv (car (cdr p)) form-lines) #t #f))
+                               parents)
+                      (for-all (lambda (p)
+                                 (equal? (car (cdr (cdr p)))
+                                         (list 'external '("chezscheme"))))
+                               parents))))
 
 ;; A define-syntax's name is a definition and its body is no site at all: the
 ;; atoms `lambda`, `stx` and `syntax-case` hold nothing, and `e` is the

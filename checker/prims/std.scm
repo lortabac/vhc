@@ -38,6 +38,9 @@
   (bytevector->string/strict (bytevector string) -> string)
   ;; Files
   (ensure-directory! (string) -> void)
+  ;; The running Chez
+  (library-imports ((list symbol)) -> (list (list symbol)))
+  (self-executable-path () -> (opt string))
   ;; Source positions
   (lexical-error-position (condition) -> (opt number))
   (path->sfd (string) -> sfd))

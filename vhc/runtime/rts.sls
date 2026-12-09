@@ -1,0 +1,732 @@
+;;; RTS functions that base calls by ccall (spec §8.7, §8.9,
+;;; docs/runtime.md). There is no C RTS: each one is a Scheme
+;;; procedure rts:L, L the C label. foreign-call finds it by name
+;;; (Note [RTS dispatch] in (vhc runtime ffi)). Other libraries have
+;;; their own rts: entries (thread, stable, primops-float...); these
+;;; are the ones with no better home.
+;;;
+;;; The values are those of GHC's non-threaded RTS. Args and results
+;;; follow the ccall's reps: an addr is an integer address, a bool
+;;; result is 0 or 1, a void result is (void).
+;;;
+;;; Two entries are data, not functions: base reads them through a
+;;; label literal (&RtsFlags). See Data entries at the end.
+;;;
+;;; The runtime is checked --no-types. So this library can break some
+;;; STYLE rules, and does:
+;;; - top-level variables that are set! (the main thread's Weak#, the
+;;;   allocation-limit flags, the IO manager fds, the argv images and
+;;;   their source, the last arena id), a top-level mutable vector
+;;;   (the five stores) and top-level hashtables (signal actions,
+;;;   file locks, arenas). They are the RTS's own globals. M3 has one thread, so nothing
+;;;   interleaves. M4: they need an interrupt window; M12 a lock;
+;;; - unset values: the fds start at -1, the main Weak# and the argv
+;;;   images at #f, as in the C RTS;
+;;; - reset-stores-for-tests!, reset-argv-for-tests!,
+;;;   reset-signals-for-tests!, reset-locks-for-tests! and
+;;;   cmdline->argv, exports only the tests use;
+;;; - guard, in read-cmdline: no /proc means the fallback;
+;;; - the C constants (signal numbers, SIG_UNBLOCK, the sigset_t
+;;;   size, STG_SIG_*) come from (vhc runtime platform), generated
+;;;   into build/gen by tools/rts-platform.sh (spec §14 item 26);
+;;; - the RTS_FLAGS size, the RTSStats size and the arena block size,
+;;;   fixed for GHC 9.14.1 on x86_64: they change only with the
+;;;   pinned GHC;
+;;; - two exports that are bytevectors, not procedures (Data entries);
+;;; - the rts: names are not kebab-case: they are the RTS labels;
+;;; - most entries have no comment each: a section comment says what
+;;;   they do, and the GHC header has the rest.
+(library (vhc runtime rts)
+  (export
+    ;; Constants
+    rts:rtsSupportsBoundThreads rts:rts_isThreaded rts:getRTSStatsEnabled
+    rts:getNumberOfProcessors
+    ;; Threads
+    rts:rts_setMainThread rts:setAllocLimitKill rts:forkOS_createThread
+    ;; Clock and GC
+    rts:getMonotonicNSec rts:performGC rts:performMajorGC rts:performBlockingMajorGC
+    rts:getRTSStats
+    ;; Stores
+    rts:getOrSetGHCConcSignalSignalHandlerStore
+    rts:getOrSetSystemEventThreadEventManagerStore
+    rts:getOrSetSystemEventThreadIOManagerThreadStore
+    rts:getOrSetSystemTimerThreadEventManagerStore
+    rts:getOrSetSystemTimerThreadIOManagerThreadStore
+    reset-stores-for-tests!
+    ;; IO manager fds
+    rts:setIOManagerControlFd rts:setTimerManagerControlFd rts:setIOManagerWakeupFd
+    ;; Profiler, eventlog, IPE, libdw
+    rts:startProfTimer rts:stopProfTimer rts:startHeapProfTimer rts:stopHeapProfTimer
+    rts:requestHeapCensus rts:requestTickyCounterSamples rts:flushEventLog
+    rts:lookupIPE
+    rts:libdwGetBacktrace rts:libdwLookupLocation rts:libdwPoolTake rts:libdwPoolClear
+    rts:libdwPoolRelease rts:backtraceFree
+    ;; Program arguments
+    rts:getProgArgv rts:setProgArgv rts:getFullProgArgv
+    set-program-arguments! cmdline->argv reset-argv-for-tests! sync-prog-name-to-c!
+    ;; Messages
+    write-stderr-line! error-belch! rts:reportStackOverflow rts:reportHeapOverflow
+    rts:setNumCapabilities
+    ;; Exit
+    flush-std-handles! rts:shutdownHaskellAndExit rts:shutdownHaskellAndSignal
+    ;; Signals
+    rts:stg_sig_install install-default-signal-handlers! reset-signals-for-tests!
+    ;; File locks
+    rts:lockFile rts:unlockFile reset-locks-for-tests!
+    ;; Arenas
+    rts:newArena rts:arenaAlloc rts:arenaFree
+    ;; Wrappers
+    rts:freeHaskellFunctionPtr
+    ;; Data entries
+    rts:RtsFlags rts:enabled_capabilities)
+  (import (chezscheme)
+          (only (vhc runtime prims) make-pinned-bytevector pinned-bytevector-address)
+          (only (vhc runtime exception) flush-std-handles-name raise-haskell-panic)
+          (only (vhc runtime control) prim:catch^)
+          (only (vhc runtime ffi) foreign-procedure-for c-string->bytevector)
+          (vhc runtime platform))
+
+  ;;; Constants
+  ;;; No bound threads, not threaded, no stats (no +RTS -T), one
+  ;;; processor (rts/posix/OSThreads.c without THREADED_RTS).
+
+  (define (rts:rtsSupportsBoundThreads) 0)
+
+  (define (rts:rts_isThreaded) 0)
+
+  (define (rts:getRTSStatsEnabled) 0)
+
+  (define (rts:getNumberOfProcessors) 1)
+
+  ;;; Threads
+
+  ;; The main thread's Weak#, from rts_setMainThread (GHC's
+  ;; topHandlerPtr, rts/TopHandler.c). M4's deadlock check reads it.
+  (define main-thread-weak #f)
+
+  ;; rts_setMainThread: keeps w, an unlifted Weak#.
+  (define (rts:rts_setMainThread w)
+    (set! main-thread-weak w))
+
+  ;; GHC's two allocation-limit flags (rts/sm/GC.c). Nothing reads
+  ;; them: there is no allocation limit.
+  (define alloc-limit-kill 0)
+  (define alloc-limit-kill-in-ffi 0)
+
+  ;; setAllocLimitKill: keeps the two bool args (word8 0 or 1).
+  (define (rts:setAllocLimitKill kill kill-in-ffi)
+    (set! alloc-limit-kill kill)
+    (set! alloc-limit-kill-in-ffi kill-in-ffi))
+
+  ;; forkOS_createThread: -1, as GHC's non-threaded RTS. base never
+  ;; calls it: forkOS checks rtsSupportsBoundThreads first.
+  (define (rts:forkOS_createThread sp) -1)
+
+  ;;; Clock and GC
+
+  ;; getMonotonicNSec: the monotonic clock in ns (GHC's
+  ;; CLOCK_MONOTONIC). The same clock as delay#.
+  (define (rts:getMonotonicNSec)
+    (let ([t (current-time 'time-monotonic)])
+      (+ (* (time-second t) 1000000000) (time-nanosecond t))))
+
+  ;; The GC entries call collect directly. M4: route them through the
+  ;; collect-request-handler's poll of dead weaks (take-dead-weaks! in
+  ;; (vhc runtime weak)), so finalizers get scheduled as after GHC's
+  ;; performGC.
+
+  ;; performGC: a minor collection.
+  (define (rts:performGC)
+    (collect 0))
+
+  ;; performMajorGC, performBlockingMajorGC: a full collection.
+  (define (rts:performMajorGC)
+    (collect (collect-maximum-generation)))
+
+  (define (rts:performBlockingMajorGC)
+    (collect (collect-maximum-generation)))
+
+  ;; sizeof(RTSStats) (rts/include/RtsAPI.h).
+  (define rts-stats-size 376)
+
+  ;; getRTSStats: zeroes the RTSStats at addr. base only calls it when
+  ;; getRTSStatsEnabled is 1, so never for now.
+  (define (rts:getRTSStats addr)
+    (let loop ([off 0])
+      (when (< off rts-stats-size)
+        (foreign-set! 'unsigned-64 addr off 0)
+        (loop (+ off 8)))))
+
+  ;;; Stores
+  ;;; base keeps a few CAFs once per process in RTS globals
+  ;;; (rts/Globals.c). Each getOrSet*Store takes a StablePtr# (an
+  ;;; integer): the first non-0 one wins and is kept, later calls get
+  ;;; it back. 0 means empty.
+
+  ;; The five slots, in the order of the exports.
+  (define stores (make-vector 5 0))
+
+  ;; The value of slot i: ptr if it was empty.
+  (define (get-or-set! i ptr)
+    (when (= (vector-ref stores i) 0)
+      (vector-set! stores i ptr))
+    (vector-ref stores i))
+
+  ;; Test only: empties the five slots. A test that fills them calls
+  ;; it before and after, so later tests (and base's sharedCAF) never
+  ;; see its fake pointers.
+  (define (reset-stores-for-tests!)
+    (vector-fill! stores 0))
+
+  (define (rts:getOrSetGHCConcSignalSignalHandlerStore ptr)
+    (get-or-set! 0 ptr))
+
+  (define (rts:getOrSetSystemEventThreadEventManagerStore ptr)
+    (get-or-set! 1 ptr))
+
+  (define (rts:getOrSetSystemEventThreadIOManagerThreadStore ptr)
+    (get-or-set! 2 ptr))
+
+  (define (rts:getOrSetSystemTimerThreadEventManagerStore ptr)
+    (get-or-set! 3 ptr))
+
+  (define (rts:getOrSetSystemTimerThreadIOManagerThreadStore ptr)
+    (get-or-set! 4 ptr))
+
+  ;;; IO manager fds
+  ;;; base's IO manager tells the RTS its control fds
+  ;;; (rts/IOInterface.h). They are kept; M3 has no IO manager thread
+  ;;; to wake.
+
+  (define io-manager-control-fd -1)
+  (define timer-manager-control-fd -1)
+  (define io-manager-wakeup-fd -1)
+
+  ;; setIOManagerControlFd: cap is always 0 here.
+  (define (rts:setIOManagerControlFd cap fd)
+    (set! io-manager-control-fd fd))
+
+  (define (rts:setTimerManagerControlFd fd)
+    (set! timer-manager-control-fd fd))
+
+  (define (rts:setIOManagerWakeupFd fd)
+    (set! io-manager-wakeup-fd fd))
+
+  ;;; Profiler, eventlog, IPE, libdw
+  ;;; No profiler, eventlog, info tables or libdw: no-ops, and NULL or
+  ;;; "not found" results, as GHC built without them (rts/Libdw.c,
+  ;;; rts/IPE.c). libdwPoolRelease and backtraceFree are only used as
+  ;;; labels (finalizers M3 never runs).
+
+  (define (rts:startProfTimer) (void))
+
+  (define (rts:stopProfTimer) (void))
+
+  (define (rts:startHeapProfTimer) (void))
+
+  (define (rts:stopHeapProfTimer) (void))
+
+  (define (rts:requestHeapCensus) (void))
+
+  (define (rts:requestTickyCounterSamples) (void))
+
+  (define (rts:flushEventLog cap) (void))
+
+  ;; lookupIPE: false, no entry found.
+  (define (rts:lookupIPE info ipe) 0)
+
+  (define (rts:libdwGetBacktrace session) 0)
+
+  ;; libdwLookupLocation: 1, the error code of GHC's stub.
+  (define (rts:libdwLookupLocation session loc pc) 1)
+
+  (define (rts:libdwPoolTake) 0)
+
+  (define (rts:libdwPoolClear) (void))
+
+  (define (rts:libdwPoolRelease session) (void))
+
+  (define (rts:backtraceFree bt) (void))
+
+  ;;; Program arguments
+  ;;; base reads argv through getProgArgv (getArgs, getProgName) and
+  ;;; changes it through setProgArgv (withArgs). rts/RtsFlags.c.
+  ;;;
+  ;;; An image is argv as C has it: one pinned C string (bytes and a
+  ;;; NUL) per arg, and a pinned table of their addresses with a final
+  ;;; 0. There are two: prog-image, which setProgArgv replaces, and
+  ;;; full-image, which never changes (getFullProgArgv). M3 parses no
+  ;;; +RTS options, so both start with the same args.
+  ;;;
+  ;;; They are built at the first use, from argv-source if
+  ;;; set-program-arguments! gave one, else from the process
+  ;;; (default-argv).
+
+  ;; argc, the C strings (kept alive here) and the table.
+  (define-record-type image
+    (fields count strings table)
+    (sealed #t))
+
+  ;; The size of a C pointer.
+  (define ptr-size (foreign-sizeof 'uptr))
+
+  ;; A new image of the args bvs (bytevectors, no NUL).
+  (define (bytes->image bvs)
+    (let* ([strs (map (lambda (bv)
+                        (let* ([n (bytevector-length bv)]
+                               [s (make-pinned-bytevector (+ n 1) 0)])
+                          (bytevector-copy! bv 0 s 0 n)
+                          s))
+                      bvs)]
+           [table (make-pinned-bytevector (* ptr-size (+ (length strs) 1)) 0)]
+           [base (pinned-bytevector-address table)])
+      (let loop ([i 0] [ss strs])
+        (unless (null? ss)
+          (foreign-set! 'uptr base (* i ptr-size) (pinned-bytevector-address (car ss)))
+          (loop (+ i 1) (cdr ss))))
+      (make-image (length strs) strs table)))
+
+  ;; The args from set-program-arguments!, as bytevectors, or #f.
+  (define argv-source #f)
+
+  ;; The two images, #f until the first use.
+  (define prog-image #f)
+  (define full-image #f)
+
+  ;; Builds the two images if they are not there yet, and pushes the
+  ;; program name to C. Lazy init: the callers that only read
+  ;; (prog-name) keep their names without !.
+  (define (ensure-images!)
+    (unless prog-image
+      (let ([args (or argv-source (default-argv))])
+        (set! prog-image (bytes->image args))
+        (set! full-image (bytes->image args))
+        (sync-prog-name-to-c!))))
+
+  ;; The args of this process, as bytevectors. Chez's (command-line)
+  ;; has decoded them already, but base wants the raw bytes (it
+  ;; decodes them itself). So: the last (length (command-line))
+  ;; entries of /proc/self/cmdline. Under `scheme --script EXE args`
+  ;; they are EXE and args.
+  (define (default-argv)
+    (cmdline->argv (read-cmdline) (command-line)))
+
+  ;; bytes is /proc/self/cmdline (NUL-terminated entries) or #f, and
+  ;; strings is (command-line). The last (length strings) entries of
+  ;; bytes, if each one decodes (bad bytes as U+FFFD, as Chez does) to
+  ;; its string. Else strings as UTF-8: no /proc, too few entries, or
+  ;; a (command-line) that is not the real argv (the REPL gives (""),
+  ;; a tool may parameterize it). Exported for the tests.
+  (define (cmdline->argv bytes strings)
+    (let* ([n (length strings)]
+           [entries (if bytes (split-at-nul bytes) '())]
+           [m (length entries)]
+           [picked (if (>= m n) (list-tail entries (- m n)) '())])
+      (if (and (>= m n)
+               (for-all (lambda (bv str) (string=? (utf8->string bv) str))
+                        picked strings))
+          picked
+          (map string->utf8 strings))))
+
+  ;; The NUL-terminated pieces of bv. A last piece with no NUL counts
+  ;; too.
+  (define (split-at-nul bv)
+    (let ([len (bytevector-length bv)])
+      (let loop ([i 0] [start 0] [acc '()])
+        (cond
+          [(= i len)
+           (reverse (if (< start len) (cons (sub-bytevector bv start len) acc) acc))]
+          [(= (bytevector-u8-ref bv i) 0)
+           (loop (+ i 1) (+ i 1) (cons (sub-bytevector bv start i) acc))]
+          [else (loop (+ i 1) start acc)]))))
+
+  ;; The bytes of bv from start to end.
+  (define (sub-bytevector bv start end)
+    (let ([r (make-bytevector (- end start))])
+      (bytevector-copy! bv start r 0 (- end start))
+      r))
+
+  ;; The bytes of /proc/self/cmdline, or #f if it can't be read.
+  (define (read-cmdline)
+    (guard (e [(i/o-error? e) #f])
+      (let* ([p (open-file-input-port "/proc/self/cmdline")]
+             [bv (get-bytevector-all p)])
+        (close-port p)
+        (if (eof-object? bv) (bytevector) bv))))
+
+  ;; Sets the args the images start from, for a tool that runs a
+  ;; program with its own args (hs-main). strings are encoded
+  ;; as UTF-8. Raises once the images are built: call it first.
+  (define (set-program-arguments! strings)
+    (when prog-image
+      (error 'set-program-arguments! "too late: argv is in use"))
+    (set! argv-source (map string->utf8 strings)))
+
+  ;; Test only: forgets the images and the source, so a later
+  ;; set-program-arguments! works again. rt-rts.ss calls it at its
+  ;; end.
+  (define (reset-argv-for-tests!)
+    (set! argv-source #f)
+    (set! prog-image #f)
+    (set! full-image #f))
+
+  ;; Writes img's argc at argc-addr and its table's address at
+  ;; argv-addr. A 0 address is skipped, as GHC does.
+  (define (write-argv! img argc-addr argv-addr)
+    (unless (= argc-addr 0)
+      (foreign-set! 'int argc-addr 0 (image-count img)))
+    (unless (= argv-addr 0)
+      (foreign-set! 'uptr argv-addr 0 (pinned-bytevector-address (image-table img)))))
+
+  (define (rts:getProgArgv argc-addr argv-addr)
+    (ensure-images!)
+    (write-argv! prog-image argc-addr argv-addr))
+
+  (define (rts:getFullProgArgv argc-addr argv-addr)
+    (ensure-images!)
+    (write-argv! full-image argc-addr argv-addr))
+
+  ;; setProgArgv: a new prog-image with copies of the argc C strings
+  ;; at argv-addr. They are read first: they may be in the old image.
+  ;; The old one is then dropped, as GHC frees it.
+  (define (rts:setProgArgv argc argv-addr)
+    (ensure-images!)
+    (let ([args (map (lambda (i)
+                       (c-string->bytevector
+                        (foreign-ref 'uptr argv-addr (* i ptr-size))))
+                     (iota (max argc 0)))])
+      (set! prog-image (bytes->image args))
+      (sync-prog-name-to-c!)))
+
+  ;; GHC's prog_name: the bytes of argv[0] after the last /, or
+  ;; empty with no args (rts/RtsFlags.c setProgName).
+  (define (prog-name)
+    (ensure-images!)
+    (let ([strs (image-strings prog-image)])
+      (if (null? strs)
+          (bytevector)
+          (let* ([s (car strs)]
+                 [end (- (bytevector-length s) 1)])
+            (let loop ([i end])
+              (cond
+                [(= i 0) (sub-bytevector s 0 end)]
+                [(= (bytevector-u8-ref s (- i 1)) (char->integer #\/))
+                 (sub-bytevector s i end)]
+                [else (loop (- i 1))]))))))
+
+  ;; Pushes (prog-name) to the C seed's prog_name, so C's errorBelch
+  ;; prints the same prefix (D246). Does nothing when libvhcrts is not
+  ;; loaded, or while the images are not built: it never builds them,
+  ;; so set-program-arguments! still works after it. ensure-images!
+  ;; calls it when it builds them, and setProgArgv after each change,
+  ;; as GHC's setProgArgv calls setProgName. hs-main ((vhc runtime
+  ;; entry)) calls it after loading the --native libraries, for images
+  ;; built before.
+  (define (sync-prog-name-to-c!)
+    (when (and prog-image (foreign-entry? "vhc_rts_set_prog_name"))
+      (let* ([set-name (foreign-procedure-for "vhc_rts_set_prog_name" '(unlifted) 'void)]
+             [name (prog-name)]
+             [n (bytevector-length name)]
+             ;; name and a NUL.
+             [c-name (make-bytevector (+ n 1) 0)])
+        (bytevector-copy! name 0 c-name 0 n)
+        (set-name c-name))))
+
+  ;;; Messages
+  ;;; GHC's errorBelch: `<prog-name>: <msg>\n` on stderr
+  ;;; (rts/RtsMessages.c rtsErrorMsgFn). It goes through write(2):
+  ;;; no buffer, so it lands in order with base's own fd 2 writes.
+
+  ;; Writes `prefix: msg\n` to fd 2 with write(2). prefix is a
+  ;; bytevector, msg a string (written as UTF-8). A short write: write
+  ;; the rest. An error (say fd 2 is closed): stop, quietly.
+  ;; error-belch! uses it, and so do hs-main's own messages.
+  (define (write-stderr-line! prefix msg)
+    (let ([bv (call-with-bytevector-output-port
+               (lambda (p)
+                 (put-bytevector p prefix)
+                 (put-bytevector p (string->utf8 ": "))
+                 (put-bytevector p (string->utf8 msg))
+                 (put-u8 p (char->integer #\newline))))]
+          [c-write (foreign-procedure-for "write" '(int32 unlifted word64) 'int64)])
+      (let loop ([bv bv])
+        (let ([n (c-write 2 bv (bytevector-length bv))])
+          (when (and (> n 0) (< n (bytevector-length bv)))
+            (loop (sub-bytevector bv n (bytevector-length bv))))))))
+
+  ;; Writes `<prog-name>: msg\n` to fd 2. msg is a string, written as
+  ;; UTF-8. hs-main uses it too, for a main thread that died.
+  (define (error-belch! msg)
+    (write-stderr-line! (prog-name) msg))
+
+  ;; reportStackOverflow: GHC's StackOverflowHook text for
+  ;; -rtsopts=some (rts/hooks/StackOverflow.c). The size is 0: M3 has
+  ;; no stack size, and only a user throw gets here. t is the thread.
+  (define (rts:reportStackOverflow t)
+    (error-belch! "Stack space overflow: current size 0 bytes.")
+    (error-belch! "Relink with -rtsopts and use `+RTS -Ksize -RTS' to increase it."))
+
+  ;; reportHeapOverflow: GHC's OutOfHeapHook with no -M
+  ;; (rts/hooks/OutOfHeap.c). The message ends in \n, so we print an
+  ;; empty line too.
+  (define (rts:reportHeapOverflow)
+    (error-belch! "Out of memory\n"))
+
+  ;; setNumCapabilities: one capability only. Any other n gets GHC's
+  ;; non-threaded message (rts/Schedule.c).
+  (define (rts:setNumCapabilities n)
+    (unless (= n 1)
+      (error-belch! "setNumCapabilities: not supported in the non-threaded RTS")))
+
+  ;;; Exit
+  ;;; base's topHandler ends the program with shutdownHaskellAndExit
+  ;;; or shutdownHaskellAndSignal (rts/RtsStartup.c). GHC's hs_exit
+  ;;; flushes stdout and stderr through base's flushStdHandles first,
+  ;;; unless fast is set. M3 has nothing else to shut down.
+
+  ;; Runs base's flushStdHandles, found by name (D234 (7)), if it is
+  ;; bound. A Haskell exception from it is dropped, as GHC drops
+  ;; rts_evalIO's result: our catch# frame takes it, not one under
+  ;; us. A Chez error or a panic goes through.
+  (define (flush-std-handles!)
+    (when (top-level-bound? flush-std-handles-name)
+      (prim:catch^ (top-level-value flush-std-handles-name) (lambda (e s) (void)))
+      (void)))
+
+  ;; shutdownHaskellAndExit: flush unless fast, then exit with code.
+  (define (rts:shutdownHaskellAndExit code fast)
+    (when (= fast 0)
+      (flush-std-handles!))
+    (exit code))
+
+  ;; The signals we can't die by, as they stop or continue the
+  ;; process.
+  (define no-die-signals (list sigstop sigtstp sigttin sigttou sigcont))
+
+  ;; shutdownHaskellAndSignal: flush unless fast, then die by signal
+  ;; sig, as GHC's exitBySignal: default action, unblocked, kill
+  ;; ourselves. Stop/continue signals can't kill us: exit 255. Same
+  ;; if kill returns (the default action is ignore). Chez's console
+  ;; port is flushed first: kill skips Chez's own exit.
+  (define (rts:shutdownHaskellAndSignal sig fast)
+    (when (= fast 0)
+      (flush-std-handles!))
+    (unless (memv sig no-die-signals)
+      (let ([sigset (make-bytevector sizeof-sigset 0)]
+            [c-signal (foreign-procedure-for "signal" '(int32 addr) 'addr)]
+            [c-sigemptyset (foreign-procedure-for "sigemptyset" '(unlifted) 'int32)]
+            [c-sigaddset (foreign-procedure-for "sigaddset" '(unlifted int32) 'int32)]
+            [c-sigprocmask
+             (foreign-procedure-for "sigprocmask" '(int32 unlifted addr) 'int32)]
+            [c-getpid (foreign-procedure-for "getpid" '() 'int32)]
+            [c-kill (foreign-procedure-for "kill" '(int32 int32) 'int32)])
+        (c-signal sig sig-dfl)
+        (c-sigemptyset sigset)
+        (c-sigaddset sigset sig)
+        (c-sigprocmask sig-unblock sigset 0)
+        (flush-output-port (console-output-port))
+        (c-kill (c-getpid) sig)))
+    (exit 255))
+
+  ;;; Signals
+  ;;; stg_sig_install (rts/posix/Signals.c) only records the action:
+  ;;; nothing is delivered and no OS disposition changes until M4
+  ;;; (D243). So installHandler has no effect yet. base's own call
+  ;;; is runMainIO's `stg_sig_install SIGINT STG_SIG_RST NULL`.
+
+  ;; The action of each signal that has one: signal -> STG_SIG_*.
+  ;; A signal not in it has STG_SIG_DFL, as in GHC.
+  (define signal-actions (make-eqv-hashtable))
+
+  ;; stg_sig_install: sets sig's action to spi and returns the old
+  ;; one. A sig that sigaddset refuses (< 1, glibc's 32 and 33, > 64)
+  ;; gives STG_SIG_ERR, as GHC's check. So do SIGKILL and SIGSTOP:
+  ;; GHC's sigaction fails on them. Then a bad spi is a panic: GHC
+  ;; barfs. mask is ignored: there is no handler to block it in.
+  (define (rts:stg_sig_install sig spi mask)
+    (cond
+      ;; sig < 0 first, as GHC: sigaddset also refuses it.
+      [(or (< sig 0) (not (valid-signal? sig))) stg-sig-err]
+      [(or (= sig sigkill) (= sig sigstop)) stg-sig-err]
+      [else
+       (unless (memv spi (list stg-sig-dfl stg-sig-ign stg-sig-han stg-sig-rst))
+         (raise-haskell-panic "stg_sig_install: bad spi"))
+       (let ([old (hashtable-ref signal-actions sig stg-sig-dfl)])
+         (hashtable-set! signal-actions sig spi)
+         old)]))
+
+  ;; True if libc takes sig in a sigset_t.
+  (define (valid-signal? sig)
+    (let ([set (make-bytevector sizeof-sigset 0)]
+          [c-sigemptyset (foreign-procedure-for "sigemptyset" '(unlifted) 'int32)]
+          [c-sigaddset (foreign-procedure-for "sigaddset" '(unlifted int32) 'int32)])
+      (and (= (c-sigemptyset set) 0)
+           (= (c-sigaddset set sig) 0))))
+
+  ;; Test only: forgets every action.
+  (define (reset-signals-for-tests!)
+    (hashtable-clear! signal-actions))
+
+  ;; The SIGPIPE part of GHC's initDefaultHandlers: a handler that
+  ;; does nothing. A write to a closed pipe then returns EPIPE and
+  ;; doesn't kill us. Chez boots with SIGPIPE ignored, which does the
+  ;; same, but SIG_IGN survives exec: a program we start would get it.
+  ;; A handler is reset on exec, so the child gets the default, as
+  ;; with GHC. Not run at load: hs-main ((vhc runtime entry)) calls
+  ;; it at program start, as hs_init. Safe to call twice. M4
+  ;; adds SIGINT here.
+  (define (install-default-signal-handlers!)
+    (register-signal-handler sigpipe (lambda (sig) (void))))
+
+  ;;; File locks
+  ;;; GHC's rts/FileLock.c: base locks a file on open, as Haskell
+  ;;; 2010 wants (many readers or one writer per file), and unlocks on
+  ;;; every close. Two tables:
+  ;;; - locks: (dev . ino) -> its lock. readers: the reader count, or
+  ;;;   -1 for a writer;
+  ;;; - lock-ids: id (the fd) -> its locks, newest first. GHC's hash
+  ;;;   table keeps duplicate keys and finds the newest first; the
+  ;;;   list does the same.
+
+  (define-record-type file-lock
+    (fields key (mutable readers))
+    (sealed #t))
+
+  (define locks (make-hashtable equal-hash equal?))
+  (define lock-ids (make-eqv-hashtable))
+
+  ;; lockFile: 0 if id got the lock on (dev, ino), -1 if the file is
+  ;; locked against it. for-writing is a C int: non-zero is a writer.
+  (define (rts:lockFile id dev ino for-writing)
+    (let* ([key (cons dev ino)]
+           [lock (hashtable-ref locks key #f)]
+           [writer? (not (= for-writing 0))])
+      (cond
+        [(not lock)
+         (let ([new (make-file-lock key (if writer? -1 1))])
+           (hashtable-set! locks key new)
+           (push-lock! id new)
+           0)]
+        [(or writer? (< (file-lock-readers lock) 0)) -1]
+        [else
+         (push-lock! id lock)
+         (file-lock-readers-set! lock (+ (file-lock-readers lock) 1))
+         0])))
+
+  (define (push-lock! id lock)
+    (hashtable-update! lock-ids id (lambda (ls) (cons lock ls)) '()))
+
+  ;; unlockFile: drops id's newest lock and returns 0, or 1 if id has
+  ;; none. base calls it on every close, so 1 is normal.
+  (define (rts:unlockFile id)
+    (let ([ls (hashtable-ref lock-ids id '())])
+      (if (null? ls)
+          1
+          (let* ([lock (car ls)]
+                 [n (file-lock-readers lock)]
+                 [n2 (if (< n 0) (+ n 1) (- n 1))])
+            (file-lock-readers-set! lock n2)
+            (when (= n2 0)
+              (hashtable-delete! locks (file-lock-key lock)))
+            (if (null? (cdr ls))
+                (hashtable-delete! lock-ids id)
+                (hashtable-set! lock-ids id (cdr ls)))
+            0))))
+
+  ;; Test only: drops every lock.
+  (define (reset-locks-for-tests!)
+    (hashtable-clear! locks)
+    (hashtable-clear! lock-ids))
+
+  ;;; Arenas
+  ;;; GHC's rts/Arena.c, for base's Foreign.Marshal.Pool. An arena
+  ;;; hands out memory from blocks and frees them all at once. The
+  ;;; handle (GHC's Arena*) is a number from a counter: non-zero and
+  ;;; never used twice. base only passes it back, never reads through
+  ;;; it. So a freed or unknown handle is always a Chez error (GHC:
+  ;;; undefined). arenas maps it to its state. A block is a
+  ;;; foreign-alloc of n * 4096 bytes (GHC's BLOCK_SIZE); malloc aligns
+  ;;; it to 16. The memory is not zeroed, as in GHC.
+
+  ;; blocks: every block's address; next: the next free byte; lim:
+  ;; the end of the current block.
+  (define-record-type arena
+    (fields (mutable blocks) (mutable next) (mutable lim))
+    (sealed #t))
+
+  (define arenas (make-eqv-hashtable))
+
+  ;; The last handle given out.
+  (define last-arena-id 0)
+
+  (define block-size 4096)
+
+  ;; newArena: a new arena with one block, as GHC.
+  (define (rts:newArena)
+    (let ([block (foreign-alloc block-size)])
+      (set! last-arena-id (+ last-arena-id 1))
+      (hashtable-set! arenas last-arena-id
+                      (make-arena (list block) block (+ block block-size)))
+      last-arena-id))
+
+  ;; The state of handle, or a Chez error.
+  (define (arena-of who handle)
+    (or (hashtable-ref arenas handle #f)
+        (error who "not a live arena" handle)))
+
+  ;; arenaAlloc: size bytes, rounded up to 8 (GHC's MIN_ALIGN), so
+  ;; the address is 8-aligned. The current block if it fits (GHC's
+  ;; strict <), else a new one of enough blocks; the old block's tail
+  ;; is wasted, as in GHC.
+  (define (rts:arenaAlloc handle size)
+    (let* ([a (arena-of 'arenaAlloc handle)]
+           [n (* 8 (quotient (+ size 7) 8))]
+           [p (arena-next a)])
+      (if (< (+ p n) (arena-lim a))
+          (begin
+            (arena-next-set! a (+ p n))
+            p)
+          (let* ([len (* block-size (max 1 (quotient (+ n block-size -1) block-size)))]
+                 [block (foreign-alloc len)])
+            (arena-blocks-set! a (cons block (arena-blocks a)))
+            (arena-next-set! a (+ block n))
+            (arena-lim-set! a (+ block len))
+            block))))
+
+  ;; arenaFree: frees every block.
+  (define (rts:arenaFree handle)
+    (let ([a (arena-of 'arenaFree handle)])
+      (for-each foreign-free (arena-blocks a))
+      (hashtable-delete! arenas handle)))
+
+  ;;; Wrappers
+
+  ;; freeHaskellFunctionPtr: frees a "wrapper" import's FunPtr. There
+  ;; are none before M4, so any call is a Chez error. base never calls
+  ;; it; only user code can.
+  (define (rts:freeHaskellFunctionPtr addr)
+    (error 'freeHaskellFunctionPtr "no \"wrapper\" imports before M4" addr))
+
+  ;;; Data entries
+  ;;; RTS globals that base reads through a label literal (&S,
+  ;;; Note [Label literals] in (vhc runtime ffi)): pinned bytevectors,
+  ;;; so the address never moves. Library variables, so they live as
+  ;;; long as the runtime.
+
+  ;; RtsFlags: GHC's RTS_FLAGS (rts/include/rts/Flags.h), all zeros.
+  ;; base reads TraceFlags.user (Debug.Trace) and, through getRTSFlags,
+  ;; the rest. Zero is a valid value for every field (enums at 0, NULL
+  ;; strings), but not GHC's defaults (D242 (3)). The size on x86_64,
+  ;; as (offset, size): GcFlags (0, 192), ConcFlags (192, 16),
+  ;; MiscFlags (208, 40), DebugFlags (248, 22 + 2 pad), CcFlags (272,
+  ;; 24), ProfFlags (296, 96), TraceFlags (392, 48), TickyFlags (440,
+  ;; 16), ParFlags (456, 40), HpcFlags (496, 8): 504. Fixed for GHC
+  ;; 9.14.1 on x86_64: a GHC upgrade checks it again.
+  (define rts:RtsFlags (make-pinned-bytevector 504 0))
+
+  ;; enabled_capabilities: a uint32_t (rts/Capability.c), 1. base's
+  ;; getNumCapabilities reads it. setNumCapabilities never changes it.
+  (define rts:enabled_capabilities
+    (let ([bv (make-pinned-bytevector 4 0)])
+      (bytevector-u32-native-set! bv 0 1)
+      bv)))

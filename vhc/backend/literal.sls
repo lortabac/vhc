@@ -23,10 +23,11 @@
   literal that rounds to 0 gives -0.0, as IEEE says.
   |#
 
-  ;; The constant for the literal lit. lit is never a string or a
-  ;; label (IR lint IR-G3). Integers are as they are, a char is its
-  ;; code point, nulladdr is 0, a bignat is a bytevector of 64-bit
-  ;; limbs (lowest first, native endian, no zero top limb).
+  ;; The constant for the literal lit. lit is never a string (IR lint
+  ;; IR-G3) or a label (codegen calls its resolver: Note [Label
+  ;; defines] in (vhc backend codegen)). Integers are as they are, a
+  ;; char is its code point, nulladdr is 0, a bignat is a bytevector
+  ;; of 64-bit limbs (lowest first, native endian, no zero top limb).
   (define (literal->datum lit)
     (match lit
       [(core:num rep v) (number-datum rep v)]

@@ -9,12 +9,15 @@ The checker runs `--no-types` on them
 
 `vhc/runtime.sls` is the one library generated code imports: each
 module starts with `(import (vhc runtime))` (spec §9.1). It
-re-exports exception, thunk, apply, data, ffi, thread, control, mvar,
-mutvar, stm, weak, stable and every primops- library. Not prims (Chez
-internals, for the runtime only) and not version. R6RS has no "export all", so its export list is written
-out: `tests/unit/rt-umbrella.ss` checks that it is exactly the union
-of the parts, and that every runtime file but prims and version is a
-part. A new runtime export or library goes in there too.
+re-exports exception, thunk, apply, data, ffi, thread, control,
+mvar, mutvar, stm, weak, stable, spt, rts, entry and every primops-
+library. Not prims (Chez internals, for the runtime only), not
+version and not platform (the C constants, generated under
+build/gen; see (vhc runtime platform)). R6RS has no "export all",
+so its export list is written out: `tests/unit/rt-umbrella.ss`
+checks that it is exactly the union of the parts, and that every
+runtime file but prims and version is a part. A new runtime export
+or library goes in there too.
 
 It is a trusted library for the checker, like prims and exception:
 never checked (a checked library can't re-export). Its signature
@@ -75,8 +78,12 @@ Contracts:
 - The internal CAS is Chez's `$record-cas!`, like `vector-cas!`: it
   may fail spuriously on weak-memory machines (not on x86_64), and has
   no memory ordering. Callers retry.
-- The portable CAS disables interrupts. It is correct with one
-  capability only (M12 revisits it, with memory ordering).
+- The portable CAS disables interrupts. The checks run before the
+  window: it finds the field's accessor and mutator first (an
+  immutable field raises there, with interrupts on), then compares
+  and sets in a window (Note [Interrupt windows] in (vhc runtime
+  primops-bytearray)). It is correct with one capability only (M12
+  revisits it, with memory ordering).
 - The address of a pinned bytevector is valid while the bytevector is
   alive. Pinned bytevectors are Chez's immobile ones: their data is
   8-byte aligned, never 16 (the header is 8 bytes, objects are
@@ -125,7 +132,8 @@ uses nothing from prims, so it is the same in both variants.
 | `(raise-blocked-on-stm)` | `blockedIndefinitelyOnSTM`, placeholder `BlockedIndefinitelyOnSTM`, message "thread blocked indefinitely in an STM transaction". For a `retry#` that reaches `atomically#` |
 | `(raise-nested-atomically)` | `nestedAtomically`, placeholder `NestedAtomically`, message "Control.Concurrent.STM.atomically was nested". For `atomically#` inside a transaction |
 | `display-exception-name`, `some-exception-dict-name` | values: the mangled names of the class op `displayException` (its selector) and of the `Exception SomeException` dictionary. control's `display-exception-text` calls them |
-| `runtime-roots` | a value: the sorted list of the mangled names above, for the roots (D99, S05.T06) |
+| `flush-std-handles-name` | a value: the mangled name of `base`'s `flushStdHandles`. rts's `flush-std-handles!` runs it at exit |
+| `runtime-roots` | a value: the ten mangled names above, for the roots (D99, S05.T06). In load order: the closure loads their modules in this order (D247 (2)) |
 | `(make-haskell-panic message)`, `(haskell-panic? c)`, `(haskell-panic-message c)` | `&haskell-panic`: parent `&serious`, a message string. Not a `&haskell-exception` |
 | `(raise-haskell-panic message)` | raises `&haskell-panic` and `&message`. A plain Scheme `raise`: never looks at the frames, so `catch#` never catches it. Never returns |
 
@@ -138,9 +146,10 @@ names)`):
   `…overflowException`, `…underflowException`, and
   `…displayException`, `…$fExceptionSomeException`;
 - `ghc-internal:GHC.Internal.IO.Exception.blockedIndefinitelyOnMVar`,
-  `…blockedIndefinitelyOnSTM`.
+  `…blockedIndefinitelyOnSTM`;
+- `ghc-internal:GHC.Internal.TopHandler.flushStdHandles`.
 
-The messages are GHC's `Show` texts for these values.
+The messages are GHC's `Show` texts for the exception values.
 
 They are literals here (the runtime can't import the backend);
 `tests/unit/names.ss` checks them against `top-symbol`. The payload is
@@ -432,8 +441,16 @@ to tag. `register-tag-table!` fills it:
 - an empty list (an empty data type) is fine. `List` never has one.
 
 `data->tag` forces its argument (GHC does too), then: a fixnum is
-itself, `'()` is 0, a pair is 1, a record is its registered tag. A
-record with no table, or anything else, raises. It serves
+itself, `'()` is 0, a pair is 1, a record is its registered tag.
+Anything else gives 0, as GHC: it is a box's payload (a flonum, a
+bignum, a bytevector, a thread, a Weak#...), and a box type has one
+constructor. Two cases stay internal errors: a constructor record
+with no table, and a procedure (never a box payload). A constructor
+record is told by its rtd's uid, which has a `%` (`RTD%HASH`, Note
+[Record uids] in `(vhc backend iface)`); the runtime's own record
+types have `vhc:NAME` uids, with no `%`. The uid works on an rtd
+from a compiled module, which comes from the `.so` as a fasl
+constant: that process never calls `make-con-rtd`. It serves
 `dataToTag#`, `dataToTagSmall#` and `dataToTagLarge#`:
 `prim:dataToTagSmall^` and `prim:dataToTagLarge^` in primops-misc are
 aliases of it.
@@ -441,11 +458,12 @@ aliases of it.
 `tagToEnum#` has no export: it is the identity, and lowering drops it.
 An out-of-range tag is undefined, as in GHC.
 
-A box type (`Int`, `Char`, `Word`…: one constructor, class `box`) must
-never reach `data->tag`: its value is the number itself, so the answer
-would be wrong. Lowering (S03, `box-con?`) turns `dataToTag#` on a
-type whose one constructor is a box into the literal `0` after an
-`eval`.
+A box type (`Int`, `Char`, `Word`…: one constructor, class `box`)
+should not reach `data->tag`: its value is the payload itself.
+Lowering (S03, `box-con?`) turns `dataToTag#` on a type whose one
+constructor is a box into the literal `0` after an `eval`. Only
+`GHC.Internal.PrimopWrappers`' wrappers can still pass one: a fixnum
+payload (`Int`, `Char`) then gives the fixnum, any other gives 0.
 
 - Any other one-constructor type is a record, or a fixnum when it is
   nullary. It goes to `data->tag`, so it needs its tag table too.
@@ -858,9 +876,8 @@ against the primop table.
 `rintDouble` and `rintFloat` come from ghc-internal's
 `cbits/primFloat.c` (`RealFracMethods`), the encodes from
 `rts/StgPrimFloat.c` (`integerEncodeDouble#`, and `Float` through
-`double2Float#`). As with thread's entries, compiled code reaches
-them only from S05.T01's `rts:` dispatch in `foreign-call`. The
-tests call them directly.
+`double2Float#`). Compiled code reaches them through the `rts:`
+dispatch in `foreign-call` (Note [RTS dispatch] in ffi.sls).
 
 ### Undefined cases
 
@@ -950,8 +967,10 @@ A safe and an unsafe call share one (M2 runs all calls unsafe).
 
 | Export | What it does |
 |---|---|
-| `(foreign-call name arg-reps res-rep)` | a procedure that calls C function `name` (a string): one arg per rep of `arg-reps`, the result as `res-rep`. The reps are checked now, `name` is looked up at the first call |
-| `(foreign-procedure-for name arg-reps res-rep)` | the Chez foreign procedure of that signature, made once per process. `foreign-call` uses it |
+| `(foreign-call name arg-reps res-rep)` | a procedure that calls label `name` (a string): one arg per rep of `arg-reps`, the result as `res-rep`. The reps are checked now. At the first call it finds `rts:name` in `(vhc runtime)`, else the C function |
+| `(foreign-procedure-for name arg-reps res-rep)` | the raw Chez foreign procedure of that signature, made once per process. No errno: for the runtime's own C calls |
+| `(current-errno)`, `(set-current-errno! e)` | read and write the running thread's errno, the cache (see errno below) |
+| `(c-string->bytevector addr)` | the bytes of the NUL-terminated C string at `addr`, without the NUL, in a new bytevector. No bound: a bad address kills the process |
 
 - `arg-reps` is a list of rep symbols: the args codegen passes, so
   the `zero` ones (`State#`) are already dropped. `res-rep` is a rep
@@ -974,6 +993,32 @@ A safe and an unsafe call share one (M2 runs all calls unsafe).
   Any other rep (`zero`, `lifted`, `tuple`, `sum`, an `unlifted`
   result) raises when the call is made, at module load. Codegen never
   emits one: it rejects such a signature at compile time.
+- The `rts:` dispatch (Note [RTS dispatch] in ffi.sls, D240). At the
+  first call, `foreign-call` looks up `rts:NAME` in `(vhc runtime)`,
+  by name: `(environment '(vhc runtime))`, made once, then
+  `top-level-bound?` and `top-level-value`. ffi can't import the
+  libraries with `rts:` entries (they import ffi), and the umbrella
+  already has them all. If the entry is there, the call site keeps
+  it and C is never touched: no `foreign-entry?`, no
+  `load-shared-object`, no `eval`, so it works under petite too.
+  - An `rts:` entry wins over a C function of the same name.
+  - The rep list is checked when `foreign-call` is called, as for C.
+    The arg values go to the entry as they are, unchecked: integers
+    for int, word and addr reps (an addr is an address), flonums for
+    float and double. An `unlifted` arg is the Scheme object itself
+    (a thread, a Weak#). The entry returns one value: an integer in
+    range for the result rep (not checked), or `(void)`.
+  - If `(vhc runtime)` can't be loaded (a tool with only some runtime
+    libraries), the lookup remembers it and every call goes to C:
+    libc calls work, an `rts:`-only label is "unresolved foreign
+    symbol".
+  - If `rts:NAME` is not a procedure of `(length arg-reps)` args, the
+    first call raises the Chez error "rts:NAME does not take N args",
+    a link failure like "unresolved foreign symbol".
+  - Rule: an `rts:` export is named after an RTS or cbits label,
+    never a libc function: the runtime's own libc calls (`poll`,
+    `sinh`, …) go through `foreign-call` too. `rt-ffi.ss` checks that
+    no `rts:` export names a C symbol of the process.
 - Lookup at the first call (D116): a module that imports a symbol
   this process lacks (`debugLn`, …) still loads. If
   `(foreign-entry? name)` is false, `(load-shared-object #f)` runs
@@ -999,31 +1044,126 @@ A safe and an unsafe call share one (M2 runs all calls unsafe).
   unpinned bytevector may go to C: no collection runs until the call
   returns. C must not keep the pointer. M4's `__collect_safe` calls
   need GHC's rule (pinned arrays only).
-- `errno` is not virtualized in M2 (§8.7, D115).
+- A C call of `foreign-call` carries the thread's `errno` (see errno
+  below, §8.7, D245).
 - `(call-c-finalizer fptr ptr flag eptr)` calls the C function at
   address `fptr` as GHC's `runCFinalizers`: flag 0 is `fptr(ptr)`,
   else `fptr(eptr, ptr)`, all args `uptr`, result `void`. Two makers
   `(lambda (f) (foreign-procedure f …))` are built by `eval` at the
   first call. Used by (vhc runtime weak).
 
+## (vhc runtime ffi): errno
+
+`errno` is per Haskell thread, as in GHC (§8.7, D115, D230, D245; Note
+[errno] in ffi.sls). Chez's allocator may change the real `errno` at
+any allocation, so the real one is only a transport.
+
+- The live value is a box, `errno-cell`, the per-capability cache,
+  0 at start. `current-errno` and `set-current-errno!` read and
+  write it. The thread record's `errno` field holds the value while
+  the thread is not running; M3 never switches, so it stays 0. M4's
+  context switch moves the value between the two.
+- A C call of `foreign-call` writes the cache to the real `errno`,
+  calls through Chez's `__errno` convention (two values: the result
+  and `errno` right after the call), and stores that `errno` back.
+  The call site still gets one value. The write before matters: code
+  like `unix`'s `readDirStream` resets `errno`, calls, then tests it.
+  A call that doesn't touch `errno` leaves the cache as it was.
+- The wrapper is built by `eval`, as the plain procedure, and cached
+  per signature in its own table. It writes at the `errno` address:
+  `__errno_location()`, or `__error()` on macOS, fetched at the first
+  build. One address per process: fine for M3's one OS thread; M12
+  needs one per OS thread.
+- The write is `($primitive 3 foreign-set!)`, with no checks. The
+  wrapper is eval'd at run time at the caller's optimize level, not
+  the build's, so the build's safety setting doesn't reach it, and
+  the checked version costs about 13 ns per call. The check can't
+  fail: the address is the fetched one, and the cache holds an int32.
+- Chez captures `errno` in the machine code right after the C call,
+  before any event check, so no handler (the SIGPIPE one, say) runs
+  in between. The gap before the call is wider: the arg checks run
+  after our write (a bignum arg calls a library compare), and under
+  M4's `__collect_safe` so does `deactivate-thread`. GHC writes
+  `errno` right before the call too.
+- Which calls carry `errno`: the Haskell ones. That is `foreign-call`'s
+  C path: codegen's ccalls, the capi stubs, primops-float's libm
+  calls, primops-addr's `memmove` and `memset`, `wait-fd`'s `poll`.
+  The runtime's own C work leaves the cache alone, as GHC's RTS runs
+  with `errno` saved in the TSO: `foreign-procedure-for` (rts.sls,
+  primops-bytearray) and `call-c-finalizer` are raw. primops-bytearray's
+  `memmove`, `memset` and `memcmp` stay raw: they never set `errno`. An `rts:` entry
+  makes no C call and leaves the cache alone, except the two below.
+  Rule: an `rts:` entry that models a C function documented to set
+  `errno` sets the cache; today none does.
+- `__hscore_get_errno` and `__hscore_set_errno` (`base`'s `getErrno`
+  and `setErrno`/`resetErrno`, INLINE C in GHC's `HsBase.h`) are
+  `rts:` entries on the cache (see RTS entries below).
+- Cost: about 3 ns per call through `foreign-call` on the sandbox
+  (`spikes/s05-errno`). The `__errno` convention alone is about
+  0.5 ns, at the noise level. S11 measures again under M4.
+- M4: a handler that runs Haskell code must run on its own thread's
+  `errno`, or save and restore the cache, or it may change the cache
+  between a ccall and `getErrno`, or between the write and the C
+  call.
+
+## (vhc runtime ffi): label literals
+
+A label literal `&S` (Core's `(lit (label "S" FOD))`) is an `Addr#`.
+Codegen binds one resolver per distinct (S, FOD) per module, at
+module load: `(define U:M.%lK (foreign-label "S" 'data))`, and each
+use is the call `(U:M.%lK)` (D242).
+
+| Export | What it does |
+|---|---|
+| `(foreign-label name kind)` | a procedure of no args that gives the address of `name` (a string). `kind` is `'data` (isdata) or `'function` (isfunction). Both are checked now; nothing is looked up yet |
+
+At its first call it looks, in order (Note [Label literals] in
+ffi.sls):
+
+1. `rts:NAME` in `(vhc runtime)`, a pinned bytevector, and `kind` is
+   `data`: its address. These are the data entries of
+   (vhc runtime rts) (`RtsFlags`, `enabled_capabilities`).
+2. any other `rts:NAME` (a procedure, or a data entry asked as a
+   function): a Chez error "rts:NAME has no C address". `rts:NAME`
+   wins over C for a ccall, so `&NAME` must not give the address of
+   another C `NAME`, and a Scheme procedure has none (§11).
+3. the C symbol: `foreign-entry`, after `(load-shared-object #f)`
+   once, as for a ccall.
+4. else a Chez error "unresolved foreign symbol NAME", as a ccall.
+
+- A found address is kept. A failure is not: the next call looks
+  again, so a library loaded later still serves the label.
+- Nothing is resolved at load, so a module loads with any label
+  missing (D116), and the order of the module and its `--native`
+  libraries does not matter, as long as the first use comes after
+  the library.
+- Errors are Chez errors, not `&haskell-exception`: a link failure.
+  A CAF that raised stays a black hole, as for any Chez error in a
+  thunk.
+- Without `(vhc runtime)` there are no `rts:` entries: `&free` still
+  works, `&RtsFlags` is "unresolved foreign symbol".
+
 ## (vhc runtime ffi): RTS entries
 
 A primcall (`foreign import prim`) of RTS label L calls `rts:L`.
 `(rts-symbol label)` in `(vhc backend names)` makes the name (Note
-[RTS names]). ffi has the two panic entries; thread has the five
-thread entries (see (vhc runtime thread)); primops-misc has
-`reallyUnsafePtrEqualityUpToTag` (see (vhc runtime primops-misc)); stable has
-`hs_free_stable_ptr` (see (vhc runtime stable)); primops-float has
+[RTS names]). ffi has the two panic entries and the two errno
+entries; thread has the five thread entries (see (vhc runtime
+thread)); primops-misc has `reallyUnsafePtrEqualityUpToTag` (see
+(vhc runtime primops-misc)); stable has `hs_free_stable_ptr` (see
+(vhc runtime stable)); spt has `hs_spt_lookup`, `hs_spt_keys` and
+`hs_spt_key_count` (see (vhc runtime spt)); primops-float has
 `rintDouble`, `rintFloat`, `__int_encodeDouble` and
-`__word_encodeDouble` (see (vhc runtime primops-float)). A `ccall`
-(not a primcall) reaches an `rts:` entry only from S05.T01, which
-adds the `rts:` dispatch to `foreign-call`. Until then the tests call
-them directly.
+`__word_encodeDouble` (see (vhc runtime primops-float)); rts has the
+rest (see (vhc runtime rts)). A `ccall` (not a primcall) reaches any
+of them through the `rts:` dispatch of `foreign-call`.
 
 | Export | What it does |
 |---|---|
 | `(rts:stg_paniczh addr)` | raises a `&haskell-panic` whose message is the NUL-terminated UTF-8 string at `addr`. A bad byte becomes U+FFFD (GHC prints the raw bytes) |
 | `(rts:stg_absentErrorzh addr)` | the same with `"Oops!  Entered absent arg "` in front (GHC's rts/Exception.cmm) |
+| `(rts:__hscore_get_errno)` | the running thread's `errno`, the cache. `base` calls it with no args, result `int32` |
+| `(rts:__hscore_set_errno e)` | sets the cache to `e`. One `int32` arg, result `void` |
 
 The reader reads until a NUL, with no bound. Only literals reach it:
 a bad address kills the process, as for `Addr#`.
@@ -1036,11 +1176,475 @@ error functions] in GHC.Prim.Panic). Neither can ours by `catch#`: a
 
 `tests/unit/rt-ffi.ss`: libc calls (`strlen` on a literal and on a
 bytevector, `abs`, `labs`, `atof`, `strtoul` with a NULL end pointer,
-a 5-arg `select` with a zero timeout, a `void` result), a missing symbol and `debugLn` that fail only when
-called, bad reps, arities 0 to 9, the cache, `call-c-finalizer` with
-both flags (two locked `foreign-callable`s), both panic entries, and
-primops-misc. Only good addresses are passed: literals, or NULL where
-C allows it.
+a 5-arg `select` with a zero timeout, a `void` result), the `rts:`
+dispatch (`rtsSupportsBoundThreads` with no C lookup, a thread passed
+as an object to `rts_getThreadId` and `eq_thread`, `rintDouble`, a
+`void` result, a wrong arg count, `strlen` still in C, no `rts:`
+export named after a C symbol, and a child process without the
+umbrella where every call goes to C), `c-string->bytevector`, a
+missing symbol and `debugLn` that fail only when called, bad reps,
+arities 0 to 9, the cache, `call-c-finalizer` with both flags (two
+locked `foreign-callable`s), both panic entries, and primops-misc.
+Only good addresses are passed: literals, or NULL where C allows it.
+
+errno, in the `;;; errno` section:
+- `getErrno` after a failed `read` gives `EBADF`, even after the
+  real `errno` is set to `ENOMEM` and the heap is collected;
+- set then get;
+- the cache reaches C before the call: a stale real `errno` doesn't
+  show after `getpid`, and `snprintf "%m"` prints the cache (glibc);
+- an `rts:` entry, `foreign-procedure-for` and `select` (5 args)
+  leave it alone;
+- `EPIPE` with a SIGPIPE handler on, still there after the handler
+  ran;
+- the umbrella has both entries.
+
+Expected values come from a direct `__errno` call, not constants.
+The section ends with the cache and the real `errno` at 0.
+
+## (vhc runtime rts)
+
+`vhc/runtime/rts.sls` has the RTS functions that `base` calls by
+`ccall` and that have no better home (thread, stable and
+primops-float keep their own). There is no C RTS: each one is a
+Scheme procedure `rts:L`, L the C label, and `foreign-call` finds it
+by name (see (vhc runtime ffi): foreign calls). It imports prims
+(pinned bytevectors), exception (`flush-std-handles-name`), control
+(`prim:catch^`), ffi (`foreign-procedure-for`,
+`c-string->bytevector`) and platform (the C constants); none of them
+imports it. The values are those of GHC's non-threaded RTS.
+
+Args and results follow the ccall's reps: an `addr` is an integer
+address, a C `bool` result is 0 or 1, a `void` result is one
+unspecified value. The headers are in GHC 9.14.1's `rts/include`,
+except TopHandler.h and Arena.h (in `rts/`). The call sites are under
+`libraries/ghc-internal/src/GHC/Internal/`.
+
+The RTS entry table:
+
+| RTS entry | C type (GHC header) | base call site | What it does |
+|---|---|---|---|
+| `rtsSupportsBoundThreads` | `HsBool (void)` (rts/Threads.h) | Conc/Bound.hs, Event/Thread.hs, IO/FD | 0 |
+| `rts_isThreaded` | `int (void)` (Rts.h) | System/Posix/Internals.hs | 0 |
+| `getNumberOfProcessors` | `uint32_t (void)` (rts/OSThreads.h) | Conc/Sync.hs | 1, as GHC's non-threaded RTS |
+| `getRTSStatsEnabled` | `int (void)` (RtsAPI.h) | Stats.hsc | 0: no `+RTS -T` |
+| `rts_setMainThread` | `void (StgWeak*)` (TopHandler.h) | TopHandler.hs | keeps the Weak# (an object), as GHC's `topHandlerPtr`. M4's deadlock check reads it |
+| `setAllocLimitKill` | `void (bool, bool)` (rts/storage/GC.h) | AllocationLimitHandler.hs | keeps the two flags. Nothing reads them: no allocation limit |
+| `forkOS_createThread` | `int (HsStablePtr)` (rts/OSThreads.h) | Conc/Bound.hs | -1, as GHC's non-threaded RTS. Unreachable: `forkOS` checks `rtsSupportsBoundThreads` first. So `forkOS_entry` (Conc/Sync.hs, the ccall re-import of a `foreign export`) has no entry: it is unreachable too |
+| `getMonotonicNSec` | `StgWord64 (void)` (rts/GetTime.h) | Clock.hsc | `(current-time 'time-monotonic)` in ns. GHC uses `CLOCK_MONOTONIC`; `delay#` uses the same clock |
+| `performGC` | `void (void)` (rts/storage/GC.h) | System/Mem.hs (`performMinorGC`) | `(collect 0)` |
+| `performMajorGC`, `performBlockingMajorGC` | `void (void)` (rts/storage/GC.h) | System/Mem.hs | `(collect (collect-maximum-generation))` |
+| `getRTSStats` | `void (RTSStats*)` (RtsAPI.h) | Stats.hsc | writes 376 zero bytes (`sizeof(RTSStats)`). Unreachable while `getRTSStatsEnabled` is 0 |
+| `getOrSetGHCConcSignalSignalHandlerStore` | `StgStablePtr (StgStablePtr)` (rts/Globals.h) | Conc/Signal.hs | a slot, see below |
+| `getOrSetSystemEventThreadEventManagerStore` | the same | Event/Thread.hs | a slot |
+| `getOrSetSystemEventThreadIOManagerThreadStore` | the same | Event/Thread.hs | a slot |
+| `getOrSetSystemTimerThreadEventManagerStore` | the same | Event/Thread.hs | a slot |
+| `getOrSetSystemTimerThreadIOManagerThreadStore` | the same | Event/Thread.hs | a slot |
+| `setIOManagerControlFd` | `void (uint32_t, int)` (rts/IOInterface.h) | Event/Thread.hs | keeps the fd |
+| `setTimerManagerControlFd` | `void (int)` (rts/IOInterface.h) | Event/Thread.hs | keeps the fd |
+| `setIOManagerWakeupFd` | `void (int)` (rts/IOInterface.h) | Event/Control.hs | keeps the fd |
+| `startProfTimer`, `stopProfTimer` | `void (void)` (rts/prof/CCS.h) | Profiling.hs | no-op |
+| `startHeapProfTimer`, `stopHeapProfTimer`, `requestHeapCensus` | `void (void)` (rts/prof/Heap.h) | Profiling.hs | no-op |
+| `requestTickyCounterSamples` | `void (void)` (rts/Ticky.h) | Profiling.hs | no-op |
+| `flushEventLog` | `void (Capability**)` (rts/EventLogWriter.h) | Debug/Trace.hs | no-op |
+| `lookupIPE` | `bool (const StgInfoTable*, InfoProvEnt*)` (rts/IPE.h) | InfoProv/Types.hsc | 0: not found |
+| `libdwGetBacktrace` | `Backtrace* (LibdwSession*)` (rts/Libdw.h) | ExecutionStack/Internal.hsc | 0 (NULL), as GHC without libdw |
+| `libdwLookupLocation` | `int (LibdwSession*, Location*, StgPtr)` (rts/Libdw.h) | ExecutionStack/Internal.hsc | 1, GHC's stub |
+| `libdwPoolTake` | `LibdwSession* (void)` (rts/LibdwPool.h) | ExecutionStack/Internal.hsc | 0 (NULL) |
+| `libdwPoolClear` | `void (void)` (rts/LibdwPool.h) | ExecutionStack/Internal.hsc | no-op |
+| `libdwPoolRelease`, `backtraceFree` | `void (LibdwSession*)`, `void (Backtrace*)` | ExecutionStack/Internal.hsc, as labels (`&…`) | no-op. Their labels have no C address: using one raises (labels, above). Unreachable: base reads them only after a non-NULL `libdwPoolTake` or `libdwGetBacktrace` |
+| `getProgArgv` | `void (int*, char***)` (RtsAPI.h) | System/Environment.hs (`getArgs`, `getProgName`) | writes argc and argv of the prog image, see below. A NULL pointer is skipped |
+| `setProgArgv` | `void (int, char**)` (RtsAPI.h) | System/Environment.hs (`withArgs`) | a new prog image with copies of the strings, read before the old image goes |
+| `getFullProgArgv` | `void (int*, char***)` (RtsAPI.h) | Environment.hs (`GHC.Internal.Environment`) | as `getProgArgv`, from the full image, which never changes |
+| `reportStackOverflow` | `void (StgTSO*)` (Rts.h) | Conc/Sync.hs | GHC's hook text on stderr, size 0, see below |
+| `reportHeapOverflow` | `void (void)` (Rts.h) | Conc/Sync.hs | `<prog>: Out of memory` and an empty line on stderr, as GHC with no `-M` |
+| `setNumCapabilities` | `void (uint32_t)` (rts/Threads.h) | Conc/Sync.hs | 1: nothing. Else GHC's non-threaded message on stderr: `<prog>: setNumCapabilities: not supported in the non-threaded RTS` |
+| `shutdownHaskellAndExit` | `void (int, int)` (RtsAPI.h) | TopHandler.hs | flushes unless fast, then `(exit code)`, see below |
+| `shutdownHaskellAndSignal` | `void (int, int)` (RtsAPI.h) | TopHandler.hs | flushes unless fast, then dies by the signal, see below |
+| `stg_sig_install` | `int (int, int, void*)` (Rts.h) | TopHandler.hs (`runMainIO`) | records the action, returns the old one. Nothing else until M4, see Signals |
+| `lockFile` | `int (StgWord64, StgWord64, StgWord64, int)` (rts/FileLock.h) | IO/FD.hs | GHC's reader/writer lock per (dev, ino): 0 or -1, see File locks |
+| `unlockFile` | `int (StgWord64)` (rts/FileLock.h) | IO/FD.hs (every close) | drops the id's newest lock: 0, or 1 if it has none |
+| `newArena` | `Arena* (void)` (Arena.h, in `rts/`) | Foreign/Marshal/Pool.hs | a new arena, see Arenas |
+| `arenaAlloc` | `void* (Arena*, size_t)` (Arena.h) | Foreign/Marshal/Pool.hs | 8-aligned memory from the arena, not zeroed |
+| `arenaFree` | `void (Arena*)` (Arena.h) | Foreign/Marshal/Pool.hs | frees all of the arena |
+| `freeHaskellFunctionPtr` | `void (void*)` (rts/Adjustor.h) | Foreign/Ptr.hs (base never calls it) | a Chez error: no `"wrapper"` imports before M4 |
+
+Two entries are data, not functions. `base` reads them through a
+label literal (`&RtsFlags`), so each is a pinned bytevector: its
+address never moves, and the library variable keeps it alive.
+
+| Data entry | C type (GHC header) | base reader | Value |
+|---|---|---|---|
+| `RtsFlags` | `RTS_FLAGS` (rts/Flags.h) | RTS/Flags.hsc (`getRTSFlags`), RTS/Flags/Test.hsc (`TraceFlags.user`) | 504 zero bytes, `sizeof(RTS_FLAGS)` on x86_64 |
+| `enabled_capabilities` | `uint32_t` (rts/Threads.h) | Conc/Sync.hs (`getNumCapabilities`) | 4 bytes, u32 1. `setNumCapabilities` never changes it |
+
+- `RtsFlags` sizes, as (offset, size): GcFlags (0, 192), ConcFlags
+  (192, 16), MiscFlags (208, 40), DebugFlags (248, 24), CcFlags (272,
+  24), ProfFlags (296, 96), TraceFlags (392, 48), TickyFlags (440,
+  16), ParFlags (456, 40), HpcFlags (496, 8). base's Core reads
+  every part, offsets 0 to 503. The size is fixed for GHC 9.14.1 on
+  x86_64 (rts/include/rts/Flags.h): it changes only with the pinned
+  GHC, and a GHC upgrade checks it again.
+- Zero is valid for every field (each enum has a 0 case, the string
+  pointers are NULL), so `getRTSFlags` decodes it. But it is not GHC's
+  defaults: `nCapabilities` 0, `install_signal_handlers` False,
+  `tickInterval` 0 and so on (D242 (3), §11). `TraceFlags.user` is 0,
+  GHC's default, so `traceEvent` does nothing.
+
+The five stores (rts/Globals.c `getOrSetKey`): `base` keeps a few CAFs
+once per process in them (`sharedCAF`, Conc/Sync.hs). Each slot holds
+a StablePtr# (an integer), 0 when empty. A call with `ptr` on an
+empty slot stores it; every call returns what the slot holds. So the
+first non-0 writer wins, and `base` frees its own pointer when it
+gets another back.
+
+`(reset-stores-for-tests!)` empties the five slots. It is for the
+tests only: one that fills the slots resets them before and after.
+
+The GC entries call `collect` directly. M4 routes them through the
+`collect-request-handler`'s poll of dead weaks (`take-dead-weaks!`),
+so finalizers get scheduled as after GHC's `performGC`.
+
+### Program arguments
+
+An image is argv as C has it: one pinned C string (the bytes and a
+NUL) per arg, and a pinned table of their addresses with a final 0.
+There are two. The prog image is what `getProgArgv` gives and
+`setProgArgv` replaces; the old one is dropped, as GHC frees it. The
+full image (`getFullProgArgv`) never changes. M3 parses no `+RTS`
+options, so both start with the same args.
+
+They are built at the first use of any of the three entries or of a
+message. The args come from `(set-program-arguments! strings)` if it
+was called, else from the process:
+
+- the raw bytes of `/proc/self/cmdline`: its last `(length
+  (command-line))` entries, if each one decodes as UTF-8 (bad bytes
+  as U+FFFD, as Chez does) to the matching `(command-line)` string.
+  This only works under `scheme --script EXE args` or `--program`
+  (the `#!` line of a `vhc-link` program): only there does Chez set
+  `(command-line)` from the real argv, to EXE and the args. So base
+  gets the bytes C would have, and decodes them itself
+  (`fileSystemEncoding`, with roundtrip escapes), as with GHC;
+- else `(command-line)` as UTF-8: `/proc` can't be read, has fewer
+  entries, or an entry differs (the REPL's `(command-line)` is
+  `("")`; a tool may parameterize it). Chez has decoded those
+  strings already, so bytes that are not UTF-8 don't come back as
+  they were.
+
+So a standalone `main` (§9.1, on `Sscheme_start`) must set
+`command-line` or call `set-program-arguments!`.
+
+`(cmdline->argv bytes strings)` does this. bytes is the cmdline (or
+`#f`), strings is `(command-line)`. It is exported for the tests
+only.
+
+`(set-program-arguments! strings)` is for a tool that runs a program
+with its own args (`hs-main`, for `vhc-run --main`). The strings go in
+as UTF-8. It must come first: once the images are built it raises.
+`(reset-argv-for-tests!)` drops the images and the source, for the
+tests only; `rt-rts.ss` calls it at its end. All unit files share one
+process, so an in-process test of `set-program-arguments!` works only
+while no earlier file left argv built without that reset.
+
+The program name is GHC's `prog_name`: the bytes of argv[0] of the
+prog image after the last `/`, or empty when there are no args. So
+`setProgArgv` changes it.
+
+`(sync-prog-name-to-c!)` copies the program name to the C seed's
+`prog_name` (see libvhcrts below), so C's `errorBelch` prints the
+same prefix. It does nothing when the seed is not loaded, or while
+the images are not built. It never builds them, so
+`set-program-arguments!` still works after it. The images push when
+they are first built, and `setProgArgv` after each change. `hs-main`
+calls it after loading the `--native` libraries, for images built
+before the load.
+
+### Messages
+
+The stderr helper is GHC's `errorBelch`: it writes `<prog>: <msg>`
+and a newline to fd 2 with `write(2)`. No buffer, so it comes out in
+order with `base`'s own writes to fd 2. `reportStackOverflow` gives
+two lines, GHC's hook text for `-rtsopts=some`:
+
+```
+<prog>: Stack space overflow: current size 0 bytes.
+<prog>: Relink with -rtsopts and use `+RTS -Ksize -RTS' to increase it.
+```
+
+The size is 0: M3 has no stack size and never raises
+`StackOverflow` itself, so only a user `throw` gets there.
+
+`(error-belch! msg)` is that helper, exported for `hs-main`'s
+"main thread exited (uncaught exception)". It calls
+`(write-stderr-line! prefix msg)`, which writes `prefix: msg` and a
+newline (prefix a bytevector) and loops on a short write. `hs-main`'s
+own `WHO: ...` messages use it too.
+
+### Exit
+
+`(flush-std-handles!)` runs `base`'s `flushStdHandles` (exception's
+`flush-std-handles-name`, looked up with `top-level-bound?`, as
+`raise-base-exception` does). If the name is not bound (no `base`, a
+hand-written Core fixture), it does nothing. It runs the action under
+`prim:catch^` with a handler that drops the exception. So a Haskell
+exception from the flush stops there, not in `topHandler`'s `catch#`.
+GHC also ignores it (`hs_exit` drops `rts_evalIO`'s result). A Chez
+error or a panic goes through. `hs-main`'s normal exit calls it
+through `shutdownHaskellAndExit`.
+
+`shutdownHaskellAndExit code fast` flushes when `fast` is 0, then
+calls `(exit code)`. `shutdownHaskellAndSignal sig fast` flushes the
+same way, then does GHC's `exitBySignal`: SIGSTOP, SIGTSTP, SIGTTIN,
+SIGTTOU and SIGCONT stop or continue the process, so they give
+`(exit 255)`. Any other signal gets its default action back
+(`signal`), is unblocked (`sigprocmask`) and is sent to the process
+(`kill`). If that returns (the default is to ignore it), `(exit
+255)`. Before `kill`, Chez's console output port is flushed: `kill`
+skips Chez's own exit, which would flush it. (Haskell's output goes
+to the fd, so only tool output is in that port.) The signal numbers,
+`SIG_UNBLOCK` and the `sigset_t` size come from (vhc runtime
+platform).
+
+### Signals
+
+`stg_sig_install sig spi mask` (rts/posix/Signals.c) keeps a table of
+actions per signal and returns the old one. A signal not in the
+table has `STG_SIG_DFL` (-1), as in GHC. The other
+values are `IGN` -2, `ERR` -3, `HAN` -4, `RST` -5 (GHC's
+rts/include/rts/Signals.h, through platform).
+
+- A sig that libc's `sigaddset` refuses gives `STG_SIG_ERR`: below 1,
+  over 64, and 32 and 33 (glibc keeps them). This is GHC's own check.
+- So do SIGKILL and SIGSTOP: GHC's `sigaction` fails on them. Nothing
+  is recorded.
+- Then a bad spi (not DFL, IGN, HAN or RST) is a `&haskell-panic`
+  "stg_sig_install: bad spi": GHC `barf`s. Nothing is recorded.
+- `mask` is ignored.
+- Nothing is delivered and no OS disposition changes until M4
+  (D243). So `installHandler` has no effect yet. `base`'s own call is
+  `runMainIO`'s `stg_sig_install SIGINT STG_SIG_RST NULL`.
+
+`(install-default-signal-handlers!)` is the SIGPIPE part of GHC's
+`initDefaultHandlers`: a SIGPIPE handler that does nothing
+(`register-signal-handler`). A write to a closed pipe then returns
+`EPIPE` and the process lives. Chez already sets SIGPIPE to
+`SIG_IGN` at boot, which does the same for us, but `SIG_IGN` is kept
+across `exec`, so a program we start would get it too. A handler is
+not kept, so the child gets the default back, as with GHC. It is not
+run at load: `hs-main` calls it at program start, as `hs_init`
+does. Calling it twice is fine. M4 adds SIGINT.
+
+`(reset-signals-for-tests!)` empties the table, for the tests only.
+
+### File locks
+
+GHC's rts/FileLock.c. `base` locks a file when it opens it (many
+readers or one writer per file, as Haskell 2010 wants) and unlocks
+on every close. Two tables:
+
+- (dev . ino) to its lock: a count, readers above 0, -1 for a writer;
+- id (the fd) to its locks, newest first. GHC's hash table keeps a
+  duplicate key and finds the newest first; the list does the same.
+
+`lockFile id dev ino for-writing`: with no lock on the file, it makes
+one (writer if `for-writing` is non-zero, as a C int), and returns 0.
+If the file is locked, a writer gets -1, and so does anyone while a
+writer holds it. Else the reader count goes up and it returns 0.
+`unlockFile id` takes the
+id's newest lock, moves its count toward 0 (and drops the lock at
+0) and returns 0. An id with no lock gives 1: normal, `base` calls it
+on every close. dev and ino go up to 2^64-1.
+
+`(reset-locks-for-tests!)` drops every lock, for the tests only.
+
+### Arenas
+
+GHC's rts/Arena.c, for `base`'s `Foreign.Marshal.Pool`.
+
+- `newArena`: the handle (GHC's `Arena*`) is a number from a
+  counter: non-zero, never given twice. `base` only passes it back
+  (`Foreign/Marshal/Pool.hs`), never reads through it. A table maps
+  it to the arena's blocks, `next` and `lim`. It starts with one
+  block, as GHC.
+- A block is a `foreign-alloc` of n * 4096 bytes (GHC's `BLOCK_SIZE`).
+  malloc aligns it to 16.
+- `arenaAlloc arena size`: size goes up to a multiple of 8 (GHC's
+  `MIN_ALIGN`). If `next + size < lim` (GHC's strict test) it returns
+  `next` and moves it on. Else it takes a new block of enough 4096s
+  (at least one); the old block's tail is wasted, as in GHC. So every
+  result is 8-aligned. The memory is not zeroed, as in GHC.
+- `arenaFree arena`: `foreign-free` on every block, and the table
+  entry goes.
+- An unknown or freed handle is always a Chez error, since no handle
+  is given twice (GHC: undefined). So is a failed `foreign-alloc`
+  (GHC `barf`s).
+
+Each test frees its own arenas, so there is no reset.
+
+### Wrappers
+
+`freeHaskellFunctionPtr` frees the `FunPtr` of a `"wrapper"` import.
+There are none before M4, so it is always a Chez error that names
+M4, not a Haskell exception. `base` never calls it; only user code
+can.
+
+### State
+
+The state (the main Weak#, the two flags, the fds, the slots, the
+argv images and their source, the signal actions, the locks, the
+arenas and the last arena id) is in top-level variables and tables, the RTS's own globals.
+M3 has one thread, so nothing interleaves. M4 needs an interrupt
+window around them; M12 a lock.
+
+## (vhc runtime entry)
+
+`(hs-main natives argv main-sym who)` runs a program, GHC's
+`hs_main` (rts/RtsMain.c), and never returns (D247). `vhc-run
+--main` calls it once the modules are loaded, and so does the trailer
+of a vhc-link executable (D248), with argv `#f` and its own basename
+as `who`. `natives`: absolute paths of C libraries. `argv`: the
+program's argv, or `#f` for `(command-line)`. `main-sym`:
+`:Main.main`'s mangled name. `who`: the prefix of its own messages
+(`vhc-run`, or the exe's name).
+
+The start, in order (Note [Program start]): `set-program-arguments!`,
+`setlocale(LC_CTYPE, "")` as `hs_init_ghc`, the default signal
+handlers, `load-shared-object` of each native (a failure is `WHO:
+LIB: load failed: TEXT`, exit 2), the argv images built and the prog
+name pushed to the seed, then `(apply1 (whnf main) 0)` with no
+`catch#` frame of its own.
+
+The exit (Note [Program exit]):
+
+| How main ends | What happens | Status |
+|---|---|---|
+| returns | `shutdownHaskellAndExit 0 0`: flush, exit | 0 |
+| `exitWith`, an uncaught exception | `base`'s `topHandler`, in Haskell | n, 0 or 1 |
+| a Haskell exception escapes (no `runMainIO`) | `<prog>: main thread exited (uncaught exception)`, then `shutdownHaskellAndExit 250 0` | 250 |
+| a panic or a Chez error | the tool rule, a flush (its raises dropped), `WHO: internal error: [panic: ]MSG` | 2 |
+
+A panic or Chez error in the exit's own flush takes the last row.
+hs-main's own messages go to fd 2 with `write(2)`
+(`write-stderr-line!`); a stderr that can't be written doesn't change
+the exit code. A raise during the
+start is `WHO: internal error: TEXT`, exit 2.
+
+## (vhc runtime platform)
+
+The C constants the runtime itself uses (spec §14 item 26, D243). It
+is not in `vhc/runtime/`: `make build` writes it to
+`build/gen/vhc/runtime/platform.sls` with `tools/rts-platform.sh
+BOOT_DIR FILE`, and the portable test pass to
+`build/portable/gen/…`. The file is only rewritten when its text
+changes. The generated file is not in git: the runtime must agree
+with the store it runs.
+
+| Names | Value (x86_64 Linux) | From | Used by |
+|---|---|---|---|
+| `const-sigint` | 2 | HsBaseConfig.h `CONST_SIGINT` | M4's SIGINT handler. Nothing reads it in M3 |
+| `const-eintr` | 4 | HsBaseConfig.h `CONST_EINTR` | primops-misc's waits |
+| `stg-sig-dfl`, `-ign`, `-err`, `-han`, `-rst` | -1 to -5 | GHC's rts/include/rts/Signals.h | `stg_sig_install` |
+| `sigpipe` | 13 | `<signal.h>` | `install-default-signal-handlers!` |
+| `sigkill` | 9 | `<signal.h>` | `stg_sig_install` |
+| `sigstop`, `sigtstp`, `sigttin`, `sigttou`, `sigcont` | 19, 20, 21, 22, 18 | `<signal.h>` | `shutdownHaskellAndSignal`; `sigstop` also `stg_sig_install` |
+| `sig-dfl`, `sig-unblock` | 0, 1 | `<signal.h>` | `shutdownHaskellAndSignal` |
+| `sizeof-sigset` | 128 | `sizeof(sigset_t)` | `shutdownHaskellAndSignal`, `stg_sig_install` |
+| `pollin`, `pollout` | 1, 4 | `<poll.h>` | primops-misc's waits |
+| `lc-ctype` | 0 | `<locale.h>` (glibc) | `hs-main`'s `setlocale` |
+
+- The `CONST_*` values come from
+  `$(BOOT_DIR)/dist/ghc-internal/build/include/HsBaseConfig.h` when
+  it is there. A missing name is an error; CRLF and spaces around
+  `#` are fine. With no store (`make ci`) they are the script's
+  fallback values (x86_64-linux). The file's header says which.
+- The rest are always fixed in the script: `make build` must not
+  need `cc`, and `$(BOOT_DIR)/src` may not hold GHC's tree
+  (`VHC_GHC_SRC`).
+- Sizes fixed by the pinned GHC (`RTS_FLAGS` 504, `RTSStats` 376) are
+  not here (D242 (3)).
+
+`tests/unit/rts-platform.ss` (not `rt-`: it runs shell commands)
+checks:
+
+- no store gives the script's fallback values;
+- a fake store gives its `CONST_SIGINT`;
+- a store with CRLF and spaces around `#` still works;
+- a store without `CONST_EINTR` exits 1;
+- a second run leaves the file alone;
+- a FILE outside build/, or with `..`, exits 2;
+- the script's values against the C headers, through a small C
+  program (skipped with no `cc`);
+- the `STG_SIG_*` against the installed GHC's `rts/Signals.h` (found
+  with `$GHC_PKG field rts include-dirs`);
+- the `CONST_*` against `$VHC_BOOT_DIR`'s HsBaseConfig.h when there
+  is one (a mismatch says to update the script's fallback);
+- the library in build/gen equals a fresh run.
+
+### Tests
+
+`tests/unit/rt-rts.ss` calls each entry through `foreign-call` with
+the reps of `base`'s ccall, so the dispatch is tested too: the export
+list, the constants, `getMonotonicNSec` (never goes back, moves on
+across a 1 ms sleep to a monotonic deadline), the three GC entries
+(`(collections)` grows; an old object held by a weak pair survives
+`performGC` and dies in the major ones),
+`getRTSStats` (376 zero bytes, the 8 after them untouched), the five
+slots (reset before and after; 0 leaves one empty, the first set
+wins, each slot on its own),
+one value from each `void` entry, and the IPE, libdw and `forkOS`
+results.
+
+argv in the test process: NULL pointers, both images against
+`(command-line)` with their final NULL, the two tables are different, argc
+alone (a C int: byte 4 untouched), `set-program-arguments!` raising once argv is in use,
+`setProgArgv` from new strings (the full image stays), from the
+image's own table, with 0 args, and back. `cmdline->argv`: the last
+entries, raw bytes, an empty arg, no final NUL, no `/proc`, too
+few entries, an entry that differs and the REPL's `("")` (UTF-8),
+no args. `sync-prog-name-to-c!` does nothing without the seed
+(`native-lib.ss` tests it with the seed, in a child). At the end it
+resets argv (`reset-argv-for-tests!`).
+
+Exit in the test process, with `exit-handler` parameterized and a
+fake `flushStdHandles` (a Scheme IO action; the real one is put
+back after): the code, flush before exit, no flush when fast, a flush
+that raises still exits and an outer `catch#` is not entered, a Chez
+error goes through.
+
+A child process (`scheme --script build/test-rts-child/dir/t.ss
+MODE …`, under `timeout -s KILL 60`; the dir is removed at the end)
+for what needs its own argv, stderr or status: an argv with
+a byte that is not UTF-8 comes from `/proc` as it was;
+`set-program-arguments!` before the first use; `setProgArgv` changes
+the name in messages but not the full argv; the exact text of the
+three messages; exit with no `flushStdHandles`, exit 3 after the
+flush; SIGTERM gives status 143 (flushed or fast), SIGTSTP and
+SIGSTOP give 255.
+
+Signals: the first call gets DFL, each call gets the old action, two
+signals are apart, 1 and 64 are signals, -1, 0, 32, 33 and 65 give
+ERR, SIGKILL and SIGSTOP give ERR for IGN and DFL, a bad spi is a panic and records nothing, a bad signal comes
+before a bad spi, the mask is ignored, and the reset. In a child:
+`stg_sig_install` leaves `SigIgn`/`SigCgt` in `/proc/self/status`
+as they were; at start SIGPIPE is ignored and a write to a closed
+pipe gives -1 and `EPIPE`; after `install-default-signal-handlers!`
+(twice) SIGPIPE is caught, the write still gives `EPIPE`, and an
+exec'd `grep` sees SIGPIPE not ignored.
+
+Locks: two readers then a writer refused; unlock both, then a writer
+gets it and readers don't; other inodes and devices are apart; an id
+with no lock gives 1; dev and ino of 2^64-1; one id on two files
+unlocks newest first; the reset. The test resets before and after.
+
+Arenas: non-NULL handles that differ; a freed handle is not given
+again and stays a Chez error after a `newArena`; sizes 1, 7, 8, 0 and 24 are
+8-aligned and don't overlap; 600 8-byte allocs cross a block and read
+back; 10000 bytes written end to end; a freed arena is a Chez error
+in `arenaAlloc` and `arenaFree`.
+
+`freeHaskellFunctionPtr`: a Chez error, not a Haskell exception, and
+the message names M4.
 
 ## (vhc runtime thread)
 
@@ -1068,6 +1672,7 @@ blocks or switches.
 | `errno` | the thread's errno (D115) while it is not running; 0 at start | nobody (M4) | `saved_errno` |
 | `alloc-counter` | an exact integer, the bytes left. Other threads start at 0. The main thread runs from the start, so its field is seeded with the bytes allocated at load, and its first get gives about 0 | `setThreadAllocationCounter#`, `setOtherThreadAllocationCounter#` | `alloc_limit` |
 | `trec` | `#f` outside a transaction; stm's `trec` record while `atomically#` runs | `atomically#`, `reset-haskell-state!` | `trec` |
+| `alloc-limit?` | `#t` if the allocation limit is on; `#f` at start. Nothing reads it | `rts_enableThreadAllocationLimit`, `rts_disableThreadAllocationLimit` | `flags` (TSO_ALLOC_LIMIT) |
 
 - `status` holds GHC's number, not a symbol: it is what `base`
   decodes. Constants: `status-running` (0, NotBlocked),
@@ -1077,9 +1682,10 @@ blocks or switches.
   the live one (the capability's cache, §8.2). M3 never switches, so
   the field stays `#f`. M4's context switch saves the head there.
 - `errno` works the same way: while a thread runs, the live errno is
-  a per-capability cache (§8.7, D115), which S05.T03 reads and writes
-  around foreign calls. The field holds the saved value while the
-  thread is not running. M3 never switches, so it stays 0.
+  ffi's `errno-cell`, the per-capability cache (§8.7, D245), which
+  `foreign-call` reads and writes around C calls. The field holds the
+  saved value while the thread is not running. M3 never switches, so
+  it stays 0.
 - `alloc-counter` counts down, as GHC's. "Allocated so far" is
   `(+ (bytes-allocated) (bytes-deallocated))`: `(bytes-allocated)`
   alone is the heap size and drops at each GC. While the thread is
@@ -1111,8 +1717,8 @@ collected (§8.6, D103).
 
 | Export | What it is |
 |---|---|
-| `haskell-thread?`, `thread-id`, `thread-FIELD`, `thread-FIELD-set!` | the record. The predicate is not `thread?`: `(chezscheme)` has that name. No `make-thread` |
-| `(new-thread!)` | a fresh thread: next id, no label, running, unmasked, no handlers, errno 0, counter 0, no transaction. For M4's `fork#` and the tests |
+| `haskell-thread?`, `thread-id`, `thread-FIELD`, `thread-FIELD-set!` | the record. The predicate is not `thread?`: `(chezscheme)` has that name. No `make-thread`. `alloc-limit?` has only the reader, `thread-alloc-limit?`: the RTS entries set it |
+| `(new-thread!)` | a fresh thread: next id, no label, running, unmasked, no handlers, errno 0, counter 0, no transaction, no limit. For M4's `fork#` and the tests |
 | `status-running`, `status-finished`, `status-died` | the status codes |
 | `make-handler-frame`, `handler-frame?`, `handler-frame-handler`, `-head`, `-mask`, `-escape` | a `catch#` frame: the handler, the update-list head and the mask at the push, the `call/1cc` escape. The handler is `#f` in `atomically#`'s frame, which only passes exceptions on. Sealed, uid `vhc:handler-frame`. M4 adds the metacontinuation depth (D57) |
 | `make-thrown`, `thrown?`, `thrown-frame`, `-payload`, `-message` | what an escape gets: the frame it aims at, the Haskell exception value, the message. Sealed, uid `vhc:thrown` |
@@ -1147,13 +1753,15 @@ unspecified value.
 | `(rts:cmp_thread a b)` | `int (StgPtr, StgPtr)` | 0 if `eq?`, else -1 or 1 by id (`rts/Threads.c`) |
 | `(rts:stg_getThreadAllocationCounterzh)` | `I64 ()` | the field minus the bytes allocated so far, wrapped to Int64 |
 | `(rts:stg_getOtherThreadAllocationCounterzh t)` | `I64 (gcptr)` | the self version if `t` runs, else the raw field |
+| `(rts:rts_enableThreadAllocationLimit t)` | `void (StgPtr)` | sets `t`'s `alloc-limit?` |
+| `(rts:rts_disableThreadAllocationLimit t)` | `void (StgPtr)` | clears it |
 
-`base` calls the first three by `ccall unsafe` (GHC.Internal.Conc.Sync).
-Compiled code reaches them only from S05.T01, which must dispatch
-`rts:` names before it builds a `foreign-procedure`, and pass the
-`ThreadId#` args as Scheme objects. The two counter entries are
-primcalls (`GHC.Internal.Prim.Ext`, `AllocationLimitHandler`), so
-codegen reaches them now: they do not wait for S05.T01.
+`base` calls `rts_getThreadId`, `eq_thread`, `cmp_thread` and the two
+limit entries by `ccall unsafe` (GHC.Internal.Conc.Sync,
+AllocationLimitHandler). Compiled code reaches them through the
+`rts:` dispatch of `foreign-call`, which passes the `ThreadId#` args
+as Scheme objects. The two counter entries are primcalls
+(`GHC.Internal.Prim.Ext`, `AllocationLimitHandler`).
 
 Differences from GHC, all from "one thread":
 
@@ -1162,8 +1770,7 @@ Differences from GHC, all from "one thread":
   detection).
 - `threadStatus#`'s capability is always 0, locked always 0.
 - No allocation limit: `AllocationLimitExceeded` is never raised.
-  Enabling the limit is a `ccall` (`rts_enableThreadAllocationLimit`),
-  left for S05.
+  `rts_enableThreadAllocationLimit` only sets a flag (D236 (9)).
 - `setOtherThreadAllocationCounter#` on the running thread ignores
   the nursery, as the self version (GHC's is off by up to a block).
 - No spark pool: `par#` and `spark#` drop the spark, `getSpark#` is
@@ -1179,12 +1786,12 @@ catches it. M4 adds them. See "Not in the runtime".
 
 `tests/unit/rt-thread.ss`: the export list, the main thread's fields,
 `new-thread!` ids, `set-current-thread!` and `myThreadId#`, the two
-handler-stack records, each
-primop's values, labels kept by reference, `listThreads#` fresh each
-call, the RTS entries, the sparks, the allocation counters (counts
-down, never up across a GC, raw on another thread, Int64 wrap, "Other"
-on the running thread), and the mutable slots round-trip (a
-bignum alloc counter). `tests/unit/primops-contract.ss` checks the
+handler-stack records, each primop's values, labels kept by
+reference, `listThreads#` fresh each call, the RTS entries, the limit
+flag, the sparks, the allocation counters (counts down, never up
+across a GC, raw on another thread, Int64 wrap, "Other" on the
+running thread), and the mutable slots round-trip (a bignum alloc
+counter). `tests/unit/primops-contract.ss` checks the
 arity and result count of the 14 primops against the table: its
 `special-args` gives them a thread where they need one.
 `tests/run/core/control/` runs `myThreadId#` and `threadStatus#` as
@@ -1902,9 +2509,9 @@ gives `q`'s object, as in GHC.
 ### Addr# of any value
 
 `addrToAny#` reads a stable-pointer index. `rts:hs_spt_lookup`
-(S05.T02) must return such an index, made once per entry at
-`spt-insert!`, or 0 for a missing key (base checks NULL before
-`addrToAny#`). Indices start at 1, so an entry is never NULL.
+returns such an index, made once per entry at `spt-insert!`, or 0
+for a missing key (base checks NULL before `addrToAny#`; see (vhc
+runtime spt)). Indices start at 1, so an entry is never NULL.
 `anyToAddr#` takes a new slot per call and nothing frees it: a leak
 of one slot per call, and the object stays alive. Only ghc-compact
 uses it.
@@ -1966,6 +2573,85 @@ on a freed index and 0. The contract test checks the 7 primops; its
 name. The oracle has a `StablePtr` element type.
 `tests/run/core/control/` runs `makeStablePtr#` and
 `deRefStablePtr#` as compiled Core.
+
+## (vhc runtime spt)
+
+`vhc/runtime/spt.sls` is the static pointer table (spec §7.3,
+D244): `spt-insert!`, which codegen emits at module load, and the
+RTS entries `base` reads it with (GHC's `rts/StaticPtrTable.c`). It
+imports prims (pinned bytevectors) and stable. The source is the
+same in both variants.
+
+| Export | What it does |
+|---|---|
+| `(spt-insert! k1 k2 v)` | puts `v` under the key (k1, k2), two exact integers in [0, 2⁶⁴); else a Chez error. `v` is not forced. One unspecified value |
+| `(rts:hs_spt_lookup addr)` | reads k1 at `addr` and k2 at `addr+8` (native-endian u64) and returns the entry's stable-pointer index, or 0 |
+| `(rts:hs_spt_keys keys n)` | writes up to n key block addresses at `keys`, `keys + ptr-size`, …, in insertion order, and returns how many: n or the count if smaller, 0 if n < 0 |
+| `(rts:hs_spt_key_count)` | the number of keys |
+| `(reset-spt-for-tests!)` | empties the table and frees its stable pointers |
+
+### The table
+
+An equal hashtable maps `(k1 . k2)` to an entry: a pinned 16-byte
+key block (k1 at 0, k2 at 8) and a stable-pointer index. A list next
+to it keeps the insertion order, for `hs_spt_keys`: hashtable order
+can change from run to run.
+
+- `v` is the CAF thunk of a `$static:K` top (D238 (7)). `spt-insert!`
+  makes its stable pointer once, so a lookup takes no slot and gives
+  the same index every time. `addrToAny#` turns it into the thunk
+  (see (vhc runtime stable), "Addr# of any value"). Indices start at
+  1, so a found entry is never NULL.
+- An entry keeps its block alive and a pinned block never moves, so
+  the addresses `hs_spt_keys` writes stay valid (`base` reads them
+  with `peekArray 2`).
+- A key inserted again (a module loaded again) replaces the value:
+  a new stable pointer, then the old one freed (in that order: the
+  free list is LIFO). The entry keeps its block and its place, and
+  the count does not change.
+
+### Differences from GHC
+
+- `hs_spt_lookup` gives a stable-pointer index, not the closure's
+  address (D236 (9)). Only `addrToAny#` can read it.
+- A key inserted twice: GHC keeps both and finds the newest. There a
+  duplicate only comes from loading a module twice without unloading
+  it: each module's C destructor calls `hs_spt_remove` when it is
+  unloaded.
+- `hs_spt_keys` gives insertion order; GHC's order is unspecified.
+- The value is a thunk behind a stable pointer, not a static con
+  (D238 (8)).
+- M4: insert and reset need `disable-interrupts`. M12: a mutex.
+  Lookup can stay lock-free.
+
+### Tests
+
+`tests/unit/rt-spt.ss` calls each entry through `foreign-call` with
+the store's reps. It checks:
+
+- the exports;
+- an insert leaves its thunk unforced;
+- a lookup gives the index that derefs to the value, the same index
+  twice, one slot per insert and none per lookup;
+- 2⁶⁴-1 in either half;
+- a missing key gives 0;
+- `hs_spt_keys` with n = count, count - 1, count + 3, 0 and -1:
+  nothing written past the result, the keys in insertion order, still
+  readable after a full collection;
+- a key inserted again: a new index, the old one freed, the count and
+  the place kept;
+- bad keys: -1, 2⁶⁴, 1.5, a symbol;
+- the reset.
+
+The test resets the table first and last: all unit files share one
+process.
+
+`tests/run/core/static/` runs two static forms as compiled Core and
+reads the table through the three ccalls, as `base` does (`withArray`,
+`addrToAny#`, `peekArray`). It needs small `GHC.Internal.CString`
+and `GHC.Internal.StaticPtr` modules in `tests/run/core/ghc-internal/`
+at run time, and `GHC.Internal.StaticPtr.Internal`'s interface (for
+`makeStatic`) at compile time only.
 
 ## (vhc runtime primops-addr)
 
@@ -2074,7 +2760,7 @@ pinned procedures; their interface is the same in both variants) and
   - the args are assumed canonical, so the arithmetic in the window
     cannot raise.
 
-  The `Addr#` atomics, `wait-fd` (`poll` and the errno read) and
+  The `Addr#` atomics, `wait-fd` (`poll` and the errno cache read) and
   `header-ref`/`header-set!` in prims follow it. It is Note
   [Interrupt windows] in the source.
 - `newByteArray#` is `make-bytevector`: the contents are garbage, as
@@ -2344,23 +3030,29 @@ thread blocks and others run.
 - A negative fd raises a Chez error (`assertion-violation`), before
   `poll`.
 - A `poll` result of -1 is retried when errno is `EINTR`. Any other
-  error returns. errno is read through libc's `__errno_location`
-  (also a `foreign-call`) and `foreign-ref`. `poll` and the errno
-  read run in a window (see "Interrupt windows" in the
-  primops-bytearray section), so no handler runs in between. Both
-  lazy lookups are done before: `__errno_location` is called once,
-  and `poll` is called with no fds and no timeout, which returns at
-  once. The loop is outside the window, so handlers run between two
-  tries. It is the real errno:
-  it is not virtualized yet (§8.7, D115). S05.T03 replaces this.
+  error returns. `poll` is a `foreign-call`, so its errno lands in
+  the cache, and `wait-fd` reads it with `current-errno`. `poll` and
+  the read run in a window (see "Interrupt windows" in the
+  primops-bytearray section): else a handler that makes a foreign
+  call could replace the cache first. The lazy lookups are done
+  before: `poll` is called with no fds and no timeout, which returns
+  at once. The loop is outside the window, so handlers run between
+  two tries.
+- `wait-fd` saves the caller's errno and restores it at the end. In
+  GHC the scheduler's `poll` doesn't touch the thread's errno. A raise
+  from a handler between two tries skips the restore (no handler
+  raises in M3; M4 replaces `wait-fd`).
 - Differences from GHC: the waits return on a bad fd and on any
   `poll` error. GHC raises `blockedOnBadFD` (EBADF) or exits (other
   `select` errors, an fd out of range). A negative fd raises a Chez
   error here, where GHC exits.
-- The constants (`POLLIN` 1, `POLLOUT` 4, `EINTR` 4) are Linux's.
+- The constants (`POLLIN` 1, `POLLOUT` 4, `EINTR` 4) come from (vhc
+  runtime platform).
 - Not in the oracle. `tests/unit/rt-ffi.ss` tests them: `delay#` of
   20 ms takes at least 19 ms; the waits return at once on an fd of
-  `/dev/null` and on an unused fd.
+  `/dev/null` and on an unused fd; `waitRead#` on a ready fd leaves
+  errno as it was. The restore after `EINTR` is not tested: there is
+  no cheap way to make `poll` fail with `EINTR`.
 
 ### Stubs by policy
 
@@ -2386,6 +3078,48 @@ enclosing `catch#`.
 primops.txt marks some of these `no_effect` (`getCCSOf#`, `clearCCS#`,
 `annotateStack#`, `whereFrom#`): a duplicated or dropped call changes
 nothing visible, and the results are always used.
+
+## libvhcrts: the C seed (vhc/runtime/c/vhcrts.c)
+
+The RTS functions that package C code calls from C (spec §5.5,
+D246). A ccall from Haskell never comes here: it goes to the `rts:`
+entries. `make build` doesn't compile it; `tools/native-lib.sh seed
+-o OUT/libvhcrts.so` does (see docs/backend.md, "The package's C
+library"). Each `libvhc-<unit>.so` needs it (DT_NEEDED and a
+RUNPATH): Chez loads libraries with RTLD_LOCAL, so loading the seed
+first would not help.
+
+No GHC header: M8 ships the file without `Rts.h`. The prototypes are
+GHC 9.14.1's; `native-lib.ss` compiles the file after `Rts.h` to
+check.
+
+| Symbol | Why | What |
+|---|---|---|
+| `errorBelch`, `verrorBelch` | `PrelIOUtils.c` (`errorBelch2`) | `<prog_name>: `, the message, a newline, on C's stderr. No prefix while `prog_name` is NULL. GHC's `rtsErrorMsgFn` |
+| `debugBelch`, `vdebugBelch` | `PrelIOUtils.c` (`debugBelch2`) | the message, then `fflush`. No prefix, no newline. GHC's `rtsDebugMsgFn` |
+| `_assertFail` | `inputReady.c` (`CHECK`) | `<prog>: internal error: ASSERTION FAILED: file F, line N`, an empty line, `abort()`. GHC's two version lines are dropped |
+| `getProcessElapsedTime` | `inputReady.c` (`fdReady`'s timeout) | `CLOCK_MONOTONIC` in ns, GHC's `Time` |
+| `hs_init`, `hs_exit` | §5.5, for C code | count only (atomic). Arguments ignored. One `hs_exit` too many: `warning: too many hs_exit()s` |
+| `prog_name` | GHC's `Rts.h` name | the program name, or NULL |
+| `vhc_rts_set_prog_name` | VHC | copies its argument into `prog_name`; NULL clears. Frees only its own earlier copy (C code may set `prog_name` itself) |
+
+The first four are what a `--no-undefined` link of `ghc-internal`'s
+cbits and the store's capi stubs left outside libc and libm.
+
+The Scheme side pushes the name with `sync-prog-name-to-c!` (above,
+in Program arguments). The `vhc_rts_` prefix is reserved.
+
+One OS thread in M3: `vhc_rts_set_prog_name` frees the old name with
+no lock. M12 needs a lock, or never frees. The `hs_*` counters are
+atomic already.
+
+Seed names and `rts:` names never meet: an `rts:` entry named like a
+seed symbol would take the Haskell calls and leave C's to the seed.
+`native-lib.ss` checks it, in a child process. The real `ghc-internal`
+library does define four `rts:` names (`__hscore_get_errno`,
+`__hscore_set_errno`, `rintDouble`, `rintFloat`). For Haskell, `rts:`
+wins. No unit test may load that library: all unit files share one
+process, and `rt-ffi.ss` checks the rule there.
 
 ## Not in the runtime
 
@@ -2433,7 +3167,7 @@ else is an error. A plain `make` afterwards goes back to internal.
 
 1. with the rest of the tests, against the variant of the build;
 2. when that is internal, against portable. This pass has its own
-   trees: `build/portable/gen` (the portable config) and
+   trees: `build/portable/gen` (the portable config and platform) and
    `build/portable/obj` (objects, via `VHC_OBJ_DIR` in
    `tools/build.ss`). It never writes into `build/obj`. Its library
    path has no `build/gen`, so an rt- test can't use the generated
@@ -2450,7 +3184,8 @@ An rt- test may import `(tests harness)`, `(tests unit-util)` and
 rt-util)` holds the helpers the runtime tests share: `raised`,
 `catch`, `vals`, `gc!`, `sort-symbols`, and the handler stack's
 `check-clean!` (no frame, the head back, unmasked, no transaction),
-`reset!` (the tool rule, then the head back) and `through-catch?`.
+`reset!` (the tool rule, then the head back), `through-catch?`, and
+`interrupts-on?`.
 
 `tests/unit/rt-names.ss` checks that no `(vhc runtime …)` export has a
 `%`, or a `:` followed later by a `.` (Note [Mangled names] in

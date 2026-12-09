@@ -2,10 +2,10 @@
 ;;; S04.T01 to T06c): forms of hand-built IR compared as datums, slot
 ;;; clearing, then tests/codegen/funs.vcore, thunks.vcore, data.vcore
 ;;; (with datalib.vcore), tuples.vcore, foreign.vcore (with
-;;; tests/lower/foreign.vcore) and xcall.vcore (with xcalllib.vcore)
-;;; compiled at levels 3 and 2, loaded in this process and called, a
-;;; lazy list in constant memory, joins that make no closure, then the
-;;; same through bin/vhc-backend.
+;;; tests/lower/foreign.vcore), labels.vcore and xcall.vcore (with
+;;; xcalllib.vcore) compiled at levels 3 and 2, loaded in this process
+;;; and called, a lazy list in constant memory, joins that make no
+;;; closure, then the same through bin/vhc-backend.
 ;;; Last, static.vcore: the static table inserts.
 (import (chezscheme) (tests harness) (tests unit-util) (tests iface-stubs)
         (vhc core read)
@@ -25,6 +25,8 @@
         (only (vhc runtime exception) haskell-exception? haskell-exception-payload
               haskell-panic? haskell-panic-message)
         (only (vhc runtime ffi) make-string-literal string-literal-address)
+        (only (vhc runtime prims) pinned-bytevector-address)
+        (only (vhc runtime rts) rts:RtsFlags)
         (prefix (ychr ground-types core) core:)
         (prefix (ychr ground-types iface) iface:)
         (prefix (ychr ground-types ir) ir:))
@@ -1895,6 +1897,77 @@
   (compile-forms! lower-forms lower2 2)
   (check-lower-foreign! "lower foreign, level 2" lower2))
 
+;;; labels.vcore: label literals (S05.T01c)
+
+(define labels-path "tests/codegen/labels.vcore")
+(define labels-forms (lowered-forms labels-path))
+
+(define (labels-value occ)
+  (top-level-value (string->symbol (string-append "main:Labels." occ))))
+
+(define (labels-define occ)
+  (let ([sym (string->symbol (string-append "main:Labels." occ))])
+    (find (lambda (f) (eq? (cadr f) sym)) (cdr (unwrap labels-forms)))))
+
+(check-equal! "labels: one define per label, first-use order, RtsFlags once"
+              '((define main:Labels.%l0 (foreign-label "RtsFlags" 'data))
+                (define main:Labels.%l1 (foreign-label "enabled_capabilities" 'data))
+                (define main:Labels.%l2 (foreign-label "free" 'function))
+                (define main:Labels.%l3 (foreign-label "vhc_no_such_label" 'function))
+                (define main:Labels.%l4 (foreign-label "backtraceFree" 'function))
+                (define main:Labels.%l5 (foreign-label "vhc_label_probe" 'function)))
+              (map labels-define '("%l0" "%l1" "%l2" "%l3" "%l4" "%l5")))
+(check-equal! "labels: a use is a call"
+              '(define main:Labels.pfree (lambda (i%0) (main:Labels.%l2)))
+              (labels-define "pfree"))
+(check-equal! "labels: flags shares %l0"
+              '(define main:Labels.flags%t0
+                 (lambda (%t %n) (let ([r%0 (main:Labels.%l0)]) r%0)))
+              (labels-define "flags%t0"))
+
+;; What Chez prints for a label of sym that is not found.
+(define (unresolved-label sym)
+  (string-append "Exception in foreign-label: unresolved foreign symbol " sym))
+
+;; What Chez prints for the condition that (run) raises, and whether it
+;; is a Haskell exception. Runs it once. Then the update-list head goes
+;; back, as in payload-of. A CAF that raised stays a black hole: a
+;; second force is <<loop>>, as for any Chez error in a thunk.
+(define (label-error run)
+  (let* ([saved (update-list-head)]
+         [r (guard (c [#t (list (call-with-string-output-port
+                                 (lambda (p) (display-condition c p)))
+                                (haskell-exception? c))])
+              (run)
+              '("no error" #f))])
+    (set-update-list-head! saved)
+    r))
+
+;; Loads the .so at path and calls its tops. name says which.
+(define (check-labels! name path)
+  (define (t what) (string-append name ": " what))
+  (define (f occ) (labels-value occ))
+  (load path)
+  (check-equal! (t "user: TraceFlags.user is 0") 0 ((f "user") 11))
+  (check-equal! (t "caps: enabled_capabilities is 1") 1 ((f "caps") 0))
+  (let ([a ((f "pfree") 0)])
+    (check-equal! (t "pfree: libc's free") (foreign-entry "free") a))
+  (check-equal! (t "flags: the RtsFlags entry") (pinned-bytevector-address rts:RtsFlags)
+                (whnf (f "flags")))
+  (check-equal! (t "pmissing: loads, raises when forced")
+                (list (unresolved-label "vhc_no_such_label") #f)
+                (label-error (lambda () (whnf (f "pmissing")))))
+  (check-equal! (t "pbt: no C address")
+                '("Exception in foreign-label: rts:backtraceFree has no C address" #f)
+                (label-error (lambda () (whnf (f "pbt"))))))
+
+(let ([so3 (string-append work "/Labels-3.so")]
+      [so2 (string-append work "/Labels-2.so")])
+  (compile-forms! labels-forms so3 3)
+  (check-labels! "labels, level 3" so3)
+  (compile-forms! labels-forms so2 2)
+  (check-labels! "labels, level 2" so2))
+
 ;;; xcall.vcore and xcalllib.vcore: calls of imported funs (S04.T06c)
 
 (define xlib-path "tests/codegen/xcalllib.vcore")
@@ -2010,7 +2083,8 @@
                                (unless v (error 'stubs "does not read" path))
                                v))
                            (list funs-path data-path datalib-path tuples-path thunks-path
-                                 ccall-path lower-foreign-path xlib-path xcall-path))))
+                                 ccall-path lower-foreign-path xlib-path xcall-path
+                                 labels-path))))
 
 ;; Runs bin/vhc-backend compile with args, the stubs searched after
 ;; --out.
@@ -2082,6 +2156,46 @@
     (check-ccall! "cli foreign" (string-append out "/main/Ccall.so"))
     (check-lower-foreign! "cli lower foreign" (string-append out "/main/Foreign.so"))))
 
+(let ([out (string-append work "/cli-labels")])
+  (let-values ([(status o e)
+                (vhc-backend (string-append "--out " out " --dump-scheme " labels-path))])
+    (check-equal! "cli labels: status 0" 0 status)
+    (check-equal! "cli labels: no stderr" "" e)
+    (check-equal! "cli labels: --dump-scheme prints the forms" labels-forms
+                  (read-datums o))
+    (check-labels! "cli labels" (string-append out "/main/Labels.so"))))
+
+;; Load order (D242 (4)): the module is loaded before the C library
+;; that has the label's symbol, as vhc-link's trailer does. The label
+;; is found at its first use, after the library. Needs cc.
+(define (label-order-part!)
+  (let ([so (string-append work "/Labels-order.so")]
+        [src (string-append work "/probe.c")]
+        [lib (string-append work "/libprobe.so")])
+    (compile-forms! labels-forms so 3)
+    (load so)
+    ;; A fun, no thunk: a failed lookup is not kept, the next use looks
+    ;; again.
+    (check-equal! "label order: not there yet"
+                  (list (unresolved-label "vhc_label_probe") #f)
+                  (label-error (lambda () ((labels-value "pext") 0))))
+    (check-equal! "label order: still not there"
+                  (list (unresolved-label "vhc_label_probe") #f)
+                  (label-error (lambda () ((labels-value "pext") 0))))
+    (with-output-to-file src
+      (lambda () (display "int vhc_label_probe(void) { return 7; }\n"))
+      'replace)
+    (check-equal! "label order: cc" 0
+                  (system (string-append "cc -shared -fPIC -o " lib " " src)))
+    (load-shared-object lib)
+    (let ([a ((labels-value "pext") 0)])
+      (check-equal! "label order: found after the library"
+                    (foreign-entry "vhc_label_probe") a))))
+
+(if (zero? (system "command -v cc >/dev/null 2>&1"))
+    (label-order-part!)
+    (printf "codegen: no cc on PATH, label load-order test skipped\n"))
+
 ;;; static.vcore: static forms (Note [Static forms] in (vhc backend
 ;;; statics)). read-vcore floats them, as compile does.
 
@@ -2094,8 +2208,8 @@
               (map lint-problem->string
                    (lint-ir (lint-env-with-stubs static-v) static-ir)))
 
-;; runtime-names with or without spt-insert!, so the tests hold when
-;; the runtime gets it.
+;; runtime-names with and without spt-insert!: the runtime has it;
+;; names-no-spt checks the other case.
 (define names-no-spt (filter (lambda (s) (not (eq? s 'spt-insert!))) runtime-names))
 (define names-spt (cons 'spt-insert! names-no-spt))
 

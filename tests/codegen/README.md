@@ -76,6 +76,16 @@ ghc-internal modules they link against.
   lacks them), and two writeCharArray# at one index then a read (order) or
   at two (both): the order of effects, and no eval dropped. The test
   passes the byte array in.
+- labels.vcore: label literals (S05.T01c), module Labels, with its
+  own box Ptr: user reads the TraceFlags bytes of &RtsFlags (0), caps
+  reads &enabled_capabilities (1), pfree gives &free (libc's), flags
+  = Ptr &RtsFlags (a caf, RtsFlags again: one %l define), pmissing
+  (a missing symbol: loads, raises when forced), pbt (&backtraceFree,
+  an rts: procedure: no C address), and pext (&vhc_label_probe). The
+  test checks the %lK defines, then calls the tops at levels 3 and 2
+  and through the CLI. With cc on PATH, it loads the module, then a
+  .so with vhc_label_probe, and pext finds it (the load order of
+  D242 (4)).
 - mismatch.vcore: module Mismatch, an importer of datalib.vcore whose
   extdecl of P has a strict second field, on purpose (S04.T06b). It
   lints clean (Core lint checks one file); compile's cross-check

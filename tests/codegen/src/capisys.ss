@@ -61,18 +61,10 @@
                                                  (id "x" 3 (t-of x) (rep-of x)))
                                            (loc "x" 3))))))))
 
+;; Solo# is in ghc-extdecls.
 (define extra-decls
-  (append
-   (map (lambda (x) `(extdecl (prim ,(cadr (t-of x)) () ,(prim-t "TYPE" (rr-of x)))))
-        (list i32 i64 w32 w64 addr))
-   (list `(extdecl
-           (prim ,(types-name "Solo#")
-                 ((tcb (tybndr (l "k" 0) ,(types-t "RuntimeRep")) (named specified))
-                  (tcb (tybndr (l "a" 1) ,(prim-t "TYPE" (tv "k" 0))) anon))
-                 ,(prim-t "TYPE"
-                          (prom "TupleRep"
-                                (prom ":" (types-t "RuntimeRep") (tv "k" 0)
-                                      (prom "[]" (types-t "RuntimeRep"))))))))))
+  (map (lambda (x) `(extdecl (prim ,(cadr (t-of x)) () ,(prim-t "TYPE" (rr-of x)))))
+       (list i32 i64 w32 w64 addr)))
 
 `((vhc-core 2)
   (header "main" "Capisys" (flags 1 () ())

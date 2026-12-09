@@ -101,7 +101,10 @@ CHEZ := $(SCHEME) --libdirs '$(LIBDIRS)' --libexts .sls
 # The variant of (vhc runtime prims) (docs/runtime.md): empty or 0 is
 # internal, 1 is portable. The build writes it to
 # build/gen/vhc/runtime/config.sls (tools/rts-config.sh). A flip
-# recompiles prims and its users.
+# recompiles prims and its users. The build also writes
+# build/gen/vhc/runtime/platform.sls, the C constants of the runtime
+# (tools/rts-platform.sh): from $(BOOT_DIR) when it has a store, else
+# the committed values.
 VHC_PORTABLE_RTS ?=
 ifneq ($(filter-out 0 1,$(VHC_PORTABLE_RTS))$(word 2,$(VHC_PORTABLE_RTS)),)
 $(error VHC_PORTABLE_RTS must be empty, 0 or 1: $(VHC_PORTABLE_RTS))
@@ -164,6 +167,7 @@ toolchain: tools
 build: toolchain
 	@mkdir -p build/obj build/gen build/ychr-rt
 	@sh tools/rts-config.sh $(RTS_VARIANT) build/gen/vhc/runtime/config.sls
+	@sh tools/rts-platform.sh '$(BOOT_DIR)' build/gen/vhc/runtime/platform.sls
 	YCHR='$(YCHR)' TIMEOUT='$(TIMEOUT)' GEN_TIMEOUT='$(GEN_TIMEOUT)' \
 	  sh tools/gen-types.sh --program $(CHR_PROG) \
 	  --import '(only (checker hosts) vhc_log vhc_symbol_text vhc_int_text)' \
@@ -210,7 +214,7 @@ LIBDIRS_PORTABLE := .::build/portable/obj:build/portable/gen:$(YCHR_DIR)/scheme:
 TEST_ENV = SCHEME='$(SCHEME)' GHC='$(GHC)' GHC_PKG='$(GHC_PKG)' CABAL='$(CABAL)' UPDATE_GOLDEN='$(UPDATE_GOLDEN)' \
   YCHR_DIR='$(YCHR_DIR)' YCHR='$(YCHR)' \
   TIMEOUT='$(TIMEOUT)' GEN_TIMEOUT='$(GEN_TIMEOUT)' \
-  VHC_PRIMOPS_TXT='$(PRIMOPS_TXT)'
+  VHC_PRIMOPS_TXT='$(PRIMOPS_TXT)' VHC_BOOT_DIR='$(BOOT_DIR)'
 test: build plugin
 	st=0; \
 	$(TEST_ENV) VHC_LIBDIRS='$(LIBDIRS)' VHC_RTS_VARIANT='$(RTS_VARIANT)' \
@@ -221,6 +225,7 @@ test: build plugin
 	echo "-- libdirs: $(LIBDIRS_PORTABLE)"; \
 	mkdir -p build/portable/obj && \
 	sh tools/rts-config.sh portable build/portable/gen/vhc/runtime/config.sls && \
+	sh tools/rts-platform.sh '$(BOOT_DIR)' build/portable/gen/vhc/runtime/platform.sls && \
 	VHC_OBJ_DIR=build/portable/obj $(TIMEOUT) $(BUILD_TIMEOUT) \
 	  $(SCHEME) --libdirs '$(LIBDIRS_PORTABLE)' --libexts .sls \
 	  --compile-imported-libraries --optimize-level 2 --program tools/build.ss \
@@ -519,11 +524,14 @@ gen-primops:
 
 # Writes each DIR/NAME.vcore from DIR/src/NAME.ss
 # (tools/vcore-build.ss), for every DIR with a src/: tests/DIR,
-# tests/run/core/DIR and tests/run/core/fail/DIR. Not in ci:
+# tests/run/core/DIR, tests/run/core/fail/DIR,
+# tests/run/core/main/DIR and tests/overlay/UNIT. Not in ci:
 # tests/unit/vcore-build.ss builds them again and compares. Goes on
 # after a bad source; fails at the end.
 VCORE_SRC := $(sort $(wildcard tests/*/src/*.ss tests/run/core/*/src/*.ss \
-                               tests/run/core/fail/*/src/*.ss))
+                               tests/run/core/fail/*/src/*.ss \
+                               tests/run/core/main/*/src/*.ss \
+                               tests/overlay/*/src/*.ss))
 gen-vcore-fixtures: build
 	@st=0; \
 	for f in $(VCORE_SRC); do \

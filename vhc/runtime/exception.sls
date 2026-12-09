@@ -31,6 +31,7 @@
           raise-div-zero raise-overflow raise-underflow
           raise-blocked-on-mvar raise-blocked-on-stm raise-nested-atomically
           runtime-roots display-exception-name some-exception-dict-name
+          flush-std-handles-name
           make-haskell-panic haskell-panic? haskell-panic-message
           raise-haskell-panic)
   (import (chezscheme) (vhc runtime thread))
@@ -84,13 +85,19 @@
   (define some-exception-dict-name
     'ghc-internal:GHC.Internal.Exception.Type.$fExceptionSomeException)
 
-  ;; The mangled names the runtime looks up, sorted, for the roots
-  ;; (D99, S05.T06).
+  ;; base's IO action that flushes stdout and stderr. rts's
+  ;; flush-std-handles! runs it at exit.
+  (define flush-std-handles-name
+    'ghc-internal:GHC.Internal.TopHandler.flushStdHandles)
+
+  ;; The mangled names the runtime looks up, for the roots (D99,
+  ;; S05.T06). In load order: the closure loads their modules in this
+  ;; order (D247 (2)).
   (define runtime-roots
     (list nested-atomically-name non-termination-name
           some-exception-dict-name display-exception-name
           div-zero-name overflow-name underflow-name
-          blocked-mvar-name blocked-stm-name))
+          blocked-mvar-name blocked-stm-name flush-std-handles-name))
 
   ;; Raises NonTermination: <<loop>>, a thunk forced while it runs.
   (define (raise-non-termination)

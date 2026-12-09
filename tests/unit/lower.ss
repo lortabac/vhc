@@ -807,8 +807,17 @@
                 (map ir->datum (ir:module-binds m)))
   (check-equal! "string literal: strings" (list (string->utf8 "hi"))
                 (ir:module-strings m)))
-(check-equal! "label literal" "unsupported in M2: label literal foo"
-              (lam-message (core:make-lit (core:make-label "foo" core:isfunction))))
+;; \x -> &foo: a lit atom (S05.T01c).
+(check-equal! "label literal"
+              (list (list 'top '(var (e "main" "Exprs" "t") lifted #t)
+                          (fun1 (var-l "x" 0 'lifted #f)
+                                '(atom (lit (label "foo" isfunction))))))
+              (map ir->datum
+                   (ir:module-binds
+                    (lower-with-stubs
+                     (with-binds (list (lam-top (core:make-lit
+                                                 (core:make-label "foo" core:isfunction))
+                                                core:lifted)))))))
 ;; \x -> 5 (a bignat): a lit atom.
 (check-equal! "bignat literal"
               (list (list 'top '(var (e "main" "Exprs" "t") lifted #t)
@@ -1998,6 +2007,70 @@
                    "tests/lower/sums.vcore" "tests/lower/joins.vcore"
                    "tests/lower/letrec.vcore"))
 
+;; labels.vcore: each label literal is a lit atom (S05.T01c). A top
+;; that holds one is a caf, a thunk that builds the con or pap, also
+;; under a cast (Note [Label atoms] in (vhc backend rep)).
+(let* ([tops (lowered "tests/lower/labels.vcore")]
+       [v (read-clean "tests/lower/labels.vcore")]
+       [lbl (lambda (name fod) (list 'lit (list 'label name fod)))]
+       [i0 (var-l "i" 0 'int #t)]
+       [ui0 (list 'use i0)]
+       [ptr (lambda (r name fod)
+              (list 'let r (list 'con '(e "main" "Labels" "Ptr") (list (lbl name fod)))
+                    (use r)))]
+       [fun (lambda (body) (list 'fun (list i0) body #f))]
+       [prim (lambda (op as eff) (list 'prim (list 'primop op) as eff #f))])
+  (check-equal! "labels: the IR"
+                (list
+                 (list 'top (top "Labels" "flags" #f)
+                       (list 'thunk (ptr (var-l "r" 0 'lifted #t) "RtsFlags" 'isdata)))
+                 (list 'top (top "Labels" "finalizerFree" #f)
+                       (list 'thunk (ptr (var-l "r" 2 'lifted #t) "free" 'isfunction)))
+                 (list 'top (top "Labels" "caps" #t)
+                       (fun (prim "indexWord32OffAddr#"
+                                  (list (lbl "enabled_capabilities" 'isdata) ui0)
+                                  'can_fail)))
+                 (let ([a (var-l "a" 1 'addr #t)])
+                   (list 'top (top "Labels" "user" #t)
+                         (fun (list 'eval a
+                                    (prim "plusAddr#"
+                                          (list (lbl "RtsFlags" 'isdata)
+                                                '(lit (num int 392)))
+                                          'no_effect)
+                                    (prim "indexInt8OffAddr#" (list (list 'use a) ui0)
+                                          'can_fail)))))
+                 (list 'top (top "Labels" "freeAgain" #t)
+                       (fun (ptr (var-l "r" 1 'lifted #t) "free" 'isfunction)))
+                 (list 'top (top "Labels" "flagsFn" #t)
+                       (fun (list 'atom (lbl "RtsFlags" 'isfunction))))
+                 (list 'top (top "Labels" "castFlags" #f)
+                       (list 'thunk (ptr (var-l "r" 0 'lifted #t) "RtsFlags" 'isdata)))
+                 (let ([a0 (var-l "a" 0 'addr #t)]
+                       [r2 (var-l "r" 2 'lifted #t)])
+                   (list 'top (top "Labels" "mk" #t)
+                         (list 'fun (list a0 (var-l "i" 1 'int #t))
+                               (list 'let r2
+                                     (list 'con '(e "main" "Labels" "Ptr")
+                                           (list (list 'use a0)))
+                                     (use r2))
+                               #f)))
+                 (let ([p0 (var-l "p" 0 'lifted #t)])
+                   (list 'top (top "Labels" "papFlags" #f)
+                         (list 'thunk
+                               (list 'let p0
+                                     (list 'pap (top "Labels" "mk" #t)
+                                           (list (lbl "RtsFlags" 'isdata)))
+                                     (use p0))))))
+                tops)
+  (check-equal! "labels: label tops are cafs"
+                '(("castFlags" . caf) ("finalizerFree" . caf) ("flags" . caf)
+                  ("papFlags" . caf))
+                (filter (lambda (p)
+                          (memp (lambda (s) (string=? s (car p)))
+                                '("flags" "finalizerFree" "castFlags" "papFlags")))
+                        (iface-kinds v)))
+  (agree! "tests/lower/labels.vcore"))
+
 ;; exprs.vcore: spin's local rec is a joinrec (only tail calls).
 (let ([tops (map ir->datum
                  (ir:module-binds
@@ -2295,7 +2368,6 @@
         (cons "fcap" "unsupported in M2: dynamic capi foreign call")
         (cons "fdyn" "unsupported in M2: dynamic foreign call")
         (cons "fval" "unsupported in M2: foreign import of the value errno")
-        (cons "flbl" "unsupported in M2: label literal free")
         (cons "fwrp" (string-append "unsupported in M2: foreign import wrapper "
                                     "zdmainzdForeignzdForeignzumkCb")))])
   (check-equal! "Unsupported: the tops" (map car expect) (map car res))
@@ -2365,9 +2437,10 @@
             expect res))
 
 ;; FFI.vcore, real GHC output, binding by binding: the $wccall workers
-;; and the probe primcall are prims (each safety kept); capi, labels,
-;; the wrapper and dynamic are unsupported in M2; the rest lowers (the
-;; c_* wrappers bind the (# State#, a #) result with let-values).
+;; and the probe primcall are prims (each safety kept); labels are lit
+;; atoms; the wrapper and dynamic are unsupported in M2; the rest
+;; lowers (the c_* wrappers bind the (# State#, a #) result with
+;; let-values).
 ;; $trModule is a CAF: TrNameS of a str is no atom (no hoisting).
 (let* ([v (read-ok "tests/core/golden/main/FFI.vcore")]
        [res (lower-each v)]
@@ -2376,6 +2449,16 @@
                          (foreign-op 'ccall safety name (list rep 'zero)
                                      (list 'tuple (list 'zero rep)))))]
        [m2 (lambda (what) (string-append "unsupported in M2: " what))]
+       ;; A caf: r = Con &name in r.
+       [label-caf (lambda (occ con name fod)
+                    (let ([r (var-l "r" 0 'lifted #t)])
+                      (list 'top (top "FFI" occ #f)
+                            (list 'thunk
+                                  (list 'let r
+                                        (list 'con
+                                              (list 'e "ghc-internal" "GHC.Internal.Ptr" con)
+                                              (list (list 'lit (list 'label name fod))))
+                                        (use r))))))]
        [rest '("c_cos" "c_sleep" "c_stdcos" "c_tan" "c_labs"
                "twice" "$fstableZC1ZCmainZCFFIZCtwice" "neg"
                "$fstableZC0ZCmainZCFFIZCneg")]
@@ -2458,8 +2541,9 @@
               ;; capi: each entry is lowered alone, so each stub is K 0.
               (cons "$wccall_4" (wc "$wccall_4" 'double 'safe "vhc_capi_main_FFI_0"))
               (cons "c_intMax" c-int-max)
-              (cons "p_free" (m2 "label literal free"))
-              (cons "p_environ" (m2 "label literal environ"))
+              ;; Labels (S05.T01c): cafs that build the con.
+              (cons "p_free" (label-caf "p_free" "FunPtr" "free" 'isfunction))
+              (cons "p_environ" (label-caf "p_environ" "Ptr" "environ" 'isdata))
               (cons "$wccall_5" (m2 "dynamic foreign call"))
               (cons "callCb" call-cb)
               (cons "mkCb" (m2 "foreign import wrapper zdmainzdFFIzdFFIzumkCb"))

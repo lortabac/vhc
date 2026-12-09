@@ -1,6 +1,7 @@
 ;;; Tests for (vhc runtime prims). An rt- test: make test runs it
 ;;; against both variants. VHC_RTS_VARIANT says which one to expect.
-(import (chezscheme) (tests harness) (vhc runtime prims))
+(import (chezscheme) (tests harness) (vhc runtime prims)
+        (only (tests rt-util) interrupts-on?))
 
 (define expected-variant
   (let ([v (getenv "VHC_RTS_VARIANT")])
@@ -91,6 +92,31 @@
   (check-equal! "cas: success writes" 'a2 (base-a r))
   (check-equal! "cas: failure is #f" #f (record-cas!/unchecked r 2 'nope 'c3))
   (check-equal! "cas: failure writes nothing" 'c2 (child-c r)))
+
+;; Portable only: there a cas on an immutable field raises, and it
+;; must raise outside the window. In the internal variant it is
+;; undefined behaviour. The handler records the state at the raise
+;; point: a guard outside would run after any dynamic-wind exit had
+;; turned interrupts back on.
+(define-record-type frozen (fields a))
+
+;; Calls (f) and gives (raised? . interrupts-on-at-the-raise).
+(define (raise-state f)
+  (let ([on? 'no-raise])
+    (guard (c [#t (cons #t on?)])
+      (with-exception-handler
+       (lambda (c)
+         (set! on? (interrupts-on?))
+         (raise c))
+       (lambda () (f) (cons #f on?))))))
+
+(when (eq? prims-variant 'portable)
+  (let ([r (make-frozen 'a)])
+    (check-equal! "cas: an immutable field raises, interrupts on at the raise"
+                  '(#t . #t)
+                  (raise-state (lambda () (record-cas!/unchecked r 0 'a 'b))))
+    (check! "cas: interrupts on after the raise" (interrupts-on?))
+    (check-equal! "cas: the immutable field is unchanged" 'a (frozen-a r))))
 
 ;;; Pinned bytevectors
 

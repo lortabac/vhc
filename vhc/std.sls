@@ -21,6 +21,8 @@
     call-with-binary-output-file bytevector->string/strict
     ;; Files
     ensure-directory!
+    ;; The running Chez
+    library-imports self-executable-path
     ;; Source positions
     lexical-error-position path->sfd)
   (import (chezscheme))
@@ -222,6 +224,39 @@
           (ensure-directory! parent)))
       (guard (c [(file-directory? path) (void)])
         (mkdir path))))
+
+  ;;; The running Chez
+  ;;; For vhc-link. Neither can be written in checked code: one needs
+  ;;; the library-requirements-options syntax, the other a
+  ;;; foreign-procedure.
+
+  ;; library-imports : (list symbol) → (list (list symbol)). The
+  ;; libraries that lib imports directly, as names. Chez gives a name
+  ;; with its version, ((rnrs (6)) for (rnrs)): the version is dropped.
+  ;; lib must be loaded (its visit info is enough).
+  (define (library-imports lib)
+    (map (lambda (name) (filter symbol? name))
+         (library-requirements lib (library-requirements-options import))))
+
+  ;; self-executable-path : () → opt(string). The path of the program
+  ;; this process runs (readlink of /proc/self/exe, Linux): the Chez
+  ;; binary, symlinks resolved. none when it can't be read, or is not
+  ;; UTF-8.
+  (define (self-executable-path)
+    ;; Any raise is none: load-shared-object or foreign-procedure fail
+    ;; on a system with no readlink in the process, and the caller only
+    ;; needs to know there is no path.
+    (guard (c [else none])
+      (load-shared-object #f)
+      (let* ([readlink (foreign-procedure "readlink" (string u8* size_t) ssize_t)]
+             [buf (make-bytevector 4096)]
+             [n (readlink "/proc/self/exe" buf 4096)])
+        (if (and (> n 0) (< n 4096))
+            (let ([bv (make-bytevector n)])
+              (bytevector-copy! buf 0 bv 0 n)
+              (let ([s (utf8->string bv)])
+                (if (bytevector=? (string->utf8 s) bv) (some s) none)))
+            none))))
 
   ;;; Source positions
 

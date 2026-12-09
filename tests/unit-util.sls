@@ -3,7 +3,7 @@
   (export slurp slurp-or-empty read-all read-datums contains? starts-with? ends-with?
           split-lines split-tabs
           tagged join-with ir-schema-path
-          scheme-bin scheme-command ghc-bin ghc-pkg-bin run-capture bench-clean-env
+          scheme-bin scheme-command ghc-bin ghc-pkg-bin run-capture root? bench-clean-env
           pad-left pad-right)
   (import (chezscheme))
 
@@ -133,4 +133,10 @@
                                          " 2>build/capture-err.txt"))])
       (values status
               (slurp "build/capture-out.txt")
-              (slurp "build/capture-err.txt")))))
+              (slurp "build/capture-err.txt"))))
+
+  ;; Are we root? Root reads a chmod 000 file or dir, and the CI
+  ;; container runs as root.
+  (define (root?)
+    (let-values ([(status out err) (run-capture "id -u")])
+      (string=? out "0\n"))))

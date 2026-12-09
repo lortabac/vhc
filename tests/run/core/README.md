@@ -6,18 +6,59 @@ compile` run per line, files in that order) and `expected` (vhc-run's
 stdout; the NAMEs are the text before " = ", and must be all of
 Main's top-level binders; status 1 if a line has an exception or a
 panic, else 0). The test compiles each at --level 3 and 2,
-against ghc-internal/ (compiled once: small GHC.Internal.Types and
-GHC.Internal.Tuple, so List, Char, Bool, Int and tuples work end to
-end; compiled at level 3 only), and runs it with --obj DIR --obj
-ghc-internal. fail/DIR runs
-with no NAME: `expected` is stderr, status 2.
+against ghc-internal/, and runs it with --obj DIR --obj
+ghc-internal. fail/DIR runs with no NAME: `expected` is stderr,
+status 2. main/DIR runs with `vhc-run --main` (below).
+
+ghc-internal/ holds small GHC.Internal.Types and Tuple (so List,
+Char, Bool, Int and tuples work end to end), CString (a real
+unpackCString#), StaticPtr and StaticPtr.Internal (for static
+forms), and for main/: Exception.Type, Control.Exception.Base,
+IO.Exception (the names the runtime looks up, with a closed
+SomeException = ErrorMsg Addr# | ExitOk | ExitFail Int#) and
+TopHandler (runMainIO, topHandler, a block-buffered stdout through
+putBuf and flushStdHandles). It is compiled once, at level 3 only.
+StaticPtr.Internal (makeStatic) is needed only for its interface at
+compile time: the float replaces every call.
+
+main/DIR is one Main with :Main.main = runMainIO @() main (not in
+killed), and its expected `stdout`, `stderr` and `status`; `args`
+holds shell words passed after `--`, and a `native` file means the
+case needs the C library (built by the test when cc is on PATH,
+skipped otherwise). A case with an `order` file has more modules,
+compiled as the programs above; else only main.vcore. Each runs at
+level 3 and 2. A case with both stdout and stderr also runs with
+2>&1, to check the order: stdout first, or stderr first when the case
+has a `stderr-first` file (killed: GHC prints the message, then the
+exit flushes).
+
+Each main/ case is also linked with vhc-link into an executable named
+`main` and run from the repo root (D248). The expected files are
+vhc-run's, with two changes: a stderr line `vhc-run: …` is `main: …`
+(the exe's name), and for args the first line of stdout is the path
+the exe was run as.
+
+| Case | What ends main | Status |
+|---|---|---|
+| normal | returns; only the exit flush writes stdout | 0 |
+| exit-failure | ExitFail 3 | 3 |
+| exit-success | ExitOk through a catch# that writes and rethrows | 0 |
+| loop | <<loop>> caught (nonTermination, a root), then ExitFail 4 | 4 |
+| panic | stg_paniczh: stdout flushed, internal error | 2 |
+| chez-error | a ccall of a missing symbol: internal error | 2 |
+| killed | an exception escapes main (no runMainIO); stderr-first | 250 |
+| args | returns; prints argv from getProgArgv | 0 |
+| uncaught | ErrorMsg: C errorBelch2 with the prog name (native) | 1 |
+| static-root | returns; prints the static pointer table's size, 1: Lib, which nothing names, loads for its static form | 0 |
 
 Each NAME.vcore is built from src/NAME.ss by `make
 gen-vcore-fixtures`; edit the .ss. The sources import (tests
 core-src): helpers, and the ghc-internal decls, which importers get as
 extdecls. Expected lines are written by hand from D219 and checked
-against GHC 9.14.1 on an equivalent program. A raising top needs a
-concrete type: a `forall a. a` top prints <?> and is not forced.
+against GHC 9.14.1 on an equivalent program (static's keys are VHC's
+FNV ones, D238 (5): a change there means editing its `expected`). A
+raising top needs a concrete type: a `forall a. a` top prints <?>
+and is not forced.
 
 | Feature | Fixture (NAMEs) |
 |---|---|
@@ -50,4 +91,7 @@ concrete type: a `forall a. a` top prints <?> and is not forced.
 | myThreadId#, threadStatus#, a four-part unboxed tuple result | control thread |
 | mkWeak#, deRefWeak#, finalizeWeak#, keepAlive# (at an unboxed tuple) | control weak, keepAlive; key in Lib is the weak's key |
 | makeStablePtr#, deRefStablePtr# | control stable |
+| static forms and the static pointer table: hs_spt_key_count, hs_spt_lookup (by a key read from a StaticPtr and by a literal key, before anything forced the entry), addrToAny#, a missing key, hs_spt_keys; a StaticPtr printed | static count, byLiteral, found, missing, sameIndex, keys; ptr, inc, val |
 | unresolved external | fail/unresolved |
+
+The overlay fixture is in `tests/overlay/` (see its README).

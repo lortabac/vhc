@@ -1,5 +1,6 @@
 ;;; tools/vcore-build.ss: for each DIR with a src/ (tests/DIR,
-;;; tests/run/core/DIR, tests/run/core/fail/DIR), each DIR/src/NAME.ss
+;;; tests/run/core/DIR, tests/run/core/fail/DIR,
+;;; tests/run/core/main/DIR, tests/overlay/UNIT), each DIR/src/NAME.ss
 ;;; builds DIR/NAME.vcore byte for byte and each fixture there has a
 ;;; source; and the tool's errors.
 (import (chezscheme) (tests harness) (tests unit-util))
@@ -44,13 +45,18 @@
 
 (define fixture-dirs
   (append (dirs-with-src "tests") (dirs-with-src "tests/run/core")
-          (dirs-with-src "tests/run/core/fail")))
+          (dirs-with-src "tests/run/core/fail") (dirs-with-src "tests/run/core/main")
+          (dirs-with-src "tests/overlay")))
 
 (check! "tests/lower has sources" (and (member "tests/lower" fixture-dirs) #t))
 (check! "tests/run/core/arith has sources"
         (and (member "tests/run/core/arith" fixture-dirs) #t))
 (check! "tests/run/core/fail/unresolved has sources"
         (and (member "tests/run/core/fail/unresolved" fixture-dirs) #t))
+(check! "tests/run/core/main/normal has sources"
+        (and (member "tests/run/core/main/normal" fixture-dirs) #t))
+(check! "tests/overlay/fake-b has sources"
+        (and (member "tests/overlay/fake-b" fixture-dirs) #t))
 
 (for-each
  (lambda (dir)

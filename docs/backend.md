@@ -2,12 +2,13 @@
 
 vhc-backend compiles .vcore files (Core exported with the externals
 option) to Chez objects and backend interfaces, and prints interfaces.
-vhc-run loads the objects of a program and prints some of its
-binders. They are developer tools until `vhc` (M8). The file also
-has the object layout, the name mangling, the debug level, the
-portable runtime and a recipe for a Scheme REPL. Spec: §2.2,
-§9.1, §9.2, D124, D191 (2), D195, D210, D216, D217, D218, D219,
-D220, D221 (6) and (7), D227, D228, D229.
+vhc-run loads the objects of a program and prints some of its binders,
+or runs its `main`. vhc-link writes a program's executable. They are
+developer tools until `vhc` (M8). The file also has the object
+layout, the name mangling, the debug level, the portable runtime and
+a recipe for a Scheme REPL. Spec: §2.2, §9.1,
+§9.2, D124, D191 (2), D195, D210, D216, D217, D218, D219, D220, D221
+(6) and (7), D227, D228, D229, D247, D248.
 
 ## Commands
 
@@ -15,6 +16,9 @@ D220, D221 (6) and (7), D227, D228, D229.
                         [--dump-ir] [--dump-scheme] [--timings] FILE...
     vhc-backend iface FILE.vbi
     vhc-run [--obj DIR]... [--trace] --core FILE.vcore [--] [NAME...]
+    vhc-run --main [--obj DIR]... [--native LIB]... [--trace]
+            --core FILE.vcore [--] [ARG...]
+    vhc-link [--obj DIR]... [--native LIB]... --out EXE [--] ROOT.vcore
     make run-check [BOOT_DIR=/abs/path] [RUN_CHECK_OBJ=DIR]
     make extid-sweep [BOOT_DIR=/abs/path]
 
@@ -259,6 +263,97 @@ Any rebuild of the runtime makes every object stale: Chez refuses to
 load a .so compiled against another build of (vhc runtime). vhc-run
 says "run make build, then compile it again".
 
+### vhc-run --main
+
+Runs the program, as its executable would (D247). `--main` may come
+anywhere among the options. The rest (or what follows `--`) are the
+program's ARGs. argv is the `--core` path without `.vcore`, then the
+ARGs: `Main.vcore` runs as `Main`, like `ghc Main.hs`'s executable.
+The ARGs are re-encoded as UTF-8 from Chez's decoded command line, so
+a byte that is not UTF-8 arrives as U+FFFD (GHC passes raw bytes).
+
+- `--native LIB`: a C library to load before `main` runs, after the
+  modules (the package's `libvhc-<unit>.so`, from
+  `tools/native-lib.sh`). Repeat it for several, loaded in order. A
+  relative LIB is made absolute. Only with `--main`.
+- `--trace`: also `load native LIB` for each LIB, after the module
+  lines.
+
+It runs `:Main.main` (GHC's `runMainIO main`, D195 (5)). It loads
+the modules of NAMEs mode, and also the modules of the roots:
+`runMainIO` and the names the runtime looks up (exception values,
+`displayException` and its dictionary, `flushStdHandles`). The list
+is `program-roots` in `(vhc backend roots)`. Then the static modules:
+every `<unit>/<Module>.vbi` in the `--obj` dirs with a static entry
+(the first dir wins), even if nothing refers to it, since its load
+fills the static pointer table (D248). Checks before the program
+runs, each exit 2:
+
+- no `:Main.main` in the `--core` file: `PATH: no :Main.main in U:M
+  (not a main module)`;
+- a bad `.vbi` anywhere in the `--obj` dirs (the static scan reads
+  them all): the reader's message; a dir it can't read: `DIR: can't
+  read the directory`;
+- a root's module missing: `no object for U:M (a runtime root)`;
+- a root with no binder in its `.vbi`, or not bound after load:
+  `unresolved external U:M.occ`;
+- the NAMEs-mode checks, a missing or bad LIB, or a LIB that does not
+  load (`LIB: load failed: TEXT`).
+
+Then `hs-main` ((vhc runtime entry), docs/runtime.md) runs it and
+the exit status is the program's: 0 when `main` returns, n for
+`exitWith (ExitFailure n)`, 1 for an uncaught exception (`base`'s
+`topHandler`, which flushes stdout first), 250 for an exception that
+escapes `main` (no `runMainIO`), 2 for a panic or a Chez error
+(`vhc-run: internal error: …`, after a flush of stdout). The usage
+errors print the `--main` usage line once `--main` was seen.
+
+`tests/run/core/main` has hand-written programs for each of these,
+with a small TopHandler that buffers stdout (tests/run/core/README.md).
+
+## vhc-link
+
+    vhc-link [--obj DIR]... [--native LIB]... --out EXE [--] ROOT.vcore
+
+Writes EXE, the development executable of the main program whose root
+module is ROOT.vcore (§9.1, D86, D248). It loads the same modules as
+`vhc-run --main`, with the same checks and messages (prefix
+`vhc-link: `). It also loads them in its own process, as vhc-run
+does, so an object that would not load in the exe (say one built
+against another build of the runtime) is exit 2 now, not a Chez
+error when the exe starts. Then it writes:
+
+1. `#!S --script`. S is the Chez binary that runs vhc-link
+   (`/proc/self/exe`, symlinks resolved). The line must be at most 255
+   bytes, and S can't have a space, a tab or a newline (Linux's rules
+   for `#!`), else exit 2;
+2. the objects of the runtime's libraries, each after its imports;
+3. the program's objects, in load order;
+4. a trailer compiled at link time, `(hs-main (list LIB...) #f
+   'U:Main.main (path-last (car (command-line))))`.
+
+The objects are copied as they are: Chez's `load` skips the `#!` line
+and reads every fasl object to the end of the file.
+
+- `--obj DIR` (default `.`): as vhc-run's; the first DIR with the
+  module wins.
+- `--native LIB`: a C library the exe loads before `main`, after the
+  modules, by its absolute path. Repeat it for several.
+- `--out EXE`: written as `EXE.tmp`, made 755, then renamed. On a
+  problem EXE is left as it was. Its directory must exist.
+
+Exit status: 0 and nothing printed, or 2 with `vhc-link: MSG`. There
+is no `--trace`.
+
+The exe runs anywhere on this machine, from any cwd, while Chez and
+the LIBs stay where they are. Its status is the program's, as with
+`vhc-run --main`. Its messages, and the C prog name, use its own
+basename (a renamed exe says its new name). A LIB that is gone is
+`PROG: LIB: load failed: TEXT`, exit 2. If the runtime is rebuilt
+after the link, the exe still runs: it holds its own copy of the
+runtime's objects. Only a new Chez at another path breaks it (the
+`#!` line): link again.
+
 ## run-check
 
 `make run-check` runs the programs of `tests/run/hs` on the 11
@@ -403,10 +498,10 @@ and the site becomes `$static:K @tvs`. As in GHC, the top is the
   `(spt-insert! K1 K2 U:M.$static:K)`, after all its defines and
   patches. Only when the runtime exports `spt-insert!` (checked at
   compile time, like primops); without it nothing is emitted. The
-  runtime side (`spt-insert!`, `hs_spt_lookup` and friends) comes
-  with S05.T02.
-- Not done yet: a module with static entries is a root for
-  `vhc-link`.
+  runtime side (`spt-insert!`, `hs_spt_lookup` and friends) is `(vhc
+  runtime spt)` (`docs/runtime.md`).
+- A module with static entries is a root of `vhc-run --main` and
+  `vhc-link`, even when nothing refers to it (D248).
 - Internal errors (exit 2): a free variable of `loc` or `e` bound by
   a lambda, an alt or a case that is no strict let, or by a let that
   needs one (the message names the form's variable). Also: an under-
@@ -459,10 +554,69 @@ and the Haskell side calls the wrapper with a plain ccall.
   is needed unless a header asks for one (`HsBase.h` does). Note
   [capi stubs] in `(vhc backend capi)`.
 - The .vbi's capi flag is `#t` when the module has a stub.
-- vhc-backend never runs cc. The package build compiles the stubs into
-  the unit's C library (S05/S06). Until then the module loads, and the
-  first call of a stub raises Chez's `foreign-call: unresolved foreign
-  symbol vhc_capi_…` (not a Haskell exception).
+- vhc-backend never runs cc. `tools/native-lib.sh` compiles the
+  stubs into the unit's C library (see below). Without that library
+  the module still loads, but the first call of a stub raises Chez's
+  `foreign-call: unresolved foreign symbol vhc_capi_…` (not a Haskell
+  exception).
+
+## The package's C library
+
+`tools/native-lib.sh` builds `OUT/<unit>/libvhc-<unit>.so` and the C
+seed `OUT/libvhcrts.so` (spec §5.5, D246). Linux only in M3.
+
+    native-lib.sh seed -o OUT/libvhcrts.so
+    native-lib.sh lib --seed OUT/libvhcrts.so [--pkg PKGDIR] [-I DIR]…
+                  [--rts-include DIR] -o OUT/<unit>/libvhc-<unit>.so
+                  [--] [FILE.c]…
+
+- `seed` compiles `vhc/runtime/c/vhcrts.c` with `-Wall -Wextra`, no
+  `-Werror` (the unit test has it). OUT must be named `libvhcrts.so`
+  (the SONAME).
+- `lib` compiles `PKGDIR/cbits/*.c` (C order) and the FILE.c given
+  (the unit's `.capi.c` stubs) with `cc -fPIC -O2
+  -fno-strict-aliasing -include ghcversion.h`, as GHC does. Then it
+  links with `-shared -Wl,--no-undefined -lm`, the seed by path
+  (DT_NEEDED) and a RUNPATH (`--enable-new-dtags`) to the seed's
+  absolute dir. That dir must not have `,`, `:` or `$`.
+- Include dirs, in order: `PKGDIR/include`, each `-I`, then GHC's rts
+  dir: `--rts-include` (exit 2 if it is not a dir), else
+  `${GHC_PKG:-ghc-pkg} field rts include-dirs` (exit 1 if that
+  fails). For ghc-internal pass `-I
+  $(BOOT_DIR)/dist/ghc-internal/build/include`; base has no C of its
+  own, so give it no `--pkg` and both of ghc-internal's include dirs.
+- Skipped by basename: `consUtils.c`, `Win32Utils.c`, `IOutils.c`,
+  `DarwinUtils.c`, `Stack_c.c`, `RtsIface.c`, `gmp_wrappers.c`.
+  `.cmm` is never looked at. C++ or assembly in `cbits/` is refused
+  (exit 2).
+- OUT is replaced by a rename only when everything worked, so a
+  failed build leaves the old one, and no temp dir is left (also on
+  HUP, INT, TERM). Each run rebuilds all. Quiet on success; exit 1
+  when cc fails, 2 on a usage error.
+- Only `seed_src` and `seed_link_setup` in the script know where the
+  seed is and how it links.
+- `tests/unit/native-lib.ss` runs it on a fake package (when cc is on
+  PATH).
+
+## Label literals
+
+A label literal `&sym` (`(lit (label "sym" FOD))` in Core: GHC's
+`foreign import ccall "&sym"`) is an `Addr#` atom, a `lit` in the IR.
+
+- Codegen binds one `(define U:M.%lK (foreign-label "sym" 'data))`
+  (or `'function`) per distinct (sym, FOD) of the module, K from 0 in
+  first-use order. Each use is the call `(U:M.%lK)`. `--dump-scheme`
+  shows them after the `%fK` defines.
+- The address is found at the first use, not at load (docs/runtime.md,
+  label literals): an `rts:` data entry (`RtsFlags`,
+  `enabled_capabilities`), else the C symbol, else a Chez error
+  "unresolved foreign symbol sym" at that use. So a module always
+  loads, and a `--native` library loaded after it still serves the
+  label.
+- A top that holds a label (`finalizerFree = FunPtr &free`) is a caf,
+  never a static con: a static con is built at load. The IR lint
+  checks it (IR-G4).
+- A foreign import wrapper's label is still "unsupported in M2".
 
 ## Rep-polymorphic primop results
 

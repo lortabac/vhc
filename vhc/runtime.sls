@@ -5,7 +5,8 @@
 ;;; exports. A new export there must be added here too.
 ;;;
 ;;; Not here: (vhc runtime prims) (Chez internals, for the runtime
-;;; only) and (vhc runtime version).
+;;; only), (vhc runtime version) and (vhc runtime platform) (the C
+;;; constants, generated under build/gen).
 ;;;
 ;;; The checker treats it as trusted, like prims and exception: it is
 ;;; never checked (re-exports are not in the subset, D132). Its
@@ -16,7 +17,8 @@
 (library (vhc runtime)
   (export
     ;; (vhc runtime exception)
-    display-exception-name haskell-exception-payload haskell-exception?
+    display-exception-name flush-std-handles-name haskell-exception-payload
+    haskell-exception?
     haskell-panic-message haskell-panic? make-haskell-exception make-haskell-panic
     raise-base-exception
     raise-blocked-on-mvar raise-blocked-on-stm raise-div-zero raise-haskell-exception
@@ -43,8 +45,10 @@
     data->tag force-car! force-cdr! force-field! make-con-rtd register-tag-table!
     value->number
     ;; (vhc runtime ffi)
-    call-c-finalizer foreign-call foreign-procedure-for make-string-literal
-    rts:stg_absentErrorzh rts:stg_paniczh string-literal-address
+    c-string->bytevector call-c-finalizer current-errno foreign-call foreign-label
+    foreign-procedure-for make-string-literal rts:__hscore_get_errno
+    rts:__hscore_set_errno rts:stg_absentErrorzh rts:stg_paniczh set-current-errno!
+    string-literal-address
     ;; (vhc runtime primops-int)
     prim:*^ prim:+^ prim:-^ prim:/=^ prim:<=^ prim:<^ prim:==^ prim:>=^ prim:>^
     prim:addIntC^ prim:addWordC^ prim:and64^ prim:andI^ prim:and^ prim:bitReverse16^
@@ -252,9 +256,11 @@
     prim:listThreads^ prim:myThreadId^ prim:noDuplicate^ prim:numSparks^ prim:par^
     prim:setOtherThreadAllocationCounter^ prim:setThreadAllocationCounter^ prim:spark^
     prim:threadLabel^ prim:threadStatus^ prim:yield^ rts:cmp_thread rts:eq_thread
+    rts:rts_disableThreadAllocationLimit rts:rts_enableThreadAllocationLimit
     rts:rts_getThreadId rts:stg_getOtherThreadAllocationCounterzh
     rts:stg_getThreadAllocationCounterzh set-current-thread! status-died
     status-finished status-running thread-alloc-counter thread-alloc-counter-set!
+    thread-alloc-limit?
     thread-errno thread-errno-set! thread-handlers thread-handlers-set! thread-id
     thread-label thread-label-set! thread-mask thread-mask-set! thread-saved-head
     thread-saved-head-set! thread-status thread-status-set! thread-trec thread-trec-set!
@@ -278,7 +284,34 @@
     take-dead-weaks!
     ;; (vhc runtime stable)
     prim:addrToAny^ prim:anyToAddr^ prim:deRefStablePtr^ prim:eqStablePtr^
-    prim:makeStableName^ prim:makeStablePtr^ prim:stableNameToInt^ rts:hs_free_stable_ptr)
+    prim:makeStableName^ prim:makeStablePtr^ prim:stableNameToInt^ rts:hs_free_stable_ptr
+    ;; (vhc runtime spt)
+    spt-insert! rts:hs_spt_lookup rts:hs_spt_keys rts:hs_spt_key_count
+    reset-spt-for-tests!
+    ;; (vhc runtime rts)
+    rts:backtraceFree rts:flushEventLog rts:forkOS_createThread rts:getMonotonicNSec
+    rts:getNumberOfProcessors rts:getOrSetGHCConcSignalSignalHandlerStore
+    rts:getOrSetSystemEventThreadEventManagerStore
+    rts:getOrSetSystemEventThreadIOManagerThreadStore
+    rts:getOrSetSystemTimerThreadEventManagerStore
+    rts:getOrSetSystemTimerThreadIOManagerThreadStore rts:getRTSStats
+    rts:getRTSStatsEnabled rts:libdwGetBacktrace rts:libdwLookupLocation
+    rts:libdwPoolClear rts:libdwPoolRelease rts:libdwPoolTake rts:lookupIPE
+    rts:performBlockingMajorGC rts:performGC rts:performMajorGC rts:requestHeapCensus
+    rts:requestTickyCounterSamples rts:rtsSupportsBoundThreads rts:rts_isThreaded
+    rts:rts_setMainThread rts:setAllocLimitKill rts:setIOManagerControlFd
+    rts:setIOManagerWakeupFd rts:setTimerManagerControlFd rts:startHeapProfTimer
+    rts:startProfTimer rts:stopHeapProfTimer rts:stopProfTimer reset-stores-for-tests!
+    rts:getProgArgv rts:setProgArgv rts:getFullProgArgv set-program-arguments!
+    cmdline->argv reset-argv-for-tests! sync-prog-name-to-c!
+    write-stderr-line! error-belch! rts:reportStackOverflow rts:reportHeapOverflow
+    rts:setNumCapabilities flush-std-handles! rts:shutdownHaskellAndExit
+    rts:shutdownHaskellAndSignal rts:stg_sig_install install-default-signal-handlers!
+    reset-signals-for-tests! rts:lockFile rts:unlockFile reset-locks-for-tests!
+    rts:newArena rts:arenaAlloc rts:arenaFree rts:freeHaskellFunctionPtr
+    rts:RtsFlags rts:enabled_capabilities
+    ;; (vhc runtime entry)
+    hs-main)
   (import (vhc runtime exception)
           (vhc runtime thunk)
           (vhc runtime apply)
@@ -297,4 +330,7 @@
           (vhc runtime mutvar)
           (vhc runtime stm)
           (vhc runtime weak)
-          (vhc runtime stable)))
+          (vhc runtime stable)
+          (vhc runtime spt)
+          (vhc runtime rts)
+          (vhc runtime entry)))

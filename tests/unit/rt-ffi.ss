@@ -1,15 +1,22 @@
-;;; Tests for foreign calls, the RTS panic entries and primops-misc
-;;; (docs/runtime.md). An rt- test: it runs against both variants.
+;;; Tests for foreign calls, the rts: dispatch, errno, label literals,
+;;; the RTS panic entries and primops-misc (docs/runtime.md). An rt- test: it
+;;; runs against both variants.
 ;;;
 ;;; Only libc functions with good args are called. Every address is
 ;;; a string literal (the registry keeps it alive) or NULL where C
 ;;; allows it.
-(import (chezscheme) (tests harness) (only (tests unit-util) contains?)
+(import (chezscheme) (tests harness)
+        (only (tests unit-util) contains? run-capture scheme-bin)
+        (only (tests rt-util) vals)
         (vhc runtime exception)
         (vhc runtime thunk)
         (vhc runtime data)
         (vhc runtime ffi)
-        (vhc runtime primops-misc))
+        (vhc runtime primops-misc)
+        (only (vhc runtime thread) current-thread new-thread! thread-id)
+        (only (vhc runtime rts) rts:RtsFlags)
+        (only (vhc runtime platform) sigpipe)
+        (only (vhc runtime prims) pinned-bytevector-address))
 
 (define (sort-symbols xs)
   (list-sort (lambda (a b) (string<? (symbol->string a) (symbol->string b)))
@@ -36,8 +43,10 @@
 (check-equal! "ffi exports"
               (sort-symbols
                '(make-string-literal string-literal-address foreign-call
-                 foreign-procedure-for call-c-finalizer rts:stg_paniczh
-                 rts:stg_absentErrorzh))
+                 foreign-procedure-for call-c-finalizer foreign-label c-string->bytevector
+                 current-errno set-current-errno!
+                 rts:stg_paniczh rts:stg_absentErrorzh
+                 rts:__hscore_get_errno rts:__hscore_set_errno))
               (sort-symbols (environment-symbols (environment '(vhc runtime ffi)))))
 
 (check-equal! "primops-misc exports"
@@ -88,6 +97,276 @@
                        (lambda () ((foreign-call "srand" '(word32) 'void) 1))
                        list)))
 
+;;; The rts: dispatch (Note [RTS dispatch])
+
+(check-equal! "rts: rtsSupportsBoundThreads gives 0" 0
+              ((foreign-call "rtsSupportsBoundThreads" '() 'int)))
+;; Load libc so foreign-entry? sees C symbols.
+(load-shared-object #f)
+;; Not a C symbol: the C path would have raised.
+(check! "rts: rtsSupportsBoundThreads is not in C"
+        (not (foreign-entry? "rtsSupportsBoundThreads")))
+(check-equal! "rts: an unlifted arg is the object (rts_getThreadId)"
+              (thread-id (current-thread))
+              ((foreign-call "rts_getThreadId" '(unlifted) 'word64) (current-thread)))
+(check-equal! "rts: eq_thread" 1
+              ((foreign-call "eq_thread" '(unlifted unlifted) 'int32)
+               (current-thread) (current-thread)))
+(check-equal! "rts: eq_thread, another thread" 0
+              ((foreign-call "eq_thread" '(unlifted unlifted) 'int32)
+               (current-thread) (new-thread!)))
+(check-equal! "rts: rintDouble" 2.0 ((foreign-call "rintDouble" '(double) 'double) 2.5))
+(check-equal! "rts: a void result is one value" 1
+              (length (vals (lambda () ((foreign-call "performGC" '() 'void))))))
+
+;; A wrong arg count: a Chez error at the first call, naming rts:L.
+(define bad-count (foreign-call "rts_getThreadId" '() 'word64))
+
+(check! "rts: a wrong count still makes the procedure" (procedure? bad-count))
+(let ([c (raised bad-count)])
+  (check! "rts: a wrong count raises" (condition? c))
+  (check! "rts: not a haskell exception" (not (haskell-exception? c)))
+  (check-equal! "rts: a wrong count, message" "rts:rts_getThreadId does not take 0 args"
+                (apply format (condition-message c) (condition-irritants c))))
+(check! "rts: a wrong count raises again" (condition? (raised bad-count)))
+
+;; A libc name has no rts: entry: it still goes to C.
+(check-equal! "rts: strlen still goes to C" 2
+              ((foreign-call "strlen" '(unlifted) 'int) (bytevector 104 105 0)))
+
+;; The rule of Note [RTS dispatch]: no rts: export of (vhc runtime) is
+;; named after a C symbol of the process (libc and friends), or it
+;; would steal the runtime's own calls to it. libc is loaded above.
+;; library-exports needs the library loaded: load it here, not only
+;; through the dispatch above.
+(environment '(vhc runtime))
+(check-equal! "rts: no entry is named after a C symbol" '()
+              (filter
+               (lambda (sym)
+                 (let ([s (symbol->string sym)])
+                   (and (> (string-length s) 4)
+                        (string=? (substring s 0 4) "rts:")
+                        (foreign-entry? (substring s 4 (string-length s))))))
+               (library-exports '(vhc runtime))))
+
+;; Without (vhc runtime), every call goes to C: libc works, an rts:
+;; name is an unresolved symbol. A child process gets only the
+;; runtime's own libraries (a link to the variant's objects), not the
+;; umbrella.
+(let* ([portable? (equal? (getenv "VHC_RTS_VARIANT") "portable")]
+       [obj (if portable? "build/portable/obj" "build/obj")]
+       [gen (if portable? "build/portable/gen" "build/gen")]
+       [dir "build/test-rts-no-umbrella"]
+       [script (string-append dir "/t.ss")])
+  (system (string-append "rm -rf " dir " && mkdir -p " dir "/vhc && ln -s "
+                         (current-directory) "/" obj "/vhc/runtime " dir "/vhc/runtime"))
+  (with-output-to-file script
+    (lambda ()
+      (write '(import (chezscheme) (vhc runtime ffi)))
+      (write '(define (message thunk)
+                (guard (c [#t (apply format (condition-message c)
+                                     (condition-irritants c))])
+                  (thunk))))
+      (write '(printf "~a|~a|~a|~a"
+                      ((foreign-call "strlen" '(unlifted) 'int) (bytevector 104 105 0))
+                      (message (lambda ()
+                                 ((foreign-call "rtsSupportsBoundThreads" '() 'int))))
+                      (= ((foreign-label "free" 'function)) (foreign-entry "free"))
+                      (message (foreign-label "RtsFlags" 'data)))))
+    'replace)
+  (let-values ([(status out err)
+                (run-capture (string-append (scheme-bin) " --libdirs '" dir ":" gen
+                                            "' --libexts .sls --script " script))])
+    (check-equal! "rts: no umbrella: libc works, rts: names are C's"
+                  (list 0 (string-append
+                           "2|unresolved foreign symbol rtsSupportsBoundThreads"
+                           "|#t|unresolved foreign symbol RtsFlags"))
+                  (list status out))))
+
+;;; errno (Note [errno] in ffi.sls)
+
+;; base's getErrno and setErrno, as base calls them.
+(define get-errno (foreign-call "__hscore_get_errno" '() 'int32))
+(define set-errno (foreign-call "__hscore_set_errno" '(int32) 'void))
+
+;; Writes v to the real errno, behind the cache's back.
+(define (real-errno-set! v)
+  (foreign-set! 'int ((foreign-procedure-for "__errno_location" '() 'addr)) 0 v))
+
+;; The errno that a direct __errno call of read(-1) gives: EBADF.
+(define ebadf
+  (let ([p (eval '(foreign-procedure __errno "read" (int uptr size_t) ssize_t)
+                 (scheme-environment))])
+    (let-values ([(r e) (p -1 0 0)]) e)))
+
+;; As Chez's allocator may: leave ENOMEM (12) in the real errno, then
+;; allocate a lot and collect.
+(define (clobber-errno!)
+  (real-errno-set! 12)
+  (let loop ([i 0])
+    (when (< i 1000)
+      (make-bytevector 100000)
+      (loop (+ i 1))))
+  (collect (collect-maximum-generation)))
+
+(define c-read (foreign-call "read" '(int32 addr word64) 'int64))
+(define c-getpid (foreign-call "getpid" '() 'int32))
+
+(check! "errno: EBADF probe" (> ebadf 0))
+(check-equal! "errno: a failed read gives -1" -1 (c-read -1 0 0))
+(clobber-errno!)
+(check-equal! "errno: getErrno after a failed read and allocation" ebadf (get-errno))
+(check-equal! "errno: current-errno is the cache" ebadf (current-errno))
+
+(for-each
+ (lambda (v)
+   (set-errno v)
+   (check-equal! (format "errno: set then get ~a" v) v (get-errno)))
+ '(7 0 -1))
+(set-current-errno! 3)
+(check-equal! "errno: set-current-errno!" 3 (get-errno))
+(check-equal! "errno: a void entry gives one value" 1
+              (length (vals (lambda () (set-errno 0)))))
+
+;; D115's bug: a stale real errno must not show up after a call
+;; that doesn't set it.
+(set-errno 0)
+(real-errno-set! 12)
+(c-getpid)
+(check-equal! "errno: a call that doesn't set it keeps the cache" 0 (get-errno))
+
+;; The cache goes to the real errno before the call.
+(set-errno 12345)
+(c-getpid)
+(check-equal! "errno: kept across getpid" 12345 (get-errno))
+(let ([buf (make-bytevector 64 0)])
+  (set-errno 12345)
+  ((foreign-call "snprintf" '(unlifted word addr) 'int32) buf 64 (literal-address "%m"))
+  (let* ([n (let loop ([i 0]) (if (= (bytevector-u8-ref buf i) 0) i (loop (+ i 1))))]
+         [s (utf8->string (bytevector-truncate! buf n))])
+    ;; glibc only: %m is strerror(errno).
+    (when (and (>= (string-length s) 13) (string=? (substring s 0 13) "Unknown error"))
+      (check-equal! "errno: C sees the cache (snprintf %m)" "Unknown error 12345" s))))
+
+;; rts: entries and the raw path leave the cache alone.
+(set-errno 42)
+((foreign-call "getMonotonicNSec" '() 'word64))
+(check-equal! "errno: an rts: entry keeps the cache" 42 (get-errno))
+(set-errno 5)
+(check-equal! "errno: a raw read fails" -1
+              ((foreign-procedure-for "read" '(int32 addr word64) 'int64) -1 0 0))
+(check-equal! "errno: foreign-procedure-for keeps the cache" 5 (get-errno))
+
+;; The arity 5 path: select with a zero timeout succeeds.
+(set-errno 9)
+((foreign-call "select" '(int32 addr addr addr unlifted) 'int32)
+ 0 0 0 0 (make-bytevector 16 0))
+(check-equal! "errno: kept across select (5 args)" 9 (get-errno))
+
+;; EPIPE with a SIGPIPE handler on: the signal is queued, and the
+;; handler runs at a later event check, after the capture. A test
+;; handler sets a flag, so we see it ran.
+(let* ([c-pipe (foreign-call "pipe" '(unlifted) 'int32)]
+       [c-write (foreign-call "write" '(int32 unlifted word64) 'int64)]
+       [c-close (foreign-call "close" '(int32) 'int32)]
+       [raw-write (eval '(foreign-procedure __errno "write" (int u8* size_t) ssize_t)
+                        (scheme-environment))]
+       [fds '()]
+       [ran? #f]
+       ;; A new pipe with its read end closed. Returns the write end.
+       [broken (lambda ()
+                 (let ([bv (make-bytevector 8 0)])
+                   (unless (= (c-pipe bv) 0)
+                     (error 'rt-ffi "pipe failed"))
+                   (c-close (bytevector-s32-native-ref bv 0))
+                   (set! fds (cons (bytevector-s32-native-ref bv 4) fds))
+                   (car fds)))])
+  (dynamic-wind
+   (lambda () (register-signal-handler sigpipe (lambda (sig) (set! ran? #t))))
+   (lambda ()
+     (let* ([w1 (broken)]
+            [w2 (broken)]
+            [epipe (let-values ([(r e) (raw-write w1 (bytevector 1) 1)]) e)])
+       ;; Let the probe's handler run first.
+       (clobber-errno!)
+       (set! ran? #f)
+       (set-errno 0)
+       (check-equal! "errno: write to a broken pipe fails" -1
+                     (c-write w2 (bytevector 1) 1))
+       (check-equal! "errno: EPIPE" epipe (get-errno))
+       (clobber-errno!)
+       (check! "errno: the SIGPIPE handler ran" ran?)
+       (check-equal! "errno: EPIPE after the handler ran" epipe (get-errno))))
+   (lambda ()
+     (for-each c-close fds)
+     ;; Back to Chez's start: SIGPIPE ignored (SIG_IGN is 1).
+     ((foreign-procedure-for "signal" '(int32 addr) 'addr) sigpipe 1))))
+
+;; Both entries are in the umbrella, so the dispatch finds them.
+(check-equal! "errno: the umbrella has the entries"
+              '(rts:__hscore_get_errno rts:__hscore_set_errno)
+              (filter (lambda (s) (memq s '(rts:__hscore_get_errno rts:__hscore_set_errno)))
+                      (sort-symbols (library-exports '(vhc runtime)))))
+
+;; Leave a clean state for later tests and files.
+(set-errno 0)
+(real-errno-set! 0)
+
+;;; Label literals (Note [Label literals])
+
+;; The message of what thunk raises, or #f.
+(define (raise-message thunk)
+  (let ([c (raised thunk)])
+    (and c (apply format (condition-message c) (condition-irritants c)))))
+
+(let ([flags ((foreign-label "RtsFlags" 'data))])
+  (check-equal! "label: RtsFlags is the data entry"
+                (pinned-bytevector-address rts:RtsFlags) flags)
+  (check-equal! "label: RtsFlags is 504 zero bytes" (make-list 504 0)
+                (map (lambda (i) (foreign-ref 'unsigned-8 flags i)) (iota 504))))
+(check-equal! "label: enabled_capabilities is u32 1" 1
+              (foreign-ref 'unsigned-32 ((foreign-label "enabled_capabilities" 'data)) 0))
+(check-equal! "label: environ, data, is C's" (foreign-entry "environ")
+              ((foreign-label "environ" 'data)))
+(check-equal! "label: free, a function, is libc's" (foreign-entry "free")
+              ((foreign-label "free" 'function)))
+
+(let ([p (foreign-label "free" 'function)])
+  (check-equal! "label: the same address twice" (p) (p)))
+
+(let ([missing (foreign-label "vhc_no_such_label" 'function)])
+  (check! "label: a missing symbol: made" (procedure? missing))
+  (let ([c (raised missing)])
+    (check! "label: a missing symbol: not a haskell exception"
+            (not (haskell-exception? c)))
+    (check-equal! "label: a missing symbol: message"
+                  "unresolved foreign symbol vhc_no_such_label" (raise-message missing)))
+  (check! "label: a missing symbol: raises again" (condition? (raised missing))))
+
+(check-equal! "label: an rts: procedure has no C address"
+              "rts:backtraceFree has no C address"
+              (raise-message (foreign-label "backtraceFree" 'function)))
+(check-equal! "label: an rts: procedure as data has none either"
+              "rts:getMonotonicNSec has no C address"
+              (raise-message (foreign-label "getMonotonicNSec" 'data)))
+(check-equal! "label: a data entry asked as a function"
+              "rts:RtsFlags has no C address"
+              (raise-message (foreign-label "RtsFlags" 'function)))
+
+(check-error! "label: a bad kind" (lambda () (foreign-label "free" 'code)))
+(check-error! "label: a bad name" (lambda () (foreign-label 'free 'function)))
+(check-error! "label: an empty name" (lambda () (foreign-label "" 'data)))
+
+;;; c-string->bytevector
+
+(check-equal! "c-string->bytevector" (string->utf8 "é λ")
+              (c-string->bytevector (literal-address "é λ")))
+(check-equal! "c-string->bytevector, empty" (bytevector)
+              (c-string->bytevector (literal-address "")))
+(check-equal! "c-string->bytevector, raw bytes" (bytevector 255 65)
+              (c-string->bytevector
+               (string-literal-address (make-string-literal (bytevector 255 65)))))
+
 ;;; delay#, waitRead#, waitWrite#
 
 (define c-open (foreign-call "open" '(unlifted int32) 'int32))
@@ -115,6 +394,12 @@
                 (length (call-with-values (lambda () (prim:waitRead^ fd)) list)))
   (check-equal! "waitWrite# on a ready fd returns" 1
                 (length (call-with-values (lambda () (prim:waitWrite^ fd)) list)))
+  ;; poll succeeds here, so this doesn't test the restore after EINTR
+  ;; (no cheap way to make poll fail with EINTR).
+  (set-errno 77)
+  (prim:waitRead^ fd)
+  (check-equal! "waitRead# on a ready fd leaves errno as it was" 77 (get-errno))
+  (set-errno 0)
   (c-close fd))
 
 ;; An unused fd: poll gives POLLNVAL, not an error: it returns.

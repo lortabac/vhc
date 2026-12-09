@@ -6,20 +6,38 @@
 ;;; data. Literals never die: make-string-literal keeps each one in a
 ;;; runtime-wide list (Note [Literal registry]).
 ;;;
-;;; A ccall is a procedure from foreign-call. It finds the C function
-;;; at its first call, not before (Note [Foreign calls]).
+;;; A ccall is a procedure from foreign-call. It finds its target at
+;;; its first call, not before: an rts: entry of the runtime if there
+;;; is one (Note [RTS dispatch]), else the C function (Note [Foreign
+;;; calls]).
+;;;
+;;; A label literal (&S) is a procedure from foreign-label. It finds
+;;; the address at its first call (Note [Label literals]).
+;;;
+;;; A ccall to C carries the thread's errno (Note [errno]).
 ;;;
 ;;; A primcall of RTS label L is a call of rts:L (rts-symbol in (vhc
-;;; backend names)). M2 has the two panic entries.
+;;; backend names)). This library has the two panic entries and the
+;;; two errno entries.
 ;;;
 ;;; The runtime is checked --no-types, so this library can break a
 ;;; checker-only STYLE rule, and does:
 ;;; - top-level mutable variables: the literal registry, the foreign
-;;;   procedure cache, the libc flag and the C finalizer makers. M12
-;;;   needs a lock on them;
+;;;   procedure caches, the libc flag, the C finalizer makers, the
+;;;   (vhc runtime) environment of the rts: lookup (with its flag),
+;;;   the errno cache and the errno address. M12 needs a lock on them,
+;;;   one errno address per OS thread and one errno cache per
+;;;   capability;
+;;; - guard in rts-value, so a missing (vhc runtime) leaves the C path
+;;;   (Note [RTS dispatch]);
 ;;; - eval, to build a foreign-procedure form (Note [Foreign calls]);
-;;; - reps are symbols, not a sum type: codegen writes them as quoted
-;;;   data;
+;;; - ($primitive 3 foreign-set!) in the eval'd errno wrapper, an
+;;;   unsafe op by hand. The wrapper is compiled at run time at the
+;;;   caller's optimize level, so the build's safety setting doesn't
+;;;   reach it, and the checked version costs about 13 ns per C call.
+;;;   The check can't fail (Note [errno]);
+;;; - reps and label kinds are symbols, not a sum type: codegen writes
+;;;   them as quoted data;
 ;;; - the rts: names are not kebab-case: they are the RTS labels.
 (library (vhc runtime ffi)
   (export
@@ -27,8 +45,15 @@
     make-string-literal string-literal-address
     ;; Foreign calls
     foreign-call foreign-procedure-for call-c-finalizer
+    ;; errno
+    current-errno set-current-errno!
+    ;; Label literals
+    foreign-label
+    ;; C strings
+    c-string->bytevector
     ;; RTS primcall entries
-    rts:stg_paniczh rts:stg_absentErrorzh)
+    rts:stg_paniczh rts:stg_absentErrorzh
+    rts:__hscore_get_errno rts:__hscore_set_errno)
   (import (chezscheme) (vhc runtime prims) (vhc runtime exception))
 
   #| Note [Literal registry]
@@ -77,8 +102,10 @@
   per rep. Nothing is looked up yet, so a module with an import that
   this process can't resolve (debugBelch, say) still loads (D116).
 
-  At the first call it asks foreign-procedure-for for the C function.
-  That one:
+  At the first call it looks for an rts: entry (Note [RTS dispatch]).
+  If there is none, it asks errno-procedure-for for the C function
+  (Note [errno]). Both errno-procedure-for and foreign-procedure-for
+  (raw, for the runtime's own calls), each with its own cache:
   - checks the symbol with foreign-entry?. If it is missing, it calls
     (load-shared-object #f) once, so libc's symbols are seen, and
     checks again. Still missing: a Chez error "unresolved foreign
@@ -185,19 +212,244 @@
               (hashtable-set! foreign-procedures key p)
               p)))))
 
-  ;; A procedure that calls C function name: one arg per rep of
-  ;; arg-reps (zero reps dropped by codegen), the result as res-rep
-  ;; (void: one unspecified value). Checks the reps now and looks up
-  ;; name at the first call (Note [Foreign calls]).
+  #| Note [errno]
+
+  errno is per Haskell thread, as in GHC (spec §8.7, D115, D230,
+  D245). The real errno is only a transport: Chez's allocator may
+  change it at any allocation (mmap with MAP_32BIT, then a fallback,
+  leaving ENOMEM), so a value read later, by getErrno, would be
+  wrong.
+
+  The live value is errno-cell, a box: the per-capability cache. The
+  thread record's errno field holds it while the thread is not
+  running. M3 never switches threads, so that field stays 0. M4's
+  context switch moves the value between the two. A box, not a
+  variable: the eval'd wrappers close over it.
+
+  A C call of foreign-call (errno-procedure-for) does:
+  1. write the cache to the real errno (foreign-set! at
+     errno-address, level 3: see below). Code like unix's readDirStream resets errno,
+     calls, then tests it; and a call that doesn't touch errno leaves
+     the cache as it was. GHC does the same: the scheduler restores
+     saved_errno when a thread runs (rts/Schedule.c);
+  2. call through Chez's __errno convention (10.4.0+). It gives two
+     values: the result and errno right after the call;
+  3. store that errno in the cache, return the result.
+
+  Why nothing can run between the C return and the capture (Chez
+  10.4.1): the save-errno C entry (S_save_errno, c/schsig.c) is
+  called right after the C call, in the same machine code
+  (add-deactivate/errno in s/x86_64.ss). Under __collect_safe too,
+  before the thread is activated again. Event checks are placed by
+  np-insert-trap-check and np-place-overflow-and-trap
+  (s/cpnanopass.ss): at procedure entries, loops and some branches
+  that make a call, never inside that sequence. So no Scheme handler
+  (the SIGPIPE one, say) runs in between. After that the value is a
+  Scheme local.
+
+  The gap before the call is wider. cp0 moves the foreign
+  procedure's arg checks after our write. With fixnum args nothing
+  runs there; a bignum arg (a word64 >= 2^60) calls a library
+  compare, which may have an event check. Under __collect_safe (M4),
+  deactivate-thread, a C call, also runs between the write and the
+  C function, so the write must survive it. GHC writes errno right
+  before the call too, with the same kind of gap.
+
+  errno-address is __errno_location() (__error() on macOS), fetched
+  at the first build. It is per OS thread: fine for M3's one OS
+  thread. M12 and callbacks from foreign OS threads need one per OS
+  thread, and a cache per capability.
+
+  Which calls carry errno: the Haskell ones. That is foreign-call's
+  C path: every codegen ccall, the capi stubs, primops-float's libm
+  calls, primops-addr's memmove and memset, wait-fd's poll. The
+  runtime's own work leaves the cache alone, as GHC's RTS runs with
+  errno saved in the TSO:
+  - foreign-procedure-for is raw (one value, no cache). rts.sls and
+    primops-bytearray use it. They may change the real errno: that
+    no longer matters, as the next Haskell call writes it first.
+    primops-bytearray's memmove, memset and memcmp stay raw: they
+    never set errno, so it makes no difference;
+  - call-c-finalizer is raw (GHC runs C finalizers in the RTS);
+  - an rts: entry makes no C call and leaves the cache alone, except
+    the two errno entries. Rule: an rts: entry that models a C
+    function documented to set errno sets the cache. Today none does;
+  - foreign-label makes no call.
+
+  __hscore_get_errno and __hscore_set_errno (base's getErrno and
+  setErrno, INLINE C in GHC's HsBase.h) are rts: entries on the
+  cache.
+
+  The write is ($primitive 3 foreign-set!), with no checks. The
+  wrapper is eval'd at run time at the caller's optimize level, not
+  the build's, so "safety is a build setting" doesn't reach it. Below
+  level 3 foreign-set! is a checked library call: about 13 ns per C
+  call. The check can't fail: the address is the fetched errno
+  address, and the value is an int32 from the cache, which only the
+  int32 set entry and C's errno write.
+
+  Cost: about 3 ns per call on the sandbox (spikes/s05-errno). S11
+  measures again under M4.
+
+  M4: an interrupt handler that runs Haskell code (a signal handler
+  thread, a finalizer) must run on its own thread's errno, or save
+  and restore the cache. Else it can change the cache between a
+  ccall and getErrno, or between our write and the C call (above).
+  In M3 none does: SIGPIPE's handler is a no-op. Under
+  __collect_safe, deactivate-thread must leave the real errno alone.
+  |#
+
+  ;; The errno cache (Note [errno]). Starts at 0, as GHC's
+  ;; saved_errno.
+  (define errno-cell (box 0))
+
+  ;; The running thread's errno.
+  (define (current-errno) (unbox errno-cell))
+
+  ;; Sets the running thread's errno to e, an int.
+  (define (set-current-errno! e) (set-box! errno-cell e))
+
+  ;; The address of the real errno, or #f before the first build.
+  (define errno-address #f)
+
+  ;; The address of the real errno: __errno_location(), or __error()
+  ;; on macOS. Fetched once (Note [errno]).
+  (define (get-errno-address)
+    (or errno-address
+        (let* ([name (cond
+                       [(ensure-entry! "__errno_location") "__errno_location"]
+                       [(ensure-entry! "__error") "__error"]
+                       [else (error 'foreign-call
+                                    "no __errno_location or __error in this process")])]
+               [a ((foreign-procedure-for name '() 'addr))])
+          (set! errno-address a)
+          a)))
+
+  ;; Signature (name res . types) -> procedure that carries errno.
+  (define errno-procedures (make-hashtable equal-hash equal?))
+
+  ;; As foreign-procedure-for, but the procedure carries the cached
+  ;; errno across the call (Note [errno]). It returns one value.
+  (define (errno-procedure-for name arg-reps res-rep)
+    (check-name 'foreign-call name)
+    (let* ([types (arg-types 'foreign-call arg-reps)]
+           [res (check-result-type 'foreign-call res-rep)]
+           [key (cons name (cons res types))])
+      (or (hashtable-ref errno-procedures key #f)
+          (begin
+            (unless (ensure-entry! name)
+              (errorf 'foreign-call "unresolved foreign symbol ~a" name))
+            (let* ([args (map (lambda (i) (string->symbol (format "a~a" i)))
+                              (iota (length types)))]
+                   [maker (eval `(lambda (cell addr)
+                                   (let ([p (foreign-procedure __errno ,name ,types ,res)])
+                                     (lambda ,args
+                                       (($primitive 3 foreign-set!) 'int addr 0
+                                                                    (unbox cell))
+                                       (let-values ([(r e) (p ,@args)])
+                                         (set-box! cell e)
+                                         r))))
+                                (scheme-environment))]
+                   [p (maker errno-cell (get-errno-address))])
+              (hashtable-set! errno-procedures key p)
+              p)))))
+
+  #| Note [RTS dispatch]
+
+  base calls some RTS functions by ccall: rtsSupportsBoundThreads,
+  getMonotonicNSec, rts_getThreadId... There is no C RTS, so the
+  runtime has them as Scheme procedures named rts:L. At its first
+  call, a foreign-call of label L looks up rts:L in (vhc runtime),
+  the umbrella. If it is there, the call site keeps that procedure
+  and never touches C: no foreign-entry?, no load-shared-object, no
+  eval. Else it goes to C (Note [Foreign calls]). Codegen is the same
+  either way.
+
+  - The umbrella exports every rts: entry, so it's the one place to
+    look. The entries live in several libraries (thread, stable,
+    primops-float, rts...), and ffi can't import them: several of
+    them import ffi. So the lookup is by name, through
+    (environment '(vhc runtime)), made once at the first lookup and
+    kept in rts-env.
+  - If (vhc runtime) can't be loaded (a tool that has only some
+    runtime libraries), the lookup remembers that and every call
+    goes to C. libc calls still work; an rts:-only label then fails
+    as "unresolved foreign symbol".
+  - It runs at the first call, not when foreign-call is called. So a
+    module still loads with anything missing (D116), and nothing asks
+    for the umbrella while the runtime libraries are still loading
+    (primops-float calls foreign-call in its body).
+  - It needs no compiler: a program whose ccalls are all rts: works
+    under petite.
+  - rts:L wins over a C function L. When a package's C library has
+    its own rintDouble, ours is still used.
+  - The rep list is checked when foreign-call is called, as for C.
+    The arg values go to the entry as they are, unchecked: integers
+    for int, word and addr reps (an addr is an address, read with
+    foreign-ref), flonums for float and double. An unlifted arg is
+    the Scheme object itself (a thread, a Weak#): that is why
+    ThreadId# and Weak# entries need this. The entry returns one
+    value: an integer in range for the result rep (nothing checks
+    it), or (void) for a void result.
+  - If rts:L is not a procedure that takes as many args as the ccall
+    has, the first call raises a Chez error. A link failure, like
+    "unresolved foreign symbol".
+
+  Rule: an rts: export is named after an RTS or cbits label, never
+  after a libc function. The runtime's own libc calls (poll, sinh,
+  ...) go through foreign-call too, and an rts:poll would steal them.
+  rt-ffi.ss checks this.
+  |#
+
+  ;; (environment '(vhc runtime)), made at the first lookup. #f
+  ;; before it, and if (vhc runtime) could not be loaded.
+  (define rts-env #f)
+
+  ;; Has the first lookup run?
+  (define rts-env-tried? #f)
+
+  ;; The value of rts:name in (vhc runtime), or #f if it has none or
+  ;; can't be loaded. The guard catches any error of the load: then C
+  ;; is the only target, as it was before the dispatch existed.
+  (define (rts-value name)
+    (unless rts-env-tried?
+      (set! rts-env-tried? #t)
+      ;; A missing library is an assertion violation; a broken one
+      ;; may raise an error.
+      (set! rts-env (guard (e [(or (assertion-violation? e) (error? e)) #f])
+                      (environment '(vhc runtime)))))
+    (let ([sym (string->symbol (string-append "rts:" name))])
+      (and rts-env
+           (top-level-bound? sym rts-env)
+           (top-level-value sym rts-env))))
+
+  ;; The rts: entry for label name, called with n args, or #f if
+  ;; (vhc runtime) has none or can't be loaded. Raises if there is
+  ;; one, but it is not a procedure of n args (Note [RTS dispatch]).
+  (define (rts-entry name n)
+    (let ([p (rts-value name)])
+      (and p
+           (begin
+             (unless (and (procedure? p) (bitwise-bit-set? (arity-mask p) n))
+               (errorf 'foreign-call "rts:~a does not take ~a args" name n))
+             p))))
+
+  ;; A procedure that calls label name: one arg per rep of arg-reps
+  ;; (zero reps dropped by codegen), the result as res-rep (void: one
+  ;; unspecified value). Checks the reps now. At the first call it
+  ;; finds the rts: entry (Note [RTS dispatch]) or the C function
+  ;; (Note [Foreign calls]).
   (define (foreign-call name arg-reps res-rep)
     (check-name 'foreign-call name)
     (arg-types 'foreign-call arg-reps)
     (check-result-type 'foreign-call res-rep)
     (let ([proc #f])
-      ;; The foreign procedure, found at the first call.
+      ;; The rts: entry or the foreign procedure, found at the first
+      ;; call.
       (define (get)
         (or proc
-            (let ([p (foreign-procedure-for name arg-reps res-rep)])
+            (let ([p (or (rts-entry name (length arg-reps))
+                         (errno-procedure-for name arg-reps res-rep))])
               (set! proc p)
               p)))
       (let ([n (length arg-reps)])
@@ -211,6 +463,61 @@
            ;; The wrapper checks the count, so the arity is exact.
            (let ([f (lambda args (apply (get) args))])
              (make-arity-wrapper-procedure f (expt 2 n) #f))]))))
+
+  ;;; Label literals
+
+  #| Note [Label literals]
+
+  (foreign-label NAME KIND) is what codegen binds once per label
+  literal &NAME of a module, at module load (Note [Label defines] in
+  (vhc backend codegen)). KIND is 'data or 'function (Core's isdata,
+  isfunction). It checks its args and gives a procedure of no args
+  that returns the address. Nothing is looked up yet, so the module
+  loads with NAME missing (D116), and a --native library loaded
+  after the module still serves NAME (D242 (4)).
+
+  At the first call it looks, in order:
+  1. rts:NAME in (vhc runtime) (rts-value), a pinned bytevector, and
+     KIND is data: its address. These are the RTS's data entries
+     (RtsFlags, enabled_capabilities in (vhc runtime rts));
+  2. any other rts:NAME (a procedure, or a data entry asked as a
+     function): a Chez error "rts:NAME has no C address". rts:NAME
+     wins over C for a ccall (Note [RTS dispatch]), so &NAME must not
+     give the address of another C NAME. A Scheme procedure has no C
+     address to give (D242 (2));
+  3. the C symbol (foreign-entry, after ensure-entry!);
+  4. else a Chez error "unresolved foreign symbol NAME", as a ccall.
+
+  A found address is kept. A failure is not kept: the next call looks
+  again, so a library loaded later still serves it. Errors are Chez
+  errors, not Haskell exceptions: a link failure (D116). A race on the
+  first call is harmless: both find the same address.
+  |#
+
+  ;; A procedure of no args that gives the address of label name of
+  ;; kind ('data or 'function), found at its first call (Note [Label
+  ;; literals]). Checks the args now.
+  (define (foreign-label name kind)
+    (check-name 'foreign-label name)
+    (unless (memq kind '(data function))
+      (error 'foreign-label "kind is not data or function" kind))
+    (let ([addr #f])
+      (lambda ()
+        (or addr
+            (let ([a (label-address name kind)])
+              (set! addr a)
+              a)))))
+
+  ;; The address of label name of kind, or a Chez error (Note [Label
+  ;; literals]).
+  (define (label-address name kind)
+    (let ([v (rts-value name)])
+      (cond
+        [(and v (eq? kind 'data) (pinned-bytevector? v))
+         (pinned-bytevector-address v)]
+        [v (errorf 'foreign-label "rts:~a has no C address" name)]
+        [(ensure-entry! name) (foreign-entry name)]
+        [else (errorf 'foreign-label "unresolved foreign symbol ~a" name)])))
 
   ;; The two foreign procedure makers of call-c-finalizer, made at
   ;; its first call: (fptr) -> procedure of 1 or 2 uptr args.
@@ -234,12 +541,12 @@
         ((c-finalizer-1 fptr) ptr)
         ((c-finalizer-2 fptr) eptr ptr)))
 
-  ;;; RTS primcall entries
+  ;;; C strings
 
-  ;; The string in the NUL-terminated UTF-8 bytes at addr. A bad
-  ;; byte becomes U+FFFD. It reads until a NUL, with no bound: only
-  ;; literals come here, and a bad address kills the process.
-  (define (c-string->string addr)
+  ;; The bytes of the NUL-terminated C string at addr, without the
+  ;; NUL, in a new bytevector. It reads until a NUL, with no bound: a
+  ;; bad address kills the process.
+  (define (c-string->bytevector addr)
     (let* ([n (let find-nul ([i 0])
                 (if (= (foreign-ref 'unsigned-8 addr i) 0) i (find-nul (+ i 1))))]
            [bv (make-bytevector n)])
@@ -247,7 +554,14 @@
         (when (< i n)
           (bytevector-u8-set! bv i (foreign-ref 'unsigned-8 addr i))
           (copy (+ i 1))))
-      (utf8->string bv)))
+      bv))
+
+  ;;; RTS primcall entries
+
+  ;; The string in the NUL-terminated UTF-8 bytes at addr. A bad
+  ;; byte becomes U+FFFD. Only literals come here.
+  (define (c-string->string addr)
+    (utf8->string (c-string->bytevector addr)))
 
   ;; stg_paniczh: raises a &haskell-panic whose message is the C
   ;; string at addr. GHC's barf aborts the process and can't be
@@ -260,4 +574,11 @@
   ;; (rts/Exception.cmm).
   (define (rts:stg_absentErrorzh addr)
     (let ([s (string-append "Oops!  Entered absent arg " (c-string->string addr))])
-      (raise-haskell-panic s))))
+      (raise-haskell-panic s)))
+
+  ;; __hscore_get_errno: the running thread's errno, an Int32#
+  ;; (Note [errno]).
+  (define (rts:__hscore_get_errno) (unbox errno-cell))
+
+  ;; __hscore_set_errno: sets the running thread's errno to e. Void.
+  (define (rts:__hscore_set_errno e) (set-box! errno-cell e)))

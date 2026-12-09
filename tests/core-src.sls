@@ -9,8 +9,8 @@
     ;; Names
     prim-name types-name tuple-name main-name
     ;; Types
-    tv forall arr arrs prim-t
-    lifted-rr unlifted-rr int-rr addr-rr zero-rr type-lifted constraint-lifted
+    tv forall arr arrs prim-t prom
+    lifted-rr unlifted-rr int-rr addr-rr int32-rr zero-rr type-lifted constraint-lifted
     int-u char-u int-t char-t bool-t list-t tup2-t state-t mba-t utup2-t utup3-t
     utup4-t utup2-rr mvar-t tvar-t thread-t weak-t sptr-t
     ;; Binders and exprs
@@ -22,8 +22,17 @@
     ;; Extids and extdecls
     ghc-extids ghc-extdecls vanilla-extid worker-extid sorted-extids sorted-extdecls
     as-extdecls
-    ;; The ghc-internal modules
-    prim-decls types-decls tuple-decls)
+    ;; GHC.Internal.Prim, Types and Tuple
+    prim-decls types-decls tuple-decls
+    ;; Static pointers (tests/run/core/static)
+    addr-t word64-u int32-u sp-name sp-t info-t loc-t
+    static-prim-decls staticptr-decls static-extdecls
+    ;; Main programs (tests/run/core/main)
+    exc-name th-name unit-t exc-t dict-t buf-t lifted-lev
+    exception-decls tophandler-decls main-extdecls io-of io-res-of io-unit prim solo-st-t
+    fresh! io-top! io-top-rec! bind-io then-io then-st then-void io-lam ret-unit str-lit
+    ccall put-buf raise-io catch-io error-msg exit-fail
+    main-module main-top run-main-top)
   (import (chezscheme))
 
   ;;; Names
@@ -51,6 +60,7 @@
   (define int-rr (prom "IntRep"))
   (define word-rr (prom "WordRep"))
   (define addr-rr (prom "AddrRep"))
+  (define int32-rr (prom "Int32Rep"))
   ;; TupleRep '[]: State# and (# #)
   (define zero-rr (prom "TupleRep" (prom "[]" (types-t "RuntimeRep"))))
 
@@ -88,6 +98,9 @@
   (define (weak-t lev a) (prim-t "Weak#" lev a))
   ;; StablePtr# @{lev} a
   (define (sptr-t lev a) (prim-t "StablePtr#" lev a))
+  (define addr-t (prim-t "Addr#"))
+  (define word64-u (prim-t "Word64#"))
+  (define int32-u (prim-t "Int32#"))
 
   ;;; Binders and exprs
 
@@ -226,6 +239,11 @@
                                "Word8ElemRep" "Word16ElemRep" "Word32ElemRep" "Word64ElemRep"
                                "FloatElemRep" "DoubleElemRep"))
        `(prim ,(types-name "Unit#") () ,(prim-t "TYPE" zero-rr))
+       ;; (# a #): addrToAny#'s result
+       `(prim ,(types-name "Solo#")
+          ((tcb (tybndr (l "k" 0) ,rr) (named specified))
+           (tcb (tybndr (l "a" 1) ,(prim-t "TYPE" (tv "k" 0))) anon))
+          ,(prim-t "TYPE" (prom "TupleRep" (prom ":" rr (tv "k" 0) (prom "[]" rr)))))
        `(prim ,(types-name "Tuple2#")
           ((tcb (tybndr (l "k0" 0) ,rr) (named specified))
            (tcb (tybndr (l "k1" 1) ,rr) (named specified))
@@ -268,6 +286,170 @@
           (data (tuple-name "Tuple2") (list (tcb "a" 0) (tcb "b" 1))
                 (list (con (tuple-name "(,)") 1 (tup2-t a0 (tv "b" 1))
                            `((,a0 lifted) (,(tv "b" 1) lifted)))))))
+
+  ;;; Static pointers
+
+  (define (sp-name occ) `(e "ghc-internal" "GHC.Internal.StaticPtr" ,occ))
+  ;; StaticPtr a
+  (define (sp-t a) `(tcon ,(sp-name "StaticPtr") ,a))
+  (define info-t `(tcon ,(sp-name "StaticPtrInfo")))
+  ;; (Int, Int): makeStatic's loc
+  (define loc-t (tup2-t int-t int-t))
+
+  ;; More prims, for the static program and its ghc-internal modules
+  ;; only: Addr#, Word64# and Int32#. Not in prim-decls, so the other
+  ;; fixtures stay as they are.
+  (define static-prim-decls
+    `((prim ,(prim-name "Addr#") () ,(prim-t "TYPE" addr-rr))
+      (prim ,(prim-name "Word64#") () ,(prim-t "TYPE" (prom "Word64Rep")))
+      (prim ,(prim-name "Int32#") () ,(prim-t "TYPE" (prom "Int32Rep")))))
+
+  ;; GHC.Internal.StaticPtr, small: the two data decls, as the
+  ;; plugin's externals give them.
+  (define staticptr-decls
+    (list
+     (data (sp-name "StaticPtr") (list (tcb "a" 0))
+           (list (con (sp-name "StaticPtr") 1 (sp-t a0)
+                      `((,word64-u word64) (,word64-u word64) (,info-t lifted)
+                        (,a0 lifted)))))
+     (data (sp-name "StaticPtrInfo") '()
+           (list (con (sp-name "StaticPtrInfo") 1 info-t
+                      `((,(list-t char-t) lifted) (,(list-t char-t) lifted)
+                        (,loc-t lifted)))))))
+
+  ;;; Main programs
+  ;;; tests/run/core/main: Mains that run through runMainIO, and the
+  ;;; small ghc-internal modules they need (Exception.Type,
+  ;;; Control.Exception.Base, IO.Exception, TopHandler). IO a is
+  ;;; written out: State# RealWorld -> (# State# RealWorld, a #), no
+  ;;; newtype.
+
+  (define (exc-name occ) `(e "ghc-internal" "GHC.Internal.Exception.Type" ,occ))
+  (define (th-name occ) `(e "ghc-internal" "GHC.Internal.TopHandler" ,occ))
+  (define exc-t `(tcon ,(exc-name "SomeException")))
+  (define dict-t `(tcon ,(exc-name "ExcDict")))
+  (define buf-t `(tcon ,(th-name "Buf")))
+  (define lifted-lev (prom "Lifted"))
+
+  ;; A closed stand-in for GHC's SomeException, with ExitCode folded in:
+  ;; data SomeException = ErrorMsg Addr# | ExitOk | ExitFail Int#
+  ;; data ExcDict = ExcDict (SomeException -> [Char])
+  (define exception-decls
+    (list (data (exc-name "SomeException") '()
+                (list (con (exc-name "ErrorMsg") 1 exc-t `((,addr-t addr)))
+                      (con (exc-name "ExitOk") 2 exc-t '())
+                      (con (exc-name "ExitFail") 3 exc-t `((,int-u int)))))
+          (data (exc-name "ExcDict") '()
+                (list (con (exc-name "ExcDict") 1 dict-t
+                           `((,(arr exc-t (list-t char-t)) lifted)))))))
+
+  ;; data Buf = Buf (MutableByteArray# RealWorld): stdout's buffer.
+  (define tophandler-decls
+    (list (data (th-name "Buf") '()
+                (list (con (th-name "Buf") 1 buf-t `((,mba-t unlifted)))))))
+
+  ;; Serials: each top numbers its local binders from 0 in text order.
+  ;; The builders call fresh! in that order (let*), and io-top! and
+  ;; io-top-rec! reset the counter. A mutable global is fine here: a
+  ;; source runs once, top to bottom.
+  (define counter 0)
+  (define (fresh!) (let ([k counter]) (set! counter (+ k 1)) k))
+  ;; A top of name and type ty, its rhs from (build).
+  (define (io-top! name ty build) (set! counter 0) (top-bind name ty (build)))
+  (define (io-top-rec! name ty build) (set! counter 0) (top-rec name ty (build)))
+
+  ;; (# State# RealWorld, a #), a lifted
+  (define (io-res-of a) (utup2-t zero-rr lifted-rr state-t a))
+  ;; IO a
+  (define (io-of a) (arr state-t (io-res-of a)))
+  ;; (# State# RealWorld, () #)
+  (define io-unit (io-res-of unit-t))
+  ;; occ args..., occ a GHC.Internal.Prim name
+  (define (prim occ . args) (apply app (gvar (prim-name occ)) args))
+  ;; (# State# RealWorld #): a void C call's result
+  (define solo-st-t (types-t "Solo#" zero-rr state-t))
+
+  ;; Builders. ty is the type of the case they build; k builds the body.
+
+  ;; case (scrut) of t { (# s1, x #) -> k s1 x }. x has type xty, rep
+  ;; `rep`, RuntimeRep `rr`.
+  (define (bind-io scrut xty rep rr ty k)
+    (let* ([e (scrut)] [t (fresh!)] [s1 (fresh!)] [x (fresh!)])
+      (case-of e (id "t" t (utup2-t zero-rr rr state-t xty) `(tuple zero ,rep)) ty
+        (list (alt-con (types-name "(#,#)")
+                       (list (id "s1" s1 state-t 'zero) (id "x" x xty rep))
+                (k (loc "s1" s1) (loc "x" x)))))))
+
+  ;; The same for an IO () result: k gets s1.
+  (define (then-io scrut ty k)
+    (bind-io scrut unit-t 'lifted lifted-rr ty (lambda (s x) (k s))))
+
+  ;; case (scrut) of s1 { DEFAULT -> k s1 }, scrut a State#
+  (define (then-st scrut ty k)
+    (let* ([e (scrut)] [s1 (fresh!)])
+      (case-of e (id "s1" s1 state-t 'zero) ty (list (alt-default (k (loc "s1" s1)))))))
+
+  ;; case (scrut) of t { (# s1 #) -> k s1 }, scrut a void C call
+  (define (then-void scrut ty k)
+    (let* ([e (scrut)] [t (fresh!)] [s1 (fresh!)])
+      (case-of e (id "t" t solo-st-t '(tuple zero)) ty
+        (list (alt-con (types-name "MkSolo#") (list (id "s1" s1 state-t 'zero))
+                (k (loc "s1" s1)))))))
+
+  ;; \s -> body s
+  (define (io-lam body)
+    (let* ([s (fresh!)])
+      (lam (list (id "s" s state-t 'zero)) (body (loc "s" s)))))
+
+  ;; (# s, () #)
+  (define (ret-unit s)
+    (app (gvar (types-name "(#,#)")) (tyarg zero-rr) (tyarg lifted-rr) (tyarg state-t)
+         (tyarg unit-t) s (gvar (tuple-name "()"))))
+
+  ;; "text"#, an Addr# literal
+  (define (str-lit text) `(lit (string ,(string->utf8 text))))
+
+  ;; A ccall of label, of type ty.
+  (define (ccall label ty) `(fcall ccall unsafe (static ,label #t) #f ,ty))
+
+  ;; putBuf "text"# s
+  (define (put-buf text s) (app (gvar (th-name "putBuf")) (str-lit text) s))
+
+  ;; raiseIO# @Lifted @LiftedRep @SomeException @a payload s
+  (define (raise-io a payload s)
+    (app (gvar (prim-name "raiseIO#")) (tyarg lifted-lev) (tyarg lifted-rr) (tyarg exc-t)
+         (tyarg a) payload s))
+
+  ;; catch# @LiftedRep @Lifted @a @SomeException io h s
+  (define (catch-io a io h s)
+    (app (gvar (prim-name "catch#")) (tyarg lifted-rr) (tyarg lifted-lev) (tyarg a)
+         (tyarg exc-t) io h s))
+
+  ;; ErrorMsg "text"#
+  (define (error-msg text) (app (gvar (exc-name "ErrorMsg")) (str-lit text)))
+  ;; ExitFail n#
+  (define (exit-fail n) (app (gvar (exc-name "ExitFail")) (int n)))
+
+  ;; The lines of a main.vcore: the header, the extids (occs plus
+  ;; (#,#), () and MkSolo#, and TopHandler's two), all extdecls, then
+  ;; tops.
+  (define (main-module occs tops)
+    `((vhc-core 2)
+      (header "main" "Main" (flags 1 () ())
+              ((dep "ghc-internal" "GHC.Internal.TopHandler")) () #t)
+      ,@(sorted-extids (append (ghc-extids (append '("(#,#)" "()" "MkSolo#") occs))
+                                  th-extids))
+      ,@main-extdecls
+      ,@tops))
+
+  ;; main :: IO (), its rhs from (build).
+  (define (main-top build) (io-top! (main-name "Main" "main") (io-of unit-t) build))
+
+  ;; :Main.main = runMainIO @() main
+  (define run-main-top
+    (top-bind `(e "main" ":Main" "main") (io-of unit-t)
+              (app (gvar (th-name "runMainIO")) (tyarg unit-t)
+                   (gvar (main-name "Main" "main")))))
 
   ;;; Extids and extdecls
 
@@ -410,6 +592,46 @@
                    (forall-d (lambda (d)
                                (arrs (prim-t "MutableByteArray#" d) int-u int-u
                                      (prim-t "State#" d) (prim-t "State#" d)))))
+           (primop ">=#" int-op)
+           (primop "plusAddr#" (arrs addr-t int-u addr-t))
+           (primop "indexAddrOffAddr#" (arrs addr-t int-u addr-t))
+           (primop "writeCharArray#"
+                   (forall-d (lambda (d)
+                               (arrs (prim-t "MutableByteArray#" d) int-u char-u
+                                     (prim-t "State#" d) (prim-t "State#" d)))))
+           (primop "indexCharOffAddr#" (arrs addr-t int-u char-u))
+           (primop "indexWord64OffAddr#" (arrs addr-t int-u word64-u))
+           (primop "eqWord64#" (arrs word64-u word64-u int-u))
+           (primop "eqAddr#" (arrs addr-t addr-t int-u))
+           (primop "intToInt32#" (arr int-u int32-u))
+           (primop "int32ToInt#" (arr int32-u int-u))
+           `(extid ,(prim-name "nullAddr#") ,addr-t addr vanilla)
+           (primop "newPinnedByteArray#"
+                   (forall-d (lambda (d)
+                               (arrs int-u (prim-t "State#" d)
+                                     (utup2-t zero-rr unlifted-rr (prim-t "State#" d)
+                                              (prim-t "MutableByteArray#" d))))))
+           (primop "writeWord64Array#"
+                   (forall-d (lambda (d)
+                               (arrs (prim-t "MutableByteArray#" d) int-u word64-u
+                                     (prim-t "State#" d) (prim-t "State#" d)))))
+           (primop "readAddrArray#"
+                   (forall-d (lambda (d)
+                               (arrs (prim-t "MutableByteArray#" d) int-u (prim-t "State#" d)
+                                     (utup2-t zero-rr addr-rr (prim-t "State#" d) addr-t)))))
+           (primop "mutableByteArrayContents#"
+                   (forall-d (lambda (d) (arr (prim-t "MutableByteArray#" d) addr-t))))
+           ;; forall {l} (a :: TYPE (BoxedRep l)). Addr# -> (# a #)
+           (primop "addrToAny#"
+                   (lev-op-t (lambda (a)
+                               (arr addr-t (types-t "Solo#" boxed-a-rr a)))))
+           ;; forall {l} (a :: TYPE (BoxedRep l)) d. a -> State# d -> State# d
+           (primop "touch#"
+                   (forall-inf "l" 0 (types-t "Levity")
+                     (forall "a" 1 (boxed-kind (tv "l" 0))
+                       (forall "d" 2 type-lifted
+                         (arrs (tv "a" 1) (prim-t "State#" (tv "d" 2))
+                               (prim-t "State#" (tv "d" 2)))))))
            (primop "newMVar#"
                    (mvar-op-t (lambda (mv a sd)
                                 (arr sd (utup2-t zero-rr unlifted-rr sd mv)))))
@@ -511,6 +733,11 @@
                                      (arr (prim-t "State#" d) b)
                                      b))))))))
            `(extid ,(types-name "(##)") ,(types-t "Unit#") zero worker)
+           `(extid ,(types-name "MkSolo#")
+              (forall (tybndr (l "k" 0) ,(types-t "RuntimeRep")) specified
+                (forall (tybndr (l "a" 1) ,(prim-t "TYPE" (tv "k" 0))) specified
+                  ,(arr (tv "a" 1) (types-t "Solo#" (tv "k" 0) (tv "a" 1)))))
+              lifted worker)
            `(extid ,(types-name "(#,#)")
               (forall (tybndr (l "k0" 0) ,(types-t "RuntimeRep")) inferred
                 (forall (tybndr (l "k1" 1) ,(types-t "RuntimeRep")) inferred
@@ -545,7 +772,8 @@
                                               (tv "k3" 3) (tv "a" 4) (tv "b" 5) (tv "c" 6)
                                               (tv "d" 7)))))))))))
               lifted worker))
-          (worker-extids (append types-decls tuple-decls)))))
+          (worker-extids (append types-decls tuple-decls exception-decls
+                                 tophandler-decls)))))
 
   ;; The extids of GHC's names occs, sorted.
   (define (ghc-extids occs)
@@ -565,6 +793,23 @@
   ;; The decls ds as extdecls, sorted.
   (define (as-extdecls ds) (sorted-extdecls (map (lambda (d) `(extdecl ,d)) ds)))
 
-  ;; Every decl of the three ghc-internal modules as an extdecl,
+  ;; Every decl of GHC.Internal.Prim, Types and Tuple as an extdecl,
   ;; sorted. A program takes them all: an unused one costs nothing.
-  (define ghc-extdecls (as-extdecls (append prim-decls types-decls tuple-decls))))
+  (define ghc-extdecls (as-extdecls (append prim-decls types-decls tuple-decls)))
+
+  ;; ghc-extdecls with the static decls too, sorted.
+  (define static-extdecls
+    (as-extdecls (append prim-decls static-prim-decls types-decls tuple-decls
+                         staticptr-decls)))
+
+  ;; Every decl a Main or a mini module may name, as extdecls.
+  (define main-extdecls
+    (as-extdecls (append prim-decls static-prim-decls types-decls tuple-decls
+                         exception-decls tophandler-decls)))
+
+  ;; The two TopHandler names a Main calls.
+  (define th-extids
+    (list (vanilla-extid (th-name "runMainIO")
+                         (let ([io-a (io-of (tv "a" 0))])
+                           (forall "a" 0 type-lifted (arr io-a io-a))))
+          (vanilla-extid (th-name "putBuf") (arr addr-t (io-of unit-t))))))
