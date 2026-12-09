@@ -1,0 +1,7 @@
+UserError: Uncaught exception ghc-internal:GHC.Internal.IO.Exception.IOException:
+
+user error (x)
+
+HasCallStack backtrace:
+  ioError, called at tests/run/main/UserError.hs:7:3 in main:Main
+

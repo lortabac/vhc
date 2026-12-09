@@ -1,0 +1,7 @@
+Uncaught: Uncaught exception ghc-internal:GHC.Internal.Exception.ErrorCall:
+
+oops
+
+HasCallStack backtrace:
+  error, called at tests/run/main/Uncaught.hs:7:8 in main:Main
+

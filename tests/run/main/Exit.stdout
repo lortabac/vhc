@@ -1,0 +1,5 @@
+Left (ExitFailure 2)
+cleanup 1
+Left ExitSuccess
+in
+cleanup 2
