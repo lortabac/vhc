@@ -284,7 +284,7 @@ Only an empty `F` or one with `F/s2-root` is wiped. After the wipe,
 `common.sh`'s no-new-files guard runs on every exit path, so a
 direct call (T06-T08) is checked too.
 
-`--profile` does three things:
+`--profile` does four things:
 
 1. the runtime compiles with `compile-profile 'source`: each source
    expression counts how often it runs;
@@ -301,7 +301,10 @@ direct call (T06-T08) is checked too.
    fasl objects, not vfasl. Chez registers a code object's counters
    only when it reads plain fasl (`c/fasl.c`); a vfasl object's
    counters run but nobody can dump them (checked on the toy). Only
-   start-up changes; the exe's code is the same.
+   start-up changes; the exe's code is the same;
+4. `F`'s copy of `write-object!` also passes the forms through
+   `s2-gen-forms` when `prof-launch.ss` defines it (a guarded edit,
+   used by `--gen`: "Dispatch counts (T08)").
 
 T06-T08 use `--level 3`, `--runtime-src DIR` (files copied over
 `F/vhc`, e.g. `DIR/runtime/primops-int.sls`) or `--build-wrapper`

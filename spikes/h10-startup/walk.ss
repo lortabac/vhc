@@ -25,6 +25,14 @@
 ;;; ($make-load-binary: what load runs on each entry, s/7.ss
 ;;; do-load-binary). The clock calls add some overhead, so the shares
 ;;; matter more than the sum.
+;;;
+;;; What READ and RUN mean depends on the store. On plain fasl an entry
+;;; is one top-level form: READ is the fasl-read, RUN runs it. On a
+;;; vfasl object an entry is a whole module: READ is S_vfasl inside
+;;; fasl-read (c/vfasl.c: unpack the image, intern the symbols, fix
+;;; the code relocations), RUN is run-outer of the vector it gives
+;;; (the module's top-level init). So the split is not the same on the
+;;; two stores: compare read + run.
 
 (define args (cdr (command-line)))
 (define exe (car args))

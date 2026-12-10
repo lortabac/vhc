@@ -79,7 +79,7 @@ setup (its result is not a row). Without `BENCH_CPU` nothing is pinned
 | `Hello.hs` | `main = putStrLn "Hello, world!"` |
 | `Heavy.hs` | `printf`, `read` at Int and Double, `show` of a list |
 | `empty.ss` | an empty script: the Chez floor |
-| `walk.ss EXE MODLIST [--check]` | loads the fasl objects of an exe one entry at a time, as `load` does; times `fasl-read` and the run of each entry; segments: runtime, each module |
+| `walk.ss EXE MODLIST [--check]` | loads the fasl objects of an exe one entry at a time, as `load` does; times `fasl-read` and the run of each entry (on a vfasl exe an entry is a whole module: read maps and relocates it, run is its top-level init); segments: runtime, each module |
 | `plan.ss WRITE ROOT.vcore DIR...` | what vhc-link does before it writes: `static-modules`, `plan-program`, `load-program!` (the trial load), a copy of the closure; the closure in load order; ref chains for the biggest modules |
 | `store-kind.ss DIR` | `fasl` or `vfasl`: the kind of the module objects of an object tree |
 | `vfasl.ss SRC DST all\|LIST [nocompress]` | a mirror of an object tree (symlinks), with some `.so` converted by `vfasl-convert-file`; exit 2 if DST exists or SRC has a symlinked dir |
@@ -143,7 +143,7 @@ budget. Tested on `bench/a/rewrite` (a `Main.lhs`) in the sandbox.
 | `h10.NAME.wall`, `.init`, `.outside-init` | s | wall, `INIT` elapsed, and (wall of the `-s` run) minus `Total` elapsed. NAME: `hello.vhc`, `hello.ghc`, `heavy.vhc`, `heavy.ghc`, `rtonly`, `hello.vfasl`, `heavy.vfasl` (full: `hello.vfasl-nc`), `groupa.vhc`, `groupa.ghc`, `groupa.vfasl` |
 | `h10.NAME.exe-bytes`, `.rss` | bytes, KiB | size, max RSS of one run |
 | `h10.floor.true.wall`, `h10.floor.chez.wall` | s | exec of `true`; Chez with an empty script |
-| `h10.hello.vhc.cat` | s | `cat` of the 83 MB exe, page cache |
+| `h10.hello.vhc.cat` | s | `cat` of the exe, page cache (83 MB on a fasl store, 26 MB on a vfasl one) |
 | `h10.PROG.closure-modules`, `.closure-bytes`, `.closure.UNIT` | count, bytes | the closure (D99) per unit; the note has the unit's `.vbi` count |
 | `h10.store.vbi` | count | `.vbi` files in the dirs (508 in the store, plus `Main`) |
 | `h10.scan.*` | ms | `static-all` (`static-modules` over `V/obj` and `TRUNK_OBJ`), `static-store`, `plan`, `trial-load`, `trial-load-vfasl`, `write` |
@@ -155,6 +155,9 @@ Each start-up row of a vhc exe notes `budget 0.5 s (D100), near 0.25 s`
 and one of `over`, `near` (above 0.25 s) or `under`.
 
 ## Reading the numbers
+
+These are the numbers of the fasl store (`sandbox.tsv`). For the vfasl
+store see "Where the time goes on the vfasl store" in "Applied".
 
 - A vhc exe is: a `#!` line, the runtime objects (0.45 MB), the module
   objects of the closure, a trailer that calls `hs-main`. Chez loads
@@ -263,7 +266,10 @@ item 1.
 `make trunk-build` gives a vfasl store (`store-kind vfasl`).
 `sandbox-vfasl.tsv` is the full run on it: 20 runs, 5 builds, pinned
 to CPU 0, `rewrite` as group A (2026-12-10, sandbox, load about 1.2).
-`sandbox.tsv` is kept: the fasl-store run the decision was made on.
+Its H row `commit af1a803-dirty` is the scripts at af1a803 plus
+T05b's spike edits, which were not committed yet; they went in as
+8a2c905. `sandbox.tsv` is kept: the fasl-store run the decision was
+made on.
 The `*.vhc` rows of the new run are the vfasl objects; the table
 compares them with the `*.vhc` rows of the old run.
 
@@ -275,8 +281,10 @@ compares them with the `*.vhc` rows of the old run.
 
 Start-up is now under D100's 0.5 s for every program measured:
 Hello 0.262 s INIT, Heavy 0.259 s, `rewrite` 0.267 s. The five group A
-programs on the trunk (one run each, `ga-run.log`) have INIT 0.27 to
-0.29 s. The runtime alone is 0.035 s, so the closure's load is about
+programs on the trunk (one run each, `ga-run.log`, not in this tsv)
+have INIT 0.27 to 0.29 s. The 0.262 s of Hello is the median of the 20
+runs of `sandbox-vfasl.tsv`; the 0.267 to 0.300 s in D256 are
+medians of other full runs (the S2 runs, `spikes/s2-trunk`). The runtime alone is 0.035 s, so the closure's load is about
 0.23 s of Hello's 0.262 s. Hello is above 0.25 s ("near"), as the
 lever 1 estimate said.
 
@@ -296,6 +304,36 @@ D117 is still under 2 (0.80), and the estimate without the trial load
 (1.91) is a subtraction from another process, not a measure. It stays
 carried to M5/M8, as decided: the trial load is vhc-link's safety
 check, and finer dead code elimination is the next lever.
+
+### Where the time goes on the vfasl store
+
+From the `h10.walk.hello.*` rows of `sandbox-vfasl.tsv` (3 walks,
+medians), against `sandbox.tsv`. On a vfasl object an entry is a
+whole module, so Hello has 166 entries, not 146100. "Read" is
+`fasl-read`, which on vfasl is `S_vfasl`: it unpacks the image,
+interns the symbols and fixes the code relocations (`c/vfasl.c`).
+"Run" is the module's top-level init (`run-outer` of the vector that
+the read gives, `s/7.ss`). The split moved: read 425 to 84 ms, run 79
+to 131 ms. We did not find why run grew, so compare read + run.
+
+| | fasl store | vfasl store |
+|---|---|---|
+| read | 425 ms | 84 ms |
+| run | 79 ms | 131 ms |
+| read + run | 504 ms | 215 ms |
+| runtime objects | 3.6 ms | 3.6 ms |
+| walk total | 0.585 s | 0.220 s |
+| entries | 146100 | 166 |
+| collections | 52 | 22 |
+
+The biggest modules (read + run, vfasl; fasl in brackets): `Types`
+33 ms (88), `Classes` 23 (66), `Foreign.C.Types` 9 (27),
+`System.Posix.Types` 8 (25), `Generics` 6 (17), `Heap.Closures` 5
+(15), `Tuple` 4 (17). The seven are 88 ms, 41% of the 215 (254 ms and
+51% before). The other 159 modules are 127 ms, about 0.8 ms each.
+So the load is now spread over the closure more than it was: finer
+dead code elimination (§14 item 1) is still the lever for start-up,
+but it has no big few-module chunk left to cut.
 
 Cost of the change, from `make trunk-build` (508 objects, all ok):
 `ghc-internal` 38.3 s of CPU (38.6 s wall), peak RSS 2490 MB (the

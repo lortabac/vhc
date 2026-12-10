@@ -9,7 +9,7 @@ layout, the name mangling, the debug level, the portable runtime and
 a recipe for a Scheme REPL. Spec: §2.2, §9.1,
 §9.2, D124, D191 (2), D195, D210, D216, D217, D218, D219, D220, D221
 (6) and (7), D227, D228, D229, D247, D248, D249, D250, D251, D252,
-D253, D254.
+D253, D254, D257.
 
 ## Commands
 
@@ -48,8 +48,10 @@ The `.so` is compiled to `<Module>.so.fasl.tmp` (plain fasl), then
 which is renamed. A vfasl object loads about 2x faster. Only `load`
 it or copy its bytes: it can't be stripped or converted again. The
 runtime's own objects (`build/obj`) stay plain fasl: Chez's library
-manager can't read a vfasl library object (Note [Compiling the code]
-in `vhc/backend/main.sls`). A failed conversion is an internal (or i/o)
+manager reads a library object's first entry for its recompile-info
+(in a vfasl file that is a vector), so with `compile-imported-libraries`
+it would quietly recompile the library and write a plain object over
+it (Note [Compiling the code] in `vhc/backend/main.sls`). A failed conversion is an internal (or i/o)
 error of the file (exit 2).
 
 ## Names

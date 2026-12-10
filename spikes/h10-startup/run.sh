@@ -708,6 +708,10 @@ walk_rows() {
     wr_i=$((wr_i + 1))
   done
   # $wr_files: paths with no space (m2_check_dir), split on purpose.
+  # The notes below say "fasl-read" and "run" as for plain fasl. On a
+  # vfasl exe an entry is a whole module: read is S_vfasl (unpack,
+  # intern symbols, fix code relocations), run is its top-level init.
+  # Compare read + run, not the two apart (see walk.ss).
   t="h10.walk.$wr_name"
   walk_vals runtime '($5 + $6) / 1e6' $wr_files | stat_row "$t.runtime" ms "runtime objects: fasl-read + run" no
   walk_vals mods '$5 / 1e6' $wr_files | stat_row "$t.read" ms "fasl-read of the module objects; clock overhead inside" no

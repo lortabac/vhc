@@ -578,8 +578,8 @@ D223, D259). No product change.
 
 Pass timing made the M2 compiles 1.2× to 1.9× slower (Method, above).
 Here it looks like about 1×: the timed total is close to the untimed
-`vhc-backend` `chez` phase (M3 quick and full runs: Classes 3938 against
-4018 ms, Types 2963 against 2982). To not lean on that, each module
+`vhc-backend` `chez` phase (M3 full run, `m3-expand.tsv`: Classes 3980
+timed against 3961 ms untimed, Types 2950 against 3007). To not lean on that, each module
 gets both shares: expand / timed total, and expand / the untimed
 backend `chez` row (`s6.m3.backend.SHORT.chez`, which also includes
 the vfasl conversion since D257, so it can only make the share
