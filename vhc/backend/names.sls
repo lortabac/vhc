@@ -20,7 +20,7 @@
     ;; Table keys
     module-key
     ;; GHC's root main
-    root-main?)
+    root-main-name root-main?)
   (import (chezscheme)
           (vhc std)
           (vhc match)
@@ -532,12 +532,17 @@
   (define (module-key unit mname)
     (string-append unit "\x0;" mname))
 
-  ;; Is name GHC's root main of unit, :Main.main (D195)? It is no
-  ;; binder of the iface, and the lint lets any module define it.
-  (define (root-main? unit name)
+  ;; GHC's root main, main::Main.main (D195). GHC puts it in unit main
+  ;; whatever the module's unit (its rOOT_MAIN), so cabal's exe units
+  ;; have it too. It is no binder of the iface, and the lint lets any
+  ;; module define it.
+  (define root-main-name (core:make-e "main" ":Main" "main"))
+
+  ;; Is name root-main-name?
+  (define (root-main? name)
     (match name
       [(core:e u m occ)
-       (and (string=? u unit) (string=? m ":Main") (string=? occ "main"))]
+       (and (string=? u "main") (string=? m ":Main") (string=? occ "main"))]
       [(core:l _ _) #f]))
 
   ;; The directory of unit's compiled modules: <out>/<unit>.

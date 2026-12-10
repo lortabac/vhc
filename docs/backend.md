@@ -8,7 +8,8 @@ developer tools until `vhc` (M8). The file also has the object
 layout, the name mangling, the debug level, the portable runtime and
 a recipe for a Scheme REPL. Spec: §2.2, §9.1,
 §9.2, D124, D191 (2), D195, D210, D216, D217, D218, D219, D220, D221
-(6) and (7), D227, D228, D229, D247, D248.
+(6) and (7), D227, D228, D229, D247, D248, D249, D250, D251, D252,
+D253.
 
 ## Commands
 
@@ -20,7 +21,12 @@ a recipe for a Scheme REPL. Spec: §2.2, §9.1,
             --core FILE.vcore [--] [ARG...]
     vhc-link [--obj DIR]... [--native LIB]... --out EXE [--] ROOT.vcore
     make run-check [BOOT_DIR=/abs/path] [RUN_CHECK_OBJ=DIR]
+    make trunk-build [BOOT_DIR=/abs/path] [TRUNK_OBJ=DIR]
+    make trunk-check [BOOT_DIR=/abs/path] [TRUNK_OBJ=DIR] [TRUNK_CHECK_KEEP=1]
     make extid-sweep [BOOT_DIR=/abs/path]
+    make boot-prune [BOOT_DIR=/abs/path] [PRUNE_ARGS=-n]
+    tools/trunk-hc.sh GHC-ARG...
+    tools/trunk-cabal.sh PROJECT-DIR WORK-DIR EXE-NAME [CABAL-ARG...]
 
 Options come before the files. A path that starts with `-` is given
 as `./-x`.
@@ -279,7 +285,10 @@ a byte that is not UTF-8 arrives as U+FFFD (GHC passes raw bytes).
 - `--trace`: also `load native LIB` for each LIB, after the module
   lines.
 
-It runs `:Main.main` (GHC's `runMainIO main`, D195 (5)). It loads
+It runs `:Main.main` (GHC's `runMainIO main`, D195 (5)). That name
+is always in unit `main`, whatever the unit of the `--core` module
+(GHC's `rOOT_MAIN`): cabal compiles an exe in a unit of its own, such
+as `hello-0.1-inplace-hello` (D251 (10)). It loads
 the modules of NAMEs mode, and also the modules of the roots:
 `runMainIO` and the names the runtime looks up (exception values,
 `displayException` and its dictionary, `flushStdHandles`). The list
@@ -330,7 +339,7 @@ error when the exe starts. Then it writes:
 2. the objects of the runtime's libraries, each after its imports;
 3. the program's objects, in load order;
 4. a trailer compiled at link time, `(hs-main (list LIB...) #f
-   'U:Main.main (path-last (car (command-line))))`.
+   'main::Main.main (path-last (car (command-line))))`.
 
 The objects are copied as they are: Chez's `load` skips the `#!` line
 and reads every fasl object to the end of the file.
@@ -434,6 +443,465 @@ exported again.
    (wired in, no binder). A module that has only a `.error` file shows
    up as a bad reference too. Not in `make ci`. The store before the
    unfoldings were stripped has 52 bad references in 33 modules.
+
+## trunk-build
+
+`make trunk-build` compiles every package of the boot store with
+`vhc-backend` (D249). Not in `make ci`. It needs the boot export; a
+worktree passes the main checkout's, and its own obj dir:
+
+    make trunk-build BOOT_DIR=/abs/main/build/boot TRUNK_OBJ=/abs/scratch/obj
+
+Steps (`tools/trunk-build.ss CORE-DIR OBJ-DIR WORK-DIR`; the db is
+`CORE-DIR/../db`). WORK-DIR is wiped first, so a WORK-DIR that is
+the current dir, CORE-DIR, the store, OBJ-DIR or a dir above one of
+them, or a dir inside the store or OBJ-DIR (links and `..` resolved),
+is exit 2.
+
+1. Read every `$(BOOT_DIR)/db/*.conf`: name, id, depends,
+   include-dirs, exposed and hidden modules (a reexport, `M from
+   unit:N`, is not a module of the package). A package with no module
+   of its own (rts) has nothing to compile. Sort them so deps come
+   first (ties by id). An unknown dep, a cycle or a bad conf is exit
+   2, before any work.
+2. Find each package's unit dir: `core/<id>`, else `core/<name>`
+   (`ghc-internal`'s unit is its name). None is exit 2, and so is an
+   id or name that is empty, `.`, `..` or has a `/`. Objects go to
+   `$(TRUNK_OBJ)/<unit>` (default `$(BOOT_DIR)/obj`).
+3. Remove a dir of `$(TRUNK_OBJ)` that is not a unit of the db and
+   has a `trunk-build.stamp` whose `root` is this checkout (a unit
+   whose id changed). Other such dirs stay, with a note. Plain files
+   stay.
+4. Per package, in order: skip it when a dep is not ok. Else export
+   its overlays (see "Overlays" below), then compile it when stale, in
+   one `vhc-backend compile --timings --out OBJ --iface-dir OBJ` over
+   every `.vcore` of the unit dir (hidden modules too). Before the
+   compile the stamps (`trunk-build.stamp`, `run-check.stamp`) and the
+   old `.so` (not `libvhc-*.so`), `.vbi`, `.capi.c` and `.tmp` files
+   go, so a module that fails has no old pair and no stray `.vbi`
+   stays.
+5. When the package is ok, build its C library when stale (see "C
+   libraries" below).
+
+A package is stale when `OBJ/<unit>/trunk-build.stamp` is missing or
+is not the key followed by the output lines. The stamp is text, one
+fact per line, so a diff says what changed:
+
+    trunk-build 1
+    root /abs/checkout
+    runtime a6a8e0f532febb70
+    backend <sha256> build/obj/vhc/backend/lower.so
+    ...
+    plugin none
+    dep ghc-internal <sha256 of its stamp>
+    vcore Fake.B store <sha256>
+    vcore Fake.C overlay <sha256>
+    error Fake.E <sha256>
+    output Fake.B.so 30440 1796831234.512345678
+    output Fake.B.vbi 1702 1796831234.498765432
+
+`dep` lines chain: a rebuilt `ghc-internal` rebuilds `base`.
+Hashes are of the content (`sha256sum`), so a `touch` of the store
+rebuilds nothing, but `make build` after a backend or runtime change rebuilds
+everything. A new plugin alone does not: the store doesn't change
+(see "After a plugin change"). Only a package with an overlay has the
+plugin's sha in its `plugin` line. The `output` lines are the size and
+mtime of each `.so`, `.vbi` and `.capi.c`: a file that something else
+rewrote, or a stub gone, makes the package stale. The stamp is written after a compile with
+status 0 that gave every module its `.so` and `.vbi`.
+
+A `<M>.error` in the store (a module the export could not write) is a
+row with status `export`: the rest of the package compiles, but the
+package is not ok, so its dependents are skipped. So is a module the
+conf lists (exposed or hidden, not a reexport) that has neither a
+`.vcore` nor a `.error`, with a note. GHC's virtual modules
+(`GHC.Internal.Prim`, `GHC.Prim`) have no file and are left out.
+
+It prints a module table, a package table and the totals:
+
+    unit                  module                                         action    read  lower codegen   chez iface  status
+    ghc-internal          GHC.Internal.CString                         compiled       1      0       0      2    12  ok
+    ...
+    unit                   modules   action    cpu ms   wall ms  rss MB  native  status
+    ghc-internal                 3 compiled        23       133      52    none  ok
+    fake-d                       1   reused         -         -       -   built  ok
+
+Module status: ok, compile (no `.so` or `.vbi` after the compile),
+export (a `.error`, or the overlay's export failed), skipped. Package
+status: ok, export, compile (`vhc-backend` status 1, or a module with
+no `.so` or `.vbi`: say, a header that names another unit), native
+(`native-lib.sh` status 1), error (status 2, or a hook that wrote no
+good `.vcore`), timeout, killed (a signal before the cap: an OOM kill
+looks like this), skipped. Native: none, built, reused, failed,
+removed (the package compiled but is not ok: its old library goes,
+since its stubs are new), skipped. With no
+`/usr/bin/time` the RSS is `-` (empty in the TSV). The rows are also in
+`build/trunk-build/modules.tsv` (unit, module, source (`store` or
+`overlay`), action, read, lower, codegen, chez, iface ms, status) and
+`packages.tsv` (unit, id, modules, action, CPU ms, wall ms, peak RSS
+MB, native, status). A compile's stdout and stderr are in
+`build/trunk-build/<unit>.compile.out` and `.err`, an export's in
+`<unit>.<M>.export.log`, native-lib's in `<unit>.native.out` and
+`.err` (`seed.native.*` for the seed); the notes on stderr show the
+first 20 lines.
+
+The tool exits 0 all ok, 1 a failed row, 2 a tool problem
+(`vhc-backend` status 2, a timeout or a kill included). Make fails on any
+non-zero, so read the last line, `trunk-build: status N`.
+`TRUNK_COMPILE_TIMEOUT` (7200 s) caps one package's compile,
+`TRUNK_BUILD_TIMEOUT` (14400 s) the run.
+
+`TRUNK_OBJ` and `RUN_CHECK_OBJ` default to the same dir, and the 11
+are modules of `ghc-internal`. Neither tool reuses the other's files:
+a trunk-build compile of `ghc-internal` deletes `run-check.stamp`, so
+run-check compiles the 11 again; a run-check compile rewrites 22 files,
+so their `output` lines change and trunk-build compiles `ghc-internal`
+(and its dependents) again. Pass your own `TRUNK_OBJ` or
+`RUN_CHECK_OBJ` to avoid the churn.
+
+### Overlays
+
+`overlay/<name>/<M>.hs` replaces module M of the package named name
+(`VHC_OVERLAY_DIR`, default `overlay`; `""` turns them off). See
+`overlay/README.md`. Before any work, exit 2 for an overlay dir that
+names no package (or two, or one with no modules), a `.hs` whose
+module is not in the store, or no hook.
+
+Each run exports every overlay again with the hook
+(`VHC_OVERLAY_EXPORT`, default `tools/overlay-export.sh`):
+
+    BOOT_DIR=/abs/boot VHC_PLUGIN=/abs/plugin.so \
+      sh HOOK OUTDIR UNIT NAME MODULE SRC DEP-ID...
+
+OUTDIR is `build/trunk-build/overlay`; the hook must write
+`OUTDIR/<UNIT>/<MODULE>.vcore`. That file is compiled instead of the
+store's, and its sha and the plugin's go in the key. An overlay may
+also replace a module the store has as `<M>.error`: then there is no
+`export` row for it. Hook status 1:
+an `export` row, the package is not compiled, status 1. No file, a
+header with another unit or module, or another status: status 2.
+
+`tools/overlay-export.sh` runs `ghc -c` with the flags of the store's
+export (-O2, `-this-unit-id`, the boot db, the build dir's `.hi`
+files, the cabal macros), plus the lines of
+`overlay/<name>/ghc-options`. GHC writes only under OUTDIR. On the
+store, a copy of a module's own source gives its `.vcore` byte for
+byte for 474 of 481 modules. The other 7 modules have the same Core;
+only their `extdecl`s are narrower. They reach a type defined through
+an hs-boot cycle, which one-shot GHC sees as abstract. That is
+harmless for the compile.
+
+### C libraries
+
+When a package is ok (compiled or reused) and has C (sources that
+`native-lib.sh sources --pkg $(BOOT_DIR)/pkg/<name>` lists, or
+`.capi.c` stubs in `OBJ/<unit>`), `tools/native-lib.sh` builds
+`OBJ/<unit>/libvhc-<unit>.so` (see "The package's C library"). The
+first one of a run builds the seed `OBJ/libvhcrts.so` first. Flags:
+`--pkg` (and the `cbits/*.h` lines in the key) when `native-lib.sh
+sources` lists a file, `-I` for the conf `include-dirs` of
+the package and of all its deps (not rts), `--rts-include` the rts
+conf's include dir.
+
+Each has a stamp like the package's: `OBJ/libvhcrts.stamp` (the sha of
+`vhcrts.c` and `native-lib.sh`, `cc`) and
+`OBJ/<unit>/libvhc-<unit>.stamp`:
+
+    native-lib 1
+    seed <sha256 of libvhcrts.so>
+    script <sha256 of native-lib.sh>
+    cc cc
+    rts-include /ghc/lib/rts-1.0.3/include
+    pkg /abs/boot/pkg/ghc-internal
+    include /abs/boot/pkg/ghc-internal/include
+    c <sha256> /abs/boot/pkg/ghc-internal/cbits/...c
+    h <sha256> /abs/boot/pkg/ghc-internal/include/HsBase.h
+    capi <sha256> GHC.Internal.Foo.capi.c
+    output libvhc-ghc-internal.so 812345 1796831234.5
+
+A compile rewrites the stubs, so their content counts, not their time:
+same stubs, no new library. The package stamp's output lines cover
+the stubs too, so a stub changed or gone by hand makes the package
+compile again. `CC` (default `cc`) picks the compiler. A package with
+no C loses its old library, and so does a package that compiled but
+is not ok (native `removed`): an old library with new stubs would
+call the wrong wrapper. A failed build leaves no library and makes the
+package `native` (status 1), but its dependents still compile: they
+don't need it. A failed `native-lib.sh sources` run makes the package
+`error` (or `timeout`, `killed`), and its library goes.
+
+`make test` runs `tests/unit/trunk-build.ss`: a fake store with an
+rts, a small `ghc-internal` (Types, Tuple, hidden CString), `fake-b`
+and `fake-d` (Core in `tests/trunk-build`); overlays through a sh
+stand-in for the hook (no GHC: `tests/overlay/README.md`); a `cbits`
+file for `fake-d` when `cc` is on PATH.
+
+## trunk-check
+
+`make trunk-check` runs the programs of `tests/run/main` as real
+executables against the objects of `make trunk-build` (D250; the
+programs and their files are in `tests/run/main/README.md`). Not in
+`make ci`. A worktree passes the main checkout's store and the obj dir
+it built:
+
+    make trunk-check BOOT_DIR=/abs/main/build/boot TRUNK_OBJ=/abs/scratch/obj
+
+It does not run trunk-build, but it checks its work. Each package
+with modules must have `$(TRUNK_OBJ)/<unit>/trunk-build.stamp`, and
+the stamp must be the key trunk-build would compute now, then the
+current output lines (the same code, in `(tests trunk)`). So a change
+to the store, an overlay, the backend or the runtime (`make build`),
+or a rewritten object, is exit 2: "run make trunk-build". Two parts
+of the key are not checked: an overlay module's `vcore` line and the
+`plugin` line are taken from the stamp, because checking them would
+mean exporting the overlay again. Which modules have an overlay is
+checked, so set `VHC_OVERLAY_DIR` as for trunk-build. A package whose
+store export failed (a `.error` with no overlay, or a module of the
+conf with no file) is exit 2 too: trunk-build can't fix it, so the
+message says "fix the export or add an overlay".
+
+Environment: `SCHEME`, `GHC`, `TIMEOUT`, `TRUNK_CHECK_KEEP`, `CC`,
+and as for trunk-build `VHC_OVERLAY_DIR` and `VHC_PLUGIN` (default
+`build/plugin/libvhc-export.so`).
+
+Steps (`tools/trunk-check.ss CORE-DIR OBJ-DIR WORK-DIR`; the db is
+`CORE-DIR/../db`). Exit 2 before any program, for:
+- usage;
+- a WORK-DIR that is or holds the current dir, CORE-DIR, its parent
+  or OBJ-DIR, or is inside the store (`CORE-DIR/..`) or OBJ-DIR;
+- no db or a bad one.
+Then WORK-DIR is wiped, and exit 2 for:
+- a failed store export, or a missing or stale package stamp
+  (above);
+- a missing or stale C library (below);
+- no plugin (or an empty file); no GHC, or a GHC other than 9.14.1;
+- bad files in `tests/run/main`.
+
+For each level (`O0`, then `O1`), for each program P, in
+`build/trunk-check/<lvl>/<P>`:
+
+1. Export: GHC with the plugin, `-clear-package-db -package-db
+   $(BOOT_DIR)/db` (the db the store was built from), into `out/`;
+   GHC's own files go in `ghc/`. Exactly one `out/main/Main.vcore`,
+   every `.vcore` in unit `main`, and no `.error`.
+2. Compile: `vhc-backend compile --timings --out obj --iface-dir
+   $(TRUNK_OBJ)` over all of `out/main/*.vcore`.
+3. Link: `vhc-link --obj obj --obj $(TRUNK_OBJ) --native LIB... --out
+   P out/main/Main.vcore`. The program's own obj dir comes first, so
+   one program's static roots stay out of another's link.
+4. Run it in a fresh `cwd/`, as the README says (`env -i
+   LC_ALL=C.UTF-8`, `.args`, `.stdin` through a pipe), stdout and
+   stderr into `run/`. Compare stdout, then the exit status, then
+   stderr, byte for byte.
+
+The `--native` libraries come from the db, not from trunk-build's
+`packages.tsv` (WORK-DIR is wiped on each run). For each package with
+modules, deps first (trunk-build's order), a unit has C when
+`$(TRUNK_OBJ)/<unit>` has a `.capi.c` stub or `native-lib.sh sources
+--pkg $(BOOT_DIR)/pkg/<name>` lists a file. Such a unit must have
+`$(TRUNK_OBJ)/<unit>/libvhc-<unit>.so`, and its stamp must be the key
+trunk-build would compute now (same code; `CC` is in the key, so pass
+the one trunk-build had). When there is a library, the seed
+`$(TRUNK_OBJ)/libvhcrts.so` must be there with a current stamp. A unit
+with no C gives no library. On the store: `ghc-internal`, then `base`
+(`ghc-prim` has no C).
+
+Caps: an export 120 s, a compile 120 s, a link 60 s, a run 60 s. On
+the store each takes under 1 s. `TRUNK_CHECK_TIMEOUT` (21600 s) caps
+the whole run: enough for 52 rows that each hit every cap.
+
+It prints a table, a row as soon as it is done, then the summed
+`timing-total` phases (CPU ms) and the peak RSS of the vhc-backend
+and vhc-link runs:
+
+    program        level  export  compile   link    run    MB  status
+    Args              O0     122       16    841    589    79  ok
+    Hello             O1     101       13    740    682    79  ok
+
+export, link and run are wall ms; compile is the `timing-total` sum
+(CPU ms); MB is the executable's size. Status: ok, export (GHC
+failed, not one `Main.vcore`, a `.vcore` not in unit `main`, or a
+`.error`), compile, link, diff (stdout), run (the exit status or
+stderr). The notes say when a step hit its cap (124 or 137). Each
+row's line also goes to `build/trunk-check/programs.tsv` (program,
+level, export, compile, link, run ms, size in bytes, status), and its
+notes (diffs, the first lines of stderr) to stderr, as soon as the
+row is done. So a run that is killed keeps what it did.
+
+An ok row's executable is deleted: about 80 MB each, about 4 GB for
+all. `TRUNK_CHECK_KEEP=1` keeps them:
+
+    make trunk-check ... TRUNK_CHECK_KEEP=1
+    ./build/trunk-check/O1/Hello/Hello
+
+The tool exits 0 all ok, 1 a failed row, 2 a tool problem. Make fails
+on any non-zero, so read the last line, `trunk-check: status N`.
+
+`make test` (`tests/unit/run-main.ss`) only exports the programs
+(global db, no store), one of them into a path with a space. On a
+fake store it checks `stamp-problem` and `native-libs` (stale stamps,
+an overlay, a failed export, stubs, the seed, cbits) and the tool's
+exit 2 problems.
+
+## trunk-hc
+
+`tools/trunk-hc.sh` is a `ghc` for the trunk (D251). It takes GHC's
+arguments and gives a VHC executable:
+
+    BOOT_DIR=/abs/main/build/boot TRUNK_OBJ=/abs/scratch/obj \
+      tools/trunk-hc.sh -O1 --make Main.hs -outputdir /tmp/o -o /tmp/prog
+    /tmp/prog
+
+Environment: `BOOT_DIR` (absolute; default `build/boot`), `TRUNK_OBJ`
+(absolute; default `$BOOT_DIR/obj`), `VHC_PLUGIN` (absolute; default
+`build/plugin/libvhc-export.so`), `VHC_OVERLAY_DIR` (as trunk-build's:
+the store check reads which modules have an overlay), `GHC`, `SCHEME`
+(the Chez of `make build`). `VHC_TRUNK_DB` (default `$BOOT_DIR/db`)
+is for the tests only. trunk-hc sets `VHC_TRUNK_HC` for GHC; if it is
+already set, exit 2 (`GHC` is trunk-hc itself, which would loop).
+Needs `make build` and `make plugin`, and a current `make
+trunk-build` in `TRUNK_OBJ`.
+
+A build, with V the VHC dir (`-outputdir D`, else `-odir D`, gives
+`D/vhc-trunk`; else `-o EXE` gives `EXE.vhc-trunk`; else the one
+source `S.hs` gives `S.vhc-trunk`):
+
+1. Check the store, as trunk-check does: every package stamp and C
+   library must be current (`tools/trunk-native.ss`, which also gives
+   the `--native` libraries). Else exit 2, "run make trunk-build" (or
+   "fix the export or add an overlay" for a failed store export).
+   About 0.3 s.
+2. GHC with `-package-env - -clear-package-db -package-db
+   $BOOT_DIR/db -no-link` and the plugin, then the user's arguments.
+   Ours come first, so a user `+RTS` with no `-RTS` can't take them.
+   The `.vcore` files go in `V/core/<unit>/`. GHC never links: its
+   link would need the store's `libHS*.a`.
+3. The root is the `.vcore` that defines `:Main.main`. None and an
+   `-o`: GHC's own error ("Output was redirected with -o..."), exit 1.
+   None and no `-o`: no link, as GHC. More than one: exit 2.
+4. `vhc-backend compile --out V/obj --iface-dir $TRUNK_OBJ` over every
+   `.vcore`, in one run.
+5. `vhc-link --obj V/obj --obj $TRUNK_OBJ --native LIB... --out EXE
+   ROOT`, unless the user gave `-no-link`. EXE is `-o`, else `S`.
+
+V holds a marker file, `.trunk-hc`. `V/core`, `V/obj` and `V/work`
+are wiped on each build, but only in a V with the marker: an existing
+V without it is exit 2, and nothing is removed. stdout is GHC's; our
+messages and the VHC tools' go to stderr. Exit 0 done; 1 GHC failed,
+a vhc-backend diag, or no Main with `-o`; 2 anything else (bad usage,
+the store, a vhc-link failure). A GHC status above 128 is passed on.
+
+Info flags (`--numeric-version`, `--info`, `--print-*`, ...) go to
+GHC as they are, with no check. GHC's other modes (`--show-packages`,
+`--backpack`, `-fno-code`, `-M`, `-E`, `--interactive`, ...) run GHC
+with the boot db and no VHC step; the exit status is GHC's. GHC reads
+its mode flags before the others, so trunk-hc does too: `-c` counts
+even right after a flag that wants a value. Refused (exit 2): `@FILE`,
+`-c`, `-unit`, `-working-dir`, `-l`, and GHC's other inputs and
+objects (`.c .cc .cpp .cxx .m .mm .S .s .cmm .cmmcpp .hc .js .ll .bc
+.C .M .lm_s .o .a .so`). A file with any other extension goes to
+GHC's linker, so VHC drops it. A flag that takes its value as
+the next argument (`-o`, `-package`, `-optc`, ... as GHC 9.14.1's
+flag table says) has that value skipped, and so does all between
+`+RTS` and `-RTS`.
+
+How it differs from GHC (D251):
+- the boot db replaces the global db, and there is no default package
+  environment;
+- `-outputdir` and `-odir` count only as separate arguments
+  (`-odir d`, not `-odird` or `-odir=d`); with no `-o`, several
+  sources and a Main, it asks for `-o`;
+- the flags above are refused;
+- the executable takes no `+RTS` (`-rtsopts` and `-with-rtsopts` do
+  nothing);
+- `-dynamic`, `-prof` and Template Haskell fail;
+- a build is slower: GHC's own code generation, then ours.
+
+As `BENCH_HC` for `make bench-build` (bench/README.md "For M2"): the
+Makefile passes `SCHEME`, `BOOT_DIR`, `TRUNK_OBJ` and `VHC_PLUGIN`.
+Only the ghc and compile-only shapes; the bench can't build a cabal
+project this way (see "trunk-cabal" for a manual build). `bench-run` does not work yet:
+the runner passes `+RTS -s` (an open question for S07).
+
+`make test` (`tests/unit/trunk-hc.ss`) runs the real GHC and plugin
+against GHC's global db, with a fake `SCHEME` for the helper,
+vhc-backend and vhc-link. The helper passes only on a real store, so
+`make test` runs it only on its failures.
+
+## trunk-cabal
+
+`tools/trunk-cabal.sh` builds one executable of a cabal project for
+the trunk (D251 (9)):
+
+    BOOT_DIR=/abs/main/build/boot TRUNK_OBJ=/abs/scratch/obj \
+      tools/trunk-cabal.sh tests/run/cabal/hello /tmp/w hello
+    /tmp/w/hello
+
+Usage: `trunk-cabal.sh PROJECT-DIR WORK-DIR EXE-NAME [CABAL-ARG...]`.
+The CABAL-ARGs go to `cabal build` (say `-O0` or `-v2`). Environment:
+as trunk-hc, plus `GHC_PKG` (default: the one next to `GHC`) and
+`CABAL` (default `cabal`). `GHC` and `GHC_PKG` must be found as
+absolute paths. `GHC` set to trunk-hc is exit 2.
+
+All it writes goes in WORK-DIR, which holds the marker `.trunk-cabal`
+(as trunk-hc's V: an existing dir without it is exit 2):
+
+1. Wipe `dist`, `vhc`, `hc`, `cabal`, `store` and the old EXE-NAME
+   (a failed run leaves no exe). So EXE-NAME can't be one of these,
+   or `.trunk-cabal`: exit 2.
+2. Check the store, as trunk-hc.
+3. Write two shims in `hc/`: `ghc` runs GHC with `-clear-package-db
+   -package-db $BOOT_DIR/db`, `ghc-pkg` runs ghc-pkg with
+   `--global-package-db=$BOOT_DIR/db`. So the boot db is cabal's
+   global db. cabal's own `--package-db` flags are not enough: a
+   library fails at register.
+4. In PROJECT-DIR: `cabal build --offline` with the shims, static,
+   `-no-link` and the plugin, for `exe:EXE-NAME`. cabal gets
+   `CABAL_DIR=WORK-DIR/cabal` (a config with no repository) and
+   `--store-dir WORK-DIR/store`, so it never reads or writes
+   `~/.cabal`. The `.vcore` files go in `vhc/core/<unit>/`: the
+   library in `hello-0.1-inplace`, the exe in
+   `hello-0.1-inplace-hello`.
+5. The root, compile and link as trunk-hc, into `WORK-DIR/EXE-NAME`.
+
+stdout is cabal's. Exit 0 done; 1 cabal failed or a vhc-backend diag;
+2 anything else, and no root or more than one. A cabal status above
+128 is passed on.
+
+Limits:
+- dependencies are the boot packages only: a Hackage package built
+  in the store would not get the plugin (M5);
+- one exe per run;
+- no `c-sources` or other C of the project: there is no C library per
+  package yet (M5);
+- no Template Haskell (M5, M9);
+- static only: the store has no `.dyn_hi`;
+- each run builds everything again, and cabal's compile and link
+  calls both export the exe's modules.
+
+`make test` (`tests/unit/trunk-cabal.ss`) builds `tests/run/cabal/hello`
+with the real cabal, GHC and plugin against GHC's global db, and the
+fake `SCHEME` of trunk-hc's test.
+
+## The boot store
+
+The tools above read these parts of `$(BOOT_DIR)` (§14 item 27):
+`core/`, `db/`, `obj/`, `pkg/<name>/{cbits,include}`, in
+`dist/*/build` the `.hi`, `.hi-boot`, `include/` and `autogen/`,
+`gen/primops.txt` and `stamps/`. `boot-export.sh verify` also wants
+each step's outputs (the `Setup` binaries, the `.a` files, one object
+per package) and the dir `src/ghc-9.14.1`. `make boot-prune`
+(`tools/boot-prune.sh`, D253) removes the rest that is big: the
+contents of `src/ghc-9.14.1` when `src/.done` is a sha and the tarball
+is kept (the dir stays; `boot-source` extracts it again), and the
+other objects under `dist/*/build`: about 197 MB in all (168 MB of
+tree, 29 MB of objects). It runs verify
+before and after, and `PRUNE_ARGS=-n` only lists. The last line is
+`boot-prune: status N`. It leaves symlinks
+alone, and a killed run leaves `src/.prune-old`, which the next prune
+removes. The tools' keys don't change. The human runs it, not agents.
+After a prune, re-export with `make boot-export` (it runs
+`boot-source` first), not with a `tools/boot-export.sh` step.
 
 ## dataToTag# at a type variable
 
@@ -569,6 +1037,7 @@ seed `OUT/libvhcrts.so` (spec §5.5, D246). Linux only in M3.
     native-lib.sh lib --seed OUT/libvhcrts.so [--pkg PKGDIR] [-I DIR]…
                   [--rts-include DIR] -o OUT/<unit>/libvhc-<unit>.so
                   [--] [FILE.c]…
+    native-lib.sh sources --pkg PKGDIR
 
 - `seed` compiles `vhc/runtime/c/vhcrts.c` with `-Wall -Wextra`, no
   `-Werror` (the unit test has it). OUT must be named `libvhcrts.so`
@@ -585,6 +1054,8 @@ seed `OUT/libvhcrts.so` (spec §5.5, D246). Linux only in M3.
   fails). For ghc-internal pass `-I
   $(BOOT_DIR)/dist/ghc-internal/build/include`; base has no C of its
   own, so give it no `--pkg` and both of ghc-internal's include dirs.
+- `sources` prints the `cbits` files that `lib --pkg` compiles, one
+  per line (trunk-build uses it to know if a package has C).
 - Skipped by basename: `consUtils.c`, `Win32Utils.c`, `IOutils.c`,
   `DarwinUtils.c`, `Stack_c.c`, `RtsIface.c`, `gmp_wrappers.c`.
   `.cmm` is never looked at. C++ or assembly in `cbits/` is refused
@@ -597,6 +1068,8 @@ seed `OUT/libvhcrts.so` (spec §5.5, D246). Linux only in M3.
   seed is and how it links.
 - `tests/unit/native-lib.ss` runs it on a fake package (when cc is on
   PATH).
+- `make trunk-build` runs it for each package with C, with a stamp
+  (see "trunk-build", "C libraries").
 
 ## Label literals
 

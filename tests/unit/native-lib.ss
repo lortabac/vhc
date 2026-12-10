@@ -10,7 +10,8 @@
 ;;; in a test: it defines names that are also rts: entries (D246).
 (import (chezscheme) (tests harness)
         (only (tests unit-util) run-capture slurp contains? starts-with?
-              split-lines scheme-bin scheme-command ghc-pkg-bin))
+              split-lines scheme-bin scheme-command ghc-pkg-bin)
+        (only (tests trunk) seed-src))
 
 (define dir "build/test-native-lib")
 
@@ -107,6 +108,25 @@
   (check! "no rts include dir: the message" (contains? err "no rts include dir"))
   (check-equal! "no rts include dir: no temp dir left" '() (leftovers dir)))
 
+;;; sources: the cbits files lib compiles (no cc needed)
+
+(define src-pkg (string-append dir "/src-pkg"))
+(for-each (lambda (f) (write-lines! (string-append src-pkg "/" f) '("int x;")))
+          '("cbits/b.c" "cbits/a.c" "cbits/Win32Utils.c" "cbits/h.h" "cbits/sub/n.c"))
+(let-values ([(st out err) (run-script (string-append "sources --pkg " src-pkg))])
+  (check-equal! "sources: exit 0" 0 st)
+  (check-equal! "sources: cbits/*.c in order, no skipped file, no subdir"
+                (string-append src-pkg "/cbits/a.c\n" src-pkg "/cbits/b.c\n")
+                out))
+(let-values ([(st out err) (run-script (string-append "sources --pkg " dir "/dummy"))])
+  (check-equal! "sources: no cbits: nothing" '(0 "") (list st out)))
+(check-usage! "sources without --pkg" "sources" "usage:")
+(check-usage! "sources: no package dir" (string-append "sources --pkg " dir "/none")
+              "no package dir")
+(write-lines! (string-append src-pkg "/cbits/y.cpp") '("int y;"))
+(check-usage! "sources: C++" (string-append "sources --pkg " src-pkg)
+              "C++/assembly sources are not supported yet")
+
 ;;; With cc
 
 ;; GHC's rts include dir, from ghc-pkg as the script finds it, or #f.
@@ -117,7 +137,6 @@
     (let ([d (if (= st 0) (first-line out) "")])
       (and (file-directory? d) d))))
 
-(define seed-src "vhc/runtime/c/vhcrts.c")
 (define seed (string-append dir "/libvhcrts.so"))
 (define abs-dir (string-append (current-directory) "/" dir))
 

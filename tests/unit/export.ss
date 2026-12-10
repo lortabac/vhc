@@ -67,13 +67,14 @@
 ;;; Command
 
 ;; The pure builder: level, the other flags in order, then the file.
+;; Each path and flag is quoted for sh.
 (let ([cmd (fixture-command "Foo" "-- vhc: -fno-x -O0 -fy")])
   (check! "command: level, flags in order, file"
-          (contains? cmd " -O0 -fno-x -fy tests/core/hs/Foo.hs"))
+          (contains? cmd " '-O0' '-fno-x' '-fy' 'tests/core/hs/Foo.hs'"))
   (check! "command: output dir of the fixture"
-          (contains? cmd "-outputdir build/test-core/obj/Foo")))
+          (contains? cmd "-outputdir 'build/test-core/obj/Foo'")))
 (check! "command: default level"
-        (contains? (fixture-command "Foo" "-- Foo") " -O1 tests/core/hs/Foo.hs"))
+        (contains? (fixture-command "Foo" "-- Foo") " '-O1' 'tests/core/hs/Foo.hs'"))
 
 ;;; Comparator
 

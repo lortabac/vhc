@@ -6,6 +6,7 @@
 #   native-lib.sh seed -o OUT.so
 #   native-lib.sh lib --seed SEED.so [--pkg PKGDIR] [-I DIR]...
 #                 [--rts-include DIR] -o OUT.so [--] [FILE.c]...
+#   native-lib.sh sources --pkg PKGDIR
 #
 # seed: compiles the C seed vhc/runtime/c/vhcrts.c to OUT, which must
 #   be named libvhcrts.so (it is the SONAME).
@@ -17,6 +18,9 @@
 #   include dir (--rts-include, else `${GHC_PKG:-ghc-pkg} field rts
 #   include-dirs`). Each file also gets -fno-strict-aliasing and
 #   -include ghcversion.h, as GHC compiles C.
+# sources: prints the PKGDIR/cbits files that lib compiles, one per
+#   line, in order (tools/trunk-build.ss uses it). Nothing when there
+#   are none.
 #
 # OUT is replaced by a rename, and only when everything worked. Every
 # run rebuilds everything. Quiet on success. Exit 1 when cc fails,
@@ -34,6 +38,7 @@ usage() {
   echo "usage: $prog seed -o OUT.so" >&2
   echo "       $prog lib --seed SEED.so [--pkg PKGDIR] [-I DIR]..." >&2
   echo "           [--rts-include DIR] -o OUT.so [--] [FILE.c]..." >&2
+  echo "       $prog sources --pkg PKGDIR" >&2
   exit 2
 }
 
@@ -69,6 +74,25 @@ skipped() {
     gmp_wrappers.c) return 0;; # the gmp bignum backend is not used (D30)
   esac
   return 1
+}
+
+# Sets pkg_srcs to the sources of package dir $1, one per line: its
+# cbits/*.c minus the skip list, in C order. C++ or assembly is a usage
+# error.
+pkg_sources() {
+  pkg_srcs=
+  [ -d "$1" ] || usage_error "no package dir: $1"
+  [ -d "$1/cbits" ] || return 0
+  for f in "$1"/cbits/*.cpp "$1"/cbits/*.cc "$1"/cbits/*.cxx \
+           "$1"/cbits/*.C "$1"/cbits/*.S "$1"/cbits/*.s; do
+    [ -e "$f" ] && usage_error "C++/assembly sources are not supported yet: $f"
+  done
+  for f in "$1"/cbits/*.c; do
+    [ -e "$f" ] || continue
+    skipped "$(basename "$f")" && continue
+    case $f in *"$nl"*) usage_error "no newlines in file names: $f";; esac
+    pkg_srcs=$pkg_srcs$f$nl
+  done
 }
 
 # Checks OUT and sets out_dir. $1 is OUT.
@@ -112,6 +136,12 @@ case $cmd in
       "-Wl,-soname,$seed_name" -o "$tmp/out.so" "$seed_src" ||
       fail "cc failed on $seed_src"
     mv -f "$tmp/out.so" "$out" || exit 1
+    exit 0
+    ;;
+  sources)
+    [ $# = 2 ] && [ "$1" = --pkg ] || usage
+    pkg_sources "$2"
+    printf '%s' "$pkg_srcs"
     exit 0
     ;;
   lib) ;;
@@ -164,19 +194,7 @@ check_out "$out"
 # The package's sources go first, in C order.
 pkg_srcs=
 if [ -n "$pkg" ]; then
-  [ -d "$pkg" ] || usage_error "no package dir: $pkg"
-  if [ -d "$pkg/cbits" ]; then
-    for f in "$pkg"/cbits/*.cpp "$pkg"/cbits/*.cc "$pkg"/cbits/*.cxx \
-             "$pkg"/cbits/*.C "$pkg"/cbits/*.S "$pkg"/cbits/*.s; do
-      [ -e "$f" ] && usage_error "C++/assembly sources are not supported yet: $f"
-    done
-    for f in "$pkg"/cbits/*.c; do
-      [ -e "$f" ] || continue
-      skipped "$(basename "$f")" && continue
-      case $f in *"$nl"*) usage_error "no newlines in file names: $f";; esac
-      pkg_srcs=$pkg_srcs$f$nl
-    done
-  fi
+  pkg_sources "$pkg"
 fi
 srcs=$pkg_srcs$srcs
 [ -n "$srcs" ] || usage_error "no sources"

@@ -30,7 +30,7 @@
   2. the runtime's library objects (Note [Runtime objects]);
   3. the objects of the program, in plan-program's load order (Note
      [Program plan] in (vhc backend program));
-  4. a trailer compiled here: (hs-main (list LIB...) #f 'U:Main.main
+  4. a trailer compiled here: (hs-main (list LIB...) #f 'main::Main.main
      (path-last (car (command-line)))). The LIBs are the --native
      paths, made absolute. argv #f: hs-main takes it from
      (command-line) and /proc. hs-main's last argument, the name in

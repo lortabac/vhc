@@ -4,10 +4,10 @@
 (library (tests core-util)
   (export
     ;; Paths
-    fixture-dir golden-dir export-dir plugin-so plugin-options plugin-flag
+    fixture-dir golden-dir export-dir plugin-options plugin-flag plugin-flag-at
     ;; Fixtures and their first line
     core-fixtures bad-fixture-files fixture-name? fixture-flags words
-    fixture-command ghc-export-command export-fixture! vcore-files
+    fixture-command ghc-export-command ghc-export-command-at export-fixture! vcore-files
     make-result result-name result-status result-rels module-owners
     module-conflicts
     ;; Goldens
@@ -20,15 +20,13 @@
   (import (chezscheme) (tests harness) (tests unit-util)
           (only (ychr var) compound? term-functor term-args))
 
-  ;; The fixtures, the goldens, the output of a test run, and the
-  ;; plugin library. All relative to the repo root.
+  ;; The fixtures, the goldens and the output of a test run. All
+  ;; relative to the repo root. plugin-so is in (tests unit-util).
   (define fixture-dir "tests/core/hs")
 
   (define golden-dir "tests/core/golden")
 
   (define export-dir "build/test-core")
-
-  (define plugin-so "build/plugin/libvhc-export.so")
 
   ;; Runs bin/vhc-core with args (a string). Returns the exit status,
   ;; stdout and stderr.
@@ -47,8 +45,12 @@
   ;; The -fplugin-library flag with the given option list (Haskell
   ;; syntax), quoted for sh. GHC dlopens the path, so it is absolute.
   (define (plugin-flag options)
-    (string-append "'-fplugin-library=" (current-directory) "/" plugin-so
-                   ";vhc-export;VHC.Export.Plugin;" options "'"))
+    (plugin-flag-at (string-append (current-directory) "/" plugin-so) options))
+
+  ;; plugin-flag for the plugin at path (absolute, with no ;).
+  (define (plugin-flag-at path options)
+    (sh-quote (string-append "-fplugin-library=" path
+                             ";vhc-export;VHC.Export.Plugin;" options)))
 
   ;; Is c an ASCII letter, digit or underscore?
   (define (ascii-word? c)
@@ -166,15 +168,27 @@
 
   ;; The ghc command that exports src-dir/NAME.hs with the plugin into
   ;; out (the .vcore lands in out/<unit>/NAME.vcore), GHC's own files
-  ;; in obj-dir. flags: plain flags, level first. Use relative paths,
+  ;; in obj-dir. flags: plain flags, level first, one word each. Each
+  ;; path and flag is quoted for sh. Use relative paths,
   ;; so none gets into the Core.
   (define (ghc-export-command src-dir name out obj-dir flags)
-    (string-append
-     (ghc-bin) " -package-env - --make -no-link -i" src-dir
-     " -outputdir " obj-dir
-     " " (plugin-flag (out-options out))
-     (apply string-append (map (lambda (f) (string-append " " f)) flags))
-     " " src-dir "/" name ".hs"))
+    (ghc-export-command-at (string-append (current-directory) "/" plugin-so)
+                           src-dir name out obj-dir flags))
+
+  ;; ghc-export-command with the plugin at plugin (absolute, with no ;).
+  (define (ghc-export-command-at plugin src-dir name out obj-dir flags)
+    (call-with-string-output-port
+     (lambda (p)
+       (put-string p (ghc-bin))
+       (put-string p " -package-env - --make -no-link ")
+       (put-string p (sh-quote (string-append "-i" src-dir)))
+       (put-string p " -outputdir ")
+       (put-string p (sh-quote obj-dir))
+       (put-string p " ")
+       (put-string p (plugin-flag-at plugin (out-options out)))
+       (for-each (lambda (f) (put-string p " ") (put-string p (sh-quote f))) flags)
+       (put-string p " ")
+       (put-string p (sh-quote (string-append src-dir "/" name ".hs"))))))
 
   ;; The .vcore files under dir, as paths relative to dir, sorted.
   (define (vcore-files dir)

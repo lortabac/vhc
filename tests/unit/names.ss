@@ -51,6 +51,14 @@
 (check-equal! "percent occ" "ghc-internal:GHC.Internal.Real.%%"
               (top-text "ghc-internal" "GHC.Internal.Real" "%"))
 (check-equal! ":Main" "main::Main.main" (top-text "main" ":Main" "main"))
+;; GHC's root main is in unit main, whatever the module's unit.
+(check! "root-main?" (root-main? (e "main" ":Main" "main")))
+(check! "root-main?: another unit"
+        (not (root-main? (e "hello-0.1-inplace" ":Main" "main"))))
+(check-equal! "root-main-name" '(e "main" ":Main" "main") (name->list root-main-name))
+(check! "root-main?: another occ" (not (root-main? (e "main" ":Main" "main2"))))
+(check! "root-main?: Main.main" (not (root-main? (e "main" "Main" "main"))))
+(check! "root-main?: an l name" (not (root-main? (l "main" 0))))
 (check-equal! "unit escapes" "a%:b%%:M.x" (top-text "a:b%" "M" "x"))
 (check-equal! "module escapes %" "u:A%%B.x" (top-text "u" "A%B" "x"))
 (check-equal! "rtd" "u:M.Just%rtd" (symbol->string (rtd-symbol (e "u" "M" "Just"))))

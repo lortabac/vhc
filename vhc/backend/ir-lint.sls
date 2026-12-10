@@ -63,8 +63,8 @@
     codegen keys labels by serial and names them like vars. "label
     with an e name". "top bound twice" for tops.
   - IR-S5 "local binder with an e name"; "top of another module": a
-    top is an own e name, or GHC's root :Main.main of the own unit;
-    "top with an l name".
+    top is an own e name, or GHC's root main::Main.main (in unit main
+    whatever the own unit); "top with an l name".
   - IR-S6 labels: "jump to a label not in scope", "jump arg count",
     "label already in scope". See Note [Tails].
 
@@ -704,7 +704,7 @@
       (match name
         [(core:e u m _)
          (unless (or (and (string=? u (env-unit env)) (string=? m (env-module env)))
-                     (root-main? (env-unit env) name))
+                     (root-main? name))
            (bad-top! w "top of another module" t))
          (let ([s (top-symbol name)])
            (if (hashtable-contains? (lint-seen-tops l) s)

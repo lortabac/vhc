@@ -832,6 +832,25 @@ build shape is not there yet.
 - `bench-record` takes only GHC's build (`BENCH_HC` is `GHC`, the
   prefix is empty): `expected/` is GHC's output.
 
+`BENCH_HC=tools/trunk-hc.sh` builds with VHC's trunk (D251,
+`docs/backend.md` "trunk-hc"): GHC with the plugin against the boot
+store, then vhc-backend and vhc-link. It needs `make build`, `make
+plugin` and a current `make trunk-build`; make passes `SCHEME`,
+`BOOT_DIR`, `TRUNK_OBJ` and `VHC_PLUGIN` (both dirs absolute). It
+works for `bench-build` on the ghc and compile-only shapes, not on
+cabal projects:
+
+    make bench-build GROUP=a PROGS=infer BENCH_HC=tools/trunk-hc.sh \
+      BOOT_DIR=/abs/main/build/boot TRUNK_OBJ=/abs/scratch/obj
+
+`bench-build` then runs each executable once as `<prog> +RTS --info
+-RTS < /dev/null`, from the repo root, for up to 60 s, to find the RTS
+way. A VHC executable takes no `+RTS`, so the program really runs
+with those arguments, and the `I` rows say `unknown`. `bench-run`
+does not work yet: the executable gets `+RTS -s<stats> -RTS` as
+arguments and writes no stats file. That needs a `+RTS -s` in the
+runtime or a launcher (an open question for S07).
+
 For S6 (Chez compile time on generated code, with and without `cp0`;
 H3):
 
