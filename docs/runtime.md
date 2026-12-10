@@ -10,8 +10,8 @@ The checker runs `--no-types` on them
 `vhc/runtime.sls` is the one library generated code imports: each
 module starts with `(import (vhc runtime))` (spec §9.1). It
 re-exports exception, thunk, apply, data, ffi, thread, control,
-mvar, mutvar, stm, weak, stable, spt, rts, entry and every primops-
-library. Not prims (Chez internals, for the runtime only), not
+mvar, mutvar, stm, weak, stable, spt, rtsflags, stats, rts, entry
+and every primops- library. Not prims (Chez internals, for the runtime only), not
 version and not platform (the C constants, generated under
 build/gen; see (vhc runtime platform)). R6RS has no "export all",
 so its export list is written out: `tests/unit/rt-umbrella.ss`
@@ -971,6 +971,7 @@ A safe and an unsafe call share one (M2 runs all calls unsafe).
 | `(foreign-procedure-for name arg-reps res-rep)` | the raw Chez foreign procedure of that signature, made once per process. No errno: for the runtime's own C calls |
 | `(current-errno)`, `(set-current-errno! e)` | read and write the running thread's errno, the cache (see errno below) |
 | `(c-string->bytevector addr)` | the bytes of the NUL-terminated C string at `addr`, without the NUL, in a new bytevector. No bound: a bad address kills the process |
+| `(write-fd! fd bv)` | writes all of bytevector `bv` to `fd` with `write(2)`, looping on a short write; an error stops it quietly. The runtime's own messages, `--info` and the `-s` report on stderr use it |
 
 - `arg-reps` is a list of rep symbols: the args codegen passes, so
   the `zero` ones (`State#`) are already dropped. `res-rep` is a rep
@@ -1211,8 +1212,8 @@ Scheme procedure `rts:L`, L the C label, and `foreign-call` finds it
 by name (see (vhc runtime ffi): foreign calls). It imports prims
 (pinned bytevectors), exception (`flush-std-handles-name`), control
 (`prim:catch^`), ffi (`foreign-procedure-for`,
-`c-string->bytevector`) and platform (the C constants); none of them
-imports it. The values are those of GHC's non-threaded RTS.
+`c-string->bytevector`), rtsflags (`split-rts-args`), stats (the `-s`
+hooks) and platform (the C constants); none of them imports it. The values are those of GHC's non-threaded RTS.
 
 Args and results follow the ccall's reps: an `addr` is an integer
 address, a C `bool` result is 0 or 1, a `void` result is one
@@ -1227,7 +1228,7 @@ The RTS entry table:
 | `rtsSupportsBoundThreads` | `HsBool (void)` (rts/Threads.h) | Conc/Bound.hs, Event/Thread.hs, IO/FD | 0 |
 | `rts_isThreaded` | `int (void)` (Rts.h) | System/Posix/Internals.hs | 0 |
 | `getNumberOfProcessors` | `uint32_t (void)` (rts/OSThreads.h) | Conc/Sync.hs | 1, as GHC's non-threaded RTS |
-| `getRTSStatsEnabled` | `int (void)` (RtsAPI.h) | Stats.hsc | 0: no `+RTS -T` |
+| `getRTSStatsEnabled` | `int (void)` (RtsAPI.h) | Stats.hsc | 0: no `+RTS -T`, also under `-s` (§11) |
 | `rts_setMainThread` | `void (StgWeak*)` (TopHandler.h) | TopHandler.hs | keeps the Weak# (an object), as GHC's `topHandlerPtr`. M4's deadlock check reads it |
 | `setAllocLimitKill` | `void (bool, bool)` (rts/storage/GC.h) | AllocationLimitHandler.hs | keeps the two flags. Nothing reads them: no allocation limit |
 | `forkOS_createThread` | `int (HsStablePtr)` (rts/OSThreads.h) | Conc/Bound.hs | -1, as GHC's non-threaded RTS. Unreachable: `forkOS` checks `rtsSupportsBoundThreads` first. So `forkOS_entry` (Conc/Sync.hs, the ccall re-import of a `foreign export`) has no entry: it is unreachable too |
@@ -1301,7 +1302,9 @@ gets another back.
 `(reset-stores-for-tests!)` empties the five slots. It is for the
 tests only: one that fills the slots resets them before and after.
 
-The GC entries call `collect` directly. M4 routes them through the
+The GC entries call `collect` through `stats-collect!`: with
+`+RTS -s` it times the collection and takes a residency sample. M4
+routes them through the
 `collect-request-handler`'s poll of dead weaks (`take-dead-weaks!`),
 so finalizers get scheduled as after GHC's `performGC`.
 
@@ -1311,12 +1314,22 @@ An image is argv as C has it: one pinned C string (the bytes and a
 NUL) per arg, and a pinned table of their addresses with a final 0.
 There are two. The prog image is what `getProgArgv` gives and
 `setProgArgv` replaces; the old one is dropped, as GHC frees it. The
-full image (`getFullProgArgv`) never changes. M3 parses no `+RTS`
-options, so both start with the same args.
+full image (`getFullProgArgv`) never changes.
 
-They are built at the first use of any of the three entries or of a
-message. The args come from `(set-program-arguments! strings)` if it
-was called, else from the process:
+`hs-main` builds them at start with `(split-program-arguments!)`
+(D254): the full image has every arg, as GHC's `setFullProgArgv`; the
+prog image has them without the `+RTS … -RTS` blocks (the split of
+(vhc runtime rtsflags)), as GHC's `setProgArgv` after
+`setupRtsFlags`. So `getArgs`, `getProgName` and `withArgs` never see
+a block, and `GHC.Environment.getFullArgs` sees them all. It returns
+the prog args and the RTS args, and raises if the images are already
+built.
+
+Anything that doesn't go through `hs-main` (`vhc-run` with NAMEs, the
+unit tests) builds them at the first use of any of the three entries
+or of a message, both with every arg: no split. The args come from
+`(set-program-arguments! strings)` if it was called, else from the
+process:
 
 - the raw bytes of `/proc/self/cmdline`: its last `(length
   (command-line))` entries, if each one decodes as UTF-8 (bad bytes
@@ -1509,26 +1522,193 @@ program's argv, or `#f` for `(command-line)`. `main-sym`:
 (`vhc-run`, or the exe's name).
 
 The start, in order (Note [Program start]): `set-program-arguments!`,
+`split-program-arguments!` and the RTS options (below),
 `setlocale(LC_CTYPE, "")` as `hs_init_ghc`, the default signal
 handlers, `load-shared-object` of each native (a failure is `WHO:
 LIB: load failed: TEXT`, exit 2), the argv images built and the prog
-name pushed to the seed, then `(apply1 (whnf main) 0)` with no
-`catch#` frame of its own.
+name pushed to the seed, the end of INIT for `-s`, then `(apply1
+(whnf main) 0)` with no `catch#` frame of its own.
+
+The RTS options (`rts-options!`, GHC's `procRtsOpts`): each message
+of the parse goes out through `error-belch!` (`<prog>: MSG`). Then:
+`--info` writes the info text to fd 1 and exits 0; an error writes
+the usage lines (each `<prog>: LINE`, GHC's `errorUsage`) and exits
+1; `-s` starts the stats. A stats file that can't be opened is
+`<prog>: Can't open stats file F` and an empty line (GHC's text ends
+in `\n`), the usage, exit 1. All this is before `main` and before
+any Haskell code, so nothing is buffered yet.
 
 The exit (Note [Program exit]):
 
-| How main ends | What happens | Status |
-|---|---|---|
-| returns | `shutdownHaskellAndExit 0 0`: flush, exit | 0 |
-| `exitWith`, an uncaught exception | `base`'s `topHandler`, in Haskell | n, 0 or 1 |
-| a Haskell exception escapes (no `runMainIO`) | `<prog>: main thread exited (uncaught exception)`, then `shutdownHaskellAndExit 250 0` | 250 |
-| a panic or a Chez error | the tool rule, a flush (its raises dropped), `WHO: internal error: [panic: ]MSG` | 2 |
+| How main ends | What happens | Status | `-s` report |
+|---|---|---|---|
+| returns | `shutdownHaskellAndExit 0 0`: flush, exit | 0 | yes |
+| `exitWith`, an uncaught exception | `base`'s `topHandler`, in Haskell | n, 0 or 1 | yes |
+| `ExitFailure` < 0 | `topHandler`, `shutdownHaskellAndSignal` | the signal | yes, before the kill |
+| a Haskell exception escapes (no `runMainIO`) | `<prog>: main thread exited (uncaught exception)`, then `shutdownHaskellAndExit 250 0` | 250 | yes, after the message |
+| a panic or a Chez error | the tool rule, a flush (its raises dropped), `WHO: internal error: [panic: ]MSG` | 2 | no (GHC's `barf`): a `-s<file>` keeps only its first line |
+| `fast` set | either shutdown entry | | no |
+| an RTS option error, `--info`, a start failure | before `main` | 1, 0, 2 | no |
 
 A panic or Chez error in the exit's own flush takes the last row.
 hs-main's own messages go to fd 2 with `write(2)`
 (`write-stderr-line!`); a stderr that can't be written doesn't change
 the exit code. A raise during the
 start is `WHO: internal error: TEXT`, exit 2.
+
+## (vhc runtime rtsflags)
+
+`vhc/runtime/rtsflags.sls` is our `rts/RtsFlags.c`, the minimal part
+of §8.9 (D254). It is pure and imports only `(chezscheme)`. Args are
+bytevectors, the raw argv bytes.
+
+`(split-rts-args args)` gives two values: the program's args and the
+RTS args. GHC's `setupRtsFlags` loop (Note [RTS args]):
+
+- argv[0] always goes to the program and is never looked at;
+- `--RTS` is dropped and stops the split: every later arg goes to the
+  program;
+- `--` is kept and stops the split;
+- `+RTS` starts a block, `-RTS` ends it. Both are dropped, so a
+  stray `-RTS` goes away. A `+RTS` with no `-RTS` runs to the end;
+- any other arg goes to the RTS inside a block, else to the program.
+
+`(parse-rts-options args)` parses the RTS args in order, as
+`procRtsOpts`. The result has `rts-options-messages` (GHC's
+`errorBelch` texts, in order), `rts-options-error?`,
+`rts-options-info?` and `rts-options-stats` (`#f`, `#t` for stderr, or
+the file's name as a bytevector).
+
+| Arg | What it does |
+|---|---|
+| `-s`, `-sstderr` | the report on stderr. The last `-s` wins |
+| `-s<file>` | the report in file, opened with `fopen(path, "w+")` at start |
+| `--info` | stop the parse: print the info text, exit 0. Earlier messages print first |
+| `-?` | an error with no message: the usage, exit 1 |
+| an arg not starting with `-` | `unexpected RTS argument: X`, an error |
+| any other option | `unknown RTS option: X`, an error (GHC's default branch) |
+
+So tuning options (`-A1m`, `-K…`, `-N`) are errors in M3, not
+ignored: nothing is silently dropped, and checking each option against
+GHC's user's guide is §14 item 44.
+
+`rts-info-text` is GHC's `printRtsInfo` format:
+
+```
+ [("GHC RTS", "YES")
+ ,("GHC version", "9.14.1")
+ ,("RTS way", "vhc")
+ ,("Host platform", "x86_64-unknown-linux")
+ ,("Host architecture", "x86_64")
+ ,("Host OS", "linux")
+ ,("Host vendor", "unknown")
+ ,("Word size", "64")
+ ,("Compiler unregisterised", "NO")
+ ,("Tables next to code", "NO")
+ ,("Flag -with-rtsopts", "")
+ ,("I/O manager default", "none")
+ ]
+```
+
+The way is `vhc`: one runtime, and no `rts_` prefix so nothing takes
+it for a GHC way. The platform rows are fixed for x86_64 Linux, like
+the struct sizes in (vhc runtime rts).
+
+`rts-usage-lines` is GHC's `usage_text` with our options only.
+`(stats-header-line prog rts)` is the first line of a stats file
+(GHC's `initStatsFile`): each prog arg as `'ARG' ` (a `'` inside as
+`'\''`), then `+RTS `, then each RTS arg the same way, a newline.
+
+## (vhc runtime stats)
+
+`vhc/runtime/stats.sls` is our `rts/Stats.c`, the summary part:
+`+RTS -s` (D254). It imports ffi (`foreign-procedure-for`,
+`write-fd!`). Without
+`-s` nothing is set up and every call does nothing.
+
+- `(stats-start! path header)`: turns `-s` on. path is a file name
+  (a bytevector) or `#f` for stderr. A file gets header and a flush.
+  It wraps the `collect-request-handler`: the old one runs, then a
+  residency sample and the pause time. `#f` if the file can't be
+  opened.
+- `(stats-init-done!)`: the end-of-INIT snapshot, `hs-main`'s last
+  step before `main`. The samples start again here.
+- `(stats-exit-start!)`, `(stats-report!)`: the shutdown entries
+  call them around the exit's flush (GHC's `stat_startExit`,
+  `stat_exitReport`). The report goes to the file (`fwrite`, then
+  `fclose`) or to fd 2 with `write-fd!` and no prefix (GHC's
+  `debugBelch`). Write errors are dropped.
+- `(stats-collect! g)`: `(collect g)`, timed and sampled when `-s` is
+  on. The `perform*GC` entries use it.
+- `(stats-text summary)`: the text, pure; `make-stats-summary` builds
+  the record (exact integers: bytes, counts, ns), and
+  `snapshots->summary` builds it from three snapshots
+  (`make-stats-snapshot`) and the other numbers, also pure.
+
+M4/M12: the `collect-request-handler` is per thread, and
+`stats-start!` wraps the one it finds. So M4's handler (the poll of
+dead weaks) must be installed before it, or wrap it in turn.
+
+The report is GHC's `report_summary` (non-threaded) with what Chez
+can tell:
+
+| Line | Value |
+|---|---|
+| `bytes allocated in the heap` | `sstats-bytes` of `(statistics)`, since Chez started: the code load counts |
+| `bytes maximum residency (N sample(s))` | the max of `(bytes-allocated)` minus `(bytes-allocated 'static)` (Chez's boot heap) after each collection since the end of INIT (an upper bound); only with a sample |
+| `MiB total memory in use` | `(maximum-memory-bytes)` |
+| one GC row, `All`, for every generation | Chez's GC count, GC cpu and real time since the end of INIT, so the row is the GC line, as in GHC; avg pause = real / count; max pause from our timing. Collections during the load count in INIT only |
+| `INIT`, `MUT`, `GC`, `EXIT`, `Total` | from the snapshots, below |
+| `%GC`, `Alloc rate`, `Productivity` | GHC's formulas on the above |
+
+Left out, as Chez has no number: `bytes copied during GC`, `bytes
+maximum slop`, the fragmentation part.
+
+Times: CPU is the process clock (`time-process`); elapsed is Chez's
+monotonic clock, which starts in `Sscheme_init` (`S_stats_init`),
+before the boot files load, about 1.5 ms after exec at most. GC time
+is `sstats-gc-cpu` and `sstats-gc-real`. With g(t) the GC time at
+snapshot t, init (end of INIT), exit (start of the exit) and end:
+INIT = init (it holds the code load, and under `vhc-run --main` the
+tool's own work); MUT = (exit − init) − (g(exit) − g(init)); GC =
+g(end) − g(init); EXIT = (end − exit) − (g(end) − g(exit)); Total =
+end. So the four add up to Total, as GHC. MUT cpu below 0 is 0, and a
+Total of 0 is 1 ns, as GHC. The bench reads only INIT elapsed
+(`tools/bench-suite.sh`'s `run_once`).
+
+### Tests
+
+`tests/unit/rt-rtsflags.ss`: the split (two blocks, no `-RTS`,
+`--RTS`, a stray `-RTS`, `--` outside and inside a block, argv[0] not
+looked at, an empty block, no args); the parse (`-s`, `-sstderr`,
+`-s<file>`, the last wins, `--info` stops and keeps earlier messages,
+`-A1m`, a non-option, an empty arg, `-?`, messages in order); the
+exact info text and that the bench's `rts_way` sed (also checked to be
+in `tools/bench-suite.sh`) reads `vhc` from it; the usage lines; the
+stats header with a `'` and raw bytes.
+
+`tests/unit/rt-stats.ss`: the exact `stats-text` of a full summary and
+of an all-zero one (no residency line, Totals of 1 ns), commas, the
+rounding; `snapshots->summary` gives that full summary from three
+snapshots, and clamps MUT cpu at 0; the bench's INIT awk (checked to be in
+`tools/bench-suite.sh`) reads `0.123` from a report.
+
+`tests/unit/rt-rts.ss`: `split-program-arguments!` in process (the
+two lists, the two images, raises once built); in a child,
+`shutdownHaskellAndSignal` with `-s<file>`: death by SIGTERM, the
+file has the header and the report; `shutdownHaskellAndExit` with
+fast set: no flush, the file has only the header.
+
+`tests/unit/rt-ffi.ss`: `write-fd!` through a pipe, and quiet on a bad
+fd.
+
+`tests/unit/run-core.ss` runs, through `vhc-run --main`: `-s`,
+`-s<file>`, `--info`, `-?`, an unknown option and a stats file that
+can't be opened; `-s<file>` with exit-success, exit-failure, uncaught
+(with cc), killed and panic. Through a linked exe: `-s<file>` and
+`--info` (tests/run/core/README.md). A report must be there once, its
+lines in order, and its INIT, MUT, GC and EXIT must add up to Total.
+`main/rts-args` prints both images.
 
 ## (vhc runtime platform)
 

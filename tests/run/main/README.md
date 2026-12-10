@@ -54,6 +54,7 @@ Rules:
 |---|---|
 | `putStrLn` | Hello |
 | `getArgs`, `getProgName`, `.args`, a UTF-8 argument | Args |
+| `+RTS … -RTS` and `--RTS` in the args: `getArgs` without the block, `getFullArgs` with it (D254) | RtsArgs |
 | `getLine`, `isEOF`, `getContents` on a pipe, UTF-8 input, no final newline | Interact |
 | derived `Show`: enum, sum, record, infix con, negative field | Show |
 | derived `Eq` on a sum with fields (`patError`, item 29) | Show |

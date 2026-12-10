@@ -63,7 +63,8 @@
     rts:libdwPoolRelease rts:backtraceFree
     ;; Program arguments
     rts:getProgArgv rts:setProgArgv rts:getFullProgArgv
-    set-program-arguments! cmdline->argv reset-argv-for-tests! sync-prog-name-to-c!
+    set-program-arguments! split-program-arguments! cmdline->argv reset-argv-for-tests!
+    sync-prog-name-to-c!
     ;; Messages
     write-stderr-line! error-belch! rts:reportStackOverflow rts:reportHeapOverflow
     rts:setNumCapabilities
@@ -83,7 +84,9 @@
           (only (vhc runtime prims) make-pinned-bytevector pinned-bytevector-address)
           (only (vhc runtime exception) flush-std-handles-name raise-haskell-panic)
           (only (vhc runtime control) prim:catch^)
-          (only (vhc runtime ffi) foreign-procedure-for c-string->bytevector)
+          (only (vhc runtime ffi) foreign-procedure-for c-string->bytevector write-fd!)
+          (only (vhc runtime rtsflags) split-rts-args)
+          (only (vhc runtime stats) stats-exit-start! stats-report! stats-collect!)
           (vhc runtime platform))
 
   ;;; Constants
@@ -130,21 +133,22 @@
     (let ([t (current-time 'time-monotonic)])
       (+ (* (time-second t) 1000000000) (time-nanosecond t))))
 
-  ;; The GC entries call collect directly. M4: route them through the
-  ;; collect-request-handler's poll of dead weaks (take-dead-weaks! in
-  ;; (vhc runtime weak)), so finalizers get scheduled as after GHC's
-  ;; performGC.
+  ;; The GC entries call collect through stats-collect!: with
+  ;; +RTS -s it times the collection and takes a residency sample. M4:
+  ;; route them through the collect-request-handler's poll of dead
+  ;; weaks (take-dead-weaks! in (vhc runtime weak)), so finalizers get
+  ;; scheduled as after GHC's performGC.
 
   ;; performGC: a minor collection.
   (define (rts:performGC)
-    (collect 0))
+    (stats-collect! 0))
 
   ;; performMajorGC, performBlockingMajorGC: a full collection.
   (define (rts:performMajorGC)
-    (collect (collect-maximum-generation)))
+    (stats-collect! (collect-maximum-generation)))
 
   (define (rts:performBlockingMajorGC)
-    (collect (collect-maximum-generation)))
+    (stats-collect! (collect-maximum-generation)))
 
   ;; sizeof(RTSStats) (rts/include/RtsAPI.h).
   (define rts-stats-size 376)
@@ -255,12 +259,15 @@
   ;;; An image is argv as C has it: one pinned C string (bytes and a
   ;;; NUL) per arg, and a pinned table of their addresses with a final
   ;;; 0. There are two: prog-image, which setProgArgv replaces, and
-  ;;; full-image, which never changes (getFullProgArgv). M3 parses no
-  ;;; +RTS options, so both start with the same args.
+  ;;; full-image, which never changes (getFullProgArgv).
   ;;;
-  ;;; They are built at the first use, from argv-source if
-  ;;; set-program-arguments! gave one, else from the process
-  ;;; (default-argv).
+  ;;; hs-main builds them with split-program-arguments!: full-image has
+  ;;; every arg, prog-image has them without the +RTS blocks, as GHC's
+  ;;; setFullProgArgv and setProgArgv (Note [RTS args] in (vhc runtime
+  ;;; rtsflags)). Anything else (vhc-run NAMEs, the tests) builds them
+  ;;; at the first use, both with every arg. The args come from
+  ;;; argv-source if set-program-arguments! gave one, else from the
+  ;;; process (default-argv).
 
   ;; argc, the C strings (kept alive here) and the table.
   (define-record-type image
@@ -362,6 +369,20 @@
       (error 'set-program-arguments! "too late: argv is in use"))
     (set! argv-source (map string->utf8 strings)))
 
+  ;; Builds the two images now, splitting off the +RTS blocks (Note
+  ;; [RTS args] in (vhc runtime rtsflags)). Gives two values: the
+  ;; program's args (argv[0] first) and the RTS args, as bytevectors.
+  ;; hs-main calls it at start. Raises once the images are built.
+  (define (split-program-arguments!)
+    (when prog-image
+      (error 'split-program-arguments! "too late: argv is in use"))
+    (let ([args (or argv-source (default-argv))])
+      (let-values ([(prog rts) (split-rts-args args)])
+        (set! prog-image (bytes->image prog))
+        (set! full-image (bytes->image args))
+        (sync-prog-name-to-c!)
+        (values prog rts))))
+
   ;; Test only: forgets the images and the source, so a later
   ;; set-program-arguments! works again. rt-rts.ss calls it at its
   ;; end.
@@ -437,22 +458,16 @@
   ;;; (rts/RtsMessages.c rtsErrorMsgFn). It goes through write(2):
   ;;; no buffer, so it lands in order with base's own fd 2 writes.
 
-  ;; Writes `prefix: msg\n` to fd 2 with write(2). prefix is a
-  ;; bytevector, msg a string (written as UTF-8). A short write: write
-  ;; the rest. An error (say fd 2 is closed): stop, quietly.
-  ;; error-belch! uses it, and so do hs-main's own messages.
+  ;; Writes `prefix: msg\n` to fd 2 with write-fd!. prefix is a
+  ;; bytevector, msg a string (written as UTF-8). error-belch! uses
+  ;; it, and so do hs-main's own messages.
   (define (write-stderr-line! prefix msg)
-    (let ([bv (call-with-bytevector-output-port
-               (lambda (p)
-                 (put-bytevector p prefix)
-                 (put-bytevector p (string->utf8 ": "))
-                 (put-bytevector p (string->utf8 msg))
-                 (put-u8 p (char->integer #\newline))))]
-          [c-write (foreign-procedure-for "write" '(int32 unlifted word64) 'int64)])
-      (let loop ([bv bv])
-        (let ([n (c-write 2 bv (bytevector-length bv))])
-          (when (and (> n 0) (< n (bytevector-length bv)))
-            (loop (sub-bytevector bv n (bytevector-length bv))))))))
+    (write-fd! 2 (call-with-bytevector-output-port
+                  (lambda (p)
+                    (put-bytevector p prefix)
+                    (put-bytevector p (string->utf8 ": "))
+                    (put-bytevector p (string->utf8 msg))
+                    (put-u8 p (char->integer #\newline))))))
 
   ;; Writes `<prog-name>: msg\n` to fd 2. msg is a string, written as
   ;; UTF-8. hs-main uses it too, for a main thread that died.
@@ -482,7 +497,9 @@
   ;;; base's topHandler ends the program with shutdownHaskellAndExit
   ;;; or shutdownHaskellAndSignal (rts/RtsStartup.c). GHC's hs_exit
   ;;; flushes stdout and stderr through base's flushStdHandles first,
-  ;;; unless fast is set. M3 has nothing else to shut down.
+  ;;; unless fast is set. Around the flush, the +RTS -s report: a
+  ;;; snapshot before, the report after (GHC's stat_startExit and
+  ;;; stat_exitReport). M3 has nothing else to shut down.
 
   ;; Runs base's flushStdHandles, found by name (D234 (7)), if it is
   ;; bound. A Haskell exception from it is dropped, as GHC drops
@@ -493,10 +510,16 @@
       (prim:catch^ (top-level-value flush-std-handles-name) (lambda (e s) (void)))
       (void)))
 
+  ;; Unless fast: the flush, with the -s report around it.
+  (define (exit-flush! fast)
+    (when (= fast 0)
+      (stats-exit-start!)
+      (flush-std-handles!)
+      (stats-report!)))
+
   ;; shutdownHaskellAndExit: flush unless fast, then exit with code.
   (define (rts:shutdownHaskellAndExit code fast)
-    (when (= fast 0)
-      (flush-std-handles!))
+    (exit-flush! fast)
     (exit code))
 
   ;; The signals we can't die by, as they stop or continue the
@@ -507,10 +530,10 @@
   ;; sig, as GHC's exitBySignal: default action, unblocked, kill
   ;; ourselves. Stop/continue signals can't kill us: exit 255. Same
   ;; if kill returns (the default action is ignore). Chez's console
-  ;; port is flushed first: kill skips Chez's own exit.
+  ;; port is flushed first: kill skips Chez's own exit. The -s file is
+  ;; closed before the kill.
   (define (rts:shutdownHaskellAndSignal sig fast)
-    (when (= fast 0)
-      (flush-std-handles!))
+    (exit-flush! fast)
     (unless (memv sig no-die-signals)
       (let ([sigset (make-bytevector sizeof-sigset 0)]
             [c-signal (foreign-procedure-for "signal" '(int32 addr) 'addr)]

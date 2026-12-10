@@ -51,6 +51,8 @@
     foreign-label
     ;; C strings
     c-string->bytevector
+    ;; Writes to an fd
+    write-fd!
     ;; RTS primcall entries
     rts:stg_paniczh rts:stg_absentErrorzh
     rts:__hscore_get_errno rts:__hscore_set_errno)
@@ -555,6 +557,20 @@
           (bytevector-u8-set! bv i (foreign-ref 'unsigned-8 addr i))
           (copy (+ i 1))))
       bv))
+
+  ;;; Writes to an fd
+
+  ;; Writes all of bv to fd with write(2): no buffer, as GHC's
+  ;; errorBelch and debugBelch. A short write: write the rest. An
+  ;; error (say the fd is closed): stop, quietly.
+  (define (write-fd! fd bv)
+    (let ([c-write (foreign-procedure-for "write" '(int32 unlifted word64) 'int64)])
+      (let loop ([bv bv])
+        (let ([n (c-write fd bv (bytevector-length bv))])
+          (when (and (> n 0) (< n (bytevector-length bv)))
+            (let ([rest (make-bytevector (- (bytevector-length bv) n))])
+              (bytevector-copy! bv n rest 0 (bytevector-length rest))
+              (loop rest)))))))
 
   ;;; RTS primcall entries
 

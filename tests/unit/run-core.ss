@@ -334,6 +334,206 @@
                                                  lib)))
                     (split-lines e)))))
 
+;;; +RTS options (D254): -s, --info and errors, through vhc-run --main
+;;; on cases compiled at 3 above. The +RTS blocks are in the ARGs.
+
+(define rts-work (string-append work "/rts"))
+(system (string-append "mkdir -p " rts-work))
+
+;; vhc-run --main on case c with the shell words args.
+(define (run-case c args)
+  (vhc-run (string-append "--main --obj " work "/main-" c "-3 --obj " ghc-out
+                          " --core " main-root "/" c "/main.vcore --" args)))
+
+;; The lines of the -s report, in order: each text must come after
+;; the one before.
+(define report-marks
+  '(" bytes allocated in the heap\n" " MiB total memory in use\n"
+    "Tot time (elapsed)  Avg pause  Max pause\n" "\n  All     " "\n  INIT    time "
+    "\n  MUT     time " "\n  GC      time " "\n  EXIT    time " "\n  Total   time "
+    "\n  %GC     time " "\n  Alloc rate    " "\n  Productivity "))
+
+;; The index of sub in str from start, or #f.
+(define (index-from str sub start)
+  (let ([n (string-length str)] [m (string-length sub)])
+    (let loop ([i start])
+      (cond
+        [(> (+ i m) n) #f]
+        [(string=? (substring str i (+ i m)) sub) i]
+        [else (loop (+ i 1))]))))
+
+;; How many times sub is in str.
+(define (count-of str sub)
+  (let loop ([at 0] [n 0])
+    (cond
+      [(index-from str sub at) => (lambda (i) (loop (+ i 1) (+ n 1)))]
+      [else n])))
+
+;; Is text one -s report, its lines in order? A report written twice
+;; has two INIT lines.
+(define (report? text)
+  (and (= (count-of text "  INIT    time ") 1)
+       (let loop ([marks report-marks] [at 0])
+         (cond
+           [(null? marks) #t]
+           [(index-from text (car marks) at) => (lambda (i) (loop (cdr marks) (+ i 1)))]
+           [else #f]))))
+
+;; The cpu and elapsed seconds of the phase line of text that starts
+;; with "  NAME", e.g. ("INIT" "time" "0.085s" "(" "0.085s" "elapsed)").
+(define (phase-times text name)
+  (let* ([l (find (lambda (l) (starts-with? l (string-append "  " name " ")))
+                  (split-lines text))]
+         [ws (words l)])
+    (define (secs w) (string->number (substring w 0 (- (string-length w) 1))))
+    (list (secs (list-ref ws 2)) (secs (list-ref ws 4)))))
+
+;; Do INIT + MUT + GC + EXIT give Total, cpu and elapsed? Each printed
+;; number is rounded to 0.0005, so five of them may be off by 0.0025.
+(define (adds-up? text)
+  (let ([parts (map (lambda (n) (phase-times text n)) '("INIT" "MUT" "GC" "EXIT"))]
+        [total (phase-times text "Total")])
+    (for-all (lambda (i)
+               (< (abs (- (apply + (map (lambda (p) (list-ref p i)) parts))
+                          (list-ref total i)))
+                  0.0026))
+             '(0 1))))
+
+;; What tools/bench-suite.sh's INIT awk reads from file.
+(define (bench-init file)
+  (let-values ([(st o e)
+                (run-capture
+                 (string-append "awk '/^ *INIT +time/ { s = $0; sub(/.*\\( */, \"\", s);"
+                                " sub(/s elapsed\\).*/, \"\", s); print s }' " file))])
+    o))
+
+;; Is str a number with three decimals and a newline?
+(define (seconds-line? str)
+  (let ([n (string-length str)])
+    (and (> n 5)
+         (char=? (string-ref str (- n 1)) #\newline)
+         (char=? (string-ref str (- n 5)) #\.)
+         (number? (string->number (substring str 0 (- n 1)))))))
+
+(define args-name (string-append main-root "/args/main"))
+
+(let* ([st-file (string-append rts-work "/args-st")])
+  (let-values ([(st o e) (run-case "args" (string-append " +RTS -s" st-file " -RTS a"))])
+    (check-equal! "rts: -s<file>: the program's args, stderr, status"
+                  (list (string-append args-name "\na\n") "" 0) (list o e st))
+    (let ([text (slurp st-file)])
+      (check! "rts: -s<file>: the first line"
+              (starts-with? text (string-append "'" args-name "' 'a' +RTS '-s" st-file
+                                                "' \n")))
+      (check! "rts: -s<file>: the report, lines in order" (report? text))
+      (check! "rts: -s<file>: INIT + MUT + GC + EXIT = Total" (adds-up? text))
+      (check! "rts: -s<file>: the bench's awk reads INIT"
+              (seconds-line? (bench-init st-file))))))
+
+(let-values ([(st o e) (run-case "args" " +RTS -s -RTS")])
+  (check-equal! "rts: -s: stdout, status" (list (string-append args-name "\n") 0)
+                (list o st))
+  (check! "rts: -s: the report on stderr, no first line"
+          (and (report? e) (starts-with? e "  ") (not (contains? e "+RTS"))))
+  (check! "rts: -s: INIT + MUT + GC + EXIT = Total" (adds-up? e)))
+
+(let ([st-file (string-append rts-work "/exit-failure-st")])
+  (let-values ([(st o e) (run-case "exit-failure" (string-append " +RTS -s" st-file))])
+    (check-equal! "rts: exit-failure with -s<file>" '(3 "written\n" "") (list st o e))
+    (check! "rts: exit-failure: the report" (report? (slurp st-file)))))
+
+;; ExitOk through a catch#: exit 0, the report once.
+(let ([st-file (string-append rts-work "/exit-success-st")])
+  (let-values ([(st o e) (run-case "exit-success" (string-append " +RTS -s" st-file))])
+    (check-equal! "rts: exit-success with -s<file>" '(0 "start\ncleanup\n" "")
+                  (list st o e))
+    (check! "rts: exit-success: the report" (report? (slurp st-file)))))
+
+;; An uncaught exception: exit 1, the report once. The case needs the
+;; native library (cc).
+(when cc?
+  (let ([st-file (string-append rts-work "/uncaught-st")])
+    (let-values ([(st o e)
+                  (vhc-run (string-append "--main --obj " work "/main-uncaught-3 --obj "
+                                          ghc-out " --native " native-lib " --core "
+                                          main-root "/uncaught/main.vcore -- +RTS -s"
+                                          st-file))])
+      (check-equal! "rts: uncaught with -s<file>"
+                    '(1 "flushed\n" "main: Uncaught exception boom\n") (list st o e))
+      (check! "rts: uncaught: the report" (report? (slurp st-file))))))
+
+(let ([st-file (string-append rts-work "/killed-st")])
+  (let-values ([(st o e) (run-case "killed" (string-append " +RTS -s" st-file))])
+    (check-equal! "rts: killed with -s<file>"
+                  '(250 "flushed\n" "main: main thread exited (uncaught exception)\n")
+                  (list st o e))
+    (check! "rts: killed: the report" (report? (slurp st-file)))))
+
+(let ([st-file (string-append rts-work "/panic-st")])
+  (let-values ([(st o e) (run-case "panic" (string-append " +RTS -s" st-file))])
+    (check-equal! "rts: panic with -s<file>"
+                  '(2 "flushed\n" "vhc-run: internal error: panic: boom\n") (list st o e))
+    (check-equal! "rts: panic: only the first line"
+                  (string-append "'" main-root "/panic/main' +RTS '-s" st-file "' \n")
+                  (slurp st-file))))
+
+;; GHC's printRtsInfo text, for VHC.
+(define info-text
+  (string-append
+   " [(\"GHC RTS\", \"YES\")\n"
+   " ,(\"GHC version\", \"9.14.1\")\n"
+   " ,(\"RTS way\", \"vhc\")\n"
+   " ,(\"Host platform\", \"x86_64-unknown-linux\")\n"
+   " ,(\"Host architecture\", \"x86_64\")\n"
+   " ,(\"Host OS\", \"linux\")\n"
+   " ,(\"Host vendor\", \"unknown\")\n"
+   " ,(\"Word size\", \"64\")\n"
+   " ,(\"Compiler unregisterised\", \"NO\")\n"
+   " ,(\"Tables next to code\", \"NO\")\n"
+   " ,(\"Flag -with-rtsopts\", \"\")\n"
+   " ,(\"I/O manager default\", \"none\")\n"
+   " ]\n"))
+
+(let-values ([(st o e) (run-case "args" " a +RTS --info")])
+  (check-equal! "rts: --info: the text, main not run" (list 0 info-text "")
+                (list st o e)))
+
+;; The usage lines with prog's prefix.
+(define (usage prog)
+  (apply string-append
+         (map (lambda (l) (string-append prog ": " l "\n"))
+              '(""
+                "Usage: <prog> <args> [+RTS <rtsopts> | -RTS <args>] ... --RTS <args>"
+                ""
+                "   +RTS     Indicates run time system options follow"
+                "   -RTS     Indicates program arguments follow"
+                "  --RTS     Indicates that ALL subsequent arguments will be given to the"
+                "            program (including any of these RTS flags)"
+                ""
+                "The following run time system options are available:"
+                ""
+                "  -?        Prints this message and exits; the program is not executed"
+                "  --info    Print information about the RTS used by this program"
+                "  -s[<file>] Summary  GC statistics (if <file> omitted, uses stderr)"
+                ""))))
+
+(let-values ([(st o e) (run-case "args" " +RTS -? -RTS")])
+  (check-equal! "rts: -?: the usage, exit 1, main not run" (list 1 "" (usage "main"))
+                (list st o e)))
+
+(let-values ([(st o e) (run-case "args" " +RTS -A1m -RTS")])
+  (check-equal! "rts: an unknown option: the message, the usage, exit 1"
+                (list 1 "" (string-append "main: unknown RTS option: -A1m\n"
+                                          (usage "main")))
+                (list st o e)))
+
+(let ([bad (string-append rts-work "/nope/st")])
+  (let-values ([(st o e) (run-case "args" (string-append " +RTS -s" bad))])
+    (check-equal! "rts: a stats file that can't be opened"
+                  (list 1 "" (string-append "main: Can't open stats file " bad "\n"
+                                            "\n" (usage "main")))
+                  (list st o e))))
+
 ;;; static-root: Lib loads only for its static form. Without it the
 ;;; table is empty.
 
@@ -386,11 +586,14 @@
                                "\n"))
               (split-lines text))))
 
-;; The stdout of case c run as exe: for args, argv[0] is exe.
+;; The stdout of case c run as exe: for args and rts-args, argv[0]
+;; is exe. It is the first line, and rts-args prints it twice.
 (define (as-exe-stdout c text exe)
-  (if (string=? c "args")
-      (apply string-append exe "\n" (map (lambda (l) (string-append l "\n"))
-                                         (cdr (split-lines text))))
+  (if (member c '("args" "rts-args"))
+      (let ([lines (split-lines text)])
+        (apply string-append
+               (map (lambda (l) (string-append (if (string=? l (car lines)) exe l) "\n"))
+                    lines)))
       text))
 
 ;; Links case dir, compiled into out, to exe. extra: more options.
@@ -476,6 +679,20 @@
                 (list o e st)))
 (let-values ([(st o e) (link-run-x "exit-failure")])
   (check-equal! "link: exit-failure, elsewhere" '("written\n" "" 3) (list o e st)))
+
+;; +RTS in a linked exe.
+(let ([exe (string-append work "/link-args-3/main")]
+      [st-file (string-append rts-work "/link-st")])
+  (let-values ([(st o e) (run-exe #f exe (string-append " +RTS -s" st-file " -RTS x"))])
+    (check-equal! "link rts: -s<file>" (list 0 (string-append exe "\nx\n") "")
+                  (list st o e))
+    (let ([text (slurp st-file)])
+      (check! "link rts: -s<file>: the first line"
+              (starts-with? text (string-append "'" exe "' 'x' +RTS '-s" st-file "' \n")))
+      (check! "link rts: -s<file>: the report" (report? text))
+      (check! "link rts: -s<file>: INIT + MUT + GC + EXIT = Total" (adds-up? text))))
+  (let-values ([(st o e) (run-exe #f exe " +RTS --info -RTS")])
+    (check-equal! "link rts: --info" (list 0 info-text "") (list st o e))))
 
 ;; A LIB that is gone when the exe runs.
 (when cc?

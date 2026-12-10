@@ -17,7 +17,7 @@
 ;;; reset-argv-for-tests!, so a later file can still call
 ;;; set-program-arguments!.
 (import (chezscheme) (tests harness) (tests rt-util)
-        (only (tests unit-util) run-capture scheme-command slurp contains?)
+        (only (tests unit-util) run-capture scheme-command slurp contains? starts-with?)
         (vhc runtime prims)
         (vhc runtime exception)
         (vhc runtime control)
@@ -49,8 +49,8 @@
                  rts:libdwGetBacktrace rts:libdwLookupLocation rts:libdwPoolTake
                  rts:libdwPoolClear rts:libdwPoolRelease rts:backtraceFree
                  rts:getProgArgv rts:setProgArgv rts:getFullProgArgv
-                 set-program-arguments! cmdline->argv reset-argv-for-tests!
-                 sync-prog-name-to-c!
+                 set-program-arguments! split-program-arguments! cmdline->argv
+                 reset-argv-for-tests! sync-prog-name-to-c!
                  write-stderr-line! error-belch! rts:reportStackOverflow
                  rts:reportHeapOverflow
                  rts:setNumCapabilities
@@ -680,6 +680,18 @@
           (call "shutdownHaskellAndSignal" '(int32 int32) 'void
                 (string->number (caddr (command-line)))
                 (string->number (cadddr (command-line))))]
+         [(string=? mode "signal-stats")
+          (fake-flush!)
+          (stats-start! (string->utf8 "build/test-rts-child/stats")
+                        (string->utf8 "'t.ss' +RTS '-s'\n"))
+          (stats-init-done!)
+          (call "shutdownHaskellAndSignal" '(int32 int32) 'void 15 0)]
+         [(string=? mode "exit-stats-fast")
+          (fake-flush!)
+          (stats-start! (string->utf8 "build/test-rts-child/stats-fast")
+                        (string->utf8 "'t.ss' +RTS '-s'\n"))
+          (stats-init-done!)
+          (call "shutdownHaskellAndExit" '(int32 int32) 'void 3 1)]
          [(string=? mode "sig-install")
           (let* ([before (masks)]
                  [r (call "stg_sig_install" '(int32 int32 addr) 'int32 2 -5 0)]
@@ -750,6 +762,17 @@
               (run-child "exit"))
 (check-equal! "child shutdownHaskellAndSignal: SIGTERM, 128 + 15" '(143 "flushed" "")
               (run-child "signal 15 0"))
+(check-equal! "child shutdownHaskellAndSignal with -s: dies by signal" '(143 "flushed" "")
+              (run-child "signal-stats"))
+(let ([text (slurp "build/test-rts-child/stats")])
+  (check! "child shutdownHaskellAndSignal with -s: the header first"
+          (starts-with? text "'t.ss' +RTS '-s'\n"))
+  (check! "child shutdownHaskellAndSignal with -s: the report before the kill"
+          (contains? text "\n  INIT    time ")))
+(check-equal! "child shutdownHaskellAndExit fast with -s: no flush" '(3 "" "")
+              (run-child "exit-stats-fast"))
+(check-equal! "child shutdownHaskellAndExit fast with -s: no report"
+              "'t.ss' +RTS '-s'\n" (slurp "build/test-rts-child/stats-fast"))
 (check-equal! "child shutdownHaskellAndSignal fast: no flush" '(143 "" "")
               (run-child "signal 15 1"))
 (check-equal! "child shutdownHaskellAndSignal: SIGTSTP stops, so exit 255"
@@ -774,4 +797,21 @@
 (system "rm -rf build/test-rts-child")
 
 ;; Later files may call set-program-arguments!.
+(reset-argv-for-tests!)
+
+;;; split-program-arguments!: the +RTS blocks leave the program's
+;;; image, the full one keeps them.
+
+(set-program-arguments! '("/p/prog" "a" "+RTS" "-s" "-RTS" "b" "+RTS" "x"))
+(let-values ([(prog rts) (split-program-arguments!)])
+  (check-equal! "split-program-arguments!: the two lists"
+                (list (bvs "/p/prog" "a" "b") (bvs "-s" "x"))
+                (list prog rts)))
+(check-equal! "split-program-arguments!: getProgArgv without the blocks"
+              (bvs "/p/prog" "a" "b") (argv-of get-prog-argv "split prog"))
+(check-equal! "split-program-arguments!: getFullProgArgv keeps them"
+              (bvs "/p/prog" "a" "+RTS" "-s" "-RTS" "b" "+RTS" "x")
+              (argv-of get-full-prog-argv "split full"))
+(check! "split-program-arguments!: raises once argv is in use"
+        (chez-error? (lambda () (split-program-arguments!))))
 (reset-argv-for-tests!)
