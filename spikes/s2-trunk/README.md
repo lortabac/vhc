@@ -521,6 +521,12 @@ What the numbers suggest (nothing is decided here; T06-T08 decide):
 - Item 35 (`apply5`… or a bigger PAP table, T07): `apply-fn` runs at
   most 80,006 times (veritas) and no wrapper PAP is built anywhere:
   modelled under 0.01% of MUT. These numbers suggest no gain.
+  T07 (D259) carries it on these counts: `apply-fn` at 9.5 ns is
+  0.0011% (anna), 0.00002% (infer), 0.00001% (prolog), ~0 (rewrite) and
+  0.0051% (veritas) of MUT; `pap-rest` is 0 everywhere. Table PAPs are
+  0.03 to 1.2%. Even at 10× the unit cost the worst case is 0.05%: no
+  `apply5`… and no bigger table. Look again if group B makes such
+  calls (M5).
 - Item 36 (`nowrap` Int `+ -`, T06): Int `+ -` is 0.02 to 0.49% of
   MUT even at an assumed 2 ns per call, so removing all of it can't
   reach 10%. These numbers suggest no gain on group A.
