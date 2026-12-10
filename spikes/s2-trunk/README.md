@@ -74,6 +74,7 @@ runtime variants (`variants.sh`, see "Variants (T06)").
 | `variants.sh` | the runtime variant run (see "Variants (T06)") |
 | `build-score40.ss` | `build-prof.ss` with `cp0-score-limit` 40: the `s40` and `nowrap` roots' build wrapper |
 | `var-rows.awk` | the `V` rows to `VS`, `VG` and `VGEO` rows, or the variants table |
+| `variants.tsv` | the coordinator's full `l2` against `l3` run ("Variants result") |
 
 ## What it does
 
@@ -658,11 +659,32 @@ disjoint ranges.
 
 ### Variants result
 
-Full run, `l2` against `l3` (coordinator, pinned, 5 rounds): TBD.
+Full run, `l2` against `l3` (`variants.tsv`; coordinator,
+2026-12-10, commit 992651d, on the vfasl store): slow mode, 1 warm-up
+and 5 rounds, root order rotated, runs pinned to CPU 0, builds on 0-3
+with `BENCH_JOBS=4`. Load 3.4 at the start (above the workflow's 3:
+the roots and builds), 1.2 at the end. Times in s.
 
 | prog | variant | runs | run−init median | min | max | MUT | GC | rss_kb | gain (disjoint) |
 |---|---|---|---|---|---|---|---|---|---|
-| TBD | | | | | | | | | |
+| anna | l2 | 5 | 20.765 | 19.570 | 22.841 | 17.248 | 3.499 | 242424 |  |
+| anna | l3 | 5 | 18.822 | 18.465 | 21.584 | 15.863 | 2.940 | 237836 | vs l2 +9.4% (no) |
+| infer | l2 | 5 | 15.673 | 14.240 | 16.306 | 11.550 | 3.891 | 227264 |  |
+| infer | l3 | 5 | 15.141 | 14.051 | 15.804 | 11.155 | 3.913 | 218364 | vs l2 +3.4% (no) |
+| prolog | l2 | 5 | 18.272 | 17.747 | 19.198 | 17.116 | 1.126 | 198948 |  |
+| prolog | l3 | 5 | 17.756 | 16.443 | 18.068 | 16.245 | 1.496 | 195596 | vs l2 +2.8% (no) |
+| rewrite | l2 | 5 | 74.442 | 72.356 | 78.340 | 72.432 | 1.762 | 495052 |  |
+| rewrite | l3 | 5 | 70.637 | 69.124 | 73.683 | 68.793 | 1.857 | 509276 | vs l2 +5.1% (no) |
+| veritas | l2 | 5 | 16.076 | 15.593 | 17.339 | 15.006 | 1.054 | 205420 |  |
+| veritas | l3 | 5 | 15.085 | 14.957 | 16.437 | 14.212 | 0.858 | 201868 | vs l2 +6.2% (no) |
+| geometric mean | l3 | | | | | | | | vs l2 +5.4% |
+
+Level 3 gains 2.8-9.4% (geometric mean 5.4%), but no program's
+ranges are disjoint: under the M2 bar (a stable 10% or more with
+disjoint ranges). Item 33 is carried to M5 (D258 (1)). It agrees with
+D221 (3) (5.5% on thunk3, 13% on thunk8, micro kernels). anna's 9.4%
+is near the bar and its ranges overlap. The human's reference run
+(T09) should run `variants.sh … l3` too, to confirm.
 
 Item 36 is not measured: the profile's counts bound it (D256 (4),
 D258 (2)). Int `+ -` calls per run: anna 21.9M, infer 1.1M, prolog
