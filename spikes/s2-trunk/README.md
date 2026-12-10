@@ -9,7 +9,8 @@ program and its geometric mean. Measurement only: no product code.
 Not part of `make build` or `make ci`.
 
 T04a is R (`run.sh`, below). T04b is a counter profile of the runtime
-on the same programs (`profile.sh`, see "Profile").
+on the same programs (`profile.sh`, see "Profile"). T06 runs them on
+runtime variants (`variants.sh`, see "Variants (T06)").
 
     timeout 3600 spikes/s2-trunk/run.sh [--quick] SCHEME R
 
@@ -70,6 +71,9 @@ on the same programs (`profile.sh`, see "Profile").
 | `prof-rows.ss` | a dump, the runtime sources and the `-s` files to `P`, `PB`, `G`, `M`, `MSUM` and `PX` rows |
 | `dispatch-sites.ss` | `--dump-scheme` code to `K`, `KT`, `KF` and `KS` rows |
 | `profile.tsv` | the coordinator's full profile run ("Profile result") |
+| `variants.sh` | the runtime variant run (see "Variants (T06)") |
+| `build-score40.ss` | `build-prof.ss` with `cp0-score-limit` 40: the `s40` and `nowrap` roots' build wrapper |
+| `var-rows.awk` | the `V` rows to `VS`, `VG` and `VGEO` rows, or the variants table |
 
 ## What it does
 
@@ -542,3 +546,142 @@ What the numbers suggest (nothing is decided here; T06-T08 decide):
   exes are not the ones `run.sh` times.
 - One run per program in the full run (counts are exact; the quick
   run checks that).
+
+## Variants (T06)
+
+S07.T06, §14 items 33 and 36, D258. Group A on runtime variants,
+each against today's runtime built the same way.
+
+    timeout 7200 spikes/s2-trunk/variants.sh [--quick] [--mode norm|measured] [--rounds N] SCHEME R [VARIANT...]
+
+- `VARIANT`:
+  - `l3`: the runtime at optimize-level 3 (item 33). The trunk
+    objects and programs are at level 3 already (`--level 3` is
+    vhc-backend's default).
+  - `s40`: the runtime at `cp0-score-limit` 40 (`build-score40.ss`),
+    nothing else changed: the control for `nowrap`.
+  - `nowrap`: S3's Int# `+ -` body (item 36, D222), at score 40.
+    Made at run time with `spikes/s3-int64/variants/rt-edit.ss
+    nowrap` from today's `vhc/runtime/primops-int.sls` into
+    `R/nowrap-src/` (S3's committed copy is older than the carry and
+    bit primops).
+  - `l2`, today's runtime, is always built: the baseline. Default
+    variant: `l3`.
+- `R`: absolute, outside the repo; fresh, or one `variants.sh` used
+  before (`R/s2-variants`). Then the roots are kept (reused if
+  current, `trunk-root.sh`'s key) and the rest, `out/` too, made
+  again. We write
+  only there: `root-V/` (the roots), `build-V/` and `out-V/`
+  (`BENCH_BUILD_DIR`, `BENCH_OUT`), `nowrap-src/`, `runs/` (each
+  run's `-s`, outputs, time), `out/` (logs), `variants.tsv`,
+  `table.md`.
+- Env: `BOOT_DIR` (required), `BENCH_CPU` (pins the runs),
+  `S2_BUILD_CPUS` (pins the roots and builds), `BENCH_JOBS`,
+  `S2_PROGS`, `GHC`.
+- `--quick`: `rewrite` (`veritas` if `nowrap` is listed) in `norm`
+  mode, 2 rounds, no warm-up. For agents. About 1 minute per fresh
+  root (peak RSS about 2.5 GB, about 300 MB on disk each), then under
+  a minute of runs. The full run: the five, measured mode (`slow`),
+  1 warm-up, 5 rounds. `l2` against `l3` takes about 35 minutes.
+  The coordinator runs it, in the background:
+
+      BENCH_CPU=0 S2_BUILD_CPUS=0-3 BENCH_JOBS=4 \
+        BOOT_DIR=/path/to/build/boot \
+        timeout 7200 spikes/s2-trunk/variants.sh SCHEME R l3
+
+- Exit 0 ok; 1 wrong result (a run's exit or output is not
+  `expected/`, a `rts_way` not `vhc`, nowrap's edge test fails); 2
+  anything else (setup, a root or build failure, a timeout, a variant
+  that did not take effect). The no-new-files guard runs on every exit
+  path.
+
+### What variants.sh does
+
+1. H rows into `R/variants.tsv`. With `nowrap`, `rt-edit.ss`.
+2. Steps 2 to 4 run per variant, one at a time (memory). The root:
+   `trunk-root.sh SCHEME R/root-V` (`l3`: `--level 3`; `s40`: `--build-wrapper
+   build-score40.ss`; `nowrap`: that and `--runtime-src
+   R/nowrap-src`). The score is in `build-score40.ss`, not in the
+   env, so it is in the root's key.
+3. Took effect? S3's `probe-inline.ss V nowrap` against the root
+   (`H probe-V`). It lists the `primops-int` exports that stay calls
+   at levels 2 and 3, and prints how `+` and `-` inline at level 3.
+   `l2`'s expansions keep checked `#2%` calls (`fixnum?`, `+`); `l3`'s
+   must have none. At score 40, 12 more exports inline (the carry
+   ops, the Word2 ops, `mulIntMayOflo`, `byteSwap32`, left and
+   logical shifts: 24 calls left of 36 at both levels): `s40` and
+   `nowrap` must have fewer calls than `l2`. `nowrap`: `+` and `-`
+   must inline (`all-inlined: yes`) with the no-wrap branch (`$fxx+`,
+   `$fxx-`), and `edge-test.ss` at level 3 must pass (the 64-bit wrap
+   on edge values). Else exit 2 (exit 1 for the edge test). The
+   runtime `.so` bytes (`H rt-bytes-V`) are info only: a `.so`'s size
+   moves a little between builds of the same source.
+   `S2_TEST_L3_ROOT=DIR` probes `DIR` in place of `root-l3`, only to
+   test the check: with `root-l2` it exits 2.
+4. The programs, as in `profile.sh`, into a fresh `R/build-V` (the
+   bench stamp doesn't see the objects). Each `rts_way` must be
+   `vhc`.
+5. The runs. The exes are run directly, not through `bench-run`: the
+   runner's unit is one program's warm-up and runs, and D256 rejected
+   interleaving through it. One untimed warm-up per root and program,
+   then N rounds; in each round every root runs each program once,
+   the root order rotated by one each round. Each run as the
+   runner's (args, stdin, cwd, `expected/` check) with `+RTS -s`.
+   Wall from `date +%s%N`; the metric is wall minus INIT, at most
+   0.5 s off, as the runner's `run_minus_init`.
+6. `var-rows.awk`: `VS`, `VG` and `VGEO` rows into `variants.tsv`, the
+   table into `table.md`.
+
+### Variant rows
+
+`variants.tsv`, tab separated:
+
+- `H key value`: `common.sh`'s rows, then `boot-dir`, `variants`,
+  `progs`, `mode`, `rounds`, `warm-up`, `build-cpus`; per variant
+  `root-V` (path and options), `rt-bytes-V` and `probe-V` (`#2%`
+  count, calls at levels 2 and 3); with `nowrap`, `edge-test`;
+  `load-end` last.
+- `V prog variant round run_minus_init init mut gc rss_kb wall`: one
+  per counted run; times in s (`-s` elapsed), RSS from
+  `/usr/bin/time`.
+- `VS prog variant runs median min max init mut gc rss_kb`: medians
+  (`run_minus_init` median, min and max, then medians of the rest).
+- `VG prog variant ref gain disjoint`: gain = (ref median − variant
+  median) / ref median, in %, above 0 is faster; disjoint: the
+  min..max ranges don't overlap. Refs: `l2` for all; `s40` too for
+  `nowrap` when listed (same score).
+- `VGEO variant ref gain`: 1 − the geometric mean of variant median /
+  ref median over the programs, in %.
+
+The bar (M2's): a program with a stable gain of 10% or more and
+disjoint ranges.
+
+### Variants result
+
+Full run, `l2` against `l3` (coordinator, pinned, 5 rounds): TBD.
+
+| prog | variant | runs | run−init median | min | max | MUT | GC | rss_kb | gain (disjoint) |
+|---|---|---|---|---|---|---|---|---|---|
+| TBD | | | | | | | | | |
+
+Item 36 is not measured: the profile's counts bound it (D256 (4),
+D258 (2)). Int `+ -` calls per run: anna 21.9M, infer 1.1M, prolog
+32.6M, rewrite 15.0M, veritas 36.5M. Against the unprofiled MUT, at
+20 ns a call, far above D222's per-op costs, that is at most
+0.2-4.9%; at
+nowrap's measured saving of 0.2 ns a call (D222), at most 0.05%. It
+can't reach 10% on group A. A `nowrap` run would mostly measure the
+score-40 effect, a different question. `nowrap` keeps Int semantics:
+its fast branch takes only fixnum + fixnum, whose sum always fits in
+Int#. Its cost is `cp0-score-limit` 40 for the whole runtime build.
+
+### Variants limits
+
+- Sandbox numbers only.
+- `l2` is a root built like the variants, not `build/trunk-obj`: same
+  steps, so only the variant differs.
+- `l3` changes the whole runtime's level; the inlined runtime code in
+  level-3 programs is then unchecked too (docs/backend.md "Debug
+  level").
+- `s40` and `nowrap` are in the script for quick runs and later
+  (M5's Int-heavy programs), not measured here.
