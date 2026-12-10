@@ -17,7 +17,7 @@
     unsupported-m2 unsupported-m2?
     ;; Locals of the current entry
     begin-entry! bind-local! bind-id! bind-local-fun! unbind-local! var-of how-of
-    param-reps-of fresh! bind-tyvars! unbind-tyvars!
+    param-reps-of fresh! bind-tyvars! unbind-tyvars! with-tyvars same-name?
     ;; Imported funs (Note [Imported functions])
     imported-fun-arity
     ;; The lazy-floats mode (Note [Recursive lets] in (vhc backend lower))
@@ -1008,6 +1008,25 @@
   (define (unbind-tyvars! env bs)
     (for-each-tybndr (lambda (b serial) (hashtable-delete! (env-tyvars env) serial)) bs))
 
+  ;; Calls thunk with the tyvars of bs bound, then puts back the old
+  ;; entries.
+  (define (with-tyvars env bs thunk)
+    (let* ([tbl (env-tyvars env)]
+           [olds (map (lambda (b) (hashtable-lookup tbl (name-serial (bndr-name b))))
+                      bs)])
+      (bind-tyvars! env bs)
+      (let ([x (thunk)])
+        (for-each (lambda (b old)
+                    (match b
+                      [(core:tybndr name _)
+                       (if old
+                           (hashtable-set! tbl (name-serial name) old)
+                           (hashtable-delete! tbl (name-serial name)))]
+                      [(core:id _ _ _ _) (void)]
+                      [(core:cobndr _ _) (void)]))
+                  bs olds)
+        x)))
+
   ;; Calls f on each type binder of bs and its serial.
   (define (for-each-tybndr f bs)
     (for-each (lambda (b)
@@ -1255,6 +1274,8 @@
       [(core:id _ _ _ _) none]
       [(core:cobndr _ _) none]))
 
+  ;; Are the l names a and b the same local (occ and serial)? An e
+  ;; name is never one.
   (define (same-name? a b)
     (match a
       [(core:l occ serial)

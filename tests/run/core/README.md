@@ -84,6 +84,7 @@ and is not forced.
 | alias tops (S06.T01e) | calls aliasCall (Lib calls add3 through addB = addA = add3), crossAlias (from Main: a caf); share aliasShared (through aliasF to the CAF fcaf, one bump), crossAlias |
 | unboxed tuples | calls swapped, qr, qrNeg |
 | negative numbers | arith neg; lists negs; calls qrNeg, boxNeg |
+| an arg whose head is no var, in an unknown slot (D255): case, cast, let and lam heads, a let arg; lifted, Int# and tuple reps; the lifted arg stays lazy | heads veritasT, veritasF, unl, tup, lazy (the arg divides by zero if forced), cast, letHead, letArg, lamHead, letUnl (an Int# let arg) |
 | cross-module call and con | every program (Main uses Lib) |
 | exceptions: catch#, raise#, raiseIO# | exceptions plain, caught, rethrown (raiseIO# in a handler), inHandler |
 | re-raise of a shared thunk, <<loop>> and divZero caught | exceptions shared, loopCaught, divCaught; afterCatch (the frame is gone: uncaught) |

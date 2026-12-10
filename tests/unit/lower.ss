@@ -2007,6 +2007,111 @@
                    "tests/lower/sums.vcore" "tests/lower/joins.vcore"
                    "tests/lower/letrec.vcore"))
 
+;; heads.vcore: an arg whose head is no var, in an unknown slot (the
+;; outer head is a case): its rep from its own type (expr-rep, D255).
+;; Each failed with "arg of unknown rep" before M3/S07.T02.
+(let* ([tops (lowered "tests/lower/heads.vcore")]
+       [m "Heads"]
+       [hd (lambda (occ) (top m occ #t))]
+       [b0 (lx "b" 0)]
+       [x1 (lx "x" 1)]
+       ;; eval bb = b in case bb of DEFAULT -> rhs
+       [pick (lambda (b bb rhs)
+               (eval-in (lt "bb" bb) (use b)
+                        (list 'case (u (lt "bb" bb))
+                              (list (list 'alt 'default '() rhs)))))]
+       ;; eval h = head in apply h args
+       [app-h (lambda (h head . as) (eval-in h head (list 'apply h as)))]
+       ;; \b x -> eval h = (case b of _ -> sink) in body
+       [outer (lambda (sink h body)
+                (fun (list b0 x1) (eval-in (lt "h" h) (pick b0 2 (use (hd sink))) body)))]
+       ;; eval a = rhs in apply h a, a an Int#
+       [unl-in (lambda (h a rhs)
+                 (eval-in (ix "a" a) rhs (apply-ir (lt "h" h) (u (ix "a" a)))))]
+       ;; let a = thunk rhs in apply h a
+       [lazy-in (lambda (h a rhs)
+                  (let-in (lx "a" a) (thunk rhs) (apply-ir (lt "h" h) (u (lx "a" a)))))])
+  (check-top! tops m 8 "caseCase"
+              (outer "sinkL" 4
+                     (lazy-in 4 6
+                              (app-h (lt "h" 5) (pick b0 3 (use (hd "inc"))) (u x1)))))
+  (check-top! tops m 9 "caseUnl"
+              (outer "sinkU" 4
+                     (unl-in 4 6
+                             (app-h (lt "h" 5) (pick b0 3 (use (hd "unbox"))) (u x1)))))
+  (check-top! tops m 10 "caseTup"
+              (outer "sinkT" 4
+                     (list 'let-values (list (ix "a" 6) (ix "a" 7))
+                           (app-h (lt "h" 5) (pick b0 3 (use (hd "pair2"))) (u x1))
+                           (apply-ir (lt "h" 4) (u (ix "a" 6)) (u (ix "a" 7))))))
+  (let* ([b2 (lx "b" 2)]
+         [x3 (lx "x" 3)]
+         [g4 (lx "g" 4)]
+         [arg (app-h (lt "h" 11) (pick b2 8 (tail-force g4 (lt "y" 10))) (u x3))])
+    (check-top! tops m 11 "caseForall"
+                (fun (list b2 x3 g4)
+                     (eval-in (lt "h" 9) (pick b2 7 (use (hd "sinkU")))
+                              (unl-in 9 12 arg)))))
+  (check-top! tops m 12 "letHead"
+              (outer "sinkU" 4 (unl-in 4 6 (app-h (lt "h" 5) (use (hd "unbox")) (u x1)))))
+  (check-top! tops m 13 "letArg"
+              (outer "sinkL" 4
+                     (lazy-in 4 5 (let-in (lx "y" 3) (thunk (call (hd "inc") (u x1)))
+                                          (call (hd "inc") (u (lx "y" 3)))))))
+  (let ([nu (pick b0 3 (tail-force (top m "nUnbox" #f) (lt "y" 5)))])
+    (check-top! tops m 14 "castCase"
+                (outer "sinkU" 4 (unl-in 4 7 (app-h (lt "h" 6) nu (u x1))))))
+  (let ([n2 (lx "n" 2)])
+    (check-top! tops m 15 "castVar"
+                (fun (list b0 x1 n2)
+                     (eval-in (lt "h" 4) (pick b0 3 (use (hd "sinkU")))
+                              (unl-in 4 6 (app-h (lt "h" 5) (use n2) (u x1)))))))
+  (let* ([y3 (lx "y" 3)]
+         [body (eval-in (lt "yb" 4) (use y3)
+                        (eval-in (ix "n" 5) (use (lt "yb" 4)) (use (ix "n" 5))))]
+         [f (let-in (lt "f" 7) (fun (list y3) body) (use (lt "f" 7)))])
+    (check-top! tops m 16 "lamHead"
+                (fun (list b0 x1)
+                     (eval-in (lt "h" 6) (pick b0 2 (use (hd "sinkU")))
+                              (unl-in 6 9 (app-h (lt "h" 8) f (u x1)))))))
+  (let* ([body (call (hd "inc") (u (lx "z" 4)))]
+         [f (let-in (lt "f" 6) (fun (list (lx "y" 3) (lx "z" 4)) body) (use (lt "f" 6)))])
+    (check-top! tops m 17 "lamPartial"
+                (fun (list b0 x1)
+                     (eval-in (lt "h" 5) (pick b0 2 (use (hd "sinkF")))
+                              (lazy-in 5 8 (app-h (lt "h" 7) f (u x1)))))))
+  ;; \b u -> … (let f = fun (y) y in f) u …: y is an Int#
+  (let* ([u1 (ix "u" 1)]
+         [y-fun (lambda (y f)
+                  (let-in (lt "f" f) (fun (list (ix "y" y)) (use (ix "y" y)))
+                          (use (lt "f" f))))]
+         [ty-top (lambda (h y f a)
+                   (fun (list b0 u1)
+                        (eval-in (lt "h" h) (pick b0 2 (use (hd "sinkU")))
+                                 (unl-in h a
+                                         (app-h (lt "h" (+ f 1)) (y-fun y f) (u u1))))))])
+    (check-top! tops m 18 "tyLamHead" (ty-top 5 4 6 8))
+    (check-top! tops m 23 "repHead" (ty-top 6 5 7 9)))
+  (check-top! tops m 19 "letUnl"
+              (outer "sinkU" 4
+                     (unl-in 4 5 (let-in (lx "y" 3) (thunk (call (hd "inc") (u x1)))
+                                         (call (hd "unbox") (u (lx "y" 3)))))))
+  (let* ([f3 (lx "f" 3)]
+         [rec (list 'letrec (list (list 'bind f3 (thunk (use (hd "unbox")))))
+                    (tail-force f3 (lt "y" 5)))])
+    (check-top! tops m 20 "recHead"
+                (outer "sinkU" 4 (unl-in 4 7 (app-h (lt "h" 6) rec (u x1))))))
+  (check-top! tops m 21 "shadowL"
+              (fun (list b0 x1)
+                   (eval-in (lt "h" 5) (pick b0 2 (use (hd "sinkL")))
+                            (lazy-in 5 7 (app-h (lt "h" 6) (use (hd "inc")) (u x1))))))
+  (check-top! tops m 22 "shadowU"
+              (fun (list b0 x1)
+                   (eval-in (lt "h" 5) (pick b0 2 (use (hd "sinkU")))
+                            (unl-in 5 7 (app-h (lt "h" 6) (use (hd "unbox")) (u x1))))))
+  (check-equal! "Heads: twenty-four tops" 24 (length tops))
+  (agree! "tests/lower/heads.vcore"))
+
 ;; labels.vcore: each label literal is a lit atom (S05.T01c). A top
 ;; that holds one is a caf, a thunk that builds the con or pap, also
 ;; under a cast (Note [Label atoms] in (vhc backend rep)).

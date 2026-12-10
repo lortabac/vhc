@@ -1,9 +1,10 @@
 ;;; The programs of tests/run/main, the GHC side only: their files are
 ;;; well formed, the README names each one, and each exports at each
-;;; level with the installed GHC and the plugin (no boot store). Two
+;;; level with the installed GHC and the plugin (no boot store). Three
 ;;; shapes in the Core: derived Eq on a sum with fields calls patError
-;;; (spec §14 item 29), and at -O1 rules give build (item 30). Then
-;;; an export into a path with a space; trunk-units, stamp-problem and
+;;; (spec §14 item 29), at -O1 rules give build (item 30), and in
+;;; Heads a case-headed app is an arg of another (D255). Then an export
+;;; into a path with a space; trunk-units, stamp-problem and
 ;;; native-libs on a fake store; and tools/trunk-check.ss exits 2 on a
 ;;; problem before any work.
 (import (chezscheme) (tests harness) (tests unit-util)
@@ -136,6 +137,58 @@
 
 (define build-name "ghc-internal:GHC.Internal.Base.build")
 
+;; Is e an app whose head (through apps) is a case?
+(define (case-headed? e)
+  (and (core:app? e)
+       (let ([fn (core:app-fn e)])
+         (or (core:case? fn) (case-headed? fn)))))
+
+;; The args of the app e, through apps.
+(define (spine-args e)
+  (if (core:app? e)
+      (append (spine-args (core:app-fn e)) (core:app-args e))
+      '()))
+
+;; Is e Heads' shape (D255): a case-headed app with a case-headed app
+;; among its args? The inner app is then in an unknown slot.
+(define (heads-shape? e)
+  (and (case-headed? e) (exists case-headed? (spine-args e))))
+
+;; Does e have Heads' shape somewhere?
+(define (has-heads-shape? e)
+  (cond
+    [(core:app? e)
+     (or (heads-shape? e)
+         (has-heads-shape? (core:app-fn e))
+         (exists has-heads-shape? (core:app-args e)))]
+    [(core:lam? e) (has-heads-shape? (core:lam-body e))]
+    [(core:let? e)
+     (or (exists has-heads-shape? (bind-rhss (core:let-bind e)))
+         (has-heads-shape? (core:let-body e)))]
+    [(core:case? e)
+     (or (has-heads-shape? (core:case-scrut e))
+         (exists (lambda (a) (has-heads-shape? (core:alt-rhs a))) (core:case-alts e)))]
+    [(core:cast? e) (has-heads-shape? (core:cast-expr e))]
+    [else #f]))
+
+(define (bind-rhss b)
+  (if (core:nonrec? b)
+      (list (core:nonrec-rhs b))
+      (map core:def-rhs (core:rec-defs b))))
+
+;; The occs of the nonrec tops of the .vcore at path with Heads'
+;; shape, sorted.
+(define (heads-shape-tops path)
+  (let-values ([(v diags) (read-core-file path)])
+    (if v
+        (list-sort string<?
+                   (map (lambda (b) (core:e-occ (core:id-name (core:nonrec-bndr b))))
+                        (filter (lambda (b)
+                                  (and (core:nonrec? b)
+                                       (has-heads-shape? (core:nonrec-rhs b))))
+                                (cf:vcore-binds v))))
+        '())))
+
 ;; Exports p at level and checks what comes out.
 (define (check-export! p level)
   (let ([label (string-append p " at " (car level))]
@@ -158,6 +211,9 @@
         (when (string=? p "Show")
           (check! (string-append label ": derived Eq calls patError")
                   (and (member pat-error-name (extid-names main)) #t)))
+        (when (string=? p "Heads")
+          (check-equal! (string-append label ": a case-headed app as an arg of one")
+                        '("bump" "render") (heads-shape-tops main)))
         (when (and (string=? p "Lists") (string=? (car level) "O1"))
           (check! (string-append label ": rules give build")
                   (and (member build-name (extid-names main)) #t)))))))

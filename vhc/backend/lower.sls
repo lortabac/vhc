@@ -84,10 +84,9 @@
   fun's param reps, else the callee's TYPE (Note [Reps from types] in
   (vhc backend lower-env)): an unknown fun, the extra args of an
   over-application. When the TYPE does not tell (no TYPE, a levity
-  var), the arg's own shape may: a lam or a worker app is lifted, a
-  case has its TYPE, an app of a var the result of the var's TYPE
-  (expr-rep). If neither tells, lowering raises: guessing lifted
-  would thunk an Int#.
+  var, a newtype, or a head that is no var: lower-head-app), use the
+  arg's own type, like GHC's exprType (expr-rep, D255). If that does
+  not tell either, raise: guessing lifted would thunk an Int#.
 
   lower-value is also the let rhs case (Note [Lets]). Its floats go
   outside the rhs, so they must be cheap and safe to do early: thunks,
@@ -2436,30 +2435,131 @@
                    [v (fresh! env "a" core:lifted #f)])
               (ir:make-let v (ir:make-thunk x) (k (ir:make-use v)))))))
 
-  ;; The rep of e's value, when its shape tells: a lam or a worker app
-  ;; is lifted, a case has its TYPE, an app of a var the result of the
-  ;; var's TYPE. Else none.
+  ;; The rep of e's value, from its own type, as GHC's exprType: a lam
+  ;; is lifted, a let has its body's rep, an app the rest of its
+  ;; head's type once the args are taken off. Else none. No lifted
+  ;; guess: since GHC dropped the let/app invariant an arg may be an
+  ;; Int# that is not ok-for-speculation. See Note [ANF and floats].
   (define (expr-rep env e)
+    (expr-rep-in env '() e))
+
+  ;; expr-rep. bs: the ids bound by let and lam heads on the way.
+  ;; They cover vars that lowering hasn't bound yet.
+  (define (expr-rep-in env bs e)
     (let-values ([(bndrs body) (peel e)])
       (if (exists value-bndr? bndrs)
           (some core:lifted)
-          (match body
-            [(core:case _ _ ty _) (type-rep env '() ty)]
-            [else
-             (let-values ([(head full) (collect-app-args body)])
-               (let* ([args (filter value-arg? full)]
-                      [name (head-name head)]
-                      [ty (and name (not (lookup-con env name)) (type-of env name))]
-                      [n (length args)])
-                 (cond
-                   [(not name) none]
-                   [(lookup-con env name)
-                    => (lambda (cr)
-                         (some (if (= (length (worker-args cr args)) (con-arity cr))
-                                   (rhs-con-rep cr)
-                                   core:lifted)))]
-                   [ty (list-ref (inst-reps env ty full n) n)]
-                   [else none])))]))))
+          (with-tyvars env bndrs
+                       (lambda ()
+                         (match body
+                           [(core:let b inner) (expr-rep-in env (bind-ids b bs) inner)]
+                           [else (app-rep env bs body)]))))))
+
+  ;; The rep of the app e (or of e alone): the rest of its head's type
+  ;; once the args are taken off. A case has its TYPE, a cast its
+  ;; right type (GHC's coercionRKind), an fcall its TYPE. Core has no
+  ;; ticks (spec §6.1).
+  (define (app-rep env bs e)
+    (define (rest-of ty n full)
+      (list-ref (inst-reps env ty full n) n))
+    (let-values ([(head full) (collect-head e)])
+      (let ([n (length (filter value-arg? full))])
+        (match head
+          [(core:var name) (var-app-rep env bs name full n)]
+          [(core:case _ _ ty _) (rest-of ty n full)]
+          [(core:cast _ co) (match co [(core:co _ _ right) (rest-of right n full)])]
+          [(core:fcall _ _ _ _ ty) (rest-of ty n full)]
+          ;; (let b in f) a is let b in f a.
+          [(core:let b body)
+           (app-rep env (bind-ids b bs) (if (null? full) body (core:make-app body full)))]
+          [(core:lam _ _)
+           (let-values ([(bndrs body) (peel head)])
+             (lam-app-rep env bs bndrs body full))]
+          [(core:app _ _) (error 'app-rep "app head" head)]
+          [(core:lit _) none]
+          [(core:tyarg _) none]
+          [(core:coarg _) none]))))
+
+  ;; The rep of the var name applied to full (n value args). A con:
+  ;; its decl's rep when saturated, else lifted. An id of bs: its REP
+  ;; when it has no args (more precise than its TYPE: y :: a with
+  ;; a :: TYPE r), else its TYPE. Else the TYPE from the env.
+  (define (var-app-rep env bs name full n)
+    (let ([cr (lookup-con env name)]
+          [b (bs-id bs name)])
+      (cond
+        [cr
+         (let ([args (filter value-arg? full)])
+           (some (if (= (length (worker-args cr args)) (con-arity cr))
+                     (rhs-con-rep cr)
+                     core:lifted)))]
+        [b (if (= n 0)
+               (some (bndr-rep b))
+               (list-ref (inst-reps env (id-type b) full n) n))]
+        [else
+         (let ([ty (type-of env name)])
+           (if ty (list-ref (inst-reps env ty full n) n) none))])))
+
+  ;; The rep of the lam with binders bndrs and body, applied to args.
+  ;; A type binder is bound to itself, never to a type arg, so its
+  ;; kind gives the rep; a type arg next to it is only skipped. An id
+  ;; or a cobndr takes the next value arg. If the value args run out
+  ;; first, the app is a fun: lifted.
+  (define (lam-app-rep env bs bndrs body args)
+    (cond
+      [(null? bndrs)
+       (app-rep env bs (if (null? args) body (core:make-app body args)))]
+      [else
+       (let ([b (car bndrs)])
+         (match b
+           [(core:tybndr _ _)
+            (with-tyvars env (list b)
+                         (lambda ()
+                           (lam-app-rep env bs (cdr bndrs) body
+                                        (if (and (pair? args) (core:tyarg? (car args)))
+                                            (cdr args)
+                                            args))))]
+           [(core:id _ _ _ _) (lam-value-arg env (cons b bs) (cdr bndrs) body args)]
+           [(core:cobndr _ _) (lam-value-arg env bs (cdr bndrs) body args)]))]))
+
+  ;; lam-app-rep where a value binder takes the next arg.
+  (define (lam-value-arg env bs bndrs body args)
+    (cond
+      [(null? args) (some core:lifted)]
+      [(core:tyarg? (car args)) none]
+      [else (lam-app-rep env bs bndrs body (cdr args))]))
+
+  ;; The head of the app e and its args, type args kept. Only app
+  ;; nodes: a cast, a lam or a let ends the spine.
+  (define (collect-head e)
+    (match e
+      [(core:app fn args)
+       (let-values ([(head more) (collect-head fn)])
+         (values head (append more args)))]
+      [else (values e '())]))
+
+  ;; The id binders of b, consed on bs.
+  (define (bind-ids b bs)
+    (match b
+      [(core:nonrec bndr _) (cons bndr bs)]
+      [(core:rec defs) (append (map core:def-bndr defs) bs)]))
+
+  ;; The id among bs called name, or none.
+  (define (bs-id bs name)
+    (cond
+      [(null? bs) none]
+      [else
+       (match (car bs)
+         [(core:id n _ _ _) (if (same-name? n name) (some (car bs)) (bs-id (cdr bs) name))]
+         [(core:tybndr _ _) (bs-id (cdr bs) name)]
+         [(core:cobndr _ _) (bs-id (cdr bs) name)])]))
+
+  ;; The TYPE of the id b.
+  (define (id-type b)
+    (match b
+      [(core:id _ ty _ _) ty]
+      [(core:tybndr name _) (error 'id-type "type binder" name)]
+      [(core:cobndr name _) (error 'id-type "cobndr" name)]))
 
   ;; The atom a given to k, forced first when it may be a thunk.
   (define (force-atom env a k)

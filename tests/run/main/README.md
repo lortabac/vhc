@@ -24,10 +24,11 @@ The runs need the C.UTF-8 locale and assume a 64-bit `Int`.
 `make test` exports each program at both levels with the installed GHC
 and the plugin (no boot store) and checks that one `Main.vcore` comes
 out, every `.vcore` reads and is in unit `main`, and the modules are
-`Main` and those of `P/`. It also checks two Core shapes: Show's
-derived `Eq` calls `patError` (spec §14 item 29) and Lists at `-O1`
-calls `build` (item 30). When GHC 9.14.1 is there, it also builds each
-program natively at both levels and runs it as above
+`Main` and those of `P/`. It also checks three Core shapes: Show's
+derived `Eq` calls `patError` (spec §14 item 29), Lists at `-O1`
+calls `build` (item 30), and in Heads' `render` and `bump` an app
+whose head is a case is an arg of another one (D255). When GHC 9.14.1 is there, it also
+builds each program natively at both levels and runs it as above
 (`run-main-ghc.ss`, about 20 s).
 
 The outputs were written by hand, then checked against GHC 9.14.1.
@@ -62,6 +63,7 @@ Rules:
 | `showFFloat`, `showHex`, `Char` and `String` escapes | Show |
 | `read`, `reads`: `Int`, lists, tuples, derived `Read`, `Double`, `Integer` | Read |
 | `Data.List`, comprehensions, `[a ..]`; `build` at `-O1` (item 30) | Lists |
+| `where`-bound `case` funs applied as `f (g x)`: an arg whose head is a case, lifted and `Int#` (D255) | Heads |
 | `Data.Char` on non-ASCII text, UTF-8 output | Chars |
 | `Data.Bits`, sized `Int` and `Word` types, wrap-around | Bits |
 | big `Integer`: `*`, `div`/`mod`/`quot`/`rem` on negatives, `gcd`, `lcm`, `^` | Integer |
