@@ -61,6 +61,7 @@ on the same programs (`profile.sh`, see "Profile").
 | `run.sh` | the run; sources `spikes/m2-bench/common.sh` (checks, pin, H rows, the guard) |
 | `rows.awk` | GHC's and VHC's group files to `RH`/`RATIO`/`GEOMEAN` rows, the table, or the check lines |
 | `sandbox.tsv` | the coordinator's full run in the sandbox (see "Result") |
+| `sandbox-2.tsv` | a second full run of the same, before the profile run (see "Result") |
 | `profile.sh` | the profile run (see "Profile") |
 | `trunk-root.sh` | builds a scratch trunk root: a fake checkout with its own runtime, tools and trunk objects ("Trunk root"); for T06-T08's variants too |
 | `build-prof.ss` | `tools/build.ss` with `compile-profile 'source` when `S2_PROFILE=1` |
@@ -170,6 +171,11 @@ geometric mean 9.38. `bench-report` gives the same R and mean
 484 MiB against GHC's 8 to 24 MiB (rewrite the most: 484 against 8).
 trunk-hc's `compile_s` is about 1.8 to 2.1 times GHC's here, but it
 is not S (see "Method").
+
+`sandbox-2.tsv` is a second full run of the same (2026-12-10, commit
+062d58f, same pins, load 1.6 to 1.2), made right before the profile
+run in the same `R`: R anna 5.76, infer 6.59, prolog 10.20, rewrite
+21.73, veritas 8.31; geometric mean 9.31.
 
 Rough, one run, before vfasl objects (T05b), from S07.T03 (sandbox,
 `slow`, GHC `-O1` in the same session): anna 22.98/3.72 = 6.2, infer
@@ -452,20 +458,67 @@ Allocation: VHC 253.4 GB against GHC's 21.0 GB on rewrite `slow`
 (T04a's full run, `R/stats`): 12×. Plan §12's line is 10×: an M5
 finding, reported here, not a stop.
 
-Full run (`profile.tsv`; coordinator, sandbox, DATE, commit COMMIT,
-after `run.sh` in the same `R`, pinned as `run.sh`'s): TODO.
+Full run (`profile.tsv`; coordinator, sandbox, 2026-12-10, commit
+062d58f, on the vfasl store): one fresh `R`, `run.sh` (full, its
+rows in `sandbox-2.tsv`) then `profile.sh` (full) in it, so GC, MUT
+and the allocation ratio come from `run.sh`'s unprofiled `-s`
+(`H stats-<prog> unprofiled`); runs pinned to CPU 0. Load 1.6 at the
+start, 1.3 at the end. Each run's output was as `expected/`.
 
-| prog | GC % | alloc × GHC | forcing % | eval/apply % | primops % (Int `+ -`) | modelled % of MUT |
-|---|---|---|---|---|---|---|
-| anna | N | N | N | N | N (N) | N |
-| infer | N | N | N | N | N (N) | N |
-| prolog | N | N | N | N | N (N) | N |
-| rewrite | N | N | N | N | N (N) | N |
-| veritas | N | N | N | N | N (N) | N |
+Shares as % of the unprofiled MUT (the model; primops assumed), GC
+as % of MUT + GC:
 
-Counts for T06-T08 (full run): `apply-fn` past `apply4`: N (rewrite)
-…; wrapper PAPs (`pap-rest`): N …; Int `+ -`: N …; record sites
-with k ≥ 12: N (veritas: `Attribute_Value` k = 24 …). TODO.
+| prog | MUT s | GC % | alloc × GHC | forcing % | eval/apply % | PAPs % | primops % (Int `+ -`) | modelled % of MUT |
+|---|---|---|---|---|---|---|---|---|
+| anna | 16.78 | 15.2 | 5.0 | 29.2 | 5.7 | 0.40 | 1.9 (0.26) | 37.2 |
+| infer | 11.12 | 23.5 | 7.1 | 45.6 | 10.6 | 0.03 | 2.7 (0.02) | 58.9 |
+| prolog | 16.82 | 5.7 | 3.5 | 29.1 | 8.5 | 0.40 | 3.3 (0.39) | 41.4 |
+| rewrite | 67.75 | 2.6 | 12.1 | 44.6 | 9.9 | 0.71 | 1.9 (0.04) | 57.1 |
+| veritas | 14.90 | 5.1 | 1.9 | 28.4 | 2.7 | 1.21 | 2.0 (0.49) | 34.3 |
+
+forcing = `force-claim` + `whnf-evaluated` + `whnf-value`; eval/apply
+= `apply-fast` + `apply-over` + `apply-fn`; PAPs = `pap-table` +
+`pap-wrapper`. First-time forces alone (`force-claim`) are 19.9%
+(anna) to 38.2% (rewrite) of MUT: the biggest part everywhere.
+Allocation: 1.9× (veritas) to 12.1× (rewrite) GHC's bytes; rewrite's
+12× is over plan §12's 10× line: an M5 finding, reported, not a stop.
+GC is small except on infer (23.5%) and anna (15.2%).
+
+Counts per run (`P` rows) and static sites (`K`, `KT`):
+
+| prog | `force-thunk` claims | `whnf` | `apply-fn` (past `apply4`) | wrapper PAPs (`pap-rest`) | Int `+ -` calls (share) | record sites (tests) | sites with k ≥ 12 | fixnum `case` sites |
+|---|---|---|---|---|---|---|---|---|
+| anna | 607,562,488 | 2,554,991,354 | 20,115 | 0 | 21,926,906 (0.26%) | 473 (724) | `BaseDefs.Flag` k = 15: 16 sites, 19 tests | 408 |
+| infer | 690,905,317 | 2,945,151,827 | 203 | 0 | 1,084,302 (0.02%) | 13 (17) | none | 14 |
+| prolog | 713,159,323 | 2,742,362,996 | 238 | 0 | 32,639,042 (0.39%) | 15 (15) | none | 21 |
+| rewrite | 4,704,165,306 | 13,389,453,763 | 3 | 0 | 15,003,229 (0.04%) | 36 (36) | none | 41 |
+| veritas | 732,571,570 | 1,203,313,893 | 80,006 | 0 | 36,460,855 (0.49%) | 622 (893) | `Core_datatype.ITrm` k = 12: 121 sites, 243 tests; `Core_datatype.Attribute_Value` k = 24: 16 sites, 25 tests | 355 |
+
+Static histogram of record sites by k (sites, `K` rows): anna k = 2:
+39, 3: 105, 4: 126, 5: 25, 6: 9, 7: 74, 8: 79, 15: 16; infer 2: 10,
+4: 3; prolog 2: 14, 6: 1; rewrite 2: 24, 3: 12; veritas 2: 171, 3:
+82, 4: 106, 5: 40, 6: 42, 8: 44, 12: 121, 24: 16. No type of another
+package (`?`) has a site. The chains are short: 1.6 tests per site on
+`Attribute_Value`, 2.0 on `ITrm`, 1.2 on `Flag`.
+
+What the numbers suggest (nothing is decided here; T06-T08 decide):
+
+- Item 32 (`case` dispatch on big types, T08): only veritas
+  (`ITrm` k = 12, `Attribute_Value` k = 24) and anna (`Flag` k = 15)
+  have types with k ≥ 12, and their chains are short (1.2 to 2.0
+  `eq?` tests per site). How often those sites run is not known: T08
+  needs dynamic counts on veritas and anna first.
+- Item 33 (level-3 runtime, T06): forcing is the biggest modelled
+  part on all five (28 to 46% of MUT; first-time forces 20 to 38%),
+  and D221 (3)'s level-3 gain was on thunk code. If any runtime
+  change reaches 10%, this is the likely one; rewrite and infer weigh
+  the most.
+- Item 35 (`apply5`… or a bigger PAP table, T07): `apply-fn` runs at
+  most 80,006 times (veritas) and no wrapper PAP is built anywhere:
+  modelled under 0.01% of MUT. These numbers suggest no gain.
+- Item 36 (`nowrap` Int `+ -`, T06): Int `+ -` is 0.02 to 0.49% of
+  MUT even at an assumed 2 ns per call, so removing all of it can't
+  reach 10%. These numbers suggest no gain on group A.
 
 ### What T06-T08 take
 
