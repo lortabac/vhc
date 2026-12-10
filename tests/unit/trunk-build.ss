@@ -470,6 +470,7 @@
           (contains? o "packages: 3 compiled, 0 reused, 0 skipped"))
   (check! "first run: the hidden module's .vbi"
           (file-exists? (obj-file "ghc-internal" "GHC.Internal.CString.vbi")))
+  (check! "first run: a .so is vfasl" (vfasl-object? (obj-file "fake-d" "Fake.D.so")))
   (check! "first run: stamps" (for-all (lambda (u) (file-exists? (stamp-path obj u)))
                                        '("ghc-internal" "fake-b" "fake-d")))
   (check! "first run: the stamp starts with the key"

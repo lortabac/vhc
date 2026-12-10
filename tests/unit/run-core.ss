@@ -656,6 +656,51 @@
                   o))
   (check-equal! "link: executable" 0 (system (string-append "test -x " exe))))
 
+;; The .so files of dir's units main and ghc-internal.
+(define (so-files dir)
+  (apply append
+         (map (lambda (unit)
+                (let ([d (string-append dir "/" unit)])
+                  (if (file-directory? d)
+                      (map (lambda (f) (string-append d "/" f))
+                           (filter (lambda (f) (string=? (path-extension f) "so"))
+                                   (directory-list d)))
+                      '())))
+              '("main" "ghc-internal"))))
+
+;; The objects are vfasl (D257), at both levels, ghc-out's too.
+(for-each
+ (lambda (dir)
+   (let ([sos (so-files dir)])
+     (check! (string-append dir ": has objects") (pair? sos))
+     (for-each (lambda (f) (check! (string-append f ": vfasl") (vfasl-object? f)))
+               sos)))
+ (cons ghc-out
+       (map (lambda (c) (string-append work "/main-" c))
+            '("normal-3" "normal-2" "static-root-3" "static-root-2"))))
+
+;; The kinds of exe's entries in order, with no headers and with
+;; repeats merged. A linked exe gives (fasl vfasl fasl): the runtime's
+;; objects, the program's, the trailer. The exes ran above with the
+;; expected output.
+(define (kind-runs exe)
+  (let loop ([ks (filter (lambda (k) (not (eq? k 'header))) (fasl-entry-kinds exe))]
+             [acc '()])
+    (cond
+      [(null? ks) (reverse acc)]
+      [(and (pair? acc) (eq? (car acc) (car ks))) (loop (cdr ks) acc)]
+      [else (loop (cdr ks) (cons (car ks) acc))])))
+
+(for-each
+ (lambda (c)
+   (for-each
+    (lambda (level)
+      (check-equal! (string-append "link/" c " at " level ": fasl, vfasl, fasl")
+                    '(fasl vfasl fasl)
+                    (kind-runs (string-append work "/link-" c "-" level "/main"))))
+    '("3" "2")))
+ '("normal" "static-root"))
+
 ;; Another cwd, and an exe with another name.
 (define elsewhere (string-append work "/elsewhere"))
 (define cwd2 (string-append work "/cwd2"))

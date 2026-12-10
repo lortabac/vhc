@@ -35,13 +35,22 @@ as `./-x`.
 
 Per module, `OUT` being compile's `--out` (or vhc-run's `--obj`):
 
-    OUT/<unit>/<Module>.so      the Chez object
+    OUT/<unit>/<Module>.so      the Chez object (vfasl, D257)
     OUT/<unit>/<Module>.vbi     the backend interface (fasl)
     OUT/<unit>/<Module>.capi.c  the C stub, only with capi calls
 
 The names come from the .vcore header, not the path (`A.B` is
 `A.B.so`, no subdirs). `object-path`, `iface-path` and `capi-path` in
 `(vhc backend names)` build them.
+
+The `.so` is compiled to `<Module>.so.fasl.tmp` (plain fasl), then
+`vfasl-convert-file` makes the vfasl `<Module>.so.tmp` (compressed),
+which is renamed. A vfasl object loads about 2x faster. Only `load`
+it or copy its bytes: it can't be stripped or converted again. The
+runtime's own objects (`build/obj`) stay plain fasl: Chez's library
+manager can't read a vfasl library object (Note [Compiling the code]
+in `vhc/backend/main.sls`). A failed conversion is an internal (or i/o)
+error of the file (exit 2).
 
 ## Names
 
@@ -151,7 +160,8 @@ error once its Core was read (an import or lowering problem, say),
 one `timing UNIT MODULE PHASE MS` line per phase that ran; at the end one `timing-total PHASE MS`
 per phase, over the whole run. CPU ms, 3 decimals. Phases: read
 (bytes, hash, decode, parse), lower (lowering, join points, IR lint),
-codegen, chez (the compile, which writes the .so), iface (reading and
+codegen, chez (the compile and the vfasl conversion, which write the
+.so), iface (reading and
 cross-checking the imports' .vbi, a Core-only interface built for a
 given module not compiled yet, building and writing the .vbi), driver
 (the rest, dumps included). The header pre-reads are in the totals
@@ -345,7 +355,9 @@ error when the exe starts. Then it writes:
    'main::Main.main (path-last (car (command-line))))`.
 
 The objects are copied as they are: Chez's `load` skips the `#!` line
-and reads every fasl object to the end of the file.
+and reads every fasl object to the end of the file. The program's
+objects are vfasl, the runtime's and the trailer plain fasl: each
+entry says its kind, so they mix.
 
 - `--obj DIR` (default `.`): as vhc-run's; the first DIR with the
   module wins.
