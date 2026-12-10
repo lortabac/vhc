@@ -36,7 +36,7 @@
     ms-text opt-ms ms-since rss-prefix zero-totals add-totals totals-line head-lines
     first-line)
   (import (chezscheme) (tests unit-util)
-          (only (tests run-hs) run-capture-in sh-quote so-files timeout-command
+          (only (tests run-hs) run-capture-in so-files timeout-command
                 phase-names)
           (only (vhc backend iface) runtime-fingerprint load-runtime-exports! hash-hex)
           (only (vhc cli) condition->string))

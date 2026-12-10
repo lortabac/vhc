@@ -67,7 +67,7 @@
 ;;; internal error). 2 wins.
 (import (chezscheme)
         (tests unit-util)
-        (only (tests run-hs) sh-quote timing-lines timing-module timing-phase timing-ms
+        (only (tests run-hs) timing-lines timing-module timing-phase timing-ms
               phase-names worst-status timeout-command)
         (tests trunk)
         (only (vhc cli) tool-say! condition->string))

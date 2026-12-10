@@ -5,8 +5,8 @@
 ;;; with a GHC other than 9.14.1, it prints a line and checks nothing,
 ;;; as show-oracle.ss does.
 (import (chezscheme) (tests harness)
-        (only (tests unit-util) ghc-bin slurp-or-empty)
-        (only (tests run-hs) run-capture-in sh-quote timeout-command)
+        (only (tests unit-util) ghc-bin slurp-or-empty sh-quote)
+        (only (tests run-hs) run-capture-in timeout-command)
         (tests run-main))
 
 (define dir "build/run-main-ghc")

@@ -19,7 +19,7 @@
   (import (chezscheme) (tests unit-util)
           (only (tests core-util) fixture-name? ghc-export-command ghc-export-command-at
                 vcore-files read-bytes)
-          (only (tests run-hs) run-capture-in sh-quote timeout-command)
+          (only (tests run-hs) run-capture-in timeout-command)
           (only (tests trunk) unit-dir pkg-unit db-dir db-problem module-packages pkg-name
                 real-paths stamp-path current-key-common package-key-input make-key-input
                 key-text key-input-root key-input-runtime key-input-backend key-input-deps

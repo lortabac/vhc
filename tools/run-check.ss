@@ -31,7 +31,6 @@
 ;;; internal error). 2 wins.
 (import (chezscheme)
         (tests unit-util)
-        (only (tests core-util) plugin-so)
         (tests run-hs)
         (only (vhc cli) tool-say! condition->string))
 

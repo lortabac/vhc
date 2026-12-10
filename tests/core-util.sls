@@ -4,7 +4,7 @@
 (library (tests core-util)
   (export
     ;; Paths
-    fixture-dir golden-dir export-dir plugin-so plugin-options plugin-flag plugin-flag-at
+    fixture-dir golden-dir export-dir plugin-options plugin-flag plugin-flag-at
     ;; Fixtures and their first line
     core-fixtures bad-fixture-files fixture-name? fixture-flags words
     fixture-command ghc-export-command ghc-export-command-at export-fixture! vcore-files
@@ -21,8 +21,7 @@
           (only (ychr var) compound? term-functor term-args))
 
   ;; The fixtures, the goldens and the output of a test run. All
-  ;; relative to the repo root. plugin-so is (tests unit-util)'s,
-  ;; exported here too.
+  ;; relative to the repo root. plugin-so is in (tests unit-util).
   (define fixture-dir "tests/core/hs")
 
   (define golden-dir "tests/core/golden")

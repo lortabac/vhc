@@ -7,7 +7,6 @@
 ;;; WORK-DIR and unit names; then, when cc is on PATH, the C libraries.
 ;;; make trunk-build runs the real thing (D249).
 (import (chezscheme) (tests harness) (tests unit-util) (tests trunk)
-        (only (tests run-hs) sh-quote)
         (only (tests run-main) stamp-problem native-libs))
 
 (define work "build/test-trunk-build")

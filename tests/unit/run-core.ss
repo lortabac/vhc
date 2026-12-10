@@ -18,7 +18,7 @@
         (only (tests core-util) words)
         (only (vhc backend iface) read-iface-file write-iface!)
         (prefix (ychr ground-types iface) iface:)
-        (only (tests run-hs) top-occs sh-quote name-of distinct expected-status))
+        (only (tests run-hs) top-occs name-of distinct expected-status))
 
 (define work "build/test-run-core")
 (define root "tests/run/core")
