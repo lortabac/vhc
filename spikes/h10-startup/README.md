@@ -14,7 +14,8 @@ Not part of `make build` or `make ci`. Linux with GNU tools (`cp -s`,
   outputs), `rt/`, `vobj*/` (the vfasl mirror trees), `out/` (stats,
   walks, plans, logs, `result.tsv`).
 - Env: `BOOT_DIR` and `TRUNK_OBJ` (absolute, required; `TRUNK_OBJ` is
-  never written), `GHC` (default `ghc`, must be 9.14.1), `BENCH_CPU`
+  never written; its objects may be plain fasl or vfasl, see "The kind
+  of the store"), `GHC` (default `ghc`, must be 9.14.1), `BENCH_CPU`
   (see "What is pinned"), `H10_GROUPA` (see "Group A").
 - `--quick`: 5 runs, 1 build, vfasl on the closure only, about 50 s
   (about 2 minutes with group A). The full run: 20 runs, 5 builds,
@@ -29,11 +30,36 @@ Not part of `make build` or `make ci`. Linux with GNU tools (`cp -s`,
   timeout, a row with no number. The no-new-files guard of
   `common.sh` runs on every exit path.
 
-`sandbox.tsv` is the FULL run (2026-12-10, sandbox, load 1.2 to 1.5):
-20 runs, 5 builds, vfasl on all 508 store modules (and the
-uncompressed variant), pinned to CPU 0, with `H10_GROUPA` set to a
-copy of `bench/a/rewrite` (5 rounds for group A). The reference run on
+Rows with `vfasl` in the tag exist only on a `fasl` store; `sandbox.tsv`
+below is a `fasl` store (H row `store-kind` is missing from it: it
+came before that row).
+
+`sandbox.tsv` is the FULL run on a fasl store (2026-12-10, sandbox,
+load 1.2 to 1.5): 20 runs, 5 builds, vfasl on all 508 store modules
+(and the uncompressed variant), pinned to CPU 0, with `H10_GROUPA` set
+to a copy of `bench/a/rewrite` (5 rounds for group A). It is the run
+the decision was made on. `sandbox-vfasl.tsv` is the full run on the
+vfasl store after S07.T05b ("Applied" below). The reference run on
 the human's machine can be added as `reference.tsv`.
+
+## The kind of the store
+
+Since S07.T05b `vhc-backend compile` writes vfasl objects, so a
+`TRUNK_OBJ` from `make trunk-build` is vfasl. An older one is plain
+fasl. `store-kind.ss` looks at every module object of `TRUNK_OBJ` at
+setup (one fasl header, then vfasl entries only: the test of
+`vfasl-object?` in `tests/unit-util.sls`, copied) and says `fasl` or
+`vfasl` (a mix or an empty tree: exit 2). The run has the H row
+`store-kind`.
+
+- `store-kind fasl`: the run converts the objects to vfasl itself
+  (step 4), builds the `*.vfasl*` exes and has their rows, as in the
+  numbers of "Decided" below. A program's own objects that the backend
+  already wrote as vfasl are only mirrored, not converted.
+- `store-kind vfasl`: nothing to convert. There are no `*.vfasl*` exes,
+  no `h10.vfasl.*`, `h10.scan.trial-load-vfasl`, `h10.walk.hello.vfasl.*`,
+  `h10.d117.link-vfasl` or `h10.d117.ratio-vfasl*` rows. The `*.vhc`
+  rows measure the vfasl objects, and the D117 rows the current link.
 
 ## What is pinned
 
@@ -55,6 +81,7 @@ setup (its result is not a row). Without `BENCH_CPU` nothing is pinned
 | `empty.ss` | an empty script: the Chez floor |
 | `walk.ss EXE MODLIST [--check]` | loads the fasl objects of an exe one entry at a time, as `load` does; times `fasl-read` and the run of each entry; segments: runtime, each module |
 | `plan.ss WRITE ROOT.vcore DIR...` | what vhc-link does before it writes: `static-modules`, `plan-program`, `load-program!` (the trial load), a copy of the closure; the closure in load order; ref chains for the biggest modules |
+| `store-kind.ss DIR` | `fasl` or `vfasl`: the kind of the module objects of an object tree |
 | `vfasl.ss SRC DST all\|LIST [nocompress]` | a mirror of an object tree (symlinks), with some `.so` converted by `vfasl-convert-file`; exit 2 if DST exists or SRC has a symlinked dir |
 
 `walk.ss` uses a Chez internal (`$make-load-binary`, what `load` runs
@@ -72,7 +99,7 @@ checked.
 3. `plan.ss` on Hello and Heavy (and the group A program) against
    `V/obj` and `TRUNK_OBJ`: the closure (D99) per unit against the
    `.vbi` count, the static scan, the plan, the trial load, the write.
-4. vfasl: `vfasl.ss` on the closures (quick) or on every module (full)
+4. vfasl (only on a `fasl` store): `vfasl.ss` on the closures (quick) or on every module (full)
    into `R/vobj`; the `Main` objects into `R/vobj-main.*`; `hello.vfasl`
    and `heavy.vfasl` are linked against those trees. Full also builds
    the uncompressed variant (`hello.vfasl-nc`).
@@ -121,8 +148,8 @@ budget. Tested on `bench/a/rewrite` (a `Main.lhs`) in the sandbox.
 | `h10.store.vbi` | count | `.vbi` files in the dirs (508 in the store, plus `Main`) |
 | `h10.scan.*` | ms | `static-all` (`static-modules` over `V/obj` and `TRUNK_OBJ`), `static-store`, `plan`, `trial-load`, `trial-load-vfasl`, `write` |
 | `h10.walk.NAME.*` | ms, count | `runtime` (read + run), `read`, `run`, `entries`, `bytes`, `gc-count`, `total` of the walk; `h10.walk.hello.top.MODULE-{ms,bytes,entries}` for the 10 biggest modules |
-| `h10.vfasl.*` | s, bytes, count | conversion time, bytes before and after, module count, failures |
-| `h10.d117.*` | s, ratio | the build times, `ours` (backend + link), the ratios |
+| `h10.vfasl.*` | s, bytes, count | conversion time, bytes before and after, module count, failures (`fasl` store only) |
+| `h10.d117.*` | s, ratio | the build times, `ours` (backend + link), the ratios (`link-vfasl` and `ratio-vfasl*` on a `fasl` store only) |
 
 Each start-up row of a vhc exe notes `budget 0.5 s (D100), near 0.25 s`
 and one of `over`, `near` (above 0.25 s) or `under`.
@@ -229,3 +256,48 @@ Lever 1 takes Hello from 0.577 to 0.268 s: under the budget, above
 0.25 s. Lever 4 and finer dead code elimination (lever 5) are not
 applied; D117 stays open for M5/M8. The numbers are in D257 and §14
 item 1.
+
+## Applied (S07.T05b)
+
+`vhc-backend compile` now writes vfasl objects (D257), so
+`make trunk-build` gives a vfasl store (`store-kind vfasl`).
+`sandbox-vfasl.tsv` is the full run on it: 20 runs, 5 builds, pinned
+to CPU 0, `rewrite` as group A (2026-12-10, sandbox, load about 1.2).
+`sandbox.tsv` is kept: the fasl-store run the decision was made on.
+The `*.vhc` rows of the new run are the vfasl objects; the table
+compares them with the `*.vhc` rows of the old run.
+
+| program | fasl: wall | INIT | exe | RSS | vfasl: wall | INIT | exe | RSS |
+|---|---|---|---|---|---|---|---|---|
+| Hello | 0.577 s | 0.568 s | 83.3 MB | 160 MiB | 0.271 s | 0.262 s | 26.3 MB | 171 MiB |
+| Heavy | 0.580 s | 0.571 s | 83.9 MB | 160 MiB | 0.274 s | 0.259 s | 26.5 MB | 171 MiB |
+| Group A rewrite (wall: the whole run) | 6.727 s | 0.573 s | 84.1 MB | 221 MiB | 6.654 s | 0.267 s | 26.6 MB | 191 MiB |
+
+Start-up is now under D100's 0.5 s for every program measured:
+Hello 0.262 s INIT, Heavy 0.259 s, `rewrite` 0.267 s. The five group A
+programs on the trunk (one run each, `ga-run.log`) have INIT 0.27 to
+0.29 s. The runtime alone is 0.035 s, so the closure's load is about
+0.23 s of Hello's 0.262 s. Hello is above 0.25 s ("near"), as the
+lever 1 estimate said.
+
+D117 (Hello from clean, 5 builds, medians), fasl store against vfasl
+store:
+
+| part | fasl store | vfasl store |
+|---|---|---|
+| `ghc -O1` whole | 0.325 s | 0.330 s |
+| `vhc-backend compile` | 0.069 s | 0.070 s |
+| `vhc-link` | 0.717 s | 0.337 s |
+| ours (backend + link) | 0.788 s | 0.409 s |
+| ratio ghc / ours | 0.41 | 0.80 |
+| ratio without the trial load (estimate) | 1.30 | 1.91 (range 1.65 to 2.02) |
+
+D117 is still under 2 (0.80), and the estimate without the trial load
+(1.91) is a subtraction from another process, not a measure. It stays
+carried to M5/M8, as decided: the trial load is vhc-link's safety
+check, and finer dead code elimination is the next lever.
+
+Cost of the change, from `make trunk-build` (508 objects, all ok):
+`ghc-internal` 38.3 s of CPU (38.6 s wall), peak RSS 2490 MB (the
+conversion of its big modules); `base` 4.1 s. `make trunk-check`: 56
+of 56 programs ok, peak RSS 189 MB (272 MB before).

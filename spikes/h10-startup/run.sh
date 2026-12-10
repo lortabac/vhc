@@ -24,6 +24,11 @@
 #              ghc -O1 as bench-suite does (hc-opts, Main.hs or
 #              Main.lhs), run in norm mode (args, stdin, expected/).
 #              GA_RUNS rounds: 2 quick, 5 full.
+#   The store (TRUNK_OBJ) may be plain fasl or vfasl (S07.T05b: the
+#   backend writes vfasl). store-kind.ss tells; H row store-kind. On a
+#   vfasl store there is no conversion, and no *.vfasl* exe, row or
+#   link-vfasl/ratio-vfasl* row: the *.vhc rows measure the vfasl
+#   objects.
 # stdout: TSV. H rows, then rows: TAG CHEZ MEDIAN MIN MAX UNIT N NOTE
 # (the chez-pin format). Exit 0 ok, 1 wrong output, 2 anything else
 # (setup, a failed build or step, a timeout, a missing value). Needs
@@ -96,6 +101,17 @@ ROWS=$O/rows.tsv
 FAILED=$O/row-failures
 : > "$FAILED"
 
+# The kind of the store's objects: fasl (convert them to vfasl here) or
+# vfasl (already; nothing to convert).
+STORE_KIND=$("$SCHEME" --script "$H10/store-kind.ss" "$TRUNK_OBJ") ||
+  m2_die "cannot tell the kind of the objects in $TRUNK_OBJ"
+case $STORE_KIND in
+  fasl) VF=1 ;;
+  vfasl) VF=0 ;;
+  *) m2_die "bad store kind: $STORE_KIND" ;;
+esac
+: > "$O/empty.list"
+
 # The H rows of the start (date, load-start); load-end goes at the end.
 {
   m2_h_rows spikes/h10-startup/run.sh
@@ -104,6 +120,7 @@ FAILED=$O/row-failures
   printf 'H\tghc\t%s %s\n' "$GHC" "$ghc_version"
   printf 'H\truns\t%s\n' "$RUNS"
   printf 'H\tbuilds\t%s\n' "$BUILDS"
+  printf 'H\tstore-kind\t%s\n' "$STORE_KIND"
 } > "$O/h.tsv"
 
 # Wrappers that pin scheme and ghc: the D117 builds run through them.
@@ -260,7 +277,8 @@ GA=0
 GA_NAMES=
 if [ -n "${H10_GROUPA:-}" ]; then
   GA=1
-  GA_NAMES="groupa.vhc groupa.ghc groupa.vfasl"
+  GA_NAMES="groupa.vhc groupa.ghc"
+  [ $VF -eq 0 ] || GA_NAMES="$GA_NAMES groupa.vfasl"
   ga=$R/groupa
   [ -d "$H10_GROUPA" ] || m2_die "H10_GROUPA is not a dir: $H10_GROUPA"
   mkdir -p "$ga" && cp -r "$H10_GROUPA"/. "$ga/" || m2_die "cannot copy $H10_GROUPA"
@@ -313,50 +331,63 @@ plan_time() {
 }
 
 # --- 6. vfasl --------------------------------------------------------
+# Only on a plain store: a vfasl store has nothing to convert.
 
-# The store's closure paths of both programs, relative to TRUNK_OBJ.
-awk -F'\t' '$1 == "mod" { print $4 }' "$O"/plan.*.tsv |
-  sed -n "s|^$TRUNK_OBJ/||p" | sort -u > "$O/closure.list"
-
-if [ $M2_QUICK -eq 1 ]; then
-  vlist=$O/closure.list
-else
-  vlist=all
-fi
 # vfasl_run SRC DST LIST OUT [nocompress]: vfasl.ss, pinned. Any failure
 # (a conversion, the mirror) is exit 2.
 vfasl_run() {
   $pin timeout -k 10 1800 "$SCHEME" --script "$H10/vfasl.ss" "$1" "$2" "$3" ${5:-} \
     > "$4" || m2_die "vfasl failed: $1 (see $4)"
 }
-vfasl_run "$TRUNK_OBJ" "$R/vobj" "$vlist" "$O/vfasl.store.tsv"
-vfasl_run "$V_hello/obj" "$R/vobj-main.hello" all "$O/vfasl.main.hello.tsv"
-vfasl_run "$V_heavy/obj" "$R/vobj-main.heavy" all "$O/vfasl.main.heavy.tsv"
-if [ $GA -eq 1 ]; then
-  vfasl_run "$V_groupa/obj" "$R/vobj-main.groupa" all "$O/vfasl.main.groupa.tsv"
-fi
-if [ $M2_QUICK -eq 0 ]; then
-  vfasl_run "$TRUNK_OBJ" "$R/vobj-nc" all "$O/vfasl.nc.tsv" nocompress
-  vfasl_run "$V_hello/obj" "$R/vobj-main-nc" all "$O/vfasl.main.nc.tsv" nocompress
-fi
 
 # vfasl_link OBJMAIN OBJSTORE ROOT EXE: vhc-link against the mirror trees.
 vfasl_link() {
   timeout -k 10 300 "$SCHEME" --script "$M2_ROOT/bin/vhc-link" --obj "$1" --obj "$2" $NAT \
     --out "$4" -- "$3" >> "$O/link.vfasl.log" 2>&1 || fail_build "$4" "$O/link.vfasl.log"
 }
-vfasl_link "$R/vobj-main.hello" "$R/vobj" "$ROOT_hello" "$B/hello.vfasl"
-vfasl_link "$R/vobj-main.heavy" "$R/vobj" "$ROOT_heavy" "$B/heavy.vfasl"
-if [ $GA -eq 1 ]; then
-  vfasl_link "$R/vobj-main.groupa" "$R/vobj" "$ROOT_groupa" "$B/groupa.vfasl"
-fi
-if [ $M2_QUICK -eq 0 ]; then
-  vfasl_link "$R/vobj-main-nc" "$R/vobj-nc" "$ROOT_hello" "$B/hello.vfasl-nc"
-fi
 
-# The vfasl exe: its own closure (the same modules, other .so files).
-run_plan "$O/closure.vfasl.bin" "$ROOT_hello" "$O/plan.hello.vfasl.tsv" "$R/vobj-main.hello" "$R/vobj"
-rm -f "$O/closure.vfasl.bin"
+# main_list DIR: the LIST for the objects of a program: all of them, or
+# none (just the mirror) when the backend wrote them as vfasl already.
+main_list() {
+  if [ "$("$SCHEME" --script "$H10/store-kind.ss" "$1")" = vfasl ]; then
+    echo "$O/empty.list"
+  else
+    echo all
+  fi
+}
+
+if [ $VF -eq 1 ]; then
+  # The store's closure paths of all the programs, relative to TRUNK_OBJ.
+  awk -F'\t' '$1 == "mod" { print $4 }' "$O"/plan.*.tsv |
+    sed -n "s|^$TRUNK_OBJ/||p" | sort -u > "$O/closure.list"
+  if [ $M2_QUICK -eq 1 ]; then
+    vlist=$O/closure.list
+  else
+    vlist=all
+  fi
+  vfasl_run "$TRUNK_OBJ" "$R/vobj" "$vlist" "$O/vfasl.store.tsv"
+  vfasl_run "$V_hello/obj" "$R/vobj-main.hello" "$(main_list "$V_hello/obj")" "$O/vfasl.main.hello.tsv"
+  vfasl_run "$V_heavy/obj" "$R/vobj-main.heavy" "$(main_list "$V_heavy/obj")" "$O/vfasl.main.heavy.tsv"
+  if [ $GA -eq 1 ]; then
+    vfasl_run "$V_groupa/obj" "$R/vobj-main.groupa" "$(main_list "$V_groupa/obj")" "$O/vfasl.main.groupa.tsv"
+  fi
+  if [ $M2_QUICK -eq 0 ]; then
+    vfasl_run "$TRUNK_OBJ" "$R/vobj-nc" all "$O/vfasl.nc.tsv" nocompress
+    vfasl_run "$V_hello/obj" "$R/vobj-main-nc" "$(main_list "$V_hello/obj")" "$O/vfasl.main.nc.tsv" nocompress
+  fi
+  vfasl_link "$R/vobj-main.hello" "$R/vobj" "$ROOT_hello" "$B/hello.vfasl"
+  vfasl_link "$R/vobj-main.heavy" "$R/vobj" "$ROOT_heavy" "$B/heavy.vfasl"
+  if [ $GA -eq 1 ]; then
+    vfasl_link "$R/vobj-main.groupa" "$R/vobj" "$ROOT_groupa" "$B/groupa.vfasl"
+  fi
+  if [ $M2_QUICK -eq 0 ]; then
+    vfasl_link "$R/vobj-main-nc" "$R/vobj-nc" "$ROOT_hello" "$B/hello.vfasl-nc"
+  fi
+
+  # The vfasl exe: its own closure (the same modules, other .so files).
+  run_plan "$O/closure.vfasl.bin" "$ROOT_hello" "$O/plan.hello.vfasl.tsv" "$R/vobj-main.hello" "$R/vobj"
+  rm -f "$O/closure.vfasl.bin"
+fi
 
 # --- 3. D117: a hello world from clean -------------------------------
 
@@ -404,9 +435,13 @@ d117_once() (
     echo "$s0 $s1 $s2 $s3 $s4" > "$di/parts"
   ) > /dev/null 2>> "$O/d117.err" || m2_die "d117: the trunk-hc parts failed (see $O/d117.err)"
   read -r s0 s1 s2 s3 s4 < "$di/parts"
+  # No vfasl link on a vfasl store: the column is 0.
   l0=$(now_ns)
-  vfasl_link "$R/vobj-main.hello" "$R/vobj" "$ROOT_hello" "$di/v.exe"
+  if [ $VF -eq 1 ]; then
+    vfasl_link "$R/vobj-main.hello" "$R/vobj" "$ROOT_hello" "$di/v.exe"
+  fi
   l1=$(now_ns)
+  [ $VF -eq 1 ] || l0=$l1
   printf '%s %s %s %s %s %s %s %s\n' "$(secs "$t0" "$t1")" "$(secs "$t1" "$t2")" \
     "$(secs "$t2" "$t3")" "$(secs "$s0" "$s1")" "$(secs "$s1" "$s2")" "$(secs "$s2" "$s3")" \
     "$(secs "$s3" "$s4")" "$(secs "$l0" "$l1")" >> "$O/d117.tsv"
@@ -432,26 +467,31 @@ d117_col 4 | stat_row h10.d117.store-check s "trunk-native.ss, a trunk tool: out
 d117_col 5 | stat_row h10.d117.ghc-plugin s "GHC with the plugin, -no-link: GHC's frontend, out of 'ours'" no
 d117_col 6 | stat_row h10.d117.backend s "vhc-backend compile; ours" no
 d117_col 7 | stat_row h10.d117.link s "vhc-link against the store as it is; ours" no
-d117_col 8 | stat_row h10.d117.link-vfasl s "vhc-link against the vfasl trees" no
+[ $VF -eq 0 ] || d117_col 8 | stat_row h10.d117.link-vfasl s "vhc-link against the vfasl trees" no
 awk '{ printf "%.4f\n", $6 + $7 }' "$O/d117.tsv" | stat_row h10.d117.ours s "backend + link" no
 awk '{ printf "%.3f\n", $1 / ($6 + $7) }' "$O/d117.tsv" |
   stat_row h10.d117.ratio ratio "ghc-whole / ours; D117 wants >= 2" no
-awk '{ printf "%.3f\n", $1 / ($6 + $8) }' "$O/d117.tsv" |
-  stat_row h10.d117.ratio-vfasl ratio "ghc-whole / (backend + link-vfasl)" no
+if [ $VF -eq 1 ]; then
+  awk '{ printf "%.3f\n", $1 / ($6 + $8) }' "$O/d117.tsv" |
+    stat_row h10.d117.ratio-vfasl ratio "ghc-whole / (backend + link-vfasl)" no
+fi
 load_hello=$(plan_time "$O/plan.hello.tsv" load)
-load_vfasl=$(plan_time "$O/plan.hello.vfasl.tsv" load)
 awk -v l="$load_hello" '{ printf "%.3f\n", $1 / ($6 + $7 - l / 1000) }' "$O/d117.tsv" |
   stat_row h10.d117.ratio-no-trial-load ratio \
     "ghc-whole / (backend + link - trial load of plan.ss): an estimate" no
-awk -v l="$load_vfasl" '{ printf "%.3f\n", $1 / ($6 + $8 - l / 1000) }' "$O/d117.tsv" |
-  stat_row h10.d117.ratio-vfasl-no-trial-load ratio \
-    "ghc-whole / (backend + link-vfasl - trial load of the vfasl closure): an estimate" no
+if [ $VF -eq 1 ]; then
+  load_vfasl=$(plan_time "$O/plan.hello.vfasl.tsv" load)
+  awk -v l="$load_vfasl" '{ printf "%.3f\n", $1 / ($6 + $8 - l / 1000) }' "$O/d117.tsv" |
+    stat_row h10.d117.ratio-vfasl-no-trial-load ratio \
+      "ghc-whole / (backend + link-vfasl - trial load of the vfasl closure): an estimate" no
+fi
 
 # --- 4. the runs ------------------------------------------------------
 
-NAMES="hello.vhc hello.ghc heavy.vhc heavy.ghc rtonly hello.vfasl heavy.vfasl floor.true floor.chez"
-if [ $M2_QUICK -eq 0 ]; then
-  NAMES="$NAMES hello.vfasl-nc"
+NAMES="hello.vhc hello.ghc heavy.vhc heavy.ghc rtonly floor.true floor.chez"
+if [ $VF -eq 1 ]; then
+  NAMES="$NAMES hello.vfasl heavy.vfasl"
+  [ $M2_QUICK -eq 1 ] || NAMES="$NAMES hello.vfasl-nc"
 fi
 
 # RSS_FILE: if set, run_cmd runs the program under /usr/bin/time for it.
@@ -692,7 +732,9 @@ while read -r label; do
   walk_vals "$label" '$3' $files | stat_row "$t-entries" count "fasl entries" no
 done < "$O/top10.txt"
 
-walk_rows hello.vfasl "$B/hello.vfasl" "$O/plan.hello.vfasl.tsv" --check
+if [ $VF -eq 1 ]; then
+  walk_rows hello.vfasl "$B/hello.vfasl" "$O/plan.hello.vfasl.tsv" --check
+fi
 
 # --- rows of the plans, the vfasl and the sizes ---------------------
 
@@ -721,7 +763,9 @@ one_row h10.scan.static-store "$(plan_time "$O/plan.hello.tsv" static-store)" ms
   "static-modules over TRUNK_OBJ alone, median of 5"
 one_row h10.scan.plan "$(plan_time "$O/plan.hello.tsv" plan)" ms "plan-program, the scan included"
 one_row h10.scan.trial-load "$(plan_time "$O/plan.hello.tsv" load)" ms "load-program!: vhc-link's trial load"
-one_row h10.scan.trial-load-vfasl "$(plan_time "$O/plan.hello.vfasl.tsv" load)" ms "the same on the vfasl closure"
+if [ $VF -eq 1 ]; then
+  one_row h10.scan.trial-load-vfasl "$(plan_time "$O/plan.hello.vfasl.tsv" load)" ms "the same on the vfasl closure"
+fi
 one_row h10.scan.write "$(plan_time "$O/plan.hello.tsv" write)" ms "copy of the closure's bytes to a file"
 grep '^chain' "$O/plan.hello.tsv" > "$O/chains.tsv"
 
@@ -734,14 +778,16 @@ vfasl_rows() {
       printf "%s.modules\t%s\t%s\t%s\t%s\tcount\t1\t%s\n", t, chez, $3, $3, $3, note
       printf "%s.failures\t%s\t%s\t%s\t%s\tcount\t1\t%s\n", t, chez, $4, $4, $4, note }' "$2" >> "$ROWS"
 }
-if [ $M2_QUICK -eq 1 ]; then
-  vfasl_rows h10.vfasl.store "$O/vfasl.store.tsv" "vfasl-convert-file of the closure of Hello and Heavy (quick)"
-else
-  vfasl_rows h10.vfasl.store "$O/vfasl.store.tsv" "vfasl-convert-file of every module of TRUNK_OBJ"
-  vfasl_rows h10.vfasl.store-nc "$O/vfasl.nc.tsv" "the same under (fasl-compressed #f)"
+if [ $VF -eq 1 ]; then
+  if [ $M2_QUICK -eq 1 ]; then
+    vfasl_rows h10.vfasl.store "$O/vfasl.store.tsv" "vfasl-convert-file of the closure of Hello and Heavy (quick)"
+  else
+    vfasl_rows h10.vfasl.store "$O/vfasl.store.tsv" "vfasl-convert-file of every module of TRUNK_OBJ"
+    vfasl_rows h10.vfasl.store-nc "$O/vfasl.nc.tsv" "the same under (fasl-compressed #f)"
+  fi
+  vfasl_rows h10.vfasl.main-hello "$O/vfasl.main.hello.tsv" "the Main of Hello"
+  grep '^fail' "$O/vfasl.store.tsv" > "$O/vfasl.failures.tsv"
 fi
-vfasl_rows h10.vfasl.main-hello "$O/vfasl.main.hello.tsv" "the Main of Hello"
-grep '^fail' "$O/vfasl.store.tsv" > "$O/vfasl.failures.tsv"
 
 # --- 7. the end --------------------------------------------------------
 
