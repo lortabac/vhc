@@ -10,7 +10,9 @@ Not part of `make build` or `make ci`.
 
 T04a is R (`run.sh`, below). T04b is a counter profile of the runtime
 on the same programs (`profile.sh`, see "Profile"). T06 runs them on
-runtime variants (`variants.sh`, see "Variants (T06)").
+runtime variants (`variants.sh`, see "Variants (T06)"). T08 counts
+the `case` dispatch of the generated code (`profile.sh --gen`, see
+"Dispatch counts (T08)").
 
     timeout 3600 spikes/s2-trunk/run.sh [--quick] SCHEME R
 
@@ -66,10 +68,12 @@ runtime variants (`variants.sh`, see "Variants (T06)").
 | `profile.sh` | the profile run (see "Profile") |
 | `trunk-root.sh` | builds a scratch trunk root: a fake checkout with its own runtime, tools and trunk objects ("Trunk root"); for T06-T08's variants too |
 | `build-prof.ss` | `tools/build.ss` with `compile-profile 'source` when `S2_PROFILE=1` |
-| `prof-launch.ss` | runs a `--script` with `compile-profile 'source`: the profiled root's `scheme` wrapper uses it |
+| `prof-launch.ss` | runs a `--script` with `compile-profile 'source`: the profiled root's `scheme` wrapper uses it; defines `s2-gen-forms` for `--gen` |
 | `hook.ss` | writes the exit hook object that dumps the counters |
 | `prof-rows.ss` | a dump, the runtime sources and the `-s` files to `P`, `PB`, `G`, `M`, `MSUM` and `PX` rows |
 | `dispatch-sites.ss` | `--dump-scheme` code to `K`, `KT`, `KF` and `KS` rows |
+| `dispatch-counts.ss` | with `--gen`: a dump and the `.gen.ss` files to `D`, `DT`, `DS` and `DM` rows ("Dispatch counts (T08)") |
+| `dispatch.tsv` | the coordinator's full `--gen` run ("Dispatch counts (T08)") |
 | `profile.tsv` | the coordinator's full profile run ("Profile result") |
 | `variants.sh` | the runtime variant run (see "Variants (T06)") |
 | `build-score40.ss` | `build-prof.ss` with `cp0-score-limit` 40: the `s40` and `nowrap` roots' build wrapper |
@@ -211,7 +215,7 @@ GC and allocation from `+RTS -s`, and a static count of the `case`
 sites. Time shares come from the counts times D221's unit costs
 (and assumed primop costs): a model, see "Profile method".
 
-    timeout 7200 spikes/s2-trunk/profile.sh [--quick] SCHEME R [PROG...]
+    timeout 7200 spikes/s2-trunk/profile.sh [--quick] [--gen] SCHEME R [PROG...]
 
 - `SCHEME`: the Chez binary (absolute).
 - `R`: an absolute dir outside the repo, with no `prof-out`,
@@ -224,6 +228,8 @@ sites. Time shares come from the counts times D221's unit costs
   `-s` files, outputs, `--dump-scheme` code `<prog>.dump.ss`),
   `out/` (logs), `profile.tsv`, and the root (`S2_ROOT`).
 - `PROG`: default the five; `--quick`: `rewrite`.
+- `--gen`: count the generated code too, then dispatch rows (T08, see
+  "Dispatch counts (T08)").
 - Env: `BOOT_DIR` (required), `S2_ROOT` (the trunk root, absolute;
   default `R/root`; reused when current), `BENCH_CPU` (pins the
   profiled runs), `S2_BUILD_CPUS`, `BENCH_JOBS`, `GHC`.
@@ -329,6 +335,8 @@ it gets `S2_BUILD_SS` and `S2_PROFILE` and must end with
 6. `prof-rows.ss` on the dump, the `-s` files and `F/vhc`.
 7. `vhc-backend compile --dump-scheme` of the program's own modules
    against `F/trunk-obj`, then `dispatch-sites.ss` on that code.
+8. With `--gen` only: `dispatch-counts.ss` on the dump ("Dispatch
+   counts (T08)").
 
 ### Profile rows
 
@@ -435,9 +443,8 @@ The unit costs are micro numbers on loops, good to about a factor
 So read the ranking and the order of magnitude, not the percent.
 `MSUM` against MUT: the rest is the generated code, allocation
 outside the runtime and Chez's own primitives. `case` dispatch is
-not modelled: static sites only. Dynamic counts by K need each
-module's `--dump-scheme` text compiled as a source file with the
-profiler on: T08's. D221 (1): about 0.19 ns per failed `eq?` test
+not modelled here: static sites only. T08 counts it with `--gen`
+("Dispatch counts (T08)"). D221 (1): about 0.19 ns per failed `eq?` test
 when predicted, 5-7 ns per element on a random stream.
 
 ### Profile result
@@ -513,6 +520,9 @@ What the numbers suggest (nothing is decided here; T06-T08 decide):
   have types with k ≥ 12, and their chains are short (1.2 to 2.0
   `eq?` tests per site). How often those sites run is not known: T08
   needs dynamic counts on veritas and anna first.
+  T08 (D260) counts them ("Dispatch counts (T08)"): the chain costs
+  under 0.1% of MUT predicted, at most 1.83% in the worst case, so
+  item 32 is carried to M5.
 - Item 33 (level-3 runtime, T06): forcing is the biggest modelled
   part on all five (28 to 46% of MUT; first-time forces 20 to 38%),
   and D221 (3)'s level-3 gain was on thunk code. If any runtime
@@ -540,10 +550,8 @@ What the numbers suggest (nothing is decided here; T06-T08 decide):
 - T07 (item 35): `apply-fn` and `pap-rest` counts per program and
   their modelled share.
 - T08 (item 32): `K`/`KT` rows (veritas, anna). Dynamic counts by K
-  are not done here (optional step 7): compile each module's
-  `--dump-scheme` text as a source file with `compile-profile
-  'source` (so every expression gets a counter), re-link with
-  `F/bin/vhc-link`, and sum the counts of each site's `eq?` tests.
+  are not done here. T08 adds them with `profile.sh --gen` ("Dispatch
+  counts (T08)").
 
 ### Profile limits
 
@@ -713,3 +721,162 @@ Int#. Its cost is `cp0-score-limit` 40 for the whole runtime build.
   level").
 - `s40` and `nowrap` are in the script for quick runs and later
   (M5's Int-heavy programs), not measured here.
+
+## Dispatch counts (T08)
+
+S07.T08, §14 item 32, D260. How often do the `case` sites on big
+types run, and how many `eq?` tests fail? T04b counts the runtime
+only; here the generated code gets counters too.
+
+    timeout 7200 spikes/s2-trunk/profile.sh --gen [--quick] SCHEME R [PROG...]
+
+Same args, env and exit as `profile.sh` ("Profile"), plus exit 1 when
+a count check fails and exit 2 when the `-s` file has no MUT (below).
+`--quick`: give `veritas` or `anna` (the only big types); about 1
+minute each with a fresh root. The full run is the coordinator's, in
+a fresh `R` with T04b's unprofiled `R/stats/` and `R/sandbox.tsv`
+copied in, so the shares are of the unprofiled MUT (`--gen`'s own MUT
+is no good: counters on every expression of the generated code):
+
+    BENCH_CPU=0 S2_BUILD_CPUS=0-3 BENCH_JOBS=4 \
+      BOOT_DIR=/path/to/build/boot \
+      timeout 3600 spikes/s2-trunk/profile.sh --gen SCHEME R anna veritas
+
+### Method
+
+- `trunk-root.sh --profile` already edits `F`'s copy of
+  `write-object!` (plain fasl). A third guarded edit passes the forms
+  through `s2-gen-forms` when it is defined:
+  `(compile-to-port (let ([g …]) (if g (g forms path) forms)) port)`.
+- `prof-launch.ss` defines `s2-gen-forms`. With `S2_GEN_PROFILE=1`
+  it pretty-prints the forms to `X.gen.ss` next to the object `X.so`
+  (in the program's own `V/obj`), reads them back with
+  `get-datum/annotations`, checks they are `equal?` to the forms
+  (else an error, and `vhc-backend` exits 2), and returns the
+  annotated forms. Under `compile-profile 'source` every expression
+  then gets a counter, named by `X.gen.ss`. Without the env var it
+  returns the forms as they are, so the root and plain runs are as
+  before.
+- `profile.sh --gen` sets `S2_GEN_PROFILE=1` on the programs'
+  `bench-build` only, never on the root's trunk build (it unsets it
+  at the start). Same `.so` path, same `.vbi`, same runtime and
+  compile instance: `vhc-link` sees nothing new. Only the program's
+  own modules are counted, not `base` (the trunk objects).
+- Then `dispatch-counts.ss PROG DUMP STATS MUT-SRC` (step 8 of "What
+  profile.sh does"). It reads each `.gen.ss` of the dump again with
+  annotations, takes the types from the tag tables, and finds the
+  record sites as `dispatch-sites.ss` does:
+  `(let ([%r (record-rtd s)]) (cond [(eq? %r RTD) rhs] … [else rhs]))`.
+- K here is the type's **record** constructors (its `%rtd` entries in
+  the tag table). Only those are in the chain and would be in a tag
+  tree: nullary constructors are fixnums, tested apart (Note [Data]).
+  So K is smaller than `dispatch-sites.ss`'s `K` rows, which count all
+  constructors: `Attribute_Value` has 3 records of 24, `Flag` 5 of 15,
+  `ITrm` 12 of 12. The rows show both.
+- Per site, tests t1..tn then `else`: dispatches D = count(t1);
+  failed tests F = count(t2) + … + count(tn) + count(else's code).
+- Checks (exit 1), per site: what reaches t(i+1), or the else code
+  after tn, is count(ti) − count(rhs i); the arms' counts sum to D;
+  F ≤ tests × D. And some `.gen.ss` has a count above 0. Quick: the
+  two dumps of the first program must be equal, the generated code's
+  counts included.
+- The model, against MUT:
+  - predicted: a failed test costs 0.19 ns (D221 (1), predicted
+    branches). A lower bound: it leaves out mispredicts.
+  - a tree over K tags costs ⌈log2 K⌉ compares plus a tag load, so
+    the most it saves on a site is max(0, F − D × (⌈log2 K⌉ − 1))
+    tests (`tree-bound`, K ≥ 12), at 0.19 ns each.
+  - worst case: D × 2.8 ns, the biggest tree gain D221 (1) measured
+    per dispatch (skewed to the last con, 5.01 → 2.17 ns), on all
+    record dispatches (`worst-all`) and on K ≥ 12 (`worst-k12`). As
+    if a tree saved that much on every dispatch.
+  - cross-check: D221 (1)'s tree gain at K = 20, 1.41 ns per dispatch
+    (3.31 → 1.90), times D on K ≥ 20 (`d221-k20`).
+  - a tree loses on an unpredictable stream (8.41 → 12.82 ns): each
+    site's top-arm share says how skewed it is.
+
+### Dispatch rows
+
+In `profile.tsv`, after the program's `K` rows, tab separated. K is
+the record constructors; `total` all constructors.
+
+- `H mut-<prog> unprofiled|profiled`: whose MUT the shares are of;
+  `H gen-files-<prog> N`: the `.gen.ss` files in the dump.
+- `D prog k sites-run dispatches failed`: record sites by K
+  (`?`: a type of another package).
+- `DT prog type k total dispatches failed failed-per-dispatch`:
+  K ≥ 12.
+- `DS prog type k total file:line tests dispatches failed
+  top-arm-share`: each K ≥ 12 site that ran, most failed tests first.
+  `file:line`: the site in `<unit>/<Module>.gen.ss`.
+- `DM prog part count ns ms pct-of-MUT`: `chain-all` (failed tests,
+  all record sites), `chain-k12` (K ≥ 12), `tree-bound` (tests a
+  tree could save at most, K ≥ 12), `d221-k20` (D on K ≥ 20 × 1.41
+  ns), `worst-all` and `worst-k12` (D × 2.8 ns). Percents with 5
+  decimals.
+- `H gen 0|1` is in the header rows.
+
+The gates (plan §2): chain cost ≥ 30% of MUT on anna or veritas is a
+stop-and-ask (it would contradict D221 (1)); a tag-tree variant is
+built only if 1.5 × `tree-bound` ≥ 10% of MUT on one of them; else
+item 32 is carried to M5.
+
+### Dispatch result
+
+With K = record constructors, group A has one type with K ≥ 12:
+veritas's `ITrm` (12). None has K ≥ 20, so `d221-k20` is 0.
+
+Full run (`dispatch.tsv`; coordinator, 2026-12-10, `slow` mode,
+pinned to CPU 0, load 0.6 to 1.3; the rows made again with the
+reviewed `dispatch-counts.ss` on that run's dumps). Shares of T04b's
+unprofiled MUT (anna 16.780 s, veritas 14.901 s). All checks pass.
+
+| prog | dispatches K ≥ 12 | failed K ≥ 12 | record dispatches | failed, all | chain-all % | chain-k12 % | tree-bound % | worst-all % | worst-k12 % |
+|---|---|---|---|---|---|---|---|---|---|
+| veritas | 1,380,000 | 3,440,000 | 12,360,005 | 5,320,008 | 0.0068 | 0.0044 | 0.0003 | 0.23 | 0.026 |
+| anna | 0 | 0 | 109,666,900 | 80,920,700 | 0.092 | 0 | 0 | 1.83 | 0 |
+
+- veritas: `ITrm` 1,380,000 dispatches, 3,440,000 failed tests (2.49
+  per dispatch). Busiest site `Unparse.gen.ss:3978`, 11 tests,
+  1,000,000 dispatches, 2,560,000 failed, top arm 44%: no tree gain
+  (2.56 failed per dispatch, under the tree's 3 extra compares). The
+  tree bound, 220,000 tests, comes from four late-skewed sites (top
+  arm 100%, where D221 says a tree wins): `Sub_Core3:463` (10 tests)
+  and `Sub_Core3:1639` (7) 80,000 each, `Build_Tm:750` (11) 40,000,
+  `Sub_Core1:4932` (11) 20,000. `Attribute_Value` (3 records):
+  660,000 dispatches, none failed.
+- anna: no type with K ≥ 12. `Flag` (5 records) 1,700 dispatches, 900
+  failed. Its record sites are mostly on K = 3 (98,262,000
+  dispatches, 61,826,500 failed) and K = 7 (7,087,200, 15,068,600).
+
+Predicted, chain cost is under 0.1% of MUT and the tree bound under
+0.001%. The worst case, a 2.8 ns gain on every record dispatch, is
+1.83% (anna) and 0.23% (veritas); 0.026% on K ≥ 12. All far under the
+gates: no variant, item 32 carried to M5.
+
+Quick runs (`norm`, 2026-12-10, sandbox, pinned to CPU 0, a fresh `R`
+and root each, load under 1; shares of the profiled MUT, which
+counters make longer). Both exit 0, all checks pass. veritas (MUT
+3.063 s, the run after the review): exactly 1/5 of the full run's
+counts (276,000 `ITrm` dispatches, 688,000 failed; tree bound 44,000
+tests; chain-all 0.0066%, worst-all 0.23%). anna (MUT 3.979 s, the
+run before the review): 15,659,400 record dispatches, 12,943,300
+failed; chain-all 0.062%, worst-all 1.10% (the reviewed script on its
+dump).
+
+### Dispatch limits
+
+- Counts are exact, but only for the program's own modules: dispatch
+  in `base` code is not counted.
+- Only the record chains are counted. Not: the fixnum `case` of
+  enumeration types, and the `(if (fixnum? s) …)` that splits a mixed
+  type's nullary and record constructors. Sites with no `else` don't
+  exist: `record-part` always emits one.
+- The cost is a model: D221 (1)'s 0.19 ns per failed test with
+  predicted branches, a lower bound. A mispredict costs far more (5-7
+  ns per element on a random stream), but a tree would mispredict
+  too; `worst-*` bounds that side.
+- `--gen`'s MUT is no good (counters on every expression): shares
+  need run.sh's unprofiled `R/stats`.
+- The `.gen.ss` text is the `--dump-scheme` code; it round-trips
+  through `pretty-print` and the reader (checked with `equal?`).

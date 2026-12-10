@@ -6,9 +6,11 @@
 # Chez's source counters, and turns the dumps into rows
 # (prof-rows.ss) next to a static count of the case sites
 # (dispatch-sites.ss). Not in the build, not in ci. See README.md,
-# "Profile".
+# "Profile". With --gen (S07.T08) the generated code is counted too,
+# and dispatch-counts.ss turns its counts into dispatch rows
+# (README.md, "Dispatch counts").
 #
-# Usage: profile.sh [--quick] SCHEME R [PROG...]
+# Usage: profile.sh [--quick] [--gen] SCHEME R [PROG...]
 #   SCHEME  the Chez binary (absolute)
 #   R       absolute dir outside the repo. Must have no prof-out,
 #           prof-build or prof in it. It may hold run.sh's results:
@@ -26,6 +28,11 @@
 #           fresh root (the root about 45 s, peak RSS 2.3-2.5 GB).
 #           The full run: the programs in their measured mode
 #           (slow), once each, about 10 min.
+#   --gen   the programs' modules are compiled from their code as
+#           text with annotations (S2_GEN_PROFILE=1 on the build, see
+#           prof-launch.ss), so each expression of the generated code
+#           has a counter; then dispatch-counts.ss per program. This
+#           run's MUT is no good: use run.sh's R/stats.
 # Env:
 #   BOOT_DIR       the boot store (absolute, required)
 #   S2_ROOT        the trunk root (absolute; default R/root). Built
@@ -38,24 +45,28 @@
 # "Profile rows").
 # Exit 0 ok; 1 wrong result (a run's output is not expected/, a VHC
 # rts_way not vhc, the quick dumps differ, a dump empty, a key define
-# with no count); 2 anything else (setup, a root or build failure, a
+# with no count; with --gen, a dispatch count check); 2 anything else (setup, a root or build failure, a
 # timeout). The no-new-files guard runs on every exit path.
 set -u
 LC_ALL=C
 export LC_ALL
 unset CABAL_DIR GHC_ENVIRONMENT GHCRTS GHC_PACKAGE_PATH
-unset BENCH_HC BENCH_HC_OPTS BENCH_RUN_PREFIX BENCH_ROOT BENCH_TIMEOUT
+unset BENCH_HC BENCH_HC_OPTS BENCH_RUN_PREFIX BENCH_ROOT BENCH_TIMEOUT S2_GEN_PROFILE
 
 HERE=$(CDPATH= cd -- "$(dirname "$0")" && pwd -P)
 M2_BENCH=$(CDPATH= cd -- "$HERE/../m2-bench" && pwd -P)
 . "$M2_BENCH/common.sh"
 
 M2_QUICK=0
-if [ "${1:-}" = --quick ]; then
-  M2_QUICK=1
-  shift
-fi
-[ $# -ge 2 ] || m2_die "usage: profile.sh [--quick] SCHEME R [PROG...]"
+GEN=0
+while [ $# -gt 0 ]; do
+  case $1 in
+    --quick) M2_QUICK=1; shift ;;
+    --gen) GEN=1; shift ;;
+    *) break ;;
+  esac
+done
+[ $# -ge 2 ] || m2_die "usage: profile.sh [--quick] [--gen] SCHEME R [PROG...]"
 m2_init "$1" "$2"
 shift 2
 m2_guard_start
@@ -122,6 +133,7 @@ ROWS=$R/profile.tsv
   printf 'H\tprogs\t%s\n' "$PROGS"
   printf 'H\tmode\t%s\n' "${mode:-measured}"
   printf 'H\tbuild-cpus\t%s\n' "${S2_BUILD_CPUS:-any}"
+  printf 'H\tgen\t%s\n' "$GEN"
 } > "$ROWS" || m2_die "cannot write $ROWS"
 
 # 1. The profiled trunk root.
@@ -131,8 +143,9 @@ if ! sh "$HERE/trunk-root.sh" "$SCHEME" "$F" --profile > "$O/root.log" 2>&1; the
 fi
 
 # 2. The programs, built against it. $bpin and $jobs: no quotes, on
-# purpose (empty or split).
-BENCH_BUILD_DIR=$R/prof-build timeout -k 10 7200 $bpin make -s --no-print-directory \
+# purpose (empty or split). S2_GEN_PROFILE only here, never on the
+# root's own trunk build.
+S2_GEN_PROFILE=$GEN BENCH_BUILD_DIR=$R/prof-build timeout -k 10 7200 $bpin make -s --no-print-directory \
   -C "$M2_ROOT" bench-build GROUP=a PROGS="$PROGS" SCHEME="$F/scheme" \
   BOOT_DIR="$BOOT_DIR" TRUNK_OBJ="$F/trunk-obj" BENCH_HC="$F/tools/trunk-hc.sh" \
   BENCH_BUILD_RUNS=1 BENCH_MODE=$mode BENCH_OFFLINE=1 BENCH_OUT="$R/prof-out" $jobs \
@@ -235,11 +248,12 @@ for p in $PROGS; do
   # the profiled run's.
   if [ "$smode" = "${mode:-measured}" ] && [ -f "$R/stats/vhc.$p.stats" ]; then
     vs=$R/stats/vhc.$p.stats
-    printf 'H\tstats-%s\tunprofiled\n' "$p" >> "$ROWS"
+    vsrc=unprofiled
   else
     vs=$P/$p.1.stats
-    printf 'H\tstats-%s\tprofiled\n' "$p" >> "$ROWS"
+    vsrc=profiled
   fi
+  printf 'H\tstats-%s\t%s\n' "$p" "$vsrc" >> "$ROWS"
   gs=
   if [ "$smode" = "${mode:-measured}" ] && [ -f "$R/stats/ghc.$p.stats" ]; then
     gs=$R/stats/ghc.$p.stats
@@ -271,6 +285,19 @@ for p in $PROGS; do
     cat "$O/$p.sites.err" >&2
     m2_die "dispatch-sites.ss failed on $p"
   }
+  # The dynamic counts (--gen). Exit 1 on a count check, after the
+  # rows.
+  if [ $GEN -eq 1 ]; then
+    timeout -k 10 1800 "$SCHEME" --script "$HERE/dispatch-counts.ss" "$p" \
+      "$P/$p.dump.tsv" "$vs" "$vsrc" > "$O/$p.dispatch" 2> "$O/$p.dispatch.err"
+    dc=$?
+    cat "$O/$p.dispatch" >> "$ROWS" || m2_die "cannot write $ROWS"
+    case $dc in
+      0) ;;
+      1) cat "$O/$p.dispatch.err" >&2; exit 1 ;;
+      *) cat "$O/$p.dispatch.err" >&2; m2_die "dispatch-counts.ss failed on $p" ;;
+    esac
+  fi
 done
 printf 'H\tload-end\t%s\n' "$(cut -d' ' -f1-3 /proc/loadavg 2>/dev/null || echo unknown)" \
   >> "$ROWS"

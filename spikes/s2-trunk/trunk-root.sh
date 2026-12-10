@@ -17,7 +17,9 @@
 #                    runs every --script under prof-launch.ss, so the
 #                    trunk objects and programs count the runtime code
 #                    inlined into them; F's vhc-backend writes plain
-#                    fasl, not vfasl (vfasl drops the counters)
+#                    fasl, not vfasl (vfasl drops the counters),
+#                    and passes its forms through prof-launch.ss's
+#                    s2-gen-forms (profile.sh --gen)
 #   --level N        the runtime pass's optimize-level (2 or 3;
 #                    default 2). The tools stay at 2.
 #   --runtime-src DIR  copied over F/vhc after the repo's vhc/ (e.g.
@@ -187,12 +189,22 @@ fi
 # lost. The edit is in F's copy of write-object! only.
 if [ $profile -eq 1 ]; then
   mf=$F/vhc/backend/main.sls
+  # The third edit (T08): the forms go through s2-gen-forms when
+  # prof-launch.ss defined it (S2_GEN_PROFILE=1: annotated forms, so
+  # the generated code gets counters too).
+  ctp='(call-with-binary-output-file tmp (lambda (port) (compile-to-port forms port))))'
+  gen="(let ([g (and (top-level-bound? 's2-gen-forms) (top-level-value 's2-gen-forms))])"
+  gen="$gen (if g (g forms path) forms))"
   [ "$(grep -c '^      (vfasl-convert-file tmp path none))$' "$mf")" = 1 ] &&
-    [ "$(grep -c '^    (delete-file tmp))$' "$mf")" = 1 ] ||
+    [ "$(grep -c '^    (delete-file tmp))$' "$mf")" = 1 ] &&
+    [ "$(grep -cF "      $ctp" "$mf")" = 1 ] ||
     die "write-object! in vhc/backend/main.sls changed: fix the plain fasl edit"
   sed -e 's/^      (vfasl-convert-file tmp path none))$/      (void))/' \
-      -e 's/^    (delete-file tmp))$/    (rename-file tmp path))/' "$mf" > "$mf.new" &&
+      -e 's/^    (delete-file tmp))$/    (rename-file tmp path))/' \
+      -e "s/(compile-to-port forms port)/(compile-to-port $gen port)/" "$mf" > "$mf.new" &&
     mv "$mf.new" "$mf" || die "cannot edit $mf"
+  [ "$(grep -c "(compile-to-port (let (\[g " "$mf")" = 1 ] ||
+    die "the s2-gen-forms edit of $mf did not take"
 fi
 for d in bin tools tests overlay; do
   ln -s "$M2_ROOT/$d" "$F/$d" || die "cannot link $d"
