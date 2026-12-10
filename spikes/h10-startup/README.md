@@ -1,0 +1,218 @@
+# H10: start-up of a hello-world executable (S07.T05)
+
+Spike for spec §14 item 1, D99, D100 (start-up budget 0.5 s) and
+D117 (compiler criterion). Measurement only: no product code changes.
+Not part of `make build` or `make ci`. Linux with GNU tools (`cp -s`,
+`find -xtype`, `date +%N`).
+
+    timeout 3000 spikes/h10-startup/run.sh [--quick] SCHEME R
+
+- `SCHEME`: the Chez binary (absolute).
+- `R`: an absolute dir outside the repo (and outside the main
+  checkout), and fresh: exit 2 if `R/vobj*` exists. We write only
+  there: `src/`, `build/` (the exes and the trunk-hc and ghc
+  outputs), `rt/`, `vobj*/` (the vfasl mirror trees), `out/` (stats,
+  walks, plans, logs, `result.tsv`).
+- Env: `BOOT_DIR` and `TRUNK_OBJ` (absolute, required; `TRUNK_OBJ` is
+  never written), `GHC` (default `ghc`, must be 9.14.1), `BENCH_CPU`
+  (see "What is pinned"), `H10_GROUPA` (see "Group A").
+- `--quick`: 5 runs, 1 build, vfasl on the closure only, about 50 s
+  (about 2 minutes with group A). The full run: 20 runs, 5 builds,
+  vfasl on all the modules of `TRUNK_OBJ` (and the uncompressed
+  variant), about 6 to 10 minutes. Agents run only `--quick`; the
+  coordinator runs the full one.
+- stdout is TSV: `H` rows (date and load at the start, `load-end` at
+  the end), then `TAG CHEZ MEDIAN MIN MAX UNIT N NOTE` (the
+  `chez-pin` row format). Exit 0 ok, 1 wrong output (a program printed
+  something else, or had a non-empty stderr, or a walk segment is not
+  its `.so`), 2 anything else: bad setup, a failed build or step, a
+  timeout, a row with no number. The no-new-files guard of
+  `common.sh` runs on every exit path.
+
+`sandbox.tsv` is a QUICK run: 5 runs, 1 build, sandbox, pinned to CPU
+0, with `H10_GROUPA` set to a copy of `bench/a/rewrite` (2 rounds for
+group A). The coordinator replaces it with the full run.
+
+## What is pinned
+
+With `BENCH_CPU=N` these run under `taskset -c N`: every timed run of
+an exe and the floors, the D117 builds (`ghc` and `scheme` go through
+small wrappers in `R/out/bin`, so every process inside `trunk-hc` is
+pinned), the walks, `plan.ss`, the vfasl conversions and the `cat`.
+Not pinned: the builds of step 2 (not timed), and the store check at
+setup (its result is not a row). Without `BENCH_CPU` nothing is pinned
+(`H cpu any`).
+
+## Files
+
+| file | what |
+|---|---|
+| `run.sh` | the whole run; sources `spikes/m2-bench/common.sh` (checks, pin, H rows, the no-new-files guard) |
+| `Hello.hs` | `main = putStrLn "Hello, world!"` |
+| `Heavy.hs` | `printf`, `read` at Int and Double, `show` of a list |
+| `empty.ss` | an empty script: the Chez floor |
+| `walk.ss EXE MODLIST [--check]` | loads the fasl objects of an exe one entry at a time, as `load` does; times `fasl-read` and the run of each entry; segments: runtime, each module |
+| `plan.ss WRITE ROOT.vcore DIR...` | what vhc-link does before it writes: `static-modules`, `plan-program`, `load-program!` (the trial load), a copy of the closure; the closure in load order; ref chains for the biggest modules |
+| `vfasl.ss SRC DST all\|LIST [nocompress]` | a mirror of an object tree (symlinks), with some `.so` converted by `vfasl-convert-file`; exit 2 if DST exists or SRC has a symlinked dir |
+
+`walk.ss` uses a Chez internal (`$make-load-binary`, what `load` runs
+on each entry). That is fine for a spike. The Scheme programs follow
+the formatting, naming and comment rules of STYLE.md; they are not
+checked.
+
+## What run.sh does
+
+1. Setup: the checks, the sources, the expected outputs, the H rows.
+2. Builds under `R/build`: `Hello` and `Heavy` with `tools/trunk-hc.sh
+   -O1 -rtsopts` and with `ghc -package-env - -O1 -rtsopts`; `rtonly`,
+   an exe of the runtime objects and a tiny `main` (the core fixtures
+   of `tests/run/core`, no store).
+3. `plan.ss` on Hello and Heavy (and the group A program) against
+   `V/obj` and `TRUNK_OBJ`: the closure (D99) per unit against the
+   `.vbi` count, the static scan, the plan, the trial load, the write.
+4. vfasl: `vfasl.ss` on the closures (quick) or on every module (full)
+   into `R/vobj`; the `Main` objects into `R/vobj-main.*`; `hello.vfasl`
+   and `heavy.vfasl` are linked against those trees. Full also builds
+   the uncompressed variant (`hello.vfasl-nc`).
+5. D117: Hello from clean (`rm -rf` of the out dir), 1 or 5 times:
+   `ghc -O1`, `ghc -O1 -no-link`, `trunk-hc` whole, and the parts of
+   trunk-hc with `tools/trunk-lib.sh`'s own functions (store check,
+   GHC with the plugin, `vhc-backend compile`, `vhc-link`), then
+   `vhc-link` against the vfasl trees.
+6. Runs: one warm-up of each exe, then N rounds, round robin. Each
+   round: one wall run (`date +%s%N` around the process; exit status,
+   stdout and an empty stderr checked), then one `+RTS -s<file> -RTS`
+   run, read for `INIT` elapsed (the awk of `tools/bench-suite.sh`
+   `run_once`) and `Total`; a missing line is exit 2. After the rounds
+   one run under `/usr/bin/time -f %M` for the RSS. Floors: `true` and
+   `scheme --script empty.ss`.
+7. `walk.ss` three times on `hello.vhc` and on `hello.vfasl`; the first
+   walk of each compares every segment byte for byte with its `.so`
+   (`--check`), and checks that each module starts on an entry
+   boundary.
+8. The guard of `common.sh`, the rows.
+
+## Group A
+
+`H10_GROUPA=/abs/dir/of/a/group-A/program` (for example
+`bench/a/rewrite`; read only, it is copied to `R/groupa`), quick or
+full. It is built and run as `tools/bench-suite.sh` does: the main
+file is `Main.hs` or `Main.lhs`, the flags come from `hc-opts`, the
+args are the `norm` line of `args` without its first word, stdin is
+`stdin.norm`, else `stdin`, else `/dev/null`, and the run must give
+`expected/norm/stdout` and the exit status of `expected/norm/exit`
+(stderr empty, or `expected/norm/stderr`). Three exes: `groupa.vhc`
+(trunk-hc), `groupa.ghc` (`ghc -O1`) and `groupa.vfasl`; rows
+`h10.groupa.*` as for the others, `GA_RUNS` rounds (2 quick, 5 full).
+Its wall is the whole run, so only its `INIT` is judged against the
+budget. Tested on `bench/a/rewrite` (a `Main.lhs`) in the sandbox.
+
+## Rows
+
+| tag | unit | what |
+|---|---|---|
+| `h10.NAME.wall`, `.init`, `.outside-init` | s | wall, `INIT` elapsed, and (wall of the `-s` run) minus `Total` elapsed. NAME: `hello.vhc`, `hello.ghc`, `heavy.vhc`, `heavy.ghc`, `rtonly`, `hello.vfasl`, `heavy.vfasl` (full: `hello.vfasl-nc`), `groupa.vhc`, `groupa.ghc`, `groupa.vfasl` |
+| `h10.NAME.exe-bytes`, `.rss` | bytes, KiB | size, max RSS of one run |
+| `h10.floor.true.wall`, `h10.floor.chez.wall` | s | exec of `true`; Chez with an empty script |
+| `h10.hello.vhc.cat` | s | `cat` of the 83 MB exe, page cache |
+| `h10.PROG.closure-modules`, `.closure-bytes`, `.closure.UNIT` | count, bytes | the closure (D99) per unit; the note has the unit's `.vbi` count |
+| `h10.store.vbi` | count | `.vbi` files in the dirs (508 in the store, plus `Main`) |
+| `h10.scan.*` | ms | `static-all` (`static-modules` over `V/obj` and `TRUNK_OBJ`), `static-store`, `plan`, `trial-load`, `trial-load-vfasl`, `write` |
+| `h10.walk.NAME.*` | ms, count | `runtime` (read + run), `read`, `run`, `entries`, `bytes`, `gc-count`, `total` of the walk; `h10.walk.hello.top.MODULE-{ms,bytes,entries}` for the 10 biggest modules |
+| `h10.vfasl.*` | s, bytes, count | conversion time, bytes before and after, module count, failures |
+| `h10.d117.*` | s, ratio | the build times, `ours` (backend + link), the ratios |
+
+Each start-up row of a vhc exe notes `budget 0.5 s (D100), near 0.25 s`
+and one of `over`, `near` (above 0.25 s) or `under`.
+
+## Reading the numbers
+
+- A vhc exe is: a `#!` line, the runtime objects (0.45 MB), the module
+  objects of the closure, a trailer that calls `hs-main`. Chez loads
+  it like any `--script`: fasl-read each object, run its entries.
+- Where Hello's start-up goes (sandbox quick run): exec and the Chez
+  boot about 0.034 s (the `floor.chez` row); reading the 83 MB exe
+  from the page cache about 0.006 s; the fasl-read of the module
+  objects is the bulk (419 ms of the walk, 146100 entries);
+  running the entries (top-level init) 76 ms; the runtime objects
+  3.4 ms. The walk's clock calls add overhead, so read the shares,
+  not the sum: the walk's total (0.576 s) is close to `INIT`.
+- The planner's probe (not this script) says the load cost is mostly
+  per fasl entry, not per byte: each top-level form is its own fasl
+  entry, with its own compressed frame and symbol interning. The
+  numbers here do not separate the two.
+- The seven biggest modules are 249 ms of the walk: `Types` 86 ms (14.2 MB, 29099 entries), `Classes` 64 ms (11.6 MB, 16361 entries), `Foreign.C.Types` 27 ms (4.4 MB, 8891 entries), `System.Posix.Types` 25 ms (4.1 MB, 8177 entries), `Generics` 17 ms (2.9 MB, 5375 entries), `Tuple` 16 ms (2.6 MB, 5725 entries), `Heap.Closures` 14 ms (2.6 MB, 4199 entries).
+  Hello uses a few bindings of them (the closure is by module, D99).
+  `chain` lines in `R/out/plan.hello.tsv` give one ref chain from
+  `Main` for each of the 10 biggest modules.
+- GC during the load is not the driver (52 collections in the walk;
+  the planner's probe: GC off 0.62 s, a 64 MB trip 0.60 s). The `-s`
+  GC line is 0 because it leaves out the load.
+- The static scan (`static-modules` over every `.vbi`) is not done at
+  exe start. It runs in `vhc-run --main` and in `vhc-link`, about
+  13 ms here. It is small next to vhc-link's trial load of the
+  closure (522 ms): vhc-link loads all the objects once to find
+  what would make the exe fail at its start (Note [Executable]).
+- The stage said about 550 `.vbi` files in the store. There are 508
+  (241 `base`, 266 `ghc-internal`, 1 `ghc-prim`), plus the program's
+  own `Main`. Hello's closure is 166 modules: 165 of
+  `ghc-internal`, none of `base`, `Main`. Heavy adds one `base` module.
+- `Heavy` costs almost the same as Hello: the closure of Hello is
+  already most of what a program needs. A group A program (rewrite, quick run) has INIT 0.568 s as vhc exe and 0.263 s with vfasl: 0.010 s more than Hello.
+
+## Decision
+
+Both H10 criteria fail today, so this is a stop-and-ask (S07.T05).
+Numbers are from `sandbox.tsv`, a QUICK run (5 runs, 1 build, pinned to
+CPU 0). Medians; the full run replaces them. One build, so every D117
+figure is one sample.
+
+Executables, against D100's 0.5 s (near: above 0.25 s):
+
+| program | wall | INIT | exe | RSS | verdict |
+|---|---|---|---|---|---|
+| Hello, trunk-hc `-O1` | 0.567 s | 0.558 s | 83.3 MB | 161 MiB | over |
+| Heavy, trunk-hc `-O1` | 0.574 s | 0.566 s | 83.9 MB | 161 MiB | over |
+| Hello, `ghc -O1` | 0.003 s | 0.000 s | 1.3 MB | 3.8 MiB | reference |
+| runtime only (`rtonly`) | 0.040 s | 0.035 s | 0.5 MB | 47 MiB | under |
+| Hello, vfasl per object | 0.264 s | 0.255 s | 26.3 MB | 172 MiB | near |
+| Heavy, vfasl per object | 0.270 s | 0.257 s | 26.5 MB | 172 MiB | near |
+| Group A rewrite, trunk-hc (wall is the whole run) | 6.683 s | 0.568 s | 84.1 MB | 224 MiB | over |
+| Group A rewrite, `ghc -O1` | 0.285 s | 0.000 s | 1.5 MB | 7.5 MiB | reference |
+| Group A rewrite, vfasl | 6.516 s | 0.263 s | 26.6 MB | 191 MiB | near |
+
+Compiler (D117), Hello from clean. The store check (0.260 s) and
+GHC's frontend with the plugin (0.067 s) are shown apart and are
+not in "ours", which is `vhc-backend compile` + `vhc-link`:
+
+| part | s |
+|---|---|
+| `ghc -O1` whole | 0.325 |
+| trunk-hc whole | 1.114 |
+| store check (`trunk-native.ss`; a trunk tool) | 0.260 |
+| GHC + plugin, `-no-link` | 0.067 |
+| `vhc-backend compile` | 0.068 |
+| `vhc-link` | 0.768 (the trial load of the closure is 0.522 of it) |
+| ours (backend + link) | 0.836 |
+| ratio ghc / ours (D117 wants at least 2) | 0.39 |
+
+Levers, with the quick run's gains:
+
+| # | lever | Hello wall | exe | RSS | D117 ratio | cost, risk |
+|---|---|---|---|---|---|---|
+| 0 | none | 0.567 s | 83.3 MB | 161 MiB | 0.39 | |
+| 1 | vfasl per module object, written by `vhc-backend compile` | 0.264 s (near) | 26.3 MB | 172 MiB | 0.70 (link 0.395 s) | converting the closure objects: 5.63 s for 167 modules, once per store object; a user module costs ms; the `.so` format changes, so `TRUNK_OBJ` is rebuilt; a separate task with tests and a D entry. Checked on Hello, Heavy and the group A rewrite; level 2 and the static pointer table are untested |
+| 2 | uncompressed fasl or vfasl | planner's probe: -0.03 to -0.04 s | 1.6 to 6 times bigger | same | | not worth it; `hello.vfasl-nc` is in the full run only |
+| 3 | vfasl of the whole exe at link | planner's probe: 0.34 to 0.36 s | 25 MB | 480 MiB | | 9 s and 1.9 GB per link: rejected. Not in this script |
+| 4 | vhc-link without the trial load, or a cheaper check (the runtime fingerprint of the store objects, Note [Executable]) | no change | | | 1.04 alone; 1.32 with lever 1 (estimates: the load time of `plan.ss`, timed in another process, taken off the link) | link 0.768 s becomes about 0.25 s; with lever 1 the ratio gets closer to 2, but it stays an estimate (one build, and a subtraction of a load timed in another process). The trial load is a safety check: dropping it moves the failure from link time to start-up |
+| 5 | a smaller closure: reachability per binding (§14 item 1's finer DCE, §9.3) | not measured | | | | the seven big modules are 249 ms and Hello uses few of their bindings; medium to large work; M5 |
+| 6 | lazy module loading | not measured | | | | large; Chez has no autoload for top-level variables; not now |
+| 7 | `petite` boot | at most -0.015 s (planner's probe) | | | | fails today (exit 2); no |
+
+The numbers of levers 2, 3 and 7 come from the planner's probe, not
+from this script.
+
+Proposal (the human decides): lever 1 for start-up (Hello 0.567 to
+0.264 s: under the budget, above 0.25 s), plus lever 4
+for the compiler criterion. Neither is applied here. §14 item 1, §13
+H10 and a D entry follow the human's call.
