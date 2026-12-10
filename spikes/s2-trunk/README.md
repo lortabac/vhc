@@ -118,10 +118,10 @@ locale awk misreads the numbers.
   group files and `run.sh` checks the two agree.
 - INIT: the runner takes INIT off the wall time, at most 0.5 s (D100,
   `tools/bench-rows.awk`). GHC's INIT is `hs_init`, 0.000. Ours is the
-  code load: INIT N (full run), under the runner's 0.5 s cap since
-  vfasl objects (S07.T05b, D257), so all of it is taken off and R has
-  no start-up in it. Before T05b it
-  was 0.62 to 0.68 s, and 0.12 to 0.18 s stayed in R (T03's numbers
+  code load: 0.267 to 0.300 s in the full run (medians), under the
+  runner's 0.5 s cap since vfasl objects (S07.T05b, D257), so all of
+  it is taken off and R has no start-up in it. Before T05b it was
+  0.62 to 0.68 s, and 0.12 to 0.18 s stayed in R (T03's numbers
   below).
 - `compile_s` of trunk-hc is shown, but it is not S: it includes GHC's
   own frontend and code generation with the plugin (D251 (5)), then
@@ -138,20 +138,30 @@ locale awk misreads the numbers.
 
 ## Result
 
-Full run (coordinator, sandbox, pinned): TO FILL from `sandbox.tsv`.
+Full run (`sandbox.tsv`; coordinator, sandbox, 2026-12-10, commit
+f48b458, on the vfasl store after T05b): runs pinned to CPU 0, builds
+to CPUs 0-3 with `BENCH_JOBS=4`, 3 builds, 1 warm-up and 5 runs, load
+1.9 at the start and 1.7 at the end.
 
 | prog | GHC run_s | init_s | run−init | rss_kb | VHC run_s | init_s | run−init | rss_kb | R | trunk-hc compile_s |
 |---|---|---|---|---|---|---|---|---|---|---|
-| anna | N | N | N | N | N | N | N | N | N | N |
-| infer | N | N | N | N | N | N | N | N | N | N |
-| prolog | N | N | N | N | N | N | N | N | N | N |
-| rewrite | N | N | N | N | N | N | N | N | N | N |
-| veritas | N | N | N | N | N | N | N | N | N | N |
-| geometric mean | | | | | | | | | N | |
+| anna | 3.650 | 0.000 | 3.650 | 15152 | 20.470 | 0.292 | 20.190 | 242828 | 5.53 | 7.420 |
+| infer | 2.140 | 0.000 | 2.140 | 24132 | 14.710 | 0.267 | 14.431 | 227320 | 6.74 | 1.620 |
+| prolog | 1.770 | 0.000 | 1.770 | 13140 | 18.900 | 0.285 | 18.633 | 199160 | 10.53 | 1.340 |
+| rewrite | 3.320 | 0.000 | 3.320 | 8264 | 77.570 | 0.300 | 77.303 | 495264 | 23.28 | 1.500 |
+| veritas | 1.970 | 0.000 | 1.970 | 9184 | 15.940 | 0.281 | 15.660 | 205788 | 7.95 | 6.570 |
+| geometric mean | | | | | | | | | 9.38 | |
 
 Times in s, medians of 5 runs (`slow` mode), RSS in KiB. `run−init`
 is `run_minus_init_s`: the median of each run's wall minus INIT, not
-`run_s` minus `init_s` of the medians (`tools/bench-rows.awk`). `trunk-hc compile_s` is not S (see "Method").
+`run_s` minus `init_s` of the medians (`tools/bench-rows.awk`).
+
+R: anna 5.53, infer 6.74, prolog 10.53, rewrite 23.28, veritas 7.95;
+geometric mean 9.38. `bench-report` gives the same R and mean
+(`run.sh`'s cross-check passed). INIT 0.267 to 0.300 s. RSS 194 to
+484 MiB against GHC's 8 to 24 MiB (rewrite the most: 484 against 8).
+trunk-hc's `compile_s` is about 1.8 to 2.1 times GHC's here, but it
+is not S (see "Method").
 
 Rough, one run, before vfasl objects (T05b), from S07.T03 (sandbox,
 `slow`, GHC `-O1` in the same session): anna 22.98/3.72 = 6.2, infer
