@@ -8,8 +8,8 @@ rewrite veritas`; `lambda` needs `transformers`, M5), built with GHC
 program and its geometric mean. Measurement only: no product code.
 Not part of `make build` or `make ci`.
 
-T04a is R (this part). The profile (`trunk-root.sh`, `profile.sh` and
-friends) is S07.T04b.
+T04a is R (`run.sh`, below). T04b is a counter profile of the runtime
+on the same programs (`profile.sh`, see "Profile").
 
     timeout 3600 spikes/s2-trunk/run.sh [--quick] SCHEME R
 
@@ -61,6 +61,14 @@ friends) is S07.T04b.
 | `run.sh` | the run; sources `spikes/m2-bench/common.sh` (checks, pin, H rows, the guard) |
 | `rows.awk` | GHC's and VHC's group files to `RH`/`RATIO`/`GEOMEAN` rows, the table, or the check lines |
 | `sandbox.tsv` | the coordinator's full run in the sandbox (see "Result") |
+| `profile.sh` | the profile run (see "Profile") |
+| `trunk-root.sh` | builds a scratch trunk root: a fake checkout with its own runtime, tools and trunk objects ("Trunk root"); for T06-T08's variants too |
+| `build-prof.ss` | `tools/build.ss` with `compile-profile 'source` when `S2_PROFILE=1` |
+| `prof-launch.ss` | runs a `--script` with `compile-profile 'source`: the profiled root's `scheme` wrapper uses it |
+| `hook.ss` | writes the exit hook object that dumps the counters |
+| `prof-rows.ss` | a dump, the runtime sources and the `-s` files to `P`, `PB`, `G`, `M`, `MSUM` and `PX` rows |
+| `dispatch-sites.ss` | `--dump-scheme` code to `K`, `KT`, `KF` and `KS` rows |
+| `profile.tsv` | the coordinator's full profile run ("Profile result") |
 
 ## What it does
 
@@ -186,4 +194,298 @@ No requirement on R at M3: it is M5's (R ≤ 5 per program, spec §1.1).
 
 ## Profile
 
-S07.T04b.
+S07.T04b. Where does VHC's time go on these programs? Exact counts
+of the runtime's procedures (forcing, eval/apply, PAPs, primops),
+GC and allocation from `+RTS -s`, and a static count of the `case`
+sites. Time shares come from the counts times D221's unit costs
+(and assumed primop costs): a model, see "Profile method".
+
+    timeout 7200 spikes/s2-trunk/profile.sh [--quick] SCHEME R [PROG...]
+
+- `SCHEME`: the Chez binary (absolute).
+- `R`: an absolute dir outside the repo, with no `prof-out`,
+  `prof-build` or `prof` in it. It may be `run.sh`'s `R`: then the
+  `-s` files of `R/stats` (unprofiled) are used for GC, MUT and
+  allocation, when `run.sh` ran in the same mode (its `H mode` row).
+  Else the profiled run's `-s`. We write only there: `prof-out/`
+  (`BENCH_OUT`), `prof-build/` (`BENCH_BUILD_DIR`; the profiled exes
+  in `prof-build/a/<prog>/prof/`), `prof/` (dumps `<prog>.dump.tsv`,
+  `-s` files, outputs, `--dump-scheme` code `<prog>.dump.ss`),
+  `out/` (logs), `profile.tsv`, and the root (`S2_ROOT`).
+- `PROG`: default the five; `--quick`: `rewrite`.
+- Env: `BOOT_DIR` (required), `S2_ROOT` (the trunk root, absolute;
+  default `R/root`; reused when current), `BENCH_CPU` (pins the
+  profiled runs), `S2_BUILD_CPUS`, `BENCH_JOBS`, `GHC`.
+- `--quick`: `norm` mode; the first program runs twice and its two
+  dumps must be equal. About 1 minute in all with a fresh root (the
+  root about 45 s of it, peak RSS 2.3-2.5 GB). For agents and
+  reviewers. The full run:
+  the five in their measured mode (`slow`), once each, about 10
+  minutes. The coordinator runs it after `run.sh`, in the same `R`,
+  in the background:
+
+      BENCH_CPU=0 S2_BUILD_CPUS=0-3 BENCH_JOBS=4 \
+        BOOT_DIR=/path/to/build/boot \
+        timeout 7200 spikes/s2-trunk/profile.sh SCHEME R
+
+- stdout: nothing. The rows go to `R/profile.tsv` ("Profile rows").
+- Exit 0 ok; 1 wrong result: a run's exit, stdout or stderr is not
+  `expected/`, a `rts_way` is not `vhc`, the quick dumps differ, a
+  dump is empty, a key define has no count (`force-thunk`, `whnf`,
+  and `apply1` and `prim:==^` in the full run, `apply-fn` and
+  `prim:+^` in quick); 2 anything else
+  (setup, the root or a build fails, a timeout). The no-new-files
+  guard runs on every exit path.
+
+### Trunk root
+
+    trunk-root.sh SCHEME F [--profile] [--level N] [--runtime-src DIR] [--build-wrapper FILE]
+
+A fake checkout `F` outside the repo, so a variant runtime never
+touches `build/`, `build/trunk-obj` or the store. `F` gets a copy of
+`vhc/`, symlinks `bin tools tests overlay` to the repo, copies of
+`build/.toolchain` and `build/gen` (its objects dropped), a symlink
+`build/plugin`, then its own `build/obj`, `build/ychr-rt` and
+`trunk-obj/`, and `F/scheme`, the `SCHEME` to use with it. Steps:
+`rts-config.sh` and `rts-platform.sh` in `F`; the runtime with
+`build-prof.ss` (or `--build-wrapper FILE`) at level N; the tools
+`trunk-hc.sh` and `trunk-build.ss` need, plain, at level 2 (Chez
+leaves the runtime objects alone: they are current; checked, their
+mtimes must not change); then
+`tools/trunk-build.ss BOOT_DIR/core F/trunk-obj F/trunk-work` from
+`F`, so `bin/vhc-backend` resolves to `F`'s objects (`launch.ss`
+takes the root from the launcher's path). Then
+`SCHEME=F/scheme TRUNK_OBJ=F/trunk-obj F/tools/trunk-hc.sh` builds a
+program against `F`'s runtime. About 1 minute (41-52 s here), peak
+RSS 2.3-2.5 GB (ghc-internal). `F` is reused when `F/s2-root.done`
+holds the same key: the options, the repo's path, Chez (version,
+path, sha256 of the binary and its boot files), `BOOT_DIR` and the
+store's stamps, and the sha256 of `vhc/`, `tools/`, `bin/`,
+`tests/*.sls`, `.toolchain`, `build/gen/ychr`, YCHR's `scheme/`, the
+plugin and the spike's own files. `S2_ROOT_FORCE=1` builds anyway.
+Only an empty `F` or one with `F/s2-root` is wiped. After the wipe,
+`common.sh`'s no-new-files guard runs on every exit path, so a
+direct call (T06-T08) is checked too.
+
+`--profile` does three things:
+
+1. the runtime compiles with `compile-profile 'source`: each source
+   expression counts how often it runs;
+2. `F/scheme` is a wrapper that runs every `--script` under
+   `prof-launch.ss`, with `compile-profile 'source` on. Chez counts
+   an inlined copy of a profiled procedure only when the code it is
+   inlined into is compiled with profiling too (checked on a toy:
+   without it, `whnf` showed 21 entries on rewrite instead of about
+   1.1 billion; `prim:+^` none). Generated code has no source
+   annotations, so it gets no counters of its own: only the
+   runtime's inlined copies count. So the trunk objects, the program
+   and the exe's trailer go through the wrapper;
+3. `F`'s copy of `write-object!` (`vhc/backend/main.sls`) writes plain
+   fasl objects, not vfasl. Chez registers a code object's counters
+   only when it reads plain fasl (`c/fasl.c`); a vfasl object's
+   counters run but nobody can dump them (checked on the toy). Only
+   start-up changes; the exe's code is the same.
+
+T06-T08 use `--level 3`, `--runtime-src DIR` (files copied over
+`F/vhc`, e.g. `DIR/runtime/primops-int.sls`) or `--build-wrapper`
+(e.g. a `cp0-score-limit` wrapper like `spikes/s3-int64/build-rt.ss`;
+it gets `S2_BUILD_SS` and `S2_PROFILE` and must end with
+`(load-program build.ss)`), with or without `--profile`.
+
+### What profile.sh does
+
+1. H rows into `R/profile.tsv`.
+2. `trunk-root.sh SCHEME F --profile`.
+3. `make bench-build GROUP=a` with `BENCH_HC=F/tools/trunk-hc.sh`,
+   `SCHEME=F/scheme`, `TRUNK_OBJ=F/trunk-obj`, 1 build. Each
+   `rts_way` must be `vhc`.
+4. `hook.ss` writes `prof/hook.so`: one fasl object that wraps
+   `exit-handler`. At exit it writes `(profile-dump-list #f)` to
+   `$S2_PROFILE_OUT` (`count path bfp efp`), then calls the old
+   handler. The runtime ends through Chez's `exit` (`hs-main`,
+   `shutdownHaskellAndExit`), after the `-s` report. Not
+   `shutdownHaskellAndSignal`: it kills the process itself, so a
+   program that dies by a signal leaves no dump (then its exit is
+   not `expected/` anyway: exit 1). Each exe is copied as its `#!` line, then
+   `hook.so`, then the rest (Note [Executable] in
+   `vhc/backend/link.sls`), same basename.
+5. Each program runs once in its mode, from its dir, with its args
+   and stdin, as the runner does, with `+RTS -s`. Its exit, stdout
+   and stderr must match `expected/`. The dump is sorted. Quick: the
+   first program runs twice and the dumps must be equal, leaving out
+   `(vhc runtime stats)` (the `-s` report formats the times, so its
+   counts move).
+6. `prof-rows.ss` on the dump, the `-s` files and `F/vhc`.
+7. `vhc-backend compile --dump-scheme` of the program's own modules
+   against `F/trunk-obj`, then `dispatch-sites.ss` on that code.
+
+### Profile rows
+
+`profile.tsv`, tab separated:
+
+- `H key value`: `common.sh`'s rows, then `boot-dir`, `root`,
+  `progs`, `mode`, `build-cpus`; per program `stats-<prog>`
+  (`unprofiled`: `run.sh`'s `-s`; `profiled`: this run's);
+  `load-end` last.
+- `P prog file define entries`: each top-level define of the
+  runtime that ran, most entries first. `entries` is the largest
+  count of the expressions directly in its lambda body (summed over
+  `case-lambda` clauses): its calls, inlined ones included. A
+  define with no lambda gets its value's count. Defines inside
+  `meta-cond` count as top-level.
+- `PB prog name count`: four probes: `force-thunk-claim` (the
+  claim branch: a thunk forced the first time),
+  `force-thunk-not-procedure` (an evaluated thunk, plus the rare blackhole), `over-application`
+  (the nested `applyK` calls in `apply2..4-slow`), `whnf-on-thunk`
+  (`whnf`'s call of `force-thunk`).
+- `G prog key value`: from `-s`: `vhc-bytes-allocated`, `vhc-mut-s`,
+  `vhc-gc-s` (elapsed), `vhc-gc-pct` (GC over MUT + GC); with GHC's
+  `-s`, `ghc-bytes-allocated` and `alloc-ratio`.
+- `M prog part count ns-per-count ms pct-of-MUT`: the model (below).
+- `MSUM prog ms pct-of-MUT`: the modelled parts summed.
+- `PX prog file:line count`: the 200 busiest lines (the largest entry
+  that starts on the line), for what `P` hides.
+- `K prog k sites tests`: record dispatch sites (`(cond [(eq? %r
+  RTD) …] …)` on `record-rtd`) by the type's number of constructors
+  `k`, from its tag table; `?` for a type of another package.
+  `tests`: their `eq?` tests, summed (a chain with all arms has one
+  test less than arms: the last is the `else`).
+- `KT prog type k sites tests`: the same per type, for k ≥ 12.
+- `KF prog sites arms`: `case` on fixnum keys (nullary tags or
+  literals: the code doesn't say which).
+- `KS prog sites tests`: all record sites.
+
+### Profile method
+
+Why Chez's source profiler: it gives exact counts with no change to
+the runtime's code. Block profiling needs a source file
+(`s/cpnanopass.ss`), and the generated code has none (it is compiled
+from s-expressions, Note [Compiling the code] in
+`vhc/backend/main.sls`), so the generated code itself is not
+counted. `perf` can't name Scheme code (Chez writes no perf map),
+and GC is in `-s` anyway. A hand-counted runtime would give the same
+counts with more work.
+
+The counts are exact (two runs give the same dump, `(vhc runtime
+stats)` aside) but come from a profiled build: counters cost time,
+and profile forms may change what cp0 inlines a bit. So MUT and GC
+should come from an unprofiled run: the full run is `run.sh` then
+`profile.sh` in the same `R`, and `prof-rows.ss` reads `run.sh`'s
+`R/stats` (`H stats-<prog> unprofiled`). With no such stats (quick,
+or another mode) it falls back to the profiled run's `-s` (`H
+stats-<prog> profiled`): its MUT is about 9-10% longer (rewrite
+`norm`: 6.55-6.84 s against 6.05-6.18 unprofiled), so the shares come
+out a bit smaller. Counters don't allocate, but the profiled exe
+loads plain fasl at start-up: about 0.6% more bytes on rewrite
+`norm` (INIT 0.70 against 0.31 s).
+
+Internal checks that hold: `force-thunk` = claims + not-procedure;
+`apply1..3-slow` = `function-arity`; `pap1` = `apply1-slow`.
+
+Not counted: record constructors (`make-thunk1..8`, `make-thunkv`:
+`define-record-type` makes them, no source expression), so thunks
+built but never forced are missing; the generated code's own work
+(the `case` chains, allocation, calls); Chez primitives.
+
+The model: count × unit cost. The forcing and apply costs are the
+micro numbers of D221 (2) and (4) (reference machine, M2). D222 gives
+no cost per primop, so the three primop costs are assumptions, not
+measured: the least sure part of the model.
+
+| part | count | ns |
+|---|---|---|
+| `force-claim` | `force-thunk-claim`: thunk built and forced (1.2 alloc + 4.2 claim, link, update) | 5.5 |
+| `whnf-evaluated` | `force-thunk-not-procedure` | 1.1 |
+| `whnf-value` | `whnf` − `whnf-on-thunk` | 0.18 |
+| `apply-fast` | `apply1..4` − 2 × `over-application` | 1.4 |
+| `apply-over` | `over-application` (D221 (4): `apply2` on arity 1, the nested apply included) | 6.4 |
+| `apply-fn` | `apply-fn`: 5 args or more | 9.5 |
+| `pap-table` | `pap1..4` built (D221 (4): built and called, over an exact `apply1`) | 5 |
+| `pap-wrapper` | `pap-rest` built | 42 |
+| `prim-compare` | compare primops (`==^ /=^ <^ <=^ >^ >=^`, `eqWord^`, `ltChar^`, …): assumed | 1 |
+| `prim-int-add-sub` | `prim:+^` + `prim:-^`: assumed | 2 |
+| `prim-other` | every other define of `primops-*.sls`: assumed | 2 |
+
+No path is charged twice. An over-application has two `applyN`
+entries (the slow outer one and the nested one): both leave
+`apply-fast`, and `apply-over` pays for the pair. A slow `applyN`
+that builds a PAP stays in `apply-fast`, and the PAP is in
+`pap-table` (5 ns over an exact apply, D221 (4)). A slow `applyN`
+that calls an arity wrapper stays in `apply-fast`.
+
+Why those primop guesses: D222 (1) puts all compares at about 2.1 ns
+of a 15.5 ns knights gap, and Chez inlines them, so 1 ns each; D222
+(3) gives `+ -` and the others only against `fx` (−0.2 ns for
+`nowrap`), not a cost of their own. On rewrite about 99% of the
+primop count is compares.
+
+The unit costs are micro numbers on loops, good to about a factor
+1.5 on real code (cache misses, mispredicts), worse for the primops.
+So read the ranking and the order of magnitude, not the percent.
+`MSUM` against MUT: the rest is the generated code, allocation
+outside the runtime and Chez's own primitives. `case` dispatch is
+not modelled: static sites only. Dynamic counts by K need each
+module's `--dump-scheme` text compiled as a source file with the
+profiler on: T08's. D221 (1): about 0.19 ns per failed `eq?` test
+when predicted, 5-7 ns per element on a random stream.
+
+### Profile result
+
+Quick runs (`rewrite`, `norm`, 2026-12-10, sandbox, not pinned, load
+0.6-2.1, four runs): two dumps equal each time, and the counts of all
+runs equal; output as `expected/`. Busiest runtime defines: `whnf`
+1,116,203,605 entries (on a thunk 608,785,243), `force-thunk`
+637,301,398 (claims 392,165,260; evaluated 245,136,138), `arity-mask`
+393,391,271 (inside `apply1..4`), `apply1` 223,305,129, `apply2`
+170,084,438, `prim:==^` 44,767,620, `prim:>=^` 39,250,265, `prim:<=^`
+19,000,386, `function-arity` 11,005,837, `apply2-slow` 5,753,973
+(3,003,611 over-applications), `apply1-slow` 5,250,767, `pap1`
+5,250,767, `pap2` 2,751,459; `prim:+^` 1,002,890, `prim:-^` 250,334;
+`apply-fn` 3, `pap-rest` 0. `-s` of the profiled runs: 21.56 GB
+allocated, MUT 6.55-6.84 s (profiled MUT), GC 3.96-4.43% of MUT + GC.
+Model, against the profiled MUT: forcing 36.8-38.4% (claims
+31.6-32.9%), eval/apply 8.8-9.2%, primops 1.6-1.7% (Int `+ -`
+0.04%); sum 47.2-49.3%. Sites: 36 record sites, all on types with k
+= 2 or 3; 41 fixnum `case` sites.
+
+Allocation: VHC 253.4 GB against GHC's 21.0 GB on rewrite `slow`
+(T04a's full run, `R/stats`): 12×. Plan §12's line is 10×: an M5
+finding, reported here, not a stop.
+
+Full run (`profile.tsv`; coordinator, sandbox, DATE, commit COMMIT,
+after `run.sh` in the same `R`, pinned as `run.sh`'s): TODO.
+
+| prog | GC % | alloc × GHC | forcing % | eval/apply % | primops % (Int `+ -`) | modelled % of MUT |
+|---|---|---|---|---|---|---|
+| anna | N | N | N | N | N (N) | N |
+| infer | N | N | N | N | N (N) | N |
+| prolog | N | N | N | N | N (N) | N |
+| rewrite | N | N | N | N | N (N) | N |
+| veritas | N | N | N | N | N (N) | N |
+
+Counts for T06-T08 (full run): `apply-fn` past `apply4`: N (rewrite)
+…; wrapper PAPs (`pap-rest`): N …; Int `+ -`: N …; record sites
+with k ≥ 12: N (veritas: `Attribute_Value` k = 24 …). TODO.
+
+### What T06-T08 take
+
+- T06 (items 33, 36): `trunk-root.sh F --level 3`, or `--runtime-src`
+  with S3's `nowrap` `primops-int.sls` and a score-40
+  `--build-wrapper`; the programs built against `F` as in
+  `profile.sh` step 3. The Int `+ -` counts bound item 36's gain.
+- T07 (item 35): `apply-fn` and `pap-rest` counts per program and
+  their modelled share.
+- T08 (item 32): `K`/`KT` rows (veritas, anna). Dynamic counts by K
+  are not done here (optional step 7): compile each module's
+  `--dump-scheme` text as a source file with `compile-profile
+  'source` (so every expression gets a counter), re-link with
+  `F/bin/vhc-link`, and sum the counts of each site's `eq?` tests.
+
+### Profile limits
+
+- Runtime procedures only; the generated code is not counted.
+- Shares are a model on M2's micro unit costs (see above).
+- Profiled builds: `F`'s objects are plain fasl and counted; the
+  exes are not the ones `run.sh` times.
+- One run per program in the full run (counts are exact; the quick
+  run checks that).
