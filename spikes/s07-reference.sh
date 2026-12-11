@@ -3,11 +3,15 @@
 # the reference machine from a checkout of m3/s07-spikes (a worktree
 # is fine). Not in the build, not in ci.
 #
-# Usage: s07-reference.sh OUT [STEP...]
+# Usage: s07-reference.sh [--fresh] OUT [STEP...]
 #   OUT   absolute dir outside the repo. Each step writes in its own
 #         subdir and leaves OUT/<step>.done when it passes; a rerun
-#         skips the done steps. A step that failed must have its dir
-#         removed first (the spikes want a fresh R).
+#         skips the done steps (setup always runs: it is quick when
+#         nothing changed, and it rebuilds stale trunk objects).
+#         Before a step runs, its old outputs in OUT are removed (the
+#         spikes want a fresh R), so a failed or old run is no problem.
+#         Rerunning s2 reruns prof too (same R).
+#   --fresh  forget the done steps: run them all again from scratch
 #   STEP  setup s2 prof h10 var (default: all, in this order)
 #     setup  bench-import GROUP=a, make build plugin, make trunk-build
 #     s2     spikes/s2-trunk/run.sh          OUT/s2   (~20 min)
@@ -29,7 +33,9 @@ set -u
 
 die() { echo "s07-reference: $*" >&2; exit 2; }
 
-[ $# -ge 1 ] || die "usage: s07-reference.sh OUT [STEP...]"
+FRESH=
+[ "${1:-}" = --fresh ] && { FRESH=1; shift; }
+[ $# -ge 1 ] || die "usage: s07-reference.sh [--fresh] OUT [STEP...]"
 OUT=$1; shift
 case $OUT in /*) ;; *) die "OUT must be absolute: $OUT" ;; esac
 STEPS=${*:-setup s2 prof h10 var}
@@ -46,13 +52,14 @@ export TRUNK_OBJ=${TRUNK_OBJ:-$ROOT/build/trunk-obj}
 export BENCH_CPU=${BENCH_CPU:-0}
 export S2_BUILD_CPUS=${S2_BUILD_CPUS:-0-3}
 export BENCH_JOBS=${BENCH_JOBS:-4}
-unset CABAL_DIR
+unset CABAL_DIR S2_ROOT S2_PROGS S2_GEN_PROFILE H10_GROUPA
 
 [ -x "$SCHEME" ] || die "no Chez at $SCHEME"
 [ -d "$BOOT_DIR/core" ] || die "no boot store at $BOOT_DIR (no core/)"
 [ -d "$NOFIB_DIR" ] || die "no nofib checkout at $NOFIB_DIR"
 
 mkdir -p "$OUT/logs" || die "can't make $OUT"
+[ -n "$FRESH" ] && rm -f "$OUT"/*.done
 M=$OUT/machine.txt
 {
   echo "date $(date -Is)"
@@ -65,14 +72,15 @@ M=$OUT/machine.txt
 } >> "$M"
 git -C "$ROOT" diff --quiet HEAD || echo "s07-reference: warning: the checkout has changes (git row says -dirty)" >&2
 
-# step NAME DIR CMD...: runs CMD with its output in the log, unless
-# NAME is done. DIR (or -) must not exist yet.
+# step NAME 'OLD...' CMD...: unless NAME is done, removes the old
+# outputs OLD (paths under OUT) and runs CMD, its output in the log.
 step() {
-  name=$1 dir=$2; shift 2
+  name=$1 old=$2; shift 2
   if [ -e "$OUT/$name.done" ]; then echo "== $name: done before, skipped"; return 0; fi
-  if [ "$dir" != - ] && [ -e "$dir" ]; then
-    die "$name: $dir is left from a failed run; remove it and rerun"
-  fi
+  for o in $old; do
+    case $o in "$OUT"/?*) rm -rf "$o" || die "can't remove $o" ;;
+      *) die "bug: $o is not under OUT" ;; esac
+  done
   load=$(cut -d' ' -f1 /proc/loadavg)
   echo "step $name start $(date -Is) load $load" >> "$M"
   case $load in 0.*) ;; *) echo "s07-reference: warning: load is $load before $name" >&2 ;; esac
@@ -100,16 +108,17 @@ run_h10() {
     > "$OUT/h10.tsv"
 }
 
+rm -f "$OUT/setup.done"
 for s in $STEPS; do
   case $s in
-    setup) step setup - run_setup ;;
-    s2)    step s2 "$OUT/s2" sh spikes/s2-trunk/run.sh "$SCHEME" "$OUT/s2" ;;
+    setup) step setup "" run_setup ;;
+    s2)    step s2 "$OUT/s2 $OUT/prof.done" sh spikes/s2-trunk/run.sh "$SCHEME" "$OUT/s2" ;;
     prof)
       [ -e "$OUT/s2.done" ] || die "prof needs the s2 step first (same R)"
-      [ -e "$OUT/s2/prof" ] && [ ! -e "$OUT/prof.done" ] &&
-        die "prof: $OUT/s2/prof*, root are left from a failed run; remove them and rerun"
-      step prof - sh spikes/s2-trunk/profile.sh "$SCHEME" "$OUT/s2" ;;
-    h10)   step h10 "$OUT/h10" run_h10 ;;
+      P=$OUT/s2
+      step prof "$P/prof-out $P/prof-build $P/prof $P/root $P/profile.tsv" \
+        sh spikes/s2-trunk/profile.sh "$SCHEME" "$P" ;;
+    h10)   step h10 "$OUT/h10 $OUT/h10.tsv $OUT/h10-src" run_h10 ;;
     var)   step var "$OUT/var" sh spikes/s2-trunk/variants.sh "$SCHEME" "$OUT/var" l3 ;;
     *)     die "unknown step $s (setup s2 prof h10 var)" ;;
   esac
