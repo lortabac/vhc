@@ -6,7 +6,7 @@
 ;;; The runtime is checked --no-types. So this library can break some
 ;;; STYLE rules, and does:
 ;;; - guard with else, at the edge: around the start, main, a native
-;;;   load and the last flush;
+;;;   load, the last flush and the --info write;
 ;;; - a raised value that may be any value (raise of a non-condition).
 (library (vhc runtime entry)
   (export hs-main)
@@ -16,20 +16,31 @@
           (only (vhc runtime thunk) whnf)
           (only (vhc runtime apply) apply1)
           (only (vhc runtime control) reset-haskell-state!)
-          (only (vhc runtime ffi) foreign-procedure-for)
-          (only (vhc runtime rts) set-program-arguments! sync-prog-name-to-c!
-                rts:getProgArgv install-default-signal-handlers! flush-std-handles!
-                rts:shutdownHaskellAndExit error-belch! write-stderr-line!)
+          (only (vhc runtime ffi) foreign-procedure-for write-fd!)
+          (only (vhc runtime rts) set-program-arguments! split-program-arguments!
+                sync-prog-name-to-c! rts:getProgArgv install-default-signal-handlers!
+                flush-std-handles! rts:shutdownHaskellAndExit error-belch!
+                write-stderr-line!)
+          (only (vhc runtime rtsflags) parse-rts-options rts-options-messages
+                rts-options-error? rts-options-info? rts-options-stats rts-info-text
+                rts-usage-lines stats-header-line)
+          (only (vhc runtime stats) stats-start! stats-init-done!)
           (only (vhc runtime platform) lc-ctype))
 
   #| Note [Program start]
 
   hs-main does what GHC's hs_main and hs_init_ghc do, in this order:
 
-  1. set-program-arguments! with argv, when given. #f keeps
-     (command-line), which is right under `scheme --script EXE`. This
-     comes first, so nothing has built the argv images yet. No +RTS
-     parsing (§8.9).
+  1. The args:
+     - set-program-arguments! with argv, when given. #f keeps
+       (command-line), which is right under `scheme --script EXE`.
+       This comes first, so nothing has built the argv images yet.
+     - split-program-arguments! builds the images. The program's has
+       no +RTS blocks (Note [RTS args] in (vhc runtime rtsflags)).
+     - rts-options! acts on the RTS args. An error prints the usage
+       and exits 1. --info prints and exits 0. -s starts the stats.
+     This is before anything reads argv and before any Haskell code,
+     so nothing is buffered yet.
   2. setlocale(LC_CTYPE, ""), as hs_init_ghc. Else C code (base's
      locale encoding) sees the "C" locale.
   3. The default signal handlers: SIGPIPE. SIGINT is M4.
@@ -39,7 +50,8 @@
   5. Build the argv images with (rts:getProgArgv 0 0). That pushes
      the prog name to the C seed. Then sync-prog-name-to-c!, for
      images built earlier. So C's errorBelch has GHC's `prog: `
-     prefix even when the program never reads argv.
+     prefix even when the program never reads argv. Then the end of
+     INIT for -s (stats-init-done!): its last step.
   6. (apply1 (whnf main) 0). main is :Main.main, which is runMainIO
      main as GHC writes it. No catch# frame of our own, as GHC's
      rts_evalLazyIO.
@@ -72,6 +84,17 @@
     text), exit 2. GHC's barf aborts with no flush (§11).
   - The exit itself raises (a panic or a Chez error in the flush): the
     path above. Its flush may write part of a buffer a second time.
+
+  With +RTS -s, shutdownHaskellAndExit and shutdownHaskellAndSignal
+  write the report after their flush, unless fast is set. So it comes
+  out:
+  - when main returns, on ExitFailure n, ExitSuccess and an uncaught
+    exception;
+  - on 250, after its message;
+  - on a death by signal, before the kill.
+  Not on an internal error, as GHC's barf: a -s<file> then holds only
+  its first line. Not on an option error or --info either: they exit
+  before main.
 
   hs-main's own messages go to fd 2 with write(2), as errorBelch. A
   stderr that can't be written doesn't change the exit code.
@@ -107,12 +130,43 @@
   (define (start! natives argv who)
     (when argv
       (set-program-arguments! argv))
+    (let-values ([(prog rts) (split-program-arguments!)])
+      (rts-options! prog rts))
     ((foreign-procedure-for "setlocale" '(int32 unlifted) 'addr)
      lc-ctype (bytevector 0))           ; setlocale(LC_CTYPE, "")
     (install-default-signal-handlers!)
     (for-each (lambda (lib) (load-native! lib who)) natives)
     (rts:getProgArgv 0 0)
-    (sync-prog-name-to-c!))
+    (sync-prog-name-to-c!)
+    (stats-init-done!))
+
+  ;; Handles the RTS args rts, like GHC's procRtsOpts. Prints the
+  ;; messages, then: --info prints and exits 0, an error prints the
+  ;; usage and exits 1, -s starts the stats. prog is for the -s
+  ;; file's first line.
+  (define (rts-options! prog rts)
+    (let ([opts (parse-rts-options rts)])
+      (for-each error-belch! (rts-options-messages opts))
+      (cond
+        [(rts-options-info? opts)
+         (guard (e [else (void)])
+           (write-fd! 1 (string->utf8 rts-info-text)))
+         (exit 0)]
+        [(rts-options-error? opts) (usage-exit!)]
+        [else
+         (let ([stats (rts-options-stats opts)])
+           (when stats
+             (let ([path (if (bytevector? stats) stats #f)])
+               (unless (stats-start! path (stats-header-line prog rts))
+                 ;; GHC's text ends in \n: an empty line follows.
+                 (error-belch! (string-append "Can't open stats file "
+                                              (utf8->string path) "\n"))
+                 (usage-exit!)))))])))
+
+  ;; The usage lines through errorBelch, then exit 1.
+  (define (usage-exit!)
+    (for-each error-belch! rts-usage-lines)
+    (exit 1))
 
   ;; Loads the C library at path lib, or says why not and exits 2.
   (define (load-native! lib who)

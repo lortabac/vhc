@@ -402,29 +402,34 @@
       [else (some (car as))]))
 
   ;; Writes the .so, the capi stub and the .vbi of m, x its iface, and
-  ;; puts x in finder's cache. The stub text is made first. The .so
-  ;; goes to PATH.tmp, then is renamed; the stub likewise (unless it
-  ;; has the same bytes), or a stale one is deleted when m has no capi
-  ;; entries; then the .vbi is
-  ;; written (write-iface! goes through its own .tmp and rename). A
-  ;; raise before a rename deletes that .tmp; a later raise deletes the
-  ;; new .so and the new stub. So a module that fails gets none of its
-  ;; files. The paths come first, so a raise there leaves no empty dir.
+  ;; puts x in finder's cache. The stub text is made first.
+  ;; - The .so is compiled to PATH.fasl.tmp, converted to vfasl in
+  ;;   PATH.tmp (Note [Compiling the code]), then renamed.
+  ;; - The stub goes through its .tmp and a rename too, unless it has
+  ;;   the same bytes. With no capi entries, a stale stub is deleted.
+  ;; - The .vbi last (write-iface! has its own .tmp and rename).
+  ;; A raise before a rename deletes that .tmp; a later raise deletes
+  ;; the new .so and the new stub. So a module that fails gets none of
+  ;; its files. The paths come first, so a raise there leaves no empty
+  ;; dir. A .tmp is deleted only if it is a file: a dir in the way
+  ;; stays, and the first error is the one reported.
   (define (write-module! opts timer runtime finder m imports x unit mname)
     (let* ([so (object-path (options-out opts) unit mname)]
            [vbi (iface-path (options-out opts) unit mname)]
            [stub (capi-path (options-out opts) unit mname)]
            [so-tmp (string-append so ".tmp")]
+           [fasl-tmp (string-append so ".fasl.tmp")]
            [stub-tmp (string-append stub ".tmp")]
            [text (tm:with-phase! timer timing:codegen (lambda () (capi-stub-text m)))])
       (ensure-directory! (unit-dir (options-out opts) unit))
       (guard (c [else
-                 (delete-if-there! so-tmp)
+                 (delete-if-file! fasl-tmp)
+                 (delete-if-file! so-tmp)
                  (raise c)])
-        (compile-module! opts timer runtime m imports so-tmp)
+        (compile-module! opts timer runtime m imports fasl-tmp so-tmp)
         (rename-file so-tmp so))
       (guard (c [else
-                 (delete-if-there! stub-tmp)
+                 (delete-if-file! stub-tmp)
                  (delete-if-there! so)
                  (raise c)])
         (cond
@@ -448,6 +453,10 @@
 
   (define (delete-if-there! path)
     (when (file-exists? path)
+      (delete-file path)))
+
+  (define (delete-if-file! path)
+    (when (file-regular? path)
       (delete-file path)))
 
   ;; Lowers v, read from path, prints its IR with --dump-ir, and lints
@@ -478,28 +487,35 @@
          (values none (some (make-outcome (list d) none none))))]))
 
   ;; Makes the code of the IR module m, prints it with --dump-scheme,
-  ;; and compiles it to the object file path (Note [Compiling the
-  ;; code]). imports: the ifaces it is compiled against; runtime: the
-  ;; runtime's exports (module->forms).
-  (define (compile-module! opts timer runtime m imports path)
+  ;; and compiles it to the object file path, through tmp (Note
+  ;; [Compiling the code]). imports: the ifaces it is compiled against;
+  ;; runtime: the runtime's exports (module->forms).
+  (define (compile-module! opts timer runtime m imports tmp path)
     (let ([forms (tm:with-phase! timer timing:codegen
                                  (lambda () (module->forms m imports runtime)))])
       (when (options-dump-scheme? opts)
         (dump-scheme! forms))
       (tm:with-phase! timer timing:chez
-                      (lambda () (write-object! opts forms path)))))
+                      (lambda () (write-object! opts forms tmp path)))))
 
   ;; Prints the forms on stdout, each laid out by pretty-print.
   (define (dump-scheme! forms)
     (for-each (lambda (f) (pretty-print f (current-output-port))) forms))
 
-  ;; Compiles the forms into the object file path (a .tmp: the caller
-  ;; renames it). The dir must exist.
-  (define (write-object! opts forms path)
+  ;; Compiles the forms into the fasl file tmp, then converts it to
+  ;; the vfasl object file path (a .tmp too: the caller renames it) and
+  ;; deletes tmp. The dir must exist. On a raise the caller deletes
+  ;; both. tmp is not compressed: the conversion reads it once. See
+  ;; Note [Compiling the code].
+  (define (write-object! opts forms tmp path)
     (parameterize ([optimize-level (options-level opts)]
                    [generate-inspector-information #f]
-                   [generate-procedure-source-information #f])
-      (call-with-binary-output-file path (lambda (port) (compile-to-port forms port)))))
+                   [generate-procedure-source-information #f]
+                   [fasl-compressed #f])
+      (call-with-binary-output-file tmp (lambda (port) (compile-to-port forms port))))
+    (parameterize ([fasl-compressed #t])
+      (vfasl-convert-file tmp path none))
+    (delete-file tmp))
 
   ;; The outcome of the file path with diags and the problem "PATH:
   ;; message".
@@ -663,14 +679,15 @@
   file]): that raise is in the read phase, outside the file's guard.
 
   The iface is built from the IR before the code. The .so goes to
-  PATH.tmp and is renamed, then the capi stub (<Module>.capi.c, Note
+  PATH.fasl.tmp, then (as vfasl) to PATH.tmp, which is renamed, then
+  the capi stub (<Module>.capi.c, Note
   [capi stubs] in (vhc backend capi)) the same way, then the .vbi is
   written (write-module!). A stub with the same bytes as the one on
   disk is not written again, so its mtime stays: the C library is
   rebuilt only when a stub changed. A module with no capi entry gets
   no stub: an old one at its path is deleted, so a stub never
-  outlives its capi calls. A raise deletes the .tmp, or the new files once
-  renamed, so a failure leaves none of them. A module that fails
+  outlives its capi calls. A raise deletes the .tmp files, or the new
+  files once renamed, so a failure leaves none of them. A module that fails
   before (a diag, a lint problem) keeps its old .so, .vbi and stub.
 
   --dump-ir prints the module's IR on stdout once it is lowered,
@@ -693,8 +710,43 @@
   for a checked build) and no inspector or source information (§9.1).
   compile-to-port, not compile-file: there is no source file to write.
   The static forms' table inserts are among the forms (step 7 there).
-  The object goes to PATH.tmp and is renamed to PATH at the end,
-  before the .vbi is written (Note [Lowering in compile]).
+
+  The object is vfasl (D257): compile-to-port writes a plain,
+  uncompressed fasl file to PATH.fasl.tmp, vfasl-convert-file turns
+  it into PATH.tmp, compressed (fasl-compressed #t), and
+  PATH.fasl.tmp is deleted. PATH.tmp is renamed to PATH at the end, before the .vbi is
+  written (Note [Lowering in compile]). The conversion is timed as
+  chez too, so --timings keeps its columns.
+
+  Why vfasl: an exe loads its closure's objects at every start, and a
+  vfasl object loads about 2x faster (Hello 0.58 to 0.27 s) and is
+  about 3x smaller. The conversion merges a module's entries into one
+  vfasl entry; load runs them in order, so the static table inserts
+  and static cons keep their order. Loaded vfasl code goes to
+  generation 0, like plain fasl, so it can be collected.
+
+  A vfasl entry is a memory image of Chez's object layouts. Its
+  header checks only the Chez version and the machine type, so a
+  Chez of the same version built with other layout options would
+  load it wrong, with no error. Safe with our Chez, pinned by sha
+  (tools/install-chez.sh).
+
+  A conversion failure is an internal error (or an i/o error, say a
+  dir in the way of PATH.tmp) of the file, like any raise here: exit
+  2, no new .so. No fallback to plain fasl: it would hide a slow
+  start-up, and an object could then be either kind. Codegen emits
+  nothing vfasl refuses (weak pairs, ephemerons, …).
+
+  The runtime's own objects (build/obj, make build) stay plain fasl:
+  Chez's library manager reads a library .so's first entry for its
+  recompile-info, and in a vfasl file that is a vector. With
+  compile-imported-libraries on it would quietly recompile the
+  library and write a plain .so over it. Don't convert them. The gain
+  would be small anyway (a few ms). An exe mixes both kinds: each
+  entry records its kind.
+
+  A vfasl file can't be stripped or converted again: strip's reader
+  rejects a vfasl entry. Load it or copy its bytes, nothing else.
 
   The capi stub's text is made before any file is written, timed as
   codegen. vhc-backend never runs cc on it: the package build does.

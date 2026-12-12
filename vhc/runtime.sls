@@ -48,7 +48,7 @@
     c-string->bytevector call-c-finalizer current-errno foreign-call foreign-label
     foreign-procedure-for make-string-literal rts:__hscore_get_errno
     rts:__hscore_set_errno rts:stg_absentErrorzh rts:stg_paniczh set-current-errno!
-    string-literal-address
+    string-literal-address write-fd!
     ;; (vhc runtime primops-int)
     prim:*^ prim:+^ prim:-^ prim:/=^ prim:<=^ prim:<^ prim:==^ prim:>=^ prim:>^
     prim:addIntC^ prim:addWordC^ prim:and64^ prim:andI^ prim:and^ prim:bitReverse16^
@@ -303,6 +303,7 @@
     rts:setIOManagerWakeupFd rts:setTimerManagerControlFd rts:startHeapProfTimer
     rts:startProfTimer rts:stopHeapProfTimer rts:stopProfTimer reset-stores-for-tests!
     rts:getProgArgv rts:setProgArgv rts:getFullProgArgv set-program-arguments!
+    split-program-arguments!
     cmdline->argv reset-argv-for-tests! sync-prog-name-to-c!
     write-stderr-line! error-belch! rts:reportStackOverflow rts:reportHeapOverflow
     rts:setNumCapabilities flush-std-handles! rts:shutdownHaskellAndExit
@@ -310,6 +311,12 @@
     reset-signals-for-tests! rts:lockFile rts:unlockFile reset-locks-for-tests!
     rts:newArena rts:arenaAlloc rts:arenaFree rts:freeHaskellFunctionPtr
     rts:RtsFlags rts:enabled_capabilities
+    ;; (vhc runtime rtsflags)
+    split-rts-args parse-rts-options rts-options-messages rts-options-error?
+    rts-options-info? rts-options-stats rts-info-text rts-usage-lines stats-header-line
+    ;; (vhc runtime stats)
+    stats-start! stats-init-done! stats-exit-start! stats-report! stats-collect!
+    make-stats-snapshot snapshots->summary make-stats-summary stats-text
     ;; (vhc runtime entry)
     hs-main)
   (import (vhc runtime exception)
@@ -332,5 +339,7 @@
           (vhc runtime weak)
           (vhc runtime stable)
           (vhc runtime spt)
+          (vhc runtime rtsflags)
+          (vhc runtime stats)
           (vhc runtime rts)
           (vhc runtime entry)))

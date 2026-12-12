@@ -1,0 +1,14 @@
+tests/run/core/main/rts-args/main
+a
+b
++RTS
+c
+--
+tests/run/core/main/rts-args/main
+a
++RTS
+-RTS
+b
+--RTS
++RTS
+c

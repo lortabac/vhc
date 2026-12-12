@@ -1,0 +1,127 @@
+H	script	spikes/h10-startup/run.sh
+H	chez	10.4.1
+H	date	2026-12-10T14:12:00Z
+H	commit	af1a803-dirty
+H	kernel	7.2.13-100.fc43.x86_64
+H	nproc	24
+H	load-start	1.17 1.29 1.22
+H	cpu	0
+H	binary	/home/lorenzo/.local/share/chez/10.4.1/bin/scheme
+H	rts-variant	internal
+H	quick	0
+H	trunk_obj	/home/lorenzo/Development/vhc/.worktrees/m3-s07/build/trunk-obj
+H	boot_dir	/home/lorenzo/Development/vhc/build/boot
+H	ghc	ghc 9.14.1
+H	runs	20
+H	builds	5
+H	store-kind	vfasl
+H	load-end	1.90 1.51 1.31
+h10.d117.ghc-whole	10.4.1	0.3303	0.3233	0.3328	s	5	ghc -O1 Hello from clean
+h10.d117.ghc-nolink	10.4.1	0.0730	0.0688	0.0773	s	5	ghc -O1 -no-link from clean
+h10.d117.trunk-whole	10.4.1	0.7632	0.7596	0.8200	s	5	trunk-hc -O1 Hello from clean, all parts
+h10.d117.store-check	10.4.1	0.2652	0.2643	0.2693	s	5	trunk-native.ss, a trunk tool: out of 'ours'
+h10.d117.ghc-plugin	10.4.1	0.0681	0.0656	0.0763	s	5	GHC with the plugin, -no-link: GHC's frontend, out of 'ours'
+h10.d117.backend	10.4.1	0.0704	0.0689	0.0718	s	5	vhc-backend compile; ours
+h10.d117.link	10.4.1	0.3372	0.3312	0.3633	s	5	vhc-link against the store as it is; ours
+h10.d117.ours	10.4.1	0.4090	0.4015	0.4330	s	5	backend + link
+h10.d117.ratio	10.4.1	0.802	0.747	0.828	ratio	5	ghc-whole / ours; D117 wants >= 2
+h10.d117.ratio-no-trial-load	10.4.1	1.906	1.649	2.020	ratio	5	ghc-whole / (backend + link - trial load of plan.ss): an estimate
+h10.hello.vhc.wall	10.4.1	0.2706	0.2669	0.2870	s	20	wall of the process, date %N around it; budget 0.5 s (D100), near 0.25 s: near
+h10.hello.vhc.init	10.4.1	0.2615	0.256	0.276	s	20	INIT elapsed of +RTS -s (T01); budget 0.5 s (D100), near 0.25 s: near
+h10.hello.vhc.outside-init	10.4.1	0.0097	0.0081	0.0109	s	20	wall of the -s run minus Total elapsed: exec and exit outside the RTS clock
+h10.hello.vhc.exe-bytes	10.4.1	26308122	26308122	26308122	bytes	1	stat
+h10.hello.vhc.rss	10.4.1	175604	175604	175604	KiB	1	max RSS, one run
+h10.hello.ghc.wall	10.4.1	0.00295	0.0024	0.0057	s	20	ghc -O1 reference; wall of the process, date %N around it
+h10.hello.ghc.init	10.4.1	0	0.000	0.000	s	20	ghc -O1 reference; INIT elapsed of +RTS -s (T01)
+h10.hello.ghc.outside-init	10.4.1	0.00235	0.0022	0.0035	s	20	wall of the -s run minus Total elapsed: exec and exit outside the RTS clock
+h10.hello.ghc.exe-bytes	10.4.1	1325568	1325568	1325568	bytes	1	stat
+h10.hello.ghc.rss	10.4.1	3768	3768	3768	KiB	1	max RSS, one run
+h10.heavy.vhc.wall	10.4.1	0.27415	0.2686	0.3102	s	20	wall of the process, date %N around it; budget 0.5 s (D100), near 0.25 s: near
+h10.heavy.vhc.init	10.4.1	0.259	0.255	0.273	s	20	INIT elapsed of +RTS -s (T01); budget 0.5 s (D100), near 0.25 s: near
+h10.heavy.vhc.outside-init	10.4.1	0.01	0.0088	0.0109	s	20	wall of the -s run minus Total elapsed: exec and exit outside the RTS clock
+h10.heavy.vhc.exe-bytes	10.4.1	26522236	26522236	26522236	bytes	1	stat
+h10.heavy.vhc.rss	10.4.1	175856	175856	175856	KiB	1	max RSS, one run
+h10.heavy.ghc.wall	10.4.1	0.00295	0.0026	0.0071	s	20	ghc -O1 reference; wall of the process, date %N around it
+h10.heavy.ghc.init	10.4.1	0	0.000	0.000	s	20	ghc -O1 reference; INIT elapsed of +RTS -s (T01)
+h10.heavy.ghc.outside-init	10.4.1	0.0025	0.0020	0.0032	s	20	wall of the -s run minus Total elapsed: exec and exit outside the RTS clock
+h10.heavy.ghc.exe-bytes	10.4.1	1678832	1678832	1678832	bytes	1	stat
+h10.heavy.ghc.rss	10.4.1	4088	4088	4088	KiB	1	max RSS, one run
+h10.rtonly.wall	10.4.1	0.04	0.0381	0.0486	s	20	runtime objects only, no program; wall of the process, date %N around it
+h10.rtonly.init	10.4.1	0.035	0.034	0.040	s	20	runtime objects only, no program; INIT elapsed of +RTS -s (T01)
+h10.rtonly.outside-init	10.4.1	0.0047	0.0037	0.0062	s	20	wall of the -s run minus Total elapsed: exec and exit outside the RTS clock
+h10.rtonly.exe-bytes	10.4.1	505418	505418	505418	bytes	1	stat
+h10.rtonly.rss	10.4.1	48288	48288	48288	KiB	1	max RSS, one run
+h10.floor.true.wall	10.4.1	0.0021	0.0019	0.0035	s	20	the cost of exec and fork; wall of the process, date %N around it
+h10.floor.chez.wall	10.4.1	0.03225	0.0314	0.0352	s	20	scheme --script on an empty file; wall of the process, date %N around it
+h10.groupa.vhc.wall	10.4.1	6.6538	6.5068	6.7576	s	5	group A program, norm mode; the whole run, not the start-up; wall of the process, date %N around it
+h10.groupa.vhc.init	10.4.1	0.267	0.259	0.304	s	5	group A program, norm mode; INIT elapsed of +RTS -s (T01); budget 0.5 s (D100), near 0.25 s: near
+h10.groupa.vhc.outside-init	10.4.1	0.0131	0.0127	0.0145	s	5	wall of the -s run minus Total elapsed: exec and exit outside the RTS clock
+h10.groupa.vhc.exe-bytes	10.4.1	26614297	26614297	26614297	bytes	1	stat
+h10.groupa.vhc.rss	10.4.1	196052	196052	196052	KiB	1	max RSS, one run
+h10.groupa.ghc.wall	10.4.1	0.2825	0.2808	0.3068	s	5	group A program, norm mode; the whole run, not the start-up; wall of the process, date %N around it
+h10.groupa.ghc.init	10.4.1	0.000	0.000	0.000	s	5	group A program, norm mode; INIT elapsed of +RTS -s (T01); budget 0.5 s (D100), near 0.25 s: under
+h10.groupa.ghc.outside-init	10.4.1	0.0041	0.0032	0.0044	s	5	wall of the -s run minus Total elapsed: exec and exit outside the RTS clock
+h10.groupa.ghc.exe-bytes	10.4.1	1508728	1508728	1508728	bytes	1	stat
+h10.groupa.ghc.rss	10.4.1	7816	7816	7816	KiB	1	max RSS, one run
+h10.hello.vhc.cat	10.4.1	0.0034	0.0032	0.0072	s	5	cat of the exe to /dev/null, page cache
+h10.walk.hello.vhc.runtime	10.4.1	3.64353	3.63426	4.00139	ms	3	runtime objects: fasl-read + run
+h10.walk.hello.vhc.read	10.4.1	84.2301	84.037	86.3572	ms	3	fasl-read of the module objects; clock overhead inside
+h10.walk.hello.vhc.run	10.4.1	130.612	130.124	132.37	ms	3	running the module entries (top-level init)
+h10.walk.hello.vhc.entries	10.4.1	166	166	166	count	3	fasl entries of the module objects
+h10.walk.hello.vhc.bytes	10.4.1	25853389	25853389	25853389	bytes	3	bytes of the module objects
+h10.walk.hello.vhc.gc-count	10.4.1	22	22	22	count	3	collections during the walk
+h10.walk.hello.vhc.total	10.4.1	0.219907	0.219766	0.223612	s	3	the whole walk, clock calls included
+h10.walk.hello.top.GHC.Internal.Types-ms	10.4.1	33.1865	32.6718	33.311	ms	3	fasl-read + run
+h10.walk.hello.top.GHC.Internal.Types-bytes	10.4.1	3837207	3837207	3837207	bytes	3	.so size
+h10.walk.hello.top.GHC.Internal.Types-entries	10.4.1	1	1	1	count	3	fasl entries
+h10.walk.hello.top.GHC.Internal.Classes-ms	10.4.1	22.6615	22.6452	23.4069	ms	3	fasl-read + run
+h10.walk.hello.top.GHC.Internal.Classes-bytes	10.4.1	2777314	2777314	2777314	bytes	3	.so size
+h10.walk.hello.top.GHC.Internal.Classes-entries	10.4.1	1	1	1	count	3	fasl entries
+h10.walk.hello.top.GHC.Internal.Foreign.C.Types-ms	10.4.1	8.98277	8.9292	9.43659	ms	3	fasl-read + run
+h10.walk.hello.top.GHC.Internal.Foreign.C.Types-bytes	10.4.1	1278597	1278597	1278597	bytes	3	.so size
+h10.walk.hello.top.GHC.Internal.Foreign.C.Types-entries	10.4.1	1	1	1	count	3	fasl entries
+h10.walk.hello.top.GHC.Internal.System.Posix.Types-ms	10.4.1	8.15617	8.0497	8.68196	ms	3	fasl-read + run
+h10.walk.hello.top.GHC.Internal.System.Posix.Types-bytes	10.4.1	1170713	1170713	1170713	bytes	3	.so size
+h10.walk.hello.top.GHC.Internal.System.Posix.Types-entries	10.4.1	1	1	1	count	3	fasl entries
+h10.walk.hello.top.GHC.Internal.Generics-ms	10.4.1	6.41727	6.36519	6.59306	ms	3	fasl-read + run
+h10.walk.hello.top.GHC.Internal.Generics-bytes	10.4.1	922573	922573	922573	bytes	3	.so size
+h10.walk.hello.top.GHC.Internal.Generics-entries	10.4.1	1	1	1	count	3	fasl entries
+h10.walk.hello.top.GHC.Internal.Heap.Closures-ms	10.4.1	4.50641	4.46181	4.56531	ms	3	fasl-read + run
+h10.walk.hello.top.GHC.Internal.Heap.Closures-bytes	10.4.1	788127	788127	788127	bytes	3	.so size
+h10.walk.hello.top.GHC.Internal.Heap.Closures-entries	10.4.1	1	1	1	count	3	fasl entries
+h10.walk.hello.top.GHC.Internal.Tuple-ms	10.4.1	4.18627	4.03996	4.35127	ms	3	fasl-read + run
+h10.walk.hello.top.GHC.Internal.Tuple-bytes	10.4.1	718183	718183	718183	bytes	3	.so size
+h10.walk.hello.top.GHC.Internal.Tuple-entries	10.4.1	1	1	1	count	3	fasl entries
+h10.walk.hello.top.GHC.Internal.Ix-ms	10.4.1	1.74135	1.73019	1.77765	ms	3	fasl-read + run
+h10.walk.hello.top.GHC.Internal.Ix-bytes	10.4.1	601420	601420	601420	bytes	3	.so size
+h10.walk.hello.top.GHC.Internal.Ix-entries	10.4.1	1	1	1	count	3	fasl entries
+h10.walk.hello.top.GHC.Internal.Float-ms	10.4.1	2.86266	2.32764	2.87317	ms	3	fasl-read + run
+h10.walk.hello.top.GHC.Internal.Float-bytes	10.4.1	472003	472003	472003	bytes	3	.so size
+h10.walk.hello.top.GHC.Internal.Float-entries	10.4.1	1	1	1	count	3	fasl entries
+h10.walk.hello.top.GHC.Internal.Show-ms	10.4.1	1.18566	1.16874	1.35523	ms	3	fasl-read + run
+h10.walk.hello.top.GHC.Internal.Show-bytes	10.4.1	379578	379578	379578	bytes	3	.so size
+h10.walk.hello.top.GHC.Internal.Show-entries	10.4.1	1	1	1	count	3	fasl entries
+h10.hello.closure-modules	10.4.1	166	166	166	count	1	modules in the closure (D99), main included
+h10.hello.closure-bytes	10.4.1	25853389	25853389	25853389	bytes	1	sum of the .so of the closure
+h10.hello.closure.base-4.22.0.0-2cc2	10.4.1	0	0	0	count	1	modules in the closure; the dirs hold 241 .vbi files of this unit
+h10.hello.closure.ghc-internal	10.4.1	165	165	165	count	1	modules in the closure; the dirs hold 266 .vbi files of this unit
+h10.hello.closure.ghc-prim-0.13.1-60a4	10.4.1	0	0	0	count	1	modules in the closure; the dirs hold 1 .vbi files of this unit
+h10.hello.closure.main	10.4.1	1	1	1	count	1	modules in the closure; the dirs hold 1 .vbi files of this unit
+h10.heavy.closure-modules	10.4.1	167	167	167	count	1	modules in the closure (D99), main included
+h10.heavy.closure-bytes	10.4.1	26067503	26067503	26067503	bytes	1	sum of the .so of the closure
+h10.heavy.closure.base-4.22.0.0-2cc2	10.4.1	1	1	1	count	1	modules in the closure; the dirs hold 241 .vbi files of this unit
+h10.heavy.closure.ghc-internal	10.4.1	165	165	165	count	1	modules in the closure; the dirs hold 266 .vbi files of this unit
+h10.heavy.closure.ghc-prim-0.13.1-60a4	10.4.1	0	0	0	count	1	modules in the closure; the dirs hold 1 .vbi files of this unit
+h10.heavy.closure.main	10.4.1	1	1	1	count	1	modules in the closure; the dirs hold 1 .vbi files of this unit
+h10.groupa.closure-modules	10.4.1	167	167	167	count	1	modules in the closure (D99), main included
+h10.groupa.closure-bytes	10.4.1	26159564	26159564	26159564	bytes	1	sum of the .so of the closure
+h10.groupa.closure.base-4.22.0.0-2cc2	10.4.1	0	0	0	count	1	modules in the closure; the dirs hold 241 .vbi files of this unit
+h10.groupa.closure.ghc-internal	10.4.1	166	166	166	count	1	modules in the closure; the dirs hold 266 .vbi files of this unit
+h10.groupa.closure.ghc-prim-0.13.1-60a4	10.4.1	0	0	0	count	1	modules in the closure; the dirs hold 1 .vbi files of this unit
+h10.groupa.closure.main	10.4.1	1	1	1	count	1	modules in the closure; the dirs hold 1 .vbi files of this unit
+h10.store.vbi	10.4.1	509	509	509	count	1	.vbi files in the program's obj dir and TRUNK_OBJ (the stage said about 550)
+h10.scan.static-all	10.4.1	14.1	14.1	14.1	ms	1	static-modules over the program's obj dir and TRUNK_OBJ, median of 5 (vhc-run --main, vhc-link; not at exe start)
+h10.scan.static-store	10.4.1	12.6	12.6	12.6	ms	1	static-modules over TRUNK_OBJ alone, median of 5
+h10.scan.plan	10.4.1	28.4	28.4	28.4	ms	1	plan-program, the scan included
+h10.scan.trial-load	10.4.1	237.0	237.0	237.0	ms	1	load-program!: vhc-link's trial load
+h10.scan.write	10.4.1	13.5	13.5	13.5	ms	1	copy of the closure's bytes to a file

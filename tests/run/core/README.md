@@ -35,8 +35,14 @@ exit flushes).
 Each main/ case is also linked with vhc-link into an executable named
 `main` and run from the repo root (D248). The expected files are
 vhc-run's, with two changes: a stderr line `vhc-run: …` is `main: …`
-(the exe's name), and for args the first line of stdout is the path
-the exe was run as.
+(the exe's name), and for args and rts-args each argv[0] line of
+stdout is the path the exe was run as.
+
+The test also runs args, exit-success, exit-failure, uncaught (with
+cc), killed and panic with `+RTS` options in the ARGs (D254): `-s`,
+`-s<file>`, `--info`, `-?`, an unknown option and a stats file that
+can't be opened. Then the linked args
+exe with `-s<file>` and `--info`.
 
 | Case | What ends main | Status |
 |---|---|---|
@@ -48,6 +54,7 @@ the exe was run as.
 | chez-error | a ccall of a missing symbol: internal error | 2 |
 | killed | an exception escapes main (no runMainIO); stderr-first | 250 |
 | args | returns; prints argv from getProgArgv | 0 |
+| rts-args | returns; prints getProgArgv (no +RTS blocks), `--`, getFullProgArgv (all of them) | 0 |
 | uncaught | ErrorMsg: C errorBelch2 with the prog name (native) | 1 |
 | static-root | returns; prints the static pointer table's size, 1: Lib, which nothing names, loads for its static form | 0 |
 
@@ -77,6 +84,7 @@ and is not forced.
 | alias tops (S06.T01e) | calls aliasCall (Lib calls add3 through addB = addA = add3), crossAlias (from Main: a caf); share aliasShared (through aliasF to the CAF fcaf, one bump), crossAlias |
 | unboxed tuples | calls swapped, qr, qrNeg |
 | negative numbers | arith neg; lists negs; calls qrNeg, boxNeg |
+| an arg whose head is no var, in an unknown slot (D255): case, cast, let and lam heads, a let arg; lifted, Int# and tuple reps; the lifted arg stays lazy | heads veritasT, veritasF, unl, tup, lazy (the arg divides by zero if forced), cast, letHead, letArg, lamHead, letUnl (an Int# let arg) |
 | cross-module call and con | every program (Main uses Lib) |
 | exceptions: catch#, raise#, raiseIO# | exceptions plain, caught, rethrown (raiseIO# in a handler), inHandler |
 | re-raise of a shared thunk, <<loop>> and divZero caught | exceptions shared, loopCaught, divCaught; afterCatch (the frame is gone: uncaught) |

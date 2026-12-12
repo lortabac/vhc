@@ -4,7 +4,7 @@
           string-in? split-lines split-tabs
           tagged join-with ir-schema-path
           scheme-bin scheme-command ghc-bin ghc-pkg-bin run-capture root? bench-clean-env
-          pad-left pad-right sh-quote plugin-so)
+          pad-left pad-right sh-quote plugin-so fasl-entry-kinds vfasl-object?)
   (import (chezscheme))
 
   ;; The plugin library of make plugin, relative to the repo root.
@@ -151,6 +151,51 @@
       (values status
               (slurp "build/capture-out.txt")
               (slurp "build/capture-err.txt"))))
+
+  ;; What a Chez object file (or an exe) holds, in order, one symbol
+  ;; each: header (a fasl header), fasl or vfasl (an entry of that
+  ;; kind), other (an entry of another kind). A #! line first is
+  ;; skipped. The layout, from c/fasl.c and s/strip.ss of the pinned
+  ;; Chez 10.4.1:
+  ;; - header: byte 0, "\0\0\0chez", version (uptr), machine (uptr),
+  ;;   then "(...)";
+  ;; - entry: situation byte, size (uptr), then size bytes: the
+  ;;   compression byte, the kind byte (100 fasl, 101 vfasl), the rest.
+  ;; A Chez upgrade that changes this breaks the tests loudly.
+  (define (fasl-entry-kinds path)
+    (define (uptr p)
+      (let loop ([n 0])
+        (let ([k (get-u8 p)])
+          (let ([n (+ (* n 128) (mod k 128))])
+            (if (>= k 128) (loop n) n)))))
+    (call-with-port (open-file-input-port path)
+      (lambda (p)
+        (when (eqv? (lookahead-u8 p) (char->integer #\#))
+          (let skip-line () (unless (eqv? (get-u8 p) 10) (skip-line))))
+        (let loop ([acc '()])
+          (let ([ty (get-u8 p)])
+            (cond
+              [(eof-object? ty) (reverse acc)]
+              [(= ty 0)
+               (get-bytevector-n p 7)
+               (uptr p)
+               (uptr p)
+               (let skip-to-paren ()
+                 (unless (eqv? (get-u8 p) (char->integer #\))) (skip-to-paren)))
+               (loop (cons 'header acc))]
+              [else
+               (let* ([size (uptr p)]
+                      [bv (get-bytevector-n p size)]
+                      [kind (bytevector-u8-ref bv 1)])
+                 (loop (cons (case kind [(100) 'fasl] [(101) 'vfasl] [else 'other])
+                             acc)))]))))))
+
+  ;; Is the file at path a vhc-backend object: one fasl header, then
+  ;; vfasl entries only (at least one)?
+  (define (vfasl-object? path)
+    (let ([ks (fasl-entry-kinds path)])
+      (and (pair? ks) (eq? (car ks) 'header) (pair? (cdr ks))
+           (for-all (lambda (k) (eq? k 'vfasl)) (cdr ks)))))
 
   ;; Are we root? Root reads a chmod 000 file or dir, and the CI
   ;; container runs as root.

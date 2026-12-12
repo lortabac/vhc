@@ -5,6 +5,7 @@
 ;;; vhc-run --main [--obj DIR]... [--native LIB]... [--trace]
 ;;;         --core FILE.vcore [--] [ARG...]:
 ;;; runs the program's main, with argv FILE (no .vcore) and the ARGs.
+;;; A +RTS ... -RTS block among the ARGs is the runtime's (D254).
 ;;; The work is in (vhc backend run); see docs/backend.md.
 ;;;
 ;;; This is only a launcher: the shared part is bin/launch.ss (see
@@ -27,7 +28,7 @@
 ;;; With --main, once the program runs, its exit status is the
 ;;; program's (0, n for exitWith, 1 for an uncaught exception, 250 for
 ;;; an exception that escapes main), or 2 for a panic, a Chez error or
-;;; a LIB that doesn't load.
+;;; a LIB that doesn't load. A bad RTS option is 1, +RTS --info 0.
 (import (chezscheme))
 
 (define tool "vhc-run")

@@ -33,6 +33,13 @@ source again and compares it with the committed .vcore.
   of an unknown callee's param comes from its TYPE (a local fn, an
   imported fn, the extra arg of an over-application, a type lam's
   kind).
+- heads.vcore: an arg in an unknown slot whose head is no var (D255):
+  `(case b of _ -> sink) ARG`, ARG a case head (veritas's shape; a
+  lifted, an Int#, a tuple and a forall result), a let head, a let
+  arg (lifted and Int#), a rec let head, two shadowing let heads, a
+  cast head (case or var, through a newtype), a lam head (Int#,
+  partial) and type lam heads (one where only y's REP gives the rep).
+  The rep comes from ARG's own type.
 
 - cons.vcore: workers: nullary, lazy and strict fields, eta-expansion,
   I# of an Int# arg, cons as args (con rhs, or a thunk when a strict

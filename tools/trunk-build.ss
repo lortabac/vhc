@@ -85,7 +85,8 @@ uses too) holds:
 - the repo root: another checkout is another Chez compilation
   instance (D220);
 - the runtime hash;
-- the sha256 of each .so of the build (build/obj/vhc, build/gen);
+- the sha256 of each .so of the build (build/obj/vhc, build/gen),
+  the backend's too: the object format (vfasl, D257) is set there;
 - the plugin's sha, only for a package with an overlay. Store files
   don't depend on the current plugin (D233). "none" for the others;
 - the sha256 of each dep's stamp;

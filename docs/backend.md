@@ -9,7 +9,7 @@ layout, the name mangling, the debug level, the portable runtime and
 a recipe for a Scheme REPL. Spec: §2.2, §9.1,
 §9.2, D124, D191 (2), D195, D210, D216, D217, D218, D219, D220, D221
 (6) and (7), D227, D228, D229, D247, D248, D249, D250, D251, D252,
-D253.
+D253, D254, D257.
 
 ## Commands
 
@@ -35,13 +35,24 @@ as `./-x`.
 
 Per module, `OUT` being compile's `--out` (or vhc-run's `--obj`):
 
-    OUT/<unit>/<Module>.so      the Chez object
+    OUT/<unit>/<Module>.so      the Chez object (vfasl, D257)
     OUT/<unit>/<Module>.vbi     the backend interface (fasl)
     OUT/<unit>/<Module>.capi.c  the C stub, only with capi calls
 
 The names come from the .vcore header, not the path (`A.B` is
 `A.B.so`, no subdirs). `object-path`, `iface-path` and `capi-path` in
 `(vhc backend names)` build them.
+
+The `.so` is compiled to `<Module>.so.fasl.tmp` (plain fasl), then
+`vfasl-convert-file` makes the vfasl `<Module>.so.tmp` (compressed),
+which is renamed. A vfasl object loads about 2x faster. Only `load`
+it or copy its bytes: it can't be stripped or converted again. The
+runtime's own objects (`build/obj`) stay plain fasl: Chez's library
+manager reads a library object's first entry for its recompile-info
+(in a vfasl file that is a vector), so with `compile-imported-libraries`
+it would quietly recompile the library and write a plain object over
+it (Note [Compiling the code] in `vhc/backend/main.sls`). A failed conversion is an internal (or i/o)
+error of the file (exit 2).
 
 ## Names
 
@@ -151,7 +162,8 @@ error once its Core was read (an import or lowering problem, say),
 one `timing UNIT MODULE PHASE MS` line per phase that ran; at the end one `timing-total PHASE MS`
 per phase, over the whole run. CPU ms, 3 decimals. Phases: read
 (bytes, hash, decode, parse), lower (lowering, join points, IR lint),
-codegen, chez (the compile, which writes the .so), iface (reading and
+codegen, chez (the compile and the vfasl conversion, which write the
+.so), iface (reading and
 cross-checking the imports' .vbi, a Core-only interface built for a
 given module not compiled yet, building and writing the .vbi), driver
 (the rest, dumps included). The header pre-reads are in the totals
@@ -277,6 +289,9 @@ program's ARGs. argv is the `--core` path without `.vcore`, then the
 ARGs: `Main.vcore` runs as `Main`, like `ghc Main.hs`'s executable.
 The ARGs are re-encoded as UTF-8 from Chez's decoded command line, so
 a byte that is not UTF-8 arrives as U+FFFD (GHC passes raw bytes).
+A `+RTS … -RTS` block among the ARGs is the runtime's, as in the
+executable (D254): `vhc-run --main --core Main.vcore -- a +RTS -s
+-RTS` runs `main` with the ARG `a` and prints the `-s` report.
 
 - `--native LIB`: a C library to load before `main` runs, after the
   modules (the package's `libvhc-<unit>.so`, from
@@ -342,7 +357,9 @@ error when the exe starts. Then it writes:
    'main::Main.main (path-last (car (command-line))))`.
 
 The objects are copied as they are: Chez's `load` skips the `#!` line
-and reads every fasl object to the end of the file.
+and reads every fasl object to the end of the file. The program's
+objects are vfasl, the runtime's and the trailer plain fasl: each
+entry says its kind, so they mix.
 
 - `--obj DIR` (default `.`): as vhc-run's; the first DIR with the
   module wins.
@@ -812,16 +829,20 @@ How it differs from GHC (D251):
   (`-odir d`, not `-odird` or `-odir=d`); with no `-o`, several
   sources and a Main, it asks for `-o`;
 - the flags above are refused;
-- the executable takes no `+RTS` (`-rtsopts` and `-with-rtsopts` do
-  nothing);
+- the executable takes `+RTS … -RTS` with only `-s[<file>]`,
+  `--info` and `-?` (D254): any other RTS option is an error, and
+  every exe takes `-s<file>` as if linked with `-rtsopts`.
+  `-rtsopts` and `-with-rtsopts` do nothing;
 - `-dynamic`, `-prof` and Template Haskell fail;
 - a build is slower: GHC's own code generation, then ours.
 
 As `BENCH_HC` for `make bench-build` (bench/README.md "For M2"): the
 Makefile passes `SCHEME`, `BOOT_DIR`, `TRUNK_OBJ` and `VHC_PLUGIN`.
 Only the ghc and compile-only shapes; the bench can't build a cabal
-project this way (see "trunk-cabal" for a manual build). `bench-run` does not work yet:
-the runner passes `+RTS -s` (an open question for S07).
+project this way (see "trunk-cabal" for a manual build). `bench-run`
+works: the runner's `+RTS -s<file> -RTS` gives the report it reads
+INIT from, and the build's `+RTS --info` probe gives the way `vhc`
+(D254).
 
 `make test` (`tests/unit/trunk-hc.ss`) runs the real GHC and plugin
 against GHC's global db, with a fake `SCHEME` for the helper,

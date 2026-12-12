@@ -29,7 +29,9 @@
      longer line, or an S with a space, a tab or a newline, is exit 2;
   2. the runtime's library objects (Note [Runtime objects]);
   3. the objects of the program, in plan-program's load order (Note
-     [Program plan] in (vhc backend program));
+     [Program plan] in (vhc backend program)). Each is vfasl (Note
+     [Compiling the code] in (vhc backend main)): a fasl header and
+     (usually) one vfasl entry;
   4. a trailer compiled here: (hs-main (list LIB...) #f 'main::Main.main
      (path-last (car (command-line)))). The LIBs are the --native
      paths, made absolute. argv #f: hs-main takes it from
@@ -48,7 +50,9 @@
 
   Chez's load skips a #! line and reads fasl objects up to the end of
   the file, even past a second fasl header, so the objects are copied
-  as they are: no concatenate-object-files (it refuses a #! input). A
+  as they are: no concatenate-object-files (it refuses a #! input).
+  Each entry records its kind, so the plain runtime objects and the
+  trailer mix with vfasl ones, and an older plain object still loads. A
   library object registers its library; a later import of it finds
   it with no disk lookup. Libraries are invoked when first needed, so
   even a wrong runtime order loads (checked once by hand), but we keep

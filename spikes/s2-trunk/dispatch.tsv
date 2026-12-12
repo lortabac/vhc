@@ -1,0 +1,62 @@
+H	script	spikes/s2-trunk/profile.sh
+H	chez	10.4.1
+H	date	2026-12-10T18:50:20Z
+H	commit	f86ebae-dirty
+H	kernel	7.2.13-100.fc43.x86_64
+H	nproc	24
+H	load-start	0.59 0.82 0.82
+H	cpu	0
+H	binary	/home/lorenzo/.local/share/chez/10.4.1/bin/scheme
+H	rts-variant	internal
+H	quick	0
+H	boot-dir	/home/lorenzo/Development/vhc/build/boot
+H	root	/tmp/claude-1000/-home-lorenzo-Development-vhc/6edbf3f7-70f8-401a-8bdf-9e5e30a4a23d/scratchpad/s07-t08-full/F
+H	progs	anna veritas
+H	mode	measured
+H	build-cpus	0-3
+H	gen	1
+H	stats-anna	unprofiled
+H	stats-veritas	unprofiled
+H	dispatch-rows	dispatch-counts.ss run again on the dumps after the T08 review (K = record constructors)
+H	mut-anna	unprofiled
+H	gen-files-anna	32
+D	anna	2	33	2867400	1597900
+D	anna	3	253	98262000	61826500
+D	anna	4	19	1289500	2282700
+D	anna	5	8	1700	900
+D	anna	6	5	159100	144100
+D	anna	7	43	7087200	15068600
+DM	anna	chain-all	80920700	0.19	15.375	0.09163
+DM	anna	chain-k12	0	0.19	0.000	0.00000
+DM	anna	tree-bound	0	0.19	0.000	0.00000
+DM	anna	d221-k20	0	1.41	0.000	0.00000
+DM	anna	worst-all	109666900	2.8	307.067	1.82996
+DM	anna	worst-k12	0	2.8	0.000	0.00000
+H	mut-veritas	unprofiled
+H	gen-files-veritas	29
+D	veritas	2	23	6900000	40000
+D	veritas	3	18	1160000	200000
+D	veritas	4	17	1360000	1000000
+D	veritas	5	6	760000	20000
+D	veritas	6	10	640005	560008
+D	veritas	8	8	160000	60000
+D	veritas	12	11	1380000	3440000
+DT	veritas	main:Core_datatype.ITrm	12	12	1380000	3440000	2.493
+DS	veritas	main:Core_datatype.ITrm	12	12	main/Unparse.gen.ss:3978	11	1000000	2560000	0.440
+DS	veritas	main:Core_datatype.ITrm	12	12	main/Sub_Core3.gen.ss:463	10	80000	320000	1.000
+DS	veritas	main:Core_datatype.ITrm	12	12	main/Sub_Core3.gen.ss:1639	7	80000	320000	1.000
+DS	veritas	main:Core_datatype.ITrm	12	12	main/Build_Tm.gen.ss:750	11	40000	160000	1.000
+DS	veritas	main:Core_datatype.ITrm	12	12	main/Sub_Core1.gen.ss:4932	11	20000	80000	1.000
+DS	veritas	main:Core_datatype.ITrm	12	12	main/Build_Tm.gen.ss:1475	1	40000	0	1.000
+DS	veritas	main:Core_datatype.ITrm	12	12	main/Kernel.gen.ss:6650	1	40000	0	1.000
+DS	veritas	main:Core_datatype.ITrm	12	12	main/Sub_Core1.gen.ss:348	10	20000	0	1.000
+DS	veritas	main:Core_datatype.ITrm	12	12	main/Sub_Core1.gen.ss:384	1	20000	0	1.000
+DS	veritas	main:Core_datatype.ITrm	12	12	main/ThmTactics.gen.ss:1543	1	20000	0	1.000
+DS	veritas	main:Core_datatype.ITrm	12	12	main/ThmTactics.gen.ss:3910	1	20000	0	1.000
+DM	veritas	chain-all	5320008	0.19	1.011	0.00678
+DM	veritas	chain-k12	3440000	0.19	0.654	0.00439
+DM	veritas	tree-bound	220000	0.19	0.042	0.00028
+DM	veritas	d221-k20	0	1.41	0.000	0.00000
+DM	veritas	worst-all	12360005	2.8	34.608	0.23225
+DM	veritas	worst-k12	1380000	2.8	3.864	0.02593
+H	load-end	1.30 1.00 0.88

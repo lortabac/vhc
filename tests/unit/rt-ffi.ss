@@ -44,7 +44,7 @@
               (sort-symbols
                '(make-string-literal string-literal-address foreign-call
                  foreign-procedure-for call-c-finalizer foreign-label c-string->bytevector
-                 current-errno set-current-errno!
+                 write-fd! current-errno set-current-errno!
                  rts:stg_paniczh rts:stg_absentErrorzh
                  rts:__hscore_get_errno rts:__hscore_set_errno))
               (sort-symbols (environment-symbols (environment '(vhc runtime ffi)))))
@@ -366,6 +366,23 @@
 (check-equal! "c-string->bytevector, raw bytes" (bytevector 255 65)
               (c-string->bytevector
                (string-literal-address (make-string-literal (bytevector 255 65)))))
+
+;;; write-fd!
+
+;; A pipe: write-fd! on its write end, read(2) on the other.
+(let ([fds (make-bytevector 8 0)]
+      [buf (make-bytevector 16 0)]
+      [c-read (foreign-procedure-for "read" '(int32 unlifted word64) 'int64)]
+      [c-close (foreign-procedure-for "close" '(int32) 'int32)])
+  ((foreign-procedure-for "pipe" '(unlifted) 'int32) fds)
+  (write-fd! (bytevector-s32-native-ref fds 4) (bytevector 104 105 255))
+  (let ([n (c-read (bytevector-s32-native-ref fds 0) buf 16)])
+    (check-equal! "write-fd!: the bytes" (bytevector 104 105 255)
+                  (let ([r (make-bytevector n)]) (bytevector-copy! buf 0 r 0 n) r)))
+  (c-close (bytevector-s32-native-ref fds 0))
+  (c-close (bytevector-s32-native-ref fds 4)))
+(check-equal! "write-fd!: a bad fd is quiet, one value" 1
+              (length (call-with-values (lambda () (write-fd! -1 (bytevector 1))) list)))
 
 ;;; delay#, waitRead#, waitWrite#
 

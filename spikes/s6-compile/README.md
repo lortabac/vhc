@@ -53,6 +53,8 @@ as it is: see "M2 numbers" at the end.
 | `core-read.ss` | T04: a module's Core read in stages, and a fasl round trip of the value |
 | `numbers.tsv` | T04's sandbox run |
 | `numbers-reference.tsv` | T04's reference run (pinned), see "M2 numbers", "Reference run" |
+| `m3-expand.sh` | S07.T07: expand share and `%rtd` uses on the trunk store ("M3: expand on the trunk store") |
+| `m3-expand.tsv` | T07's full run (the coordinator's) |
 
 ## Rows
 
@@ -542,3 +544,90 @@ run" above):
 
     BOOT_DIR=$B BENCH_CPU=0 timeout 900 sh spikes/s6-compile/numbers.sh $SCHEME $R/num > $R/numbers.tsv
     cp $R/numbers.tsv spikes/s6-compile/numbers-reference.tsv
+
+## M3: expand on the trunk store (S07.T07)
+
+How much of Chez's compile is `expand`, on the heaviest modules of
+the trunk store, and how many `(%rtd …)` uses they have (§14 item 38,
+D223, D259). No product change.
+
+    BOOT_DIR=/abs/boot TRUNK_OBJ=/abs/trunk-obj BENCH_CPU=0 T07_RUNS=3 timeout 900 sh spikes/s6-compile/m3-expand.sh [--quick] SCHEME SCRATCH
+
+- Same rules as `run.sh` (SCRATCH, `make build`, guard). `BOOT_DIR`:
+  the boot store (read only); it has `core/ghc-internal` and
+  `core/base-4.22.0.0-2cc2`. `TRUNK_OBJ`: the trunk objects (read
+  only), for `--iface-dir`: a module's imports need their `.vbi`.
+  A worktree has no `build/boot`: use the main checkout's.
+- Modules (full): `ghc-internal` Classes, TH.Syntax, Types, TH.Lift,
+  Data.Data, and `base` GHC.RTS.Flags, Data.Complex. `--quick`:
+  TH.Lift and GHC.RTS.Flags, 1 run, about 15 s. Classes' capture
+  peaks at about 2.5 GB.
+- `T07_RUNS`: `passes.ss` processes per module (default 3, `--quick`
+  1), one round at a time, merged (median, min, max).
+
+### Method
+
+1. Per module, one `vhc-backend compile --level 3 --dump-scheme
+   --timings --iface-dir TRUNK_OBJ` run: the dump (the stdout minus
+   the timing lines) and the backend's `chez` phase.
+2. `prep.ss sizes` on the dump: `%rtd` uses and distinct uids.
+3. `passes.ss --level 3 --cp0 default` on the dump, against the repo's
+   `build/obj`: Chez's pass timing (`#%$enable-pass-timing`). One
+   fresh process per module and round.
+4. Expand share = median `expand` / median `total` of those runs.
+
+Pass timing made the M2 compiles 1.2× to 1.9× slower (Method, above).
+Here it looks like about 1×: the timed total is close to the untimed
+`vhc-backend` `chez` phase (M3 full run, `m3-expand.tsv`: Classes 3980
+timed against 3961 ms untimed, Types 2950 against 3007). To not lean on that, each module
+gets both shares: expand / timed total, and expand / the untimed
+backend `chez` row (`s6.m3.backend.SHORT.chez`, which also includes
+the vfasl conversion since D257, so it can only make the share
+smaller). The ceiling is the highest of both.
+
+### Rows
+
+Tags have no dot in SHORT (`Classes`, `TH-Syntax`, `Types`,
+`TH-Lift`, `Data-Data`, `base-RTS-Flags`, `base-Complex`).
+
+| tag | what |
+|---|---|
+| `s6.m3.size.SHORT.{forms,rtd-uses,rtd-distinct}` | defines; `%rtd` uses; distinct uids |
+| `s6.m3.backend.SHORT.chez` | `vhc-backend`'s `chez` phase, CPU ms |
+| `s6.m3.pass.SHORT.{expand,total}.l3` | Chez pass CPU ms, pass timing on |
+| `s6.m3.expand-share.SHORT` | expand / timed total, % |
+| `s6.m3.expand-share-untimed.SHORT` | expand / backend `chez` row (no pass timing), % |
+| `s6.m3.expand-share.set` | sum of expand / sum of total, % |
+| `s6.m3.cache-ceiling.max` | the highest of both shares: the most caching by uid can save |
+
+### Result
+
+Full run (the coordinator's, pinned, `m3-expand.tsv`):
+
+| module | expand ms | total ms | expand share | `%rtd` uses / distinct |
+|---|---|---|---|---|
+| Classes | 277.9 | 3979.8 | 6.98% (7.02% untimed) | 92,970 / 87 |
+| TH.Syntax | 104.3 | 2787.5 | 3.74% (3.37%) | 10,267 / 223 |
+| Types | 99.7 | 2949.6 | 3.38% (3.31%) | 7,420 / 16 |
+| TH.Lift | 54.6 | 2132.8 | 2.56% (2.62%) | 1,288 / 210 |
+| Data.Data | 24.3 | 965.2 | 2.52% (2.61%) | 729 / 36 |
+| base GHC.RTS.Flags | 12.7 | 419.0 | 3.03% (3.38%) | 3,067 / 35 |
+| base Data.Complex | 9.7 | 394.4 | 2.46% (2.65%) | 614 / 28 |
+
+Medians of 3 runs (2026-12-10, load 1.0, a fresh trunk build); the share
+in brackets is over the untimed backend `chez` row. The set share is
+4.28%. Classes' 92,970 / 87 is the same as at M2.
+
+### Decides
+
+Caching the rtd by uid gives the same `.so` (D223), so it can save at
+most part of expand. The highest expand share is 7.02% (Classes, untimed; `cache-ceiling.max`),
+under the 10% bar: not tried. Whole trunk build
+(`build/trunk-build/modules.tsv`): `chez` is 30.6 s of the 42.1 s
+module phases (73%; `ghc-internal` 27.3 s), of the `modules.tsv` of the
+trunk build of 2026-12-10 (the sum of the phases, not of the CPU of the
+whole build; D252 has `chez` at about 65% of the build's CPU). So
+expand is about 2 to 5% of the module phases, 1.6 to 4.6% of the build's
+CPU on the D252 figure. Carried to M5 (§14 item 38, D259): look again if a
+module's expand share passes 10%. Stop if Classes' `%rtd` counts are
+not 92,970 / 87: caching would then be a codegen change.

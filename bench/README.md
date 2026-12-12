@@ -365,7 +365,8 @@ The medians:
 `BENCH_JOBS`). The report skips it.
 
 `rts_way` is the executable's "RTS way" from `+RTS --info` (`rts_v`:
-the plain non-threaded runtime), or `unknown`; `-` for compile-only. Wall times have
+the plain non-threaded runtime; `vhc` for a VHC executable, D254), or
+`unknown`; `-` for compile-only. Wall times have
 `/usr/bin/time`'s 0.01 s resolution. `bench-build` prints the `B`
 row, `bench-run` the `R` row. `bench-run` writes:
 
@@ -820,8 +821,8 @@ the output checked against `expected/`. The executable is the one
 `--make`; `BENCH_HC` should be named `ghc`). So another compiler's
 executable runs only if `BENCH_HC` is a GHC-flag-compatible wrapper
 whose executable takes and drops `+RTS ... -RTS` (or the prefix is a
-launcher that does). Without a stats file `init_s` is empty. A `vhc`
-build shape is not there yet.
+launcher that does). A VHC executable does (D254). Without a stats
+file `init_s` is empty. A `vhc` build shape is not there yet.
 
 - `BENCH_HC` is the compiler used to build. A relative path with a `/`
   is from the repo root. The runner stamps it and its version in the
@@ -845,11 +846,12 @@ cabal projects:
 
 `bench-build` then runs each executable once as `<prog> +RTS --info
 -RTS < /dev/null`, from the repo root, for up to 60 s, to find the RTS
-way. A VHC executable takes no `+RTS`, so the program really runs
-with those arguments, and the `I` rows say `unknown`. `bench-run`
-does not work yet: the executable gets `+RTS -s<stats> -RTS` as
-arguments and writes no stats file. That needs a `+RTS -s` in the
-runtime or a launcher (an open question for S07).
+way. A VHC executable prints its info and exits at once, so the `I`
+rows say `vhc`. `bench-run` works too: the runtime takes `+RTS
+-s<stats> -RTS` and writes the stats file (D254). `init_s` is the
+INIT elapsed of that report: from Chez's clock start (at most about
+1.5 ms after exec) to `main`, so it holds the code load (GHC's INIT
+is `hs_init` only).
 
 For S6 (Chez compile time on generated code, with and without `cp0`;
 H3):

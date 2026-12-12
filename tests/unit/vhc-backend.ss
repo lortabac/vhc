@@ -135,6 +135,9 @@
 
 (define (vbi mname) (string-append out "/main/" mname ".vbi"))
 
+;; The objects are vfasl (D257): one fasl header, then vfasl entries.
+(check! "Decls: the .so is vfasl" (vfasl-object? (string-append out "/main/Decls.so")))
+
 ;; The lines with head that iface prints for a .vbi, read.
 (define (vbi-lines head mname)
   (let-values ([(status o e) (vhc-backend (string-append "iface " (vbi mname)))])
@@ -398,7 +401,20 @@
               (vhc-backend (string-append "compile --out " out " " stat-path))])
   (check-equal! "Stat: status" 0 status)
   (check-equal! "Stat: no stderr" "" e)
-  (check! "Stat: the .so" (file-exists? (string-append out "/main/Stat.so"))))
+  (check! "Stat: the .so" (file-exists? (string-append out "/main/Stat.so")))
+  (check! "Stat: the .so is vfasl"
+          (vfasl-object? (string-append out "/main/Stat.so"))))
+
+;; At level 2 too (Stat has static forms).
+(let ([dir (string-append work "/level-2")])
+  (let-values ([(status o e)
+                (vhc-backend (compile-args "--out" dir "--level 2" stat-path))])
+    (check-equal! "Stat, level 2: status" 0 status)
+    (check-equal! "Stat, level 2: no stderr" "" e)
+    (check! "Stat, level 2: the .so is vfasl"
+            (vfasl-object? (string-append dir "/main/Stat.so")))
+    (check-equal! "Stat, level 2: no .tmp" '("Stat.so" "Stat.vbi")
+                  (list-sort string<? (directory-list (string-append dir "/main"))))))
 
 (define i-hash-con '(e "ghc-internal" "GHC.Internal.Types" "I#"))
 (define p-con '(e "main" "Stat" "P"))
@@ -1179,6 +1195,23 @@
     (check! "no .vbi: message" (starts-with? e (string-append "vhc-backend: " funs ": ")))
     (check-equal! "no .vbi: no .so, no .tmp" '("Funs.vbi")
                   (directory-list (string-append dir "/main")))))
+
+;; The vfasl conversion fails (a directory is in the way of
+;; Funs.so.tmp): exit 2, an i/o error of vfasl-convert-file, no .so
+;; and no .fasl.tmp, and the next file is still compiled. The dir in
+;; the way stays.
+(let ([dir (string-append work "/vfasl-fail")])
+  (mkdir dir)
+  (mkdir (string-append dir "/main"))
+  (mkdir (string-append dir "/main/Funs.so.tmp"))
+  (let-values ([(status o e) (vhc-backend (compile-args "--out" dir funs ext))])
+    (check-equal! "vfasl fails: status 2" 2 status)
+    (check! "vfasl fails: message"
+            (starts-with? e (string-append "vhc-backend: " funs ": i/o error:"
+                                           " Exception in vfasl-convert-file:")))
+    (check-equal! "vfasl fails: no .so, Ext written"
+                  '("Ext.so" "Ext.vbi" "Funs.so.tmp")
+                  (list-sort string<? (directory-list (string-append dir "/main"))))))
 
 ;;; compile: the interfaces of imports (Note [Interface search] and
 ;;; Note [Cross-check])

@@ -336,6 +336,10 @@
   ;; only writes an object; it runs nothing. The forms are a top-level
   ;; program; the port is a fasl object file.
   (compile-to-port ((list datum) binary_port) -> void)
+  ;; Rewrites a fasl file as a vfasl one (D257). The third argument is
+  ;; the boot files of a boot header: none for an object.
+  (vfasl-convert-file (string string (opt (list string))) -> void)
+  (fasl-compressed : (parameter bool))
   (optimize-level : (parameter number))
   (generate-inspector-information : (parameter bool))
   (generate-procedure-source-information : (parameter bool))
