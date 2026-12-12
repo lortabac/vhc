@@ -79,6 +79,7 @@ the `case` dispatch of the generated code (`profile.sh --gen`, see
 | `build-score40.ss` | `build-prof.ss` with `cp0-score-limit` 40: the `s40` and `nowrap` roots' build wrapper |
 | `var-rows.awk` | the `V` rows to `VS`, `VG` and `VGEO` rows, or the variants table |
 | `variants.tsv` | the coordinator's full `l2` against `l3` run ("Variants result") |
+| `reference.tsv`, `reference-profile.tsv`, `reference-variants.tsv` | the human's runs on the reference machine (2026-12-11, commit 3839a1d): `run.sh`, `profile.sh` and `variants.sh … l3`; same format as the sandbox files, made by `spikes/s07-reference.sh` ("Reference runs") |
 
 ## What it does
 
@@ -202,8 +203,9 @@ No requirement on R at M3: it is M5's (R ≤ 5 per program, spec §1.1).
 
 ## Limits
 
-- Sandbox numbers only. The human's reference run (same script,
-  pinned, on the reference machine) goes into `reference.tsv` in T09.
+- Sandbox numbers above. The human's reference run (same script,
+  pinned, on the reference machine) is in `reference.tsv`: see
+  "Reference runs".
 - No finer interleaving (see "Method").
 - The stats in `R/stats/` are the last counted run's only.
 
@@ -716,7 +718,7 @@ Int#. Its cost is `cp0-score-limit` 40 for the whole runtime build.
 
 ### Variants limits
 
-- Sandbox numbers only.
+- Sandbox numbers above; the reference ones are in "Reference runs".
 - `l2` is a root built like the variants, not `build/trunk-obj`: same
   steps, so only the variant differs.
 - `l3` changes the whole runtime's level; the inlined runtime code in
@@ -883,3 +885,95 @@ dump).
   need run.sh's unprofiled `R/stats`.
 - The `.gen.ss` text is the `--dump-scheme` code; it round-trips
   through `pretty-print` and the reader (checked with `equal?`).
+
+## Reference runs (T09)
+
+Made by the human on the reference machine, 2026-12-11, commit
+3839a1d (clean), with `spikes/s07-reference.sh`. Pins: runs on CPU 0
+(`BENCH_CPU=0`), builds on CPUs 0-3 (`S2_BUILD_CPUS=0-3`),
+`BENCH_JOBS=4`. Load 0.8 at the start of `run.sh`, 1.1 at
+`profile.sh`, 1.0 at `variants.sh`.
+
+`spikes/s07-reference.sh [--fresh] OUT [STEP...]` runs all the S07
+reference runs in one go, from a checkout of `m3/s07-spikes`:
+
+- `setup`: `make bench-import GROUP=a`, `make build plugin`, `make trunk-build`;
+- `s2`: `run.sh` (about 20 min); `prof`: `profile.sh` in the same
+  `R` (about 10 min); `h10`: `spikes/h10-startup/run.sh` (about
+  10 min); `var`: `variants.sh l3` (about 35 min).
+
+`OUT` is an absolute dir outside the repo. A step leaves
+`OUT/<step>.done`; a rerun skips done steps and removes the old
+outputs of the step it runs. `OUT/machine.txt` has the git HEAD, the
+pins and the load before each step. Copy the rows into the spikes'
+dirs by hand: `reference.tsv` is `OUT/s2/sandbox.tsv`,
+`reference-profile.tsv` is `OUT/s2/profile.tsv`,
+`reference-variants.tsv` is `OUT/var/variants.tsv`, and
+`spikes/h10-startup/reference.tsv` is `OUT/h10.tsv`.
+
+### Reference R
+
+Same method as "Result" (3 builds, 1 warm-up and 5 runs, `slow`,
+GHC `-O1` rows from the same session). Reference machine,
+2026-12-11, commit 3839a1d. Times in s.
+
+| prog | GHC run_s | init_s | run−init | rss_kb | VHC run_s | init_s | run−init | rss_kb | R | trunk-hc compile_s |
+|---|---|---|---|---|---|---|---|---|---|---|
+| anna | 3.410 | 0.000 | 3.410 | 15180 | 19.740 | 0.275 | 19.465 | 241152 | 5.71 | 6.190 |
+| infer | 2.190 | 0.000 | 2.190 | 24240 | 15.160 | 0.261 | 14.899 | 227308 | 6.80 | 1.440 |
+| prolog | 1.740 | 0.000 | 1.740 | 13156 | 18.360 | 0.260 | 18.101 | 199364 | 10.40 | 1.260 |
+| rewrite | 3.380 | 0.000 | 3.380 | 8460 | 79.670 | 0.259 | 79.411 | 495304 | 23.49 | 1.340 |
+| veritas | 1.990 | 0.000 | 1.990 | 9196 | 15.940 | 0.276 | 15.667 | 205772 | 7.87 | 5.950 |
+| geometric mean | | | | | | | | | 9.43 | |
+
+Sandbox: 5.53, 6.74, 10.53, 23.28, 7.95; 9.38. Every program is over
+R 5 in both, in the same order. INIT 0.259 to 0.276 s (sandbox 0.267
+to 0.300).
+
+### Reference profile
+
+`reference-profile.tsv`, from `profile.sh` in the same `R` as the
+table above. The counts (`P`, `PB`, `K*` rows) and the allocation are
+the same as the sandbox's (the counts are exact; three `stats.sls`
+counts of prolog differ by 2 to 4). Shares are of the unprofiled MUT
+(16.6, 11.9, 17.2, 77.3, 15.2 s), in % (anna, infer, prolog,
+rewrite, veritas):
+
+| part | reference | sandbox |
+|---|---|---|
+| GC of MUT + GC | 14.3, 20.2, 5.0, 2.1, 4.8 | 15.2, 23.5, 5.7, 2.6, 5.1 |
+| forcing | 29.5, 42.7, 28.5, 39.1, 27.7 | 29.2, 45.6, 29.1, 44.6, 28.4 |
+| eval/apply | 5.7, 9.9, 8.3, 8.7, 2.7 | 5.7, 10.6, 8.5, 9.9, 2.7 |
+| PAPs | 0.41, 0.03, 0.39, 0.62, 1.19 | 0.40, 0.03, 0.40, 0.71, 1.21 |
+| primops | 2.0, 2.5, 3.3, 1.7, 1.9 | 1.9, 2.7, 3.3, 1.9, 2.0 |
+| sum | 37.5, 55.1, 40.5, 50.1, 33.5 | 37.2, 58.9, 41.4, 57.1, 34.3 |
+
+Forcing is the biggest part everywhere, in both.
+
+### Reference variants
+
+`reference-variants.tsv`: `variants.sh … l3`, 1 warm-up and 5 rounds,
+root order rotated, load 1.0 at the start. Times in s.
+
+| prog | variant | runs | run−init median | min | max | MUT | GC | rss_kb | gain (disjoint) |
+|---|---|---|---|---|---|---|---|---|---|
+| anna | l2 | 5 | 19.468 | 19.409 | 19.599 | 16.671 | 2.779 | 242540 |  |
+| anna | l3 | 5 | 18.367 | 18.338 | 18.429 | 15.611 | 2.730 | 236968 | vs l2 +5.7% (yes) |
+| infer | l2 | 5 | 14.711 | 14.331 | 14.756 | 11.637 | 3.040 | 227308 |  |
+| infer | l3 | 5 | 14.649 | 14.435 | 14.690 | 11.583 | 3.046 | 220724 | vs l2 +0.4% (no) |
+| prolog | l2 | 5 | 18.306 | 18.204 | 19.378 | 17.405 | 0.898 | 199164 |  |
+| prolog | l3 | 5 | 16.780 | 16.762 | 17.035 | 15.884 | 0.903 | 195400 | vs l2 +8.3% (yes) |
+| rewrite | l2 | 5 | 79.216 | 78.407 | 80.004 | 77.456 | 1.713 | 495148 |  |
+| rewrite | l3 | 5 | 74.543 | 73.248 | 75.612 | 72.705 | 1.806 | 510144 | vs l2 +5.9% (yes) |
+| veritas | l2 | 5 | 15.701 | 15.552 | 15.856 | 14.894 | 0.784 | 205416 |  |
+| veritas | l3 | 5 | 15.215 | 15.033 | 15.332 | 14.423 | 0.767 | 202140 | vs l2 +3.1% (yes) |
+| geometric mean | l3 | | | | | | | | vs l2 +4.7% |
+
+The ranges are disjoint on all programs but infer (the sandbox had
+none). No gain reaches 10%: under the M2 bar, so item 33 stays
+carried to M5. anna's gain is 5.7% here, not near the bar; prolog is
+now the closest (+8.3%, disjoint ranges; sandbox +2.8%). The gains
+moved a lot between the two sessions (anna 9.4 to 5.7, prolog 2.8 to
+8.3, infer 3.4 to 0.4), more than the ranges inside one session, so
+disjoint ranges in one session do not prove a repeatable gain. The
+carry stands.

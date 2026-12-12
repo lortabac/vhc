@@ -39,8 +39,11 @@ load 1.2 to 1.5): 20 runs, 5 builds, vfasl on all 508 store modules
 (and the uncompressed variant), pinned to CPU 0, with `H10_GROUPA` set
 to a copy of `bench/a/rewrite` (5 rounds for group A). It is the run
 the decision was made on. `sandbox-vfasl.tsv` is the full run on the
-vfasl store after S07.T05b ("Applied" below). The reference run on
-the human's machine can be added as `reference.tsv`.
+vfasl store after S07.T05b ("Applied" below). `reference.tsv` is the
+reference run on the human's machine (2026-12-11, commit 3839a1d, on
+the vfasl store; "Reference run" below). The same run is part of
+`spikes/s07-reference.sh` (see `spikes/s2-trunk/README.md`,
+"Reference runs").
 
 ## The kind of the store
 
@@ -339,3 +342,44 @@ Cost of the change, from `make trunk-build` (508 objects, all ok):
 `ghc-internal` 38.3 s of CPU (38.6 s wall), peak RSS 2490 MB (the
 conversion of its big modules); `base` 4.1 s. `make trunk-check`: 56
 of 56 programs ok, peak RSS 189 MB (272 MB before).
+
+## Reference run (S07.T09)
+
+Reference machine, 2026-12-11, commit 3839a1d (clean), `run.sh` full
+(20 runs, 5 builds, `rewrite` as group A with 5 rounds), on the vfasl
+store, load 1.0 at the start. `BENCH_CPU=0` pins the runs and the
+D117 builds; the builds of step 2 are not pinned (h10 does not read
+`S2_BUILD_CPUS`). Rows in
+`reference.tsv`. Medians. Sandbox: `sandbox-vfasl.tsv` (Hello 0.271 s
+wall, INIT 0.262 s; D117 ratio 0.80).
+
+| row | wall | INIT | exe | RSS |
+|---|---|---|---|---|
+| Hello, trunk-hc `-O1` | 0.265 s | 0.255 s | 26.3 MB | 172 MiB |
+| Heavy, trunk-hc `-O1` | 0.267 s | 0.254 s | 26.5 MB | 172 MiB |
+| runtime only (`rtonly`) | 0.039 s | 0.034 s | 0.5 MB | 47 MiB |
+| Hello, `ghc -O1` | 0.0035 s | 0.000 s | 1.3 MB | 3.8 MiB |
+| Group A rewrite, trunk-hc (wall is the whole run) | 6.736 s | 0.255 s | 26.6 MB | 191 MiB |
+| Group A rewrite, `ghc -O1` | 0.284 s | 0.000 s | 1.5 MB | 7.9 MiB |
+
+Hello is under D100's 0.5 s budget (and above 0.25 s, so "near"), as in
+the sandbox. Chez on an empty script: 0.032 s. The closure is the same:
+166 modules for Hello, 167 for Heavy and `rewrite`; 508 `.vbi` files in the store (509 with `Main`).
+The walk: read 82 ms, run 126 ms, total 0.214 s.
+
+D117, Hello from clean (5 builds, median, s):
+
+| part | s |
+|---|---|
+| `ghc -O1` whole | 0.325 |
+| trunk-hc whole | 0.762 |
+| store check (a trunk tool, not ours) | 0.268 |
+| GHC + plugin, `-no-link` (not ours) | 0.067 |
+| `vhc-backend compile` | 0.070 |
+| `vhc-link` | 0.329 |
+| ours (backend + link) | 0.399 |
+| ratio ghc / ours (D117 wants at least 2) | 0.817 (0.801-0.827) |
+| same, without the trial load (estimate) | 1.897 (1.843-1.937) |
+
+The estimate is under 2 in every build here (the sandbox's range,
+1.65 to 2.02, crossed 2). D117 is still not met; carried to M5/M8.

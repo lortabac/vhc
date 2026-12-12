@@ -10,13 +10,18 @@
 #         nothing changed, and it rebuilds stale trunk objects).
 #         Before a step runs, its old outputs in OUT are removed (the
 #         spikes want a fresh R), so a failed or old run is no problem.
-#         Rerunning s2 reruns prof too (same R).
+#         Rerunning s2 marks prof as not done; it reruns when prof is
+#         in STEPS (it is by default).
+#         OUT/head has the git HEAD (and -dirty) of the last run; if it
+#         differs, all the .done files are removed first, so results
+#         of different commits never mix.
+#         Steps run in the fixed order, whatever order STEPS has.
 #   --fresh  forget the done steps: run them all again from scratch
 #   STEP  setup s2 prof h10 var (default: all, in this order)
 #     setup  bench-import GROUP=a, make build plugin, make trunk-build
 #     s2     spikes/s2-trunk/run.sh          OUT/s2   (~20 min)
-#     prof   spikes/s2-trunk/profile.sh      OUT/s2   (~10 min, needs s2)
-#     h10    spikes/h10-startup/run.sh       OUT/h10  (~10 min)
+#     prof   spikes/s2-trunk/profile.sh      OUT/s2   (~5 min, needs s2)
+#     h10    spikes/h10-startup/run.sh       OUT/h10  (~3 min)
 #     var    spikes/s2-trunk/variants.sh l3  OUT/var  (~35 min)
 # Env (all optional; defaults work from a worktree of the main checkout):
 #   SCHEME         default ~/.local/share/chez/10.4.1/bin/scheme
@@ -38,6 +43,7 @@ FRESH=
 [ $# -ge 1 ] || die "usage: s07-reference.sh [--fresh] OUT [STEP...]"
 OUT=$1; shift
 case $OUT in /*) ;; *) die "OUT must be absolute: $OUT" ;; esac
+OUT=$(realpath -m "$OUT") || die "realpath failed for $OUT"
 STEPS=${*:-setup s2 prof h10 var}
 
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -52,7 +58,7 @@ export TRUNK_OBJ=${TRUNK_OBJ:-$ROOT/build/trunk-obj}
 export BENCH_CPU=${BENCH_CPU:-0}
 export S2_BUILD_CPUS=${S2_BUILD_CPUS:-0-3}
 export BENCH_JOBS=${BENCH_JOBS:-4}
-unset CABAL_DIR S2_ROOT S2_PROGS S2_GEN_PROFILE H10_GROUPA
+unset CABAL_DIR S2_ROOT S2_PROGS S2_GEN_PROFILE H10_GROUPA S2_TEST_L3_ROOT S2_ROOT_FORCE
 
 [ -x "$SCHEME" ] || die "no Chez at $SCHEME"
 [ -d "$BOOT_DIR/core" ] || die "no boot store at $BOOT_DIR (no core/)"
@@ -60,6 +66,13 @@ unset CABAL_DIR S2_ROOT S2_PROGS S2_GEN_PROFILE H10_GROUPA
 
 mkdir -p "$OUT/logs" || die "can't make $OUT"
 [ -n "$FRESH" ] && rm -f "$OUT"/*.done
+HEAD_NOW=$(git -C "$ROOT" rev-parse HEAD)
+git -C "$ROOT" diff --quiet HEAD || HEAD_NOW=$HEAD_NOW-dirty
+if [ -e "$OUT/head" ] && [ "$(cat "$OUT/head")" != "$HEAD_NOW" ]; then
+  echo "s07-reference: HEAD changed ($(cat "$OUT/head") -> $HEAD_NOW): forgetting the done steps" >&2
+  rm -f "$OUT"/*.done
+fi
+echo "$HEAD_NOW" > "$OUT/head"
 M=$OUT/machine.txt
 {
   echo "date $(date -Is)"
@@ -110,6 +123,10 @@ run_h10() {
 
 rm -f "$OUT/setup.done"
 for s in $STEPS; do
+  case $s in setup|s2|prof|h10|var) ;; *) die "unknown step $s (setup s2 prof h10 var)" ;; esac
+done
+for s in setup s2 prof h10 var; do
+  case " $STEPS " in *" $s "*) ;; *) continue ;; esac
   case $s in
     setup) step setup "" run_setup ;;
     s2)    step s2 "$OUT/s2 $OUT/prof.done" sh spikes/s2-trunk/run.sh "$SCHEME" "$OUT/s2" ;;
@@ -118,7 +135,7 @@ for s in $STEPS; do
       P=$OUT/s2
       step prof "$P/prof-out $P/prof-build $P/prof $P/root $P/profile.tsv" \
         sh spikes/s2-trunk/profile.sh "$SCHEME" "$P" ;;
-    h10)   step h10 "$OUT/h10 $OUT/h10.tsv $OUT/h10-src" run_h10 ;;
+    h10)   step h10 "$OUT/h10 $OUT/h10.tsv" run_h10 ;;
     var)   step var "$OUT/var" sh spikes/s2-trunk/variants.sh "$SCHEME" "$OUT/var" l3 ;;
     *)     die "unknown step $s (setup s2 prof h10 var)" ;;
   esac

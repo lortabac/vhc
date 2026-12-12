@@ -1,0 +1,3446 @@
+H	script	spikes/s2-trunk/profile.sh
+H	chez	10.4.1
+H	date	2026-12-11T21:18:12Z
+H	commit	3839a1d
+H	kernel	7.2.13-100.fc43.x86_64
+H	nproc	24
+H	load-start	1.06 1.04 0.89
+H	cpu	0
+H	binary	/home/lorenzo/.local/share/chez/10.4.1/bin/scheme
+H	rts-variant	internal
+H	quick	0
+H	boot-dir	/home/lorenzo/Development/vhc/build/boot
+H	root	/home/lorenzo/vhc-runs/ref/s2/root
+H	progs	anna infer prolog rewrite veritas
+H	mode	measured
+H	build-cpus	0-3
+H	gen	0
+H	stats-anna	unprofiled
+P	anna	vhc/runtime/thunk.sls	whnf	2554991354
+P	anna	vhc/runtime/thunk.sls	force-thunk	1918138776
+P	anna	vhc/runtime/prims.sls	arity-mask	659209048
+P	anna	vhc/runtime/apply.sls	apply2	573382901
+P	anna	vhc/runtime/primops-int.sls	prim:==^	150501452
+P	anna	vhc/runtime/apply.sls	apply1	69178320
+P	anna	vhc/runtime/apply.sls	function-arity	20555282
+P	anna	vhc/runtime/apply.sls	apply3	16544099
+P	anna	vhc/runtime/primops-int.sls	prim:<^	15777414
+P	anna	vhc/runtime/data.sls	data->tag	14852314
+P	anna	vhc/runtime/primops-int.sls	prim:+^	14149454
+P	anna	vhc/runtime/apply.sls	apply2-slow	11588609
+P	anna	vhc/runtime/primops-addr.sls	prim:indexCharOffAddr^	10984316
+P	anna	vhc/runtime/primops-int.sls	prim:ord^	10974400
+P	anna	vhc/runtime/primops-int.sls	prim:*^	10072314
+P	anna	vhc/runtime/apply.sls	pap2	9984506
+P	anna	vhc/runtime/primops-int.sls	prim:-^	7777452
+P	anna	vhc/runtime/primops-int.sls	prim:/=^	6836911
+P	anna	vhc/runtime/primops-int.sls	prim:<=^	6453528
+P	anna	vhc/runtime/primops-addr.sls	prim:plusAddr^	6320585
+P	anna	vhc/runtime/apply.sls	apply3-slow	5438501
+P	anna	vhc/runtime/apply.sls	apply1-slow	3528172
+P	anna	vhc/runtime/apply.sls	pap1	3528172
+P	anna	vhc/runtime/primops-int.sls	prim:int2Word^	2909367
+P	anna	vhc/runtime/primops-int.sls	prim:>=^	2121076
+P	anna	vhc/runtime/primops-int.sls	prim:leWord^	1701716
+P	anna	vhc/runtime/primops-int.sls	prim:>^	1469800
+P	anna	vhc/runtime/primops-int.sls	prim:andI^	1429206
+P	anna	vhc/runtime/primops-int.sls	prim:word2Int^	1201612
+P	anna	vhc/runtime/primops-narrow.sls	prim:word8ToWord^	1201397
+P	anna	vhc/runtime/primops-addr.sls	prim:indexWord8OffAddr^	1201383
+P	anna	vhc/runtime/primops-int.sls	prim:negateInt^	560234
+P	anna	vhc/runtime/primops-int.sls	prim:orI^	541901
+P	anna	vhc/runtime/primops-int.sls	prim:notI^	541700
+P	anna	vhc/runtime/primops-int.sls	prim:chr^	425081
+P	anna	vhc/runtime/primops-int.sls	prim:quotInt^	369004
+P	anna	vhc/runtime/primops-int.sls	prim:remInt^	172705
+P	anna	vhc/runtime/weak.sls	prim:touch^	121545
+P	anna	vhc/runtime/apply.sls	apply4	83605
+P	anna	vhc/runtime/primops-int.sls	prim:quotRemInt^	65100
+P	anna	vhc/runtime/primops-narrow.sls	prim:wordToWord8^	60105
+P	anna	vhc/runtime/primops-addr.sls	prim:indexWideCharOffAddr^	59567
+P	anna	vhc/runtime/primops-addr.sls	prim:writeWideCharOffAddr^	59567
+P	anna	vhc/runtime/primops-narrow.sls	prim:gtWord8^	55167
+P	anna	vhc/runtime/apply.sls	apply-fn	20115
+P	anna	vhc/runtime/apply.sls	apply-list	20115
+P	anna	vhc/runtime/stats.sls	time->ns	9806
+P	anna	vhc/runtime/stats.sls	now-ns	9797
+P	anna	vhc/runtime/prims.sls	pinned-bytevector-address	5251
+P	anna	vhc/runtime/prims.sls	finish-pinned!	5153
+P	anna	vhc/runtime/prims.sls	make-pinned-bytevector	5153
+P	anna	vhc/runtime/prims.sls	register-pinned!	5153
+P	anna	vhc/runtime/stats.sls	timed-collect!	4897
+P	anna	vhc/runtime/primops-addr.sls	prim:writeWord8OffAddr^	4516
+P	anna	vhc/runtime/ffi.sls	make-string-literal	4434
+P	anna	vhc/runtime/ffi.sls	string-literal-address	4434
+P	anna	vhc/runtime/primops-narrow.sls	prim:int32ToInt^	3725
+P	anna	vhc/runtime/thread.sls	current-thread	3454
+P	anna	vhc/runtime/primops-int.sls	prim:intToInt64^	2279
+P	anna	vhc/runtime/primops-narrow.sls	prim:intToInt32^	2019
+P	anna	vhc/runtime/thunk.sls	update-list-head	1628
+P	anna	vhc/runtime/control.sls	prim:catch^	1527
+P	anna	vhc/runtime/mutvar.sls	prim:readMutVar^	1526
+P	anna	vhc/runtime/control.sls	restore-mask!	1013
+P	anna	vhc/runtime/control.sls	with-mask	1013
+P	anna	vhc/runtime/mutvar.sls	prim:writeMutVar^	924
+P	anna	vhc/runtime/mutvar.sls	prim:newMutVar^	823
+P	anna	vhc/runtime/control.sls	prim:getMaskingState^	813
+P	anna	vhc/runtime/control.sls	prim:maskAsyncExceptions^	712
+P	anna	vhc/runtime/primops-narrow.sls	prim:negateInt32^	705
+P	anna	vhc/runtime/mvar.sls	prim:putMVar^	616
+P	anna	vhc/runtime/data.sls	check-entries	602
+P	anna	vhc/runtime/mvar.sls	prim:takeMVar^	512
+P	anna	vhc/runtime/primops-bytearray.sls	prim:unsafeFreezeByteArray^	504
+P	anna	vhc/runtime/primops-bytearray.sls	prim:byteArrayContents^	503
+P	anna	vhc/runtime/weak.sls	prim:keepAlive^	503
+P	anna	vhc/runtime/ffi.sls	arg-type	446
+P	anna	vhc/runtime/primops-int.sls	prim:int64ToInt^	419
+P	anna	vhc/runtime/primops-bytearray.sls	prim:newPinnedByteArray^	409
+P	anna	vhc/runtime/data.sls	index?	405
+P	anna	vhc/runtime/control.sls	prim:unmaskAsyncExceptions^	301
+P	anna	vhc/runtime/primops-bytearray.sls	prim:newAlignedPinnedByteArray^	301
+P	anna	vhc/runtime/thread.sls	prim:noDuplicate^	219
+P	anna	vhc/runtime/primops-int.sls	prim:wordToWord64^	216
+P	anna	vhc/runtime/ffi.sls	check-name	210
+P	anna	vhc/runtime/primops-bytearray.sls	prim:mutableByteArrayContents^	207
+P	anna	vhc/runtime/ffi.sls	arg-types	206
+P	anna	vhc/runtime/ffi.sls	check-result-type	206
+P	anna	vhc/runtime/ffi.sls	result-type	206
+P	anna	vhc/runtime/primops-int.sls	prim:eqWord^	202
+P	anna	vhc/runtime/data.sls	register-tag-table!	197
+P	anna	vhc/runtime/ffi.sls	foreign-call	171
+P	anna	vhc/runtime/mvar.sls	prim:newMVar^	104
+P	anna	vhc/runtime/weak.sls	add-weak!	104
+P	anna	vhc/runtime/weak.sls	new-cell!	103
+P	anna	vhc/runtime/weak.sls	prim:mkWeak^	103
+P	anna	vhc/runtime/primops-int.sls	prim:plusWord^	102
+P	anna	vhc/runtime/rts.sls	ensure-images!	102
+P	anna	vhc/runtime/control.sls	handle	101
+P	anna	vhc/runtime/control.sls	prim:raiseIO^	101
+P	anna	vhc/runtime/control.sls	re-raise-update!	101
+P	anna	vhc/runtime/exception.sls	raise-haskell-exception	101
+P	anna	vhc/runtime/rts.sls	rts:getProgArgv	101
+P	anna	vhc/runtime/rts.sls	rts:unlockFile	101
+P	anna	vhc/runtime/rts.sls	write-argv!	101
+P	anna	vhc/runtime/thunk.sls	set-update-list-head!	101
+P	anna	vhc/runtime/primops-addr.sls	prim:indexAddrOffAddr^	100
+P	anna	vhc/runtime/primops-addr.sls	prim:indexInt32OffAddr^	100
+P	anna	vhc/runtime/primops-narrow.sls	prim:wordToWord32^	100
+P	anna	vhc/runtime/rts.sls	push-lock!	100
+P	anna	vhc/runtime/rts.sls	rts:lockFile	100
+P	anna	vhc/runtime/stats.sls	pad-left	49
+P	anna	vhc/runtime/primops-narrow.sls	prim:int8ToInt^	44
+P	anna	vhc/runtime/ffi.sls	ensure-entry!	34
+P	anna	vhc/runtime/ffi.sls	rts-entry	32
+P	anna	vhc/runtime/ffi.sls	rts-value	32
+P	anna	vhc/runtime/primops-int.sls	prim:and^	30
+P	anna	vhc/runtime/primops-addr.sls	prim:indexInt8OffAddr^	29
+P	anna	vhc/runtime/ffi.sls	errno-procedure-for	24
+P	anna	vhc/runtime/ffi.sls	get-errno-address	24
+P	anna	vhc/runtime/stats.sls	fixed	18
+P	anna	vhc/runtime/rtsflags.sls	bv	17
+P	anna	vhc/runtime/primops-int.sls	prim:or^	16
+P	anna	vhc/runtime/primops-int.sls	prim:uncheckedShiftL^	16
+P	anna	vhc/runtime/primops-int.sls	prim:uncheckedShiftRL^	14
+P	anna	vhc/runtime/stats.sls	secs	14
+P	anna	vhc/runtime/rtsflags.sls	bytes=?	12
+P	anna	vhc/runtime/ffi.sls	foreign-procedure-for	11
+P	anna	vhc/runtime/stats.sls	commas	11
+P	anna	vhc/runtime/rts.sls	sub-bytevector	7
+P	anna	vhc/runtime/ffi.sls	foreign-label	4
+P	anna	vhc/runtime/stats.sls	percent	4
+P	anna	vhc/runtime/stats.sls	take-snapshot	3
+P	anna	vhc/runtime/entry.sls	load-native!	2
+P	anna	vhc/runtime/prims.sls	header-ref	2
+P	anna	vhc/runtime/rts.sls	bytes->image	2
+P	anna	vhc/runtime/rts.sls	rts:rtsSupportsBoundThreads	2
+P	anna	vhc/runtime/rts.sls	sync-prog-name-to-c!	2
+P	anna	vhc/runtime/rtsflags.sls	starts-with-bytes?	2
+P	anna	vhc/runtime/stats.sls	c-string	2
+P	anna	vhc/runtime/stats.sls	write-out!	2
+P	anna	vhc/runtime/control.sls	display-cap	1
+P	anna	vhc/runtime/control.sls	raise-message	1
+P	anna	vhc/runtime/data.sls	tags	1
+P	anna	vhc/runtime/entry.sls	hs-main	1
+P	anna	vhc/runtime/entry.sls	rts-options!	1
+P	anna	vhc/runtime/entry.sls	start!	1
+P	anna	vhc/runtime/exception.sls	blocked-mvar-name	1
+P	anna	vhc/runtime/exception.sls	blocked-stm-name	1
+P	anna	vhc/runtime/exception.sls	display-exception-name	1
+P	anna	vhc/runtime/exception.sls	div-zero-name	1
+P	anna	vhc/runtime/exception.sls	flush-std-handles-name	1
+P	anna	vhc/runtime/exception.sls	nested-atomically-name	1
+P	anna	vhc/runtime/exception.sls	non-termination-name	1
+P	anna	vhc/runtime/exception.sls	overflow-name	1
+P	anna	vhc/runtime/exception.sls	runtime-roots	1
+P	anna	vhc/runtime/exception.sls	some-exception-dict-name	1
+P	anna	vhc/runtime/exception.sls	underflow-name	1
+P	anna	vhc/runtime/ffi.sls	c-finalizer-1	1
+P	anna	vhc/runtime/ffi.sls	c-finalizer-2	1
+P	anna	vhc/runtime/ffi.sls	errno-address	1
+P	anna	vhc/runtime/ffi.sls	errno-cell	1
+P	anna	vhc/runtime/ffi.sls	errno-procedures	1
+P	anna	vhc/runtime/ffi.sls	foreign-procedures	1
+P	anna	vhc/runtime/ffi.sls	libc-loaded?	1
+P	anna	vhc/runtime/ffi.sls	literals	1
+P	anna	vhc/runtime/ffi.sls	rts-env	1
+P	anna	vhc/runtime/ffi.sls	rts-env-tried?	1
+P	anna	vhc/runtime/mvar.sls	empty	1
+P	anna	vhc/runtime/primops-addr.sls	c-memmove	1
+P	anna	vhc/runtime/primops-addr.sls	c-memset	1
+P	anna	vhc/runtime/primops-addr.sls	int-max	1
+P	anna	vhc/runtime/primops-addr.sls	prim:atomicCasAddrAddr^	1
+P	anna	vhc/runtime/primops-addr.sls	prim:atomicCasWord64Addr^	1
+P	anna	vhc/runtime/primops-addr.sls	prim:atomicExchangeAddrAddr^	1
+P	anna	vhc/runtime/primops-addr.sls	prim:copyAddrToAddrNonOverlapping^	1
+P	anna	vhc/runtime/primops-addr.sls	prim:eqAddr^	1
+P	anna	vhc/runtime/primops-addr.sls	prim:indexStablePtrOffAddr^	1
+P	anna	vhc/runtime/primops-addr.sls	prim:indexWord8OffAddrAsChar^	1
+P	anna	vhc/runtime/primops-addr.sls	prim:indexWord8OffAddrAsStablePtr^	1
+P	anna	vhc/runtime/primops-addr.sls	prim:readAddrOffAddr^	1
+P	anna	vhc/runtime/primops-addr.sls	prim:readCharOffAddr^	1
+P	anna	vhc/runtime/primops-addr.sls	prim:readDoubleOffAddr^	1
+P	anna	vhc/runtime/primops-addr.sls	prim:readFloatOffAddr^	1
+P	anna	vhc/runtime/primops-addr.sls	prim:readInt16OffAddr^	1
+P	anna	vhc/runtime/primops-addr.sls	prim:readInt32OffAddr^	1
+P	anna	vhc/runtime/primops-addr.sls	prim:readInt64OffAddr^	1
+P	anna	vhc/runtime/primops-addr.sls	prim:readInt8OffAddr^	1
+P	anna	vhc/runtime/primops-addr.sls	prim:readIntOffAddr^	1
+P	anna	vhc/runtime/primops-addr.sls	prim:readStablePtrOffAddr^	1
+P	anna	vhc/runtime/primops-addr.sls	prim:readWideCharOffAddr^	1
+P	anna	vhc/runtime/primops-addr.sls	prim:readWord16OffAddr^	1
+P	anna	vhc/runtime/primops-addr.sls	prim:readWord32OffAddr^	1
+P	anna	vhc/runtime/primops-addr.sls	prim:readWord64OffAddr^	1
+P	anna	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsAddr^	1
+P	anna	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsChar^	1
+P	anna	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsDouble^	1
+P	anna	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsFloat^	1
+P	anna	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsInt16^	1
+P	anna	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsInt32^	1
+P	anna	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsInt64^	1
+P	anna	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsInt^	1
+P	anna	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsStablePtr^	1
+P	anna	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsWideChar^	1
+P	anna	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsWord16^	1
+P	anna	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsWord32^	1
+P	anna	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsWord64^	1
+P	anna	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsWord^	1
+P	anna	vhc/runtime/primops-addr.sls	prim:readWord8OffAddr^	1
+P	anna	vhc/runtime/primops-addr.sls	prim:readWordOffAddr^	1
+P	anna	vhc/runtime/primops-addr.sls	prim:writeStablePtrOffAddr^	1
+P	anna	vhc/runtime/primops-addr.sls	prim:writeWord8OffAddrAsChar^	1
+P	anna	vhc/runtime/primops-addr.sls	prim:writeWord8OffAddrAsStablePtr^	1
+P	anna	vhc/runtime/primops-addr.sls	two63	1
+P	anna	vhc/runtime/primops-addr.sls	two64	1
+P	anna	vhc/runtime/primops-addr.sls	word-mask	1
+P	anna	vhc/runtime/primops-array.sls	prim:casSmallArray^	1
+P	anna	vhc/runtime/primops-array.sls	prim:cloneMutableArray^	1
+P	anna	vhc/runtime/primops-array.sls	prim:cloneSmallArray^	1
+P	anna	vhc/runtime/primops-array.sls	prim:cloneSmallMutableArray^	1
+P	anna	vhc/runtime/primops-array.sls	prim:copyMutableArray^	1
+P	anna	vhc/runtime/primops-array.sls	prim:copySmallArray^	1
+P	anna	vhc/runtime/primops-array.sls	prim:copySmallMutableArray^	1
+P	anna	vhc/runtime/primops-array.sls	prim:freezeSmallArray^	1
+P	anna	vhc/runtime/primops-array.sls	prim:getSizeofSmallMutableArray^	1
+P	anna	vhc/runtime/primops-array.sls	prim:indexSmallArray^	1
+P	anna	vhc/runtime/primops-array.sls	prim:newArray^	1
+P	anna	vhc/runtime/primops-array.sls	prim:newSmallArray^	1
+P	anna	vhc/runtime/primops-array.sls	prim:readArray^	1
+P	anna	vhc/runtime/primops-array.sls	prim:readSmallArray^	1
+P	anna	vhc/runtime/primops-array.sls	prim:sizeofMutableArray^	1
+P	anna	vhc/runtime/primops-array.sls	prim:sizeofSmallArray^	1
+P	anna	vhc/runtime/primops-array.sls	prim:sizeofSmallMutableArray^	1
+P	anna	vhc/runtime/primops-array.sls	prim:thawArray^	1
+P	anna	vhc/runtime/primops-array.sls	prim:thawSmallArray^	1
+P	anna	vhc/runtime/primops-array.sls	prim:unsafeFreezeSmallArray^	1
+P	anna	vhc/runtime/primops-array.sls	prim:unsafeThawArray^	1
+P	anna	vhc/runtime/primops-array.sls	prim:unsafeThawSmallArray^	1
+P	anna	vhc/runtime/primops-array.sls	prim:writeArray^	1
+P	anna	vhc/runtime/primops-array.sls	prim:writeSmallArray^	1
+P	anna	vhc/runtime/primops-bytearray.sls	c-memcmp	1
+P	anna	vhc/runtime/primops-bytearray.sls	c-memmove	1
+P	anna	vhc/runtime/primops-bytearray.sls	c-memset	1
+P	anna	vhc/runtime/primops-bytearray.sls	prim:atomicReadIntArray^	1
+P	anna	vhc/runtime/primops-bytearray.sls	prim:atomicWriteIntArray^	1
+P	anna	vhc/runtime/primops-bytearray.sls	prim:casInt64Array^	1
+P	anna	vhc/runtime/primops-bytearray.sls	prim:copyMutableByteArrayNonOverlapping^	1
+P	anna	vhc/runtime/primops-bytearray.sls	prim:copyMutableByteArrayToAddr^	1
+P	anna	vhc/runtime/primops-bytearray.sls	prim:copyMutableByteArray^	1
+P	anna	vhc/runtime/primops-bytearray.sls	prim:getSizeofMutableByteArray^	1
+P	anna	vhc/runtime/primops-bytearray.sls	prim:indexStablePtrArray^	1
+P	anna	vhc/runtime/primops-bytearray.sls	prim:indexWord8ArrayAsChar^	1
+P	anna	vhc/runtime/primops-bytearray.sls	prim:indexWord8ArrayAsStablePtr^	1
+P	anna	vhc/runtime/primops-bytearray.sls	prim:indexWordArray^	1
+P	anna	vhc/runtime/primops-bytearray.sls	prim:isByteArrayWeaklyPinned^	1
+P	anna	vhc/runtime/primops-bytearray.sls	prim:isMutableByteArrayPinned^	1
+P	anna	vhc/runtime/primops-bytearray.sls	prim:isMutableByteArrayWeaklyPinned^	1
+P	anna	vhc/runtime/primops-bytearray.sls	prim:newByteArray^	1
+P	anna	vhc/runtime/primops-bytearray.sls	prim:readAddrArray^	1
+P	anna	vhc/runtime/primops-bytearray.sls	prim:readCharArray^	1
+P	anna	vhc/runtime/primops-bytearray.sls	prim:readDoubleArray^	1
+P	anna	vhc/runtime/primops-bytearray.sls	prim:readFloatArray^	1
+P	anna	vhc/runtime/primops-bytearray.sls	prim:readInt16Array^	1
+P	anna	vhc/runtime/primops-bytearray.sls	prim:readInt32Array^	1
+P	anna	vhc/runtime/primops-bytearray.sls	prim:readInt64Array^	1
+P	anna	vhc/runtime/primops-bytearray.sls	prim:readInt8Array^	1
+P	anna	vhc/runtime/primops-bytearray.sls	prim:readIntArray^	1
+P	anna	vhc/runtime/primops-bytearray.sls	prim:readStablePtrArray^	1
+P	anna	vhc/runtime/primops-bytearray.sls	prim:readWideCharArray^	1
+P	anna	vhc/runtime/primops-bytearray.sls	prim:readWord16Array^	1
+P	anna	vhc/runtime/primops-bytearray.sls	prim:readWord32Array^	1
+P	anna	vhc/runtime/primops-bytearray.sls	prim:readWord64Array^	1
+P	anna	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsAddr^	1
+P	anna	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsChar^	1
+P	anna	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsDouble^	1
+P	anna	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsFloat^	1
+P	anna	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsInt16^	1
+P	anna	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsInt32^	1
+P	anna	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsInt64^	1
+P	anna	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsInt^	1
+P	anna	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsStablePtr^	1
+P	anna	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsWideChar^	1
+P	anna	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsWord16^	1
+P	anna	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsWord32^	1
+P	anna	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsWord64^	1
+P	anna	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsWord^	1
+P	anna	vhc/runtime/primops-bytearray.sls	prim:readWord8Array^	1
+P	anna	vhc/runtime/primops-bytearray.sls	prim:readWordArray^	1
+P	anna	vhc/runtime/primops-bytearray.sls	prim:sizeofByteArray^	1
+P	anna	vhc/runtime/primops-bytearray.sls	prim:sizeofMutableByteArray^	1
+P	anna	vhc/runtime/primops-bytearray.sls	prim:writeStablePtrArray^	1
+P	anna	vhc/runtime/primops-bytearray.sls	prim:writeWord8ArrayAsChar^	1
+P	anna	vhc/runtime/primops-bytearray.sls	prim:writeWord8ArrayAsStablePtr^	1
+P	anna	vhc/runtime/primops-bytearray.sls	prim:writeWordArray^	1
+P	anna	vhc/runtime/primops-bytearray.sls	two63	1
+P	anna	vhc/runtime/primops-bytearray.sls	two64	1
+P	anna	vhc/runtime/primops-bytearray.sls	word-mask	1
+P	anna	vhc/runtime/primops-float.sls	c-acosh	1
+P	anna	vhc/runtime/primops-float.sls	c-asinh	1
+P	anna	vhc/runtime/primops-float.sls	c-atanh	1
+P	anna	vhc/runtime/primops-float.sls	c-cosh	1
+P	anna	vhc/runtime/primops-float.sls	c-expm1	1
+P	anna	vhc/runtime/primops-float.sls	c-log1p	1
+P	anna	vhc/runtime/primops-float.sls	c-sinh	1
+P	anna	vhc/runtime/primops-float.sls	c-tanh	1
+P	anna	vhc/runtime/primops-float.sls	int-min	1
+P	anna	vhc/runtime/primops-float.sls	minus-two53	1
+P	anna	vhc/runtime/primops-float.sls	prim:eqFloat^	1
+P	anna	vhc/runtime/primops-float.sls	prim:fabsFloat^	1
+P	anna	vhc/runtime/primops-float.sls	prim:float2Int^	1
+P	anna	vhc/runtime/primops-float.sls	prim:geFloat^	1
+P	anna	vhc/runtime/primops-float.sls	prim:gtFloat^	1
+P	anna	vhc/runtime/primops-float.sls	prim:leFloat^	1
+P	anna	vhc/runtime/primops-float.sls	prim:ltFloat^	1
+P	anna	vhc/runtime/primops-float.sls	prim:maxFloat^	1
+P	anna	vhc/runtime/primops-float.sls	prim:minFloat^	1
+P	anna	vhc/runtime/primops-float.sls	prim:neFloat^	1
+P	anna	vhc/runtime/primops-float.sls	prim:negateFloat^	1
+P	anna	vhc/runtime/primops-float.sls	prim:word2Double^	1
+P	anna	vhc/runtime/primops-float.sls	rts:rintFloat	1
+P	anna	vhc/runtime/primops-float.sls	two128	1
+P	anna	vhc/runtime/primops-float.sls	two53	1
+P	anna	vhc/runtime/primops-float.sls	two60-fl	1
+P	anna	vhc/runtime/primops-float.sls	two63-fl	1
+P	anna	vhc/runtime/primops-int.sls	int-max	1
+P	anna	vhc/runtime/primops-int.sls	int-min	1
+P	anna	vhc/runtime/primops-int.sls	prim:and64^	1
+P	anna	vhc/runtime/primops-int.sls	prim:bitReverse64^	1
+P	anna	vhc/runtime/primops-int.sls	prim:byteSwap64^	1
+P	anna	vhc/runtime/primops-int.sls	prim:clz64^	1
+P	anna	vhc/runtime/primops-int.sls	prim:ctz64^	1
+P	anna	vhc/runtime/primops-int.sls	prim:eqChar^	1
+P	anna	vhc/runtime/primops-int.sls	prim:eqInt64^	1
+P	anna	vhc/runtime/primops-int.sls	prim:eqWord64^	1
+P	anna	vhc/runtime/primops-int.sls	prim:geChar^	1
+P	anna	vhc/runtime/primops-int.sls	prim:geInt64^	1
+P	anna	vhc/runtime/primops-int.sls	prim:geWord64^	1
+P	anna	vhc/runtime/primops-int.sls	prim:gtChar^	1
+P	anna	vhc/runtime/primops-int.sls	prim:gtInt64^	1
+P	anna	vhc/runtime/primops-int.sls	prim:gtWord64^	1
+P	anna	vhc/runtime/primops-int.sls	prim:int64ToWord64^	1
+P	anna	vhc/runtime/primops-int.sls	prim:leChar^	1
+P	anna	vhc/runtime/primops-int.sls	prim:leInt64^	1
+P	anna	vhc/runtime/primops-int.sls	prim:leWord64^	1
+P	anna	vhc/runtime/primops-int.sls	prim:ltChar^	1
+P	anna	vhc/runtime/primops-int.sls	prim:ltInt64^	1
+P	anna	vhc/runtime/primops-int.sls	prim:ltWord64^	1
+P	anna	vhc/runtime/primops-int.sls	prim:neChar^	1
+P	anna	vhc/runtime/primops-int.sls	prim:neInt64^	1
+P	anna	vhc/runtime/primops-int.sls	prim:neWord64^	1
+P	anna	vhc/runtime/primops-int.sls	prim:negateInt64^	1
+P	anna	vhc/runtime/primops-int.sls	prim:not64^	1
+P	anna	vhc/runtime/primops-int.sls	prim:or64^	1
+P	anna	vhc/runtime/primops-int.sls	prim:pdep64^	1
+P	anna	vhc/runtime/primops-int.sls	prim:pext64^	1
+P	anna	vhc/runtime/primops-int.sls	prim:plusInt64^	1
+P	anna	vhc/runtime/primops-int.sls	prim:plusWord64^	1
+P	anna	vhc/runtime/primops-int.sls	prim:popCnt64^	1
+P	anna	vhc/runtime/primops-int.sls	prim:quotInt64^	1
+P	anna	vhc/runtime/primops-int.sls	prim:quotWord64^	1
+P	anna	vhc/runtime/primops-int.sls	prim:remInt64^	1
+P	anna	vhc/runtime/primops-int.sls	prim:remWord64^	1
+P	anna	vhc/runtime/primops-int.sls	prim:subInt64^	1
+P	anna	vhc/runtime/primops-int.sls	prim:subWord64^	1
+P	anna	vhc/runtime/primops-int.sls	prim:timesInt64^	1
+P	anna	vhc/runtime/primops-int.sls	prim:timesWord64^	1
+P	anna	vhc/runtime/primops-int.sls	prim:uncheckedIShiftL64^	1
+P	anna	vhc/runtime/primops-int.sls	prim:uncheckedIShiftL^	1
+P	anna	vhc/runtime/primops-int.sls	prim:uncheckedIShiftRA64^	1
+P	anna	vhc/runtime/primops-int.sls	prim:uncheckedIShiftRL64^	1
+P	anna	vhc/runtime/primops-int.sls	prim:uncheckedIShiftRL^	1
+P	anna	vhc/runtime/primops-int.sls	prim:uncheckedShiftL64^	1
+P	anna	vhc/runtime/primops-int.sls	prim:uncheckedShiftRL64^	1
+P	anna	vhc/runtime/primops-int.sls	prim:word64ToInt64^	1
+P	anna	vhc/runtime/primops-int.sls	prim:word64ToWord^	1
+P	anna	vhc/runtime/primops-int.sls	prim:xor64^	1
+P	anna	vhc/runtime/primops-int.sls	two63	1
+P	anna	vhc/runtime/primops-int.sls	two64	1
+P	anna	vhc/runtime/primops-int.sls	word-mask	1
+P	anna	vhc/runtime/primops-misc.sls	c-poll	1
+P	anna	vhc/runtime/primops-misc.sls	prim:dataToTagLarge^	1
+P	anna	vhc/runtime/primops-misc.sls	prim:dataToTagSmall^	1
+P	anna	vhc/runtime/primops-narrow.sls	prim:intToInt8^	1
+P	anna	vhc/runtime/prims.sls	header-layout-ok?	1
+P	anna	vhc/runtime/prims.sls	immobile-space	1
+P	anna	vhc/runtime/prims.sls	prims-variant	1
+P	anna	vhc/runtime/prims.sls	space-of	1
+P	anna	vhc/runtime/rts.sls	alloc-limit-kill	1
+P	anna	vhc/runtime/rts.sls	alloc-limit-kill-in-ffi	1
+P	anna	vhc/runtime/rts.sls	arenas	1
+P	anna	vhc/runtime/rts.sls	argv-source	1
+P	anna	vhc/runtime/rts.sls	block-size	1
+P	anna	vhc/runtime/rts.sls	cmdline->argv	1
+P	anna	vhc/runtime/rts.sls	default-argv	1
+P	anna	vhc/runtime/rts.sls	exit-flush!	1
+P	anna	vhc/runtime/rts.sls	flush-std-handles!	1
+P	anna	vhc/runtime/rts.sls	full-image	1
+P	anna	vhc/runtime/rts.sls	get-or-set!	1
+P	anna	vhc/runtime/rts.sls	install-default-signal-handlers!	1
+P	anna	vhc/runtime/rts.sls	io-manager-control-fd	1
+P	anna	vhc/runtime/rts.sls	io-manager-wakeup-fd	1
+P	anna	vhc/runtime/rts.sls	last-arena-id	1
+P	anna	vhc/runtime/rts.sls	lock-ids	1
+P	anna	vhc/runtime/rts.sls	locks	1
+P	anna	vhc/runtime/rts.sls	main-thread-weak	1
+P	anna	vhc/runtime/rts.sls	no-die-signals	1
+P	anna	vhc/runtime/rts.sls	prog-image	1
+P	anna	vhc/runtime/rts.sls	prog-name	1
+P	anna	vhc/runtime/rts.sls	ptr-size	1
+P	anna	vhc/runtime/rts.sls	read-cmdline	1
+P	anna	vhc/runtime/rts.sls	rts-stats-size	1
+P	anna	vhc/runtime/rts.sls	rts:RtsFlags	1
+P	anna	vhc/runtime/rts.sls	rts:enabled_capabilities	1
+P	anna	vhc/runtime/rts.sls	rts:getOrSetGHCConcSignalSignalHandlerStore	1
+P	anna	vhc/runtime/rts.sls	rts:rts_setMainThread	1
+P	anna	vhc/runtime/rts.sls	rts:shutdownHaskellAndExit	1
+P	anna	vhc/runtime/rts.sls	rts:stg_sig_install	1
+P	anna	vhc/runtime/rts.sls	signal-actions	1
+P	anna	vhc/runtime/rts.sls	split-at-nul	1
+P	anna	vhc/runtime/rts.sls	split-program-arguments!	1
+P	anna	vhc/runtime/rts.sls	stores	1
+P	anna	vhc/runtime/rts.sls	timer-manager-control-fd	1
+P	anna	vhc/runtime/rts.sls	valid-signal?	1
+P	anna	vhc/runtime/rtsflags.sls	bytes-from	1
+P	anna	vhc/runtime/rtsflags.sls	parse-rts-options	1
+P	anna	vhc/runtime/rtsflags.sls	rts-info-text	1
+P	anna	vhc/runtime/rtsflags.sls	rts-usage-lines	1
+P	anna	vhc/runtime/rtsflags.sls	split-rts-args	1
+P	anna	vhc/runtime/rtsflags.sls	stats-header-line	1
+P	anna	vhc/runtime/stable.sls	build-slots	1
+P	anna	vhc/runtime/stable.sls	free-head	1
+P	anna	vhc/runtime/stable.sls	names	1
+P	anna	vhc/runtime/stable.sls	next-number	1
+P	anna	vhc/runtime/stable.sls	prim:addrToAny^	1
+P	anna	vhc/runtime/stable.sls	prim:anyToAddr^	1
+P	anna	vhc/runtime/stable.sls	prim:makeStablePtr^	1
+P	anna	vhc/runtime/stable.sls	slots	1
+P	anna	vhc/runtime/stats.sls	c-fopen	1
+P	anna	vhc/runtime/stats.sls	exit-snap	1
+P	anna	vhc/runtime/stats.sls	file	1
+P	anna	vhc/runtime/stats.sls	init-snap	1
+P	anna	vhc/runtime/stats.sls	max-pause	1
+P	anna	vhc/runtime/stats.sls	max-residency	1
+P	anna	vhc/runtime/stats.sls	on?	1
+P	anna	vhc/runtime/stats.sls	samples	1
+P	anna	vhc/runtime/stats.sls	snapshots->summary	1
+P	anna	vhc/runtime/stats.sls	stats-exit-start!	1
+P	anna	vhc/runtime/stats.sls	stats-init-done!	1
+P	anna	vhc/runtime/stats.sls	stats-report!	1
+P	anna	vhc/runtime/stats.sls	stats-start!	1
+P	anna	vhc/runtime/stats.sls	stats-text	1
+P	anna	vhc/runtime/stm.sls	retry-mark	1
+P	anna	vhc/runtime/thread.sls	allocated	1
+P	anna	vhc/runtime/thread.sls	new-thread!	1
+P	anna	vhc/runtime/thread.sls	next-id	1
+P	anna	vhc/runtime/thread.sls	prim:myThreadId^	1
+P	anna	vhc/runtime/thread.sls	running	1
+P	anna	vhc/runtime/thread.sls	status-died	1
+P	anna	vhc/runtime/thread.sls	status-finished	1
+P	anna	vhc/runtime/thread.sls	status-running	1
+P	anna	vhc/runtime/thunk.sls	head	1
+P	anna	vhc/runtime/thunk.sls	in-window?	1
+P	anna	vhc/runtime/thunk.sls	the-blackhole	1
+P	anna	vhc/runtime/thunk.sls	window-debug?	1
+P	anna	vhc/runtime/weak.sls	key-table	1
+P	anna	vhc/runtime/weak.sls	prim:mkWeakNoFinalizer^	1
+P	anna	vhc/runtime/weak.sls	the-guardian	1
+PB	anna	force-thunk-claim	607562488
+PB	anna	force-thunk-not-procedure	1310576288
+PB	anna	whnf-on-thunk	1893844927
+PB	anna	over-application	7042604
+G	anna	vhc-bytes-allocated	41432551216
+G	anna	vhc-mut-s	16.636
+G	anna	vhc-gc-s	2.776
+G	anna	vhc-gc-pct	14.300
+G	anna	ghc-bytes-allocated	8255416368
+G	anna	alloc-ratio	5.019
+M	anna	force-claim	607562488	5.5	3341.594	20.087
+M	anna	whnf-evaluated	1310576288	1.1	1441.634	8.666
+M	anna	whnf-value	661146427	0.18	119.006	0.715
+M	anna	apply-fast	645103717	1.4	903.145	5.429
+M	anna	apply-over	7042604	6.4	45.073	0.271
+M	anna	apply-fn	20115	9.5	0.191	0.001
+M	anna	pap-table	13512678	5.0	67.563	0.406
+M	anna	pap-wrapper	0	42.0	0.000	0.000
+M	anna	prim-compare	184917291	1.0	184.917	1.112
+M	anna	prim-int-add-sub	21926906	2.0	43.854	0.264
+M	anna	prim-other	49166087	2.0	98.332	0.591
+MSUM	anna	6245.310	37.541
+PX	anna	vhc/runtime/thunk.sls:294	2554991354
+PX	anna	vhc/runtime/thunk.sls:253	1918138776
+PX	anna	vhc/runtime/thunk.sls:254	1918138776
+PX	anna	vhc/runtime/thunk.sls:255	1918138776
+PX	anna	vhc/runtime/thunk.sls:276	1310576288
+PX	anna	vhc/runtime/prims.sls:56	659209048
+PX	anna	vhc/runtime/prims.sls:57	659209048
+PX	anna	vhc/runtime/prims.sls:59	659209048
+PX	anna	vhc/runtime/thunk.sls:256	607562488
+PX	anna	vhc/runtime/thunk.sls:258	607562488
+PX	anna	vhc/runtime/thunk.sls:259	607562488
+PX	anna	vhc/runtime/thunk.sls:261	607562488
+PX	anna	vhc/runtime/thunk.sls:262	607562488
+PX	anna	vhc/runtime/thunk.sls:263	607562488
+PX	anna	vhc/runtime/thunk.sls:264	607562488
+PX	anna	vhc/runtime/thunk.sls:265	607562488
+PX	anna	vhc/runtime/thunk.sls:270	607562488
+PX	anna	vhc/runtime/thunk.sls:271	607562488
+PX	anna	vhc/runtime/thunk.sls:272	607562488
+PX	anna	vhc/runtime/thunk.sls:273	607562488
+PX	anna	vhc/runtime/thunk.sls:274	607562488
+PX	anna	vhc/runtime/thunk.sls:275	607562488
+PX	anna	vhc/runtime/apply.sls:214	573382901
+PX	anna	vhc/runtime/apply.sls:215	573382901
+PX	anna	vhc/runtime/apply.sls:216	573382901
+PX	anna	vhc/runtime/apply.sls:217	561794292
+PX	anna	vhc/runtime/primops-int.sls:176	150501452
+PX	anna	vhc/runtime/apply.sls:205	69178320
+PX	anna	vhc/runtime/apply.sls:206	69178320
+PX	anna	vhc/runtime/apply.sls:207	69178320
+PX	anna	vhc/runtime/apply.sls:208	65650148
+PX	anna	vhc/runtime/apply.sls:77	20555282
+PX	anna	vhc/runtime/apply.sls:78	20555282
+PX	anna	vhc/runtime/apply.sls:79	20555282
+PX	anna	vhc/runtime/apply.sls:223	16544099
+PX	anna	vhc/runtime/apply.sls:224	16544099
+PX	anna	vhc/runtime/apply.sls:225	16544099
+PX	anna	vhc/runtime/primops-int.sls:178	15777414
+PX	anna	vhc/runtime/data.sls:159	14852314
+PX	anna	vhc/runtime/data.sls:160	14852314
+PX	anna	vhc/runtime/data.sls:161	14852314
+PX	anna	vhc/runtime/primops-int.sls:136	14149454
+PX	anna	vhc/runtime/primops-int.sls:137	14149454
+PX	anna	vhc/runtime/apply.sls:177	11588609
+PX	anna	vhc/runtime/apply.sls:179	11588609
+PX	anna	vhc/runtime/apply.sls:180	11588609
+PX	anna	vhc/runtime/apply.sls:218	11588609
+PX	anna	vhc/runtime/apply.sls:226	11105598
+PX	anna	vhc/runtime/primops-addr.sls:180	10984316
+PX	anna	vhc/runtime/primops-int.sls:252	10974400
+PX	anna	vhc/runtime/apply.sls:99	10097705
+PX	anna	vhc/runtime/primops-int.sls:144	10072314
+PX	anna	vhc/runtime/primops-int.sls:145	10072314
+PX	anna	vhc/runtime/apply.sls:182	9984506
+PX	anna	vhc/runtime/apply.sls:98	9984506
+PX	anna	vhc/runtime/data.sls:162	8348200
+PX	anna	vhc/runtime/data.sls:163	8348200
+PX	anna	vhc/runtime/data.sls:164	8348200
+PX	anna	vhc/runtime/data.sls:165	8348200
+PX	anna	vhc/runtime/data.sls:166	8348200
+PX	anna	vhc/runtime/data.sls:167	8348200
+PX	anna	vhc/runtime/data.sls:168	8348200
+PX	anna	vhc/runtime/primops-int.sls:140	7777452
+PX	anna	vhc/runtime/primops-int.sls:141	7777452
+PX	anna	vhc/runtime/primops-int.sls:177	6836911
+PX	anna	vhc/runtime/primops-int.sls:179	6453528
+PX	anna	vhc/runtime/primops-addr.sls:155	6320585
+PX	anna	vhc/runtime/primops-addr.sls:156	6320585
+PX	anna	vhc/runtime/apply.sls:185	5438501
+PX	anna	vhc/runtime/apply.sls:187	5438501
+PX	anna	vhc/runtime/apply.sls:188	5438501
+PX	anna	vhc/runtime/apply.sls:227	5438501
+PX	anna	vhc/runtime/apply.sls:190	5194201
+PX	anna	vhc/runtime/apply.sls:172	3528172
+PX	anna	vhc/runtime/apply.sls:174	3528172
+PX	anna	vhc/runtime/apply.sls:209	3528172
+PX	anna	vhc/runtime/apply.sls:86	3528172
+PX	anna	vhc/runtime/primops-int.sls:185	2909367
+PX	anna	vhc/runtime/primops-int.sls:175	2121076
+PX	anna	vhc/runtime/primops-int.sls:247	1701716
+PX	anna	vhc/runtime/apply.sls:88	1654000
+PX	anna	vhc/runtime/apply.sls:181	1604103
+PX	anna	vhc/runtime/apply.sls:87	1563077
+PX	anna	vhc/runtime/primops-int.sls:174	1469800
+PX	anna	vhc/runtime/primops-int.sls:165	1429206
+PX	anna	vhc/runtime/primops-int.sls:240	1201612
+PX	anna	vhc/runtime/primops-narrow.sls:170	1201397
+PX	anna	vhc/runtime/primops-addr.sls:188	1201383
+PX	anna	vhc/runtime/apply.sls:89	674200
+PX	anna	vhc/runtime/primops-int.sls:171	560234
+PX	anna	vhc/runtime/primops-int.sls:172	560234
+PX	anna	vhc/runtime/primops-int.sls:166	541901
+PX	anna	vhc/runtime/primops-int.sls:168	541700
+PX	anna	vhc/runtime/primops-int.sls:183	425081
+PX	anna	vhc/runtime/primops-int.sls:149	369004
+PX	anna	vhc/runtime/primops-int.sls:151	369004
+PX	anna	vhc/runtime/primops-int.sls:152	369004
+PX	anna	vhc/runtime/apply.sls:189	244300
+PX	anna	vhc/runtime/primops-int.sls:155	172705
+PX	anna	vhc/runtime/weak.sls:246	121545
+PX	anna	vhc/runtime/weak.sls:247	121545
+PX	anna	vhc/runtime/apply.sls:232	83605
+PX	anna	vhc/runtime/apply.sls:233	83605
+PX	anna	vhc/runtime/apply.sls:234	83605
+PX	anna	vhc/runtime/apply.sls:235	83605
+PX	anna	vhc/runtime/primops-int.sls:159	65100
+PX	anna	vhc/runtime/primops-int.sls:161	65100
+PX	anna	vhc/runtime/primops-int.sls:162	65100
+PX	anna	vhc/runtime/primops-int.sls:163	65100
+PX	anna	vhc/runtime/primops-narrow.sls:173	60105
+PX	anna	vhc/runtime/primops-addr.sls:181	59567
+PX	anna	vhc/runtime/primops-addr.sls:220	59567
+PX	anna	vhc/runtime/primops-narrow.sls:205	55167
+PX	anna	vhc/runtime/apply.sls:148	20115
+PX	anna	vhc/runtime/apply.sls:149	20115
+PX	anna	vhc/runtime/apply.sls:150	20115
+PX	anna	vhc/runtime/apply.sls:151	20115
+PX	anna	vhc/runtime/apply.sls:163	20115
+PX	anna	vhc/runtime/apply.sls:165	20115
+PX	anna	vhc/runtime/stats.sls:92	9806
+PX	anna	vhc/runtime/stats.sls:94	9797
+PX	anna	vhc/runtime/prims.sls:237	5251
+PX	anna	vhc/runtime/prims.sls:231	5153
+PX	anna	vhc/runtime/prims.sls:232	5153
+PX	anna	vhc/runtime/prims.sls:233	5153
+PX	anna	vhc/runtime/prims.sls:89	5153
+PX	anna	vhc/runtime/stats.sls:104	4897
+PX	anna	vhc/runtime/stats.sls:105	4897
+PX	anna	vhc/runtime/stats.sls:106	4897
+PX	anna	vhc/runtime/stats.sls:107	4897
+PX	anna	vhc/runtime/stats.sls:108	4897
+PX	anna	vhc/runtime/stats.sls:109	4897
+PX	anna	vhc/runtime/stats.sls:110	4897
+PX	anna	vhc/runtime/stats.sls:150	4897
+PX	anna	vhc/runtime/primops-addr.sls:227	4516
+PX	anna	vhc/runtime/prims.sls:226	4443
+PX	anna	vhc/runtime/ffi.sls:87	4434
+PX	anna	vhc/runtime/ffi.sls:88	4434
+PX	anna	vhc/runtime/ffi.sls:89	4434
+PX	anna	vhc/runtime/ffi.sls:90	4434
+PX	anna	vhc/runtime/ffi.sls:91	4434
+PX	anna	vhc/runtime/ffi.sls:95	4434
+PX	anna	vhc/runtime/primops-narrow.sls:317	3725
+PX	anna	vhc/runtime/thread.sls:175	3454
+PX	anna	vhc/runtime/primops-int.sls:283	2279
+PX	anna	vhc/runtime/ffi.sls:452	2025
+PX	anna	vhc/runtime/primops-narrow.sls:321	2019
+PX	anna	vhc/runtime/thunk.sls:178	1628
+PX	anna	vhc/runtime/control.sls:84	1527
+PX	anna	vhc/runtime/control.sls:85	1527
+PX	anna	vhc/runtime/control.sls:86	1527
+PX	anna	vhc/runtime/control.sls:87	1527
+PX	anna	vhc/runtime/control.sls:88	1527
+PX	anna	vhc/runtime/control.sls:89	1527
+PX	anna	vhc/runtime/control.sls:90	1527
+PX	anna	vhc/runtime/control.sls:91	1527
+PX	anna	vhc/runtime/control.sls:92	1527
+PX	anna	vhc/runtime/control.sls:95	1527
+PX	anna	vhc/runtime/control.sls:96	1527
+PX	anna	vhc/runtime/mutvar.sls:34	1526
+PX	anna	vhc/runtime/ffi.sls:460	1207
+PX	anna	vhc/runtime/control.sls:222	1013
+PX	anna	vhc/runtime/control.sls:226	1013
+PX	anna	vhc/runtime/control.sls:227	1013
+PX	anna	vhc/runtime/control.sls:228	1013
+PX	anna	vhc/runtime/control.sls:229	1013
+PX	anna	vhc/runtime/control.sls:230	1013
+PX	anna	vhc/runtime/control.sls:232	1013
+PX	anna	vhc/runtime/control.sls:233	1013
+PX	anna	vhc/runtime/control.sls:234	1013
+PX	anna	vhc/runtime/mutvar.sls:36	924
+PX	anna	vhc/runtime/mutvar.sls:32	823
+PX	anna	vhc/runtime/control.sls:246	813
+PX	anna	vhc/runtime/control.sls:237	712
+PX	anna	vhc/runtime/prims.sls:224	710
+PX	anna	vhc/runtime/primops-narrow.sls:324	705
+PX	anna	vhc/runtime/primops-narrow.sls:325	705
+PX	anna	vhc/runtime/mvar.sls:60	616
+PX	anna	vhc/runtime/mvar.sls:61	616
+PX	anna	vhc/runtime/data.sls:107	602
+PX	anna	vhc/runtime/mvar.sls:49	512
+PX	anna	vhc/runtime/mvar.sls:50	512
+PX	anna	vhc/runtime/mvar.sls:51	512
+PX	anna	vhc/runtime/mvar.sls:52	512
+PX	anna	vhc/runtime/primops-bytearray.sls:242	504
+PX	anna	vhc/runtime/primops-bytearray.sls:240	503
+PX	anna	vhc/runtime/weak.sls:252	503
+PX	anna	vhc/runtime/weak.sls:253	503
+PX	anna	vhc/runtime/weak.sls:254	503
+PX	anna	vhc/runtime/ffi.sls:140	446
+PX	anna	vhc/runtime/primops-int.sls:282	419
+PX	anna	vhc/runtime/primops-bytearray.sls:239	409
+PX	anna	vhc/runtime/data.sls:108	405
+PX	anna	vhc/runtime/data.sls:109	405
+PX	anna	vhc/runtime/data.sls:111	405
+PX	anna	vhc/runtime/data.sls:113	405
+PX	anna	vhc/runtime/data.sls:114	405
+PX	anna	vhc/runtime/data.sls:116	405
+PX	anna	vhc/runtime/data.sls:117	405
+PX	anna	vhc/runtime/data.sls:52	405
+K	anna	2	39	39
+K	anna	3	105	133
+K	anna	4	126	170
+K	anna	5	25	48
+K	anna	6	9	17
+K	anna	7	74	209
+K	anna	8	79	89
+K	anna	15	16	19
+KT	anna	main:BaseDefs.Flag	15	16	19
+KF	anna	408	484
+KS	anna	473	724
+H	stats-infer	unprofiled
+P	infer	vhc/runtime/thunk.sls	whnf	2945151827
+P	infer	vhc/runtime/thunk.sls	force-thunk	1627795359
+P	infer	vhc/runtime/prims.sls	arity-mask	837292653
+P	infer	vhc/runtime/apply.sls	apply2	809015475
+P	infer	vhc/runtime/primops-int.sls	prim:==^	281833325
+P	infer	vhc/runtime/apply.sls	apply1	26793812
+P	infer	vhc/runtime/apply.sls	function-arity	2366877
+P	infer	vhc/runtime/primops-int.sls	prim:<^	2288268
+P	infer	vhc/runtime/apply.sls	apply2-slow	1741762
+P	infer	vhc/runtime/apply.sls	apply3	1483153
+P	infer	vhc/runtime/primops-int.sls	prim:ord^	985760
+P	infer	vhc/runtime/primops-int.sls	prim:+^	809634
+P	infer	vhc/runtime/primops-addr.sls	prim:indexCharOffAddr^	725218
+P	infer	vhc/runtime/primops-int.sls	prim:int2Word^	585054
+P	infer	vhc/runtime/primops-int.sls	prim:leWord^	450011
+P	infer	vhc/runtime/apply.sls	pap2	400782
+P	infer	vhc/runtime/apply.sls	apply3-slow	381824
+P	infer	vhc/runtime/primops-addr.sls	prim:plusAddr^	381291
+P	infer	vhc/runtime/primops-int.sls	prim:chr^	332322
+P	infer	vhc/runtime/primops-int.sls	prim:*^	280807
+P	infer	vhc/runtime/primops-int.sls	prim:-^	274668
+P	infer	vhc/runtime/apply.sls	apply1-slow	243291
+P	infer	vhc/runtime/apply.sls	pap1	243291
+P	infer	vhc/runtime/primops-int.sls	prim:eqWord^	236107
+P	infer	vhc/runtime/primops-int.sls	prim:>=^	228941
+P	infer	vhc/runtime/primops-int.sls	prim:word2Int^	215043
+P	infer	vhc/runtime/primops-narrow.sls	prim:word8ToWord^	215028
+P	infer	vhc/runtime/primops-addr.sls	prim:indexWord8OffAddr^	215014
+P	infer	vhc/runtime/primops-int.sls	prim:quotRemInt^	208800
+P	infer	vhc/runtime/primops-int.sls	prim:minusWord^	84635
+P	infer	vhc/runtime/primops-int.sls	prim:>^	70800
+P	infer	vhc/runtime/weak.sls	prim:touch^	14820
+P	infer	vhc/runtime/stats.sls	time->ns	9764
+P	infer	vhc/runtime/stats.sls	now-ns	9755
+P	infer	vhc/runtime/primops-narrow.sls	prim:wordToWord8^	5344
+P	infer	vhc/runtime/primops-addr.sls	prim:indexWideCharOffAddr^	5308
+P	infer	vhc/runtime/primops-addr.sls	prim:writeWideCharOffAddr^	5308
+P	infer	vhc/runtime/stats.sls	timed-collect!	4876
+P	infer	vhc/runtime/primops-addr.sls	prim:writeWord8OffAddr^	4216
+P	infer	vhc/runtime/prims.sls	finish-pinned!	3849
+P	infer	vhc/runtime/prims.sls	make-pinned-bytevector	3849
+P	infer	vhc/runtime/prims.sls	register-pinned!	3849
+P	infer	vhc/runtime/prims.sls	pinned-bytevector-address	3847
+P	infer	vhc/runtime/ffi.sls	make-string-literal	3830
+P	infer	vhc/runtime/ffi.sls	string-literal-address	3830
+P	infer	vhc/runtime/thread.sls	current-thread	1230
+P	infer	vhc/runtime/primops-narrow.sls	prim:gtWord8^	1108
+P	infer	vhc/runtime/mutvar.sls	prim:readMutVar^	1014
+P	infer	vhc/runtime/mutvar.sls	prim:writeMutVar^	606
+P	infer	vhc/runtime/data.sls	check-entries	510
+P	infer	vhc/runtime/primops-int.sls	prim:intToInt64^	473
+P	infer	vhc/runtime/thunk.sls	update-list-head	416
+P	infer	vhc/runtime/control.sls	prim:catch^	415
+P	infer	vhc/runtime/mvar.sls	prim:putMVar^	410
+P	infer	vhc/runtime/control.sls	prim:getMaskingState^	407
+P	infer	vhc/runtime/control.sls	restore-mask!	407
+P	infer	vhc/runtime/control.sls	with-mask	407
+P	infer	vhc/runtime/control.sls	prim:maskAsyncExceptions^	406
+P	infer	vhc/runtime/ffi.sls	arg-type	406
+P	infer	vhc/runtime/mvar.sls	prim:takeMVar^	406
+P	infer	vhc/runtime/data.sls	index?	328
+P	infer	vhc/runtime/primops-int.sls	prim:<=^	254
+P	infer	vhc/runtime/primops-int.sls	prim:negateInt^	233
+P	infer	vhc/runtime/apply.sls	apply-fn	203
+P	infer	vhc/runtime/apply.sls	apply-list	203
+P	infer	vhc/runtime/ffi.sls	check-name	189
+P	infer	vhc/runtime/ffi.sls	arg-types	185
+P	infer	vhc/runtime/ffi.sls	check-result-type	185
+P	infer	vhc/runtime/ffi.sls	result-type	185
+P	infer	vhc/runtime/data.sls	register-tag-table!	182
+P	infer	vhc/runtime/ffi.sls	foreign-call	165
+P	infer	vhc/runtime/stats.sls	pad-left	49
+P	infer	vhc/runtime/primops-narrow.sls	prim:int8ToInt^	44
+P	infer	vhc/runtime/primops-int.sls	prim:and^	30
+P	infer	vhc/runtime/primops-addr.sls	prim:indexInt8OffAddr^	29
+P	infer	vhc/runtime/mutvar.sls	prim:newMutVar^	22
+P	infer	vhc/runtime/ffi.sls	ensure-entry!	19
+P	infer	vhc/runtime/primops-narrow.sls	prim:int32ToInt^	19
+P	infer	vhc/runtime/primops-int.sls	prim:int64ToInt^	18
+P	infer	vhc/runtime/stats.sls	fixed	18
+P	infer	vhc/runtime/rtsflags.sls	bv	17
+P	infer	vhc/runtime/primops-int.sls	prim:or^	16
+P	infer	vhc/runtime/primops-int.sls	prim:uncheckedShiftL^	16
+P	infer	vhc/runtime/primops-int.sls	prim:wordToWord64^	16
+P	infer	vhc/runtime/primops-narrow.sls	prim:intToInt32^	16
+P	infer	vhc/runtime/ffi.sls	rts-entry	15
+P	infer	vhc/runtime/ffi.sls	rts-value	15
+P	infer	vhc/runtime/primops-int.sls	prim:uncheckedShiftRL^	14
+P	infer	vhc/runtime/stats.sls	secs	14
+P	infer	vhc/runtime/rtsflags.sls	bytes=?	12
+P	infer	vhc/runtime/ffi.sls	foreign-procedure-for	11
+P	infer	vhc/runtime/stats.sls	commas	11
+P	infer	vhc/runtime/thread.sls	prim:noDuplicate^	11
+P	infer	vhc/runtime/ffi.sls	errno-procedure-for	9
+P	infer	vhc/runtime/ffi.sls	get-errno-address	9
+P	infer	vhc/runtime/primops-bytearray.sls	prim:newPinnedByteArray^	9
+P	infer	vhc/runtime/primops-int.sls	prim:/=^	8
+P	infer	vhc/runtime/primops-bytearray.sls	prim:mutableByteArrayContents^	7
+P	infer	vhc/runtime/rts.sls	sub-bytevector	7
+P	infer	vhc/runtime/apply.sls	apply4	4
+P	infer	vhc/runtime/ffi.sls	foreign-label	4
+P	infer	vhc/runtime/mvar.sls	prim:newMVar^	4
+P	infer	vhc/runtime/primops-bytearray.sls	prim:unsafeFreezeByteArray^	4
+P	infer	vhc/runtime/primops-int.sls	prim:andI^	4
+P	infer	vhc/runtime/primops-narrow.sls	prim:negateInt32^	4
+P	infer	vhc/runtime/stats.sls	percent	4
+P	infer	vhc/runtime/weak.sls	add-weak!	4
+P	infer	vhc/runtime/primops-bytearray.sls	prim:byteArrayContents^	3
+P	infer	vhc/runtime/stats.sls	take-snapshot	3
+P	infer	vhc/runtime/weak.sls	new-cell!	3
+P	infer	vhc/runtime/weak.sls	prim:keepAlive^	3
+P	infer	vhc/runtime/weak.sls	prim:mkWeak^	3
+P	infer	vhc/runtime/data.sls	data->tag	2
+P	infer	vhc/runtime/entry.sls	load-native!	2
+P	infer	vhc/runtime/prims.sls	header-ref	2
+P	infer	vhc/runtime/rts.sls	bytes->image	2
+P	infer	vhc/runtime/rts.sls	ensure-images!	2
+P	infer	vhc/runtime/rts.sls	rts:rtsSupportsBoundThreads	2
+P	infer	vhc/runtime/rts.sls	sync-prog-name-to-c!	2
+P	infer	vhc/runtime/rtsflags.sls	starts-with-bytes?	2
+P	infer	vhc/runtime/stats.sls	c-string	2
+P	infer	vhc/runtime/stats.sls	write-out!	2
+P	infer	vhc/runtime/control.sls	display-cap	1
+P	infer	vhc/runtime/control.sls	handle	1
+P	infer	vhc/runtime/control.sls	prim:raiseIO^	1
+P	infer	vhc/runtime/control.sls	prim:unmaskAsyncExceptions^	1
+P	infer	vhc/runtime/control.sls	raise-message	1
+P	infer	vhc/runtime/control.sls	re-raise-update!	1
+P	infer	vhc/runtime/data.sls	tags	1
+P	infer	vhc/runtime/entry.sls	hs-main	1
+P	infer	vhc/runtime/entry.sls	rts-options!	1
+P	infer	vhc/runtime/entry.sls	start!	1
+P	infer	vhc/runtime/exception.sls	blocked-mvar-name	1
+P	infer	vhc/runtime/exception.sls	blocked-stm-name	1
+P	infer	vhc/runtime/exception.sls	display-exception-name	1
+P	infer	vhc/runtime/exception.sls	div-zero-name	1
+P	infer	vhc/runtime/exception.sls	flush-std-handles-name	1
+P	infer	vhc/runtime/exception.sls	nested-atomically-name	1
+P	infer	vhc/runtime/exception.sls	non-termination-name	1
+P	infer	vhc/runtime/exception.sls	overflow-name	1
+P	infer	vhc/runtime/exception.sls	raise-haskell-exception	1
+P	infer	vhc/runtime/exception.sls	runtime-roots	1
+P	infer	vhc/runtime/exception.sls	some-exception-dict-name	1
+P	infer	vhc/runtime/exception.sls	underflow-name	1
+P	infer	vhc/runtime/ffi.sls	c-finalizer-1	1
+P	infer	vhc/runtime/ffi.sls	c-finalizer-2	1
+P	infer	vhc/runtime/ffi.sls	errno-address	1
+P	infer	vhc/runtime/ffi.sls	errno-cell	1
+P	infer	vhc/runtime/ffi.sls	errno-procedures	1
+P	infer	vhc/runtime/ffi.sls	foreign-procedures	1
+P	infer	vhc/runtime/ffi.sls	libc-loaded?	1
+P	infer	vhc/runtime/ffi.sls	literals	1
+P	infer	vhc/runtime/ffi.sls	rts-env	1
+P	infer	vhc/runtime/ffi.sls	rts-env-tried?	1
+P	infer	vhc/runtime/mvar.sls	empty	1
+P	infer	vhc/runtime/primops-addr.sls	c-memmove	1
+P	infer	vhc/runtime/primops-addr.sls	c-memset	1
+P	infer	vhc/runtime/primops-addr.sls	int-max	1
+P	infer	vhc/runtime/primops-addr.sls	prim:atomicCasAddrAddr^	1
+P	infer	vhc/runtime/primops-addr.sls	prim:atomicCasWord64Addr^	1
+P	infer	vhc/runtime/primops-addr.sls	prim:atomicExchangeAddrAddr^	1
+P	infer	vhc/runtime/primops-addr.sls	prim:copyAddrToAddrNonOverlapping^	1
+P	infer	vhc/runtime/primops-addr.sls	prim:eqAddr^	1
+P	infer	vhc/runtime/primops-addr.sls	prim:indexStablePtrOffAddr^	1
+P	infer	vhc/runtime/primops-addr.sls	prim:indexWord8OffAddrAsChar^	1
+P	infer	vhc/runtime/primops-addr.sls	prim:indexWord8OffAddrAsStablePtr^	1
+P	infer	vhc/runtime/primops-addr.sls	prim:readAddrOffAddr^	1
+P	infer	vhc/runtime/primops-addr.sls	prim:readCharOffAddr^	1
+P	infer	vhc/runtime/primops-addr.sls	prim:readDoubleOffAddr^	1
+P	infer	vhc/runtime/primops-addr.sls	prim:readFloatOffAddr^	1
+P	infer	vhc/runtime/primops-addr.sls	prim:readInt16OffAddr^	1
+P	infer	vhc/runtime/primops-addr.sls	prim:readInt32OffAddr^	1
+P	infer	vhc/runtime/primops-addr.sls	prim:readInt64OffAddr^	1
+P	infer	vhc/runtime/primops-addr.sls	prim:readInt8OffAddr^	1
+P	infer	vhc/runtime/primops-addr.sls	prim:readIntOffAddr^	1
+P	infer	vhc/runtime/primops-addr.sls	prim:readStablePtrOffAddr^	1
+P	infer	vhc/runtime/primops-addr.sls	prim:readWideCharOffAddr^	1
+P	infer	vhc/runtime/primops-addr.sls	prim:readWord16OffAddr^	1
+P	infer	vhc/runtime/primops-addr.sls	prim:readWord32OffAddr^	1
+P	infer	vhc/runtime/primops-addr.sls	prim:readWord64OffAddr^	1
+P	infer	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsAddr^	1
+P	infer	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsChar^	1
+P	infer	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsDouble^	1
+P	infer	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsFloat^	1
+P	infer	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsInt16^	1
+P	infer	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsInt32^	1
+P	infer	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsInt64^	1
+P	infer	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsInt^	1
+P	infer	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsStablePtr^	1
+P	infer	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsWideChar^	1
+P	infer	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsWord16^	1
+P	infer	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsWord32^	1
+P	infer	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsWord64^	1
+P	infer	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsWord^	1
+P	infer	vhc/runtime/primops-addr.sls	prim:readWord8OffAddr^	1
+P	infer	vhc/runtime/primops-addr.sls	prim:readWordOffAddr^	1
+P	infer	vhc/runtime/primops-addr.sls	prim:writeStablePtrOffAddr^	1
+P	infer	vhc/runtime/primops-addr.sls	prim:writeWord8OffAddrAsChar^	1
+P	infer	vhc/runtime/primops-addr.sls	prim:writeWord8OffAddrAsStablePtr^	1
+P	infer	vhc/runtime/primops-addr.sls	two63	1
+P	infer	vhc/runtime/primops-addr.sls	two64	1
+P	infer	vhc/runtime/primops-addr.sls	word-mask	1
+P	infer	vhc/runtime/primops-array.sls	prim:casSmallArray^	1
+P	infer	vhc/runtime/primops-array.sls	prim:cloneMutableArray^	1
+P	infer	vhc/runtime/primops-array.sls	prim:cloneSmallArray^	1
+P	infer	vhc/runtime/primops-array.sls	prim:cloneSmallMutableArray^	1
+P	infer	vhc/runtime/primops-array.sls	prim:copyMutableArray^	1
+P	infer	vhc/runtime/primops-array.sls	prim:copySmallArray^	1
+P	infer	vhc/runtime/primops-array.sls	prim:copySmallMutableArray^	1
+P	infer	vhc/runtime/primops-array.sls	prim:freezeSmallArray^	1
+P	infer	vhc/runtime/primops-array.sls	prim:getSizeofSmallMutableArray^	1
+P	infer	vhc/runtime/primops-array.sls	prim:indexSmallArray^	1
+P	infer	vhc/runtime/primops-array.sls	prim:newArray^	1
+P	infer	vhc/runtime/primops-array.sls	prim:newSmallArray^	1
+P	infer	vhc/runtime/primops-array.sls	prim:readArray^	1
+P	infer	vhc/runtime/primops-array.sls	prim:readSmallArray^	1
+P	infer	vhc/runtime/primops-array.sls	prim:sizeofMutableArray^	1
+P	infer	vhc/runtime/primops-array.sls	prim:sizeofSmallArray^	1
+P	infer	vhc/runtime/primops-array.sls	prim:sizeofSmallMutableArray^	1
+P	infer	vhc/runtime/primops-array.sls	prim:thawArray^	1
+P	infer	vhc/runtime/primops-array.sls	prim:thawSmallArray^	1
+P	infer	vhc/runtime/primops-array.sls	prim:unsafeFreezeSmallArray^	1
+P	infer	vhc/runtime/primops-array.sls	prim:unsafeThawArray^	1
+P	infer	vhc/runtime/primops-array.sls	prim:unsafeThawSmallArray^	1
+P	infer	vhc/runtime/primops-array.sls	prim:writeArray^	1
+P	infer	vhc/runtime/primops-array.sls	prim:writeSmallArray^	1
+P	infer	vhc/runtime/primops-bytearray.sls	c-memcmp	1
+P	infer	vhc/runtime/primops-bytearray.sls	c-memmove	1
+P	infer	vhc/runtime/primops-bytearray.sls	c-memset	1
+P	infer	vhc/runtime/primops-bytearray.sls	prim:atomicReadIntArray^	1
+P	infer	vhc/runtime/primops-bytearray.sls	prim:atomicWriteIntArray^	1
+P	infer	vhc/runtime/primops-bytearray.sls	prim:casInt64Array^	1
+P	infer	vhc/runtime/primops-bytearray.sls	prim:copyMutableByteArrayNonOverlapping^	1
+P	infer	vhc/runtime/primops-bytearray.sls	prim:copyMutableByteArrayToAddr^	1
+P	infer	vhc/runtime/primops-bytearray.sls	prim:copyMutableByteArray^	1
+P	infer	vhc/runtime/primops-bytearray.sls	prim:getSizeofMutableByteArray^	1
+P	infer	vhc/runtime/primops-bytearray.sls	prim:indexStablePtrArray^	1
+P	infer	vhc/runtime/primops-bytearray.sls	prim:indexWord8ArrayAsChar^	1
+P	infer	vhc/runtime/primops-bytearray.sls	prim:indexWord8ArrayAsStablePtr^	1
+P	infer	vhc/runtime/primops-bytearray.sls	prim:indexWordArray^	1
+P	infer	vhc/runtime/primops-bytearray.sls	prim:isByteArrayWeaklyPinned^	1
+P	infer	vhc/runtime/primops-bytearray.sls	prim:isMutableByteArrayPinned^	1
+P	infer	vhc/runtime/primops-bytearray.sls	prim:isMutableByteArrayWeaklyPinned^	1
+P	infer	vhc/runtime/primops-bytearray.sls	prim:newAlignedPinnedByteArray^	1
+P	infer	vhc/runtime/primops-bytearray.sls	prim:newByteArray^	1
+P	infer	vhc/runtime/primops-bytearray.sls	prim:readAddrArray^	1
+P	infer	vhc/runtime/primops-bytearray.sls	prim:readCharArray^	1
+P	infer	vhc/runtime/primops-bytearray.sls	prim:readDoubleArray^	1
+P	infer	vhc/runtime/primops-bytearray.sls	prim:readFloatArray^	1
+P	infer	vhc/runtime/primops-bytearray.sls	prim:readInt16Array^	1
+P	infer	vhc/runtime/primops-bytearray.sls	prim:readInt32Array^	1
+P	infer	vhc/runtime/primops-bytearray.sls	prim:readInt64Array^	1
+P	infer	vhc/runtime/primops-bytearray.sls	prim:readInt8Array^	1
+P	infer	vhc/runtime/primops-bytearray.sls	prim:readIntArray^	1
+P	infer	vhc/runtime/primops-bytearray.sls	prim:readStablePtrArray^	1
+P	infer	vhc/runtime/primops-bytearray.sls	prim:readWideCharArray^	1
+P	infer	vhc/runtime/primops-bytearray.sls	prim:readWord16Array^	1
+P	infer	vhc/runtime/primops-bytearray.sls	prim:readWord32Array^	1
+P	infer	vhc/runtime/primops-bytearray.sls	prim:readWord64Array^	1
+P	infer	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsAddr^	1
+P	infer	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsChar^	1
+P	infer	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsDouble^	1
+P	infer	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsFloat^	1
+P	infer	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsInt16^	1
+P	infer	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsInt32^	1
+P	infer	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsInt64^	1
+P	infer	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsInt^	1
+P	infer	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsStablePtr^	1
+P	infer	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsWideChar^	1
+P	infer	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsWord16^	1
+P	infer	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsWord32^	1
+P	infer	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsWord64^	1
+P	infer	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsWord^	1
+P	infer	vhc/runtime/primops-bytearray.sls	prim:readWord8Array^	1
+P	infer	vhc/runtime/primops-bytearray.sls	prim:readWordArray^	1
+P	infer	vhc/runtime/primops-bytearray.sls	prim:sizeofByteArray^	1
+P	infer	vhc/runtime/primops-bytearray.sls	prim:sizeofMutableByteArray^	1
+P	infer	vhc/runtime/primops-bytearray.sls	prim:writeStablePtrArray^	1
+P	infer	vhc/runtime/primops-bytearray.sls	prim:writeWord8ArrayAsChar^	1
+P	infer	vhc/runtime/primops-bytearray.sls	prim:writeWord8ArrayAsStablePtr^	1
+P	infer	vhc/runtime/primops-bytearray.sls	prim:writeWordArray^	1
+P	infer	vhc/runtime/primops-bytearray.sls	two63	1
+P	infer	vhc/runtime/primops-bytearray.sls	two64	1
+P	infer	vhc/runtime/primops-bytearray.sls	word-mask	1
+P	infer	vhc/runtime/primops-float.sls	c-acosh	1
+P	infer	vhc/runtime/primops-float.sls	c-asinh	1
+P	infer	vhc/runtime/primops-float.sls	c-atanh	1
+P	infer	vhc/runtime/primops-float.sls	c-cosh	1
+P	infer	vhc/runtime/primops-float.sls	c-expm1	1
+P	infer	vhc/runtime/primops-float.sls	c-log1p	1
+P	infer	vhc/runtime/primops-float.sls	c-sinh	1
+P	infer	vhc/runtime/primops-float.sls	c-tanh	1
+P	infer	vhc/runtime/primops-float.sls	int-min	1
+P	infer	vhc/runtime/primops-float.sls	minus-two53	1
+P	infer	vhc/runtime/primops-float.sls	prim:eqFloat^	1
+P	infer	vhc/runtime/primops-float.sls	prim:fabsFloat^	1
+P	infer	vhc/runtime/primops-float.sls	prim:float2Int^	1
+P	infer	vhc/runtime/primops-float.sls	prim:geFloat^	1
+P	infer	vhc/runtime/primops-float.sls	prim:gtFloat^	1
+P	infer	vhc/runtime/primops-float.sls	prim:leFloat^	1
+P	infer	vhc/runtime/primops-float.sls	prim:ltFloat^	1
+P	infer	vhc/runtime/primops-float.sls	prim:maxFloat^	1
+P	infer	vhc/runtime/primops-float.sls	prim:minFloat^	1
+P	infer	vhc/runtime/primops-float.sls	prim:neFloat^	1
+P	infer	vhc/runtime/primops-float.sls	prim:negateFloat^	1
+P	infer	vhc/runtime/primops-float.sls	prim:word2Double^	1
+P	infer	vhc/runtime/primops-float.sls	rts:rintFloat	1
+P	infer	vhc/runtime/primops-float.sls	two128	1
+P	infer	vhc/runtime/primops-float.sls	two53	1
+P	infer	vhc/runtime/primops-float.sls	two60-fl	1
+P	infer	vhc/runtime/primops-float.sls	two63-fl	1
+P	infer	vhc/runtime/primops-int.sls	int-max	1
+P	infer	vhc/runtime/primops-int.sls	int-min	1
+P	infer	vhc/runtime/primops-int.sls	prim:and64^	1
+P	infer	vhc/runtime/primops-int.sls	prim:bitReverse64^	1
+P	infer	vhc/runtime/primops-int.sls	prim:byteSwap64^	1
+P	infer	vhc/runtime/primops-int.sls	prim:clz64^	1
+P	infer	vhc/runtime/primops-int.sls	prim:ctz64^	1
+P	infer	vhc/runtime/primops-int.sls	prim:eqChar^	1
+P	infer	vhc/runtime/primops-int.sls	prim:eqInt64^	1
+P	infer	vhc/runtime/primops-int.sls	prim:eqWord64^	1
+P	infer	vhc/runtime/primops-int.sls	prim:geChar^	1
+P	infer	vhc/runtime/primops-int.sls	prim:geInt64^	1
+P	infer	vhc/runtime/primops-int.sls	prim:geWord64^	1
+P	infer	vhc/runtime/primops-int.sls	prim:gtChar^	1
+P	infer	vhc/runtime/primops-int.sls	prim:gtInt64^	1
+P	infer	vhc/runtime/primops-int.sls	prim:gtWord64^	1
+P	infer	vhc/runtime/primops-int.sls	prim:int64ToWord64^	1
+P	infer	vhc/runtime/primops-int.sls	prim:leChar^	1
+P	infer	vhc/runtime/primops-int.sls	prim:leInt64^	1
+P	infer	vhc/runtime/primops-int.sls	prim:leWord64^	1
+P	infer	vhc/runtime/primops-int.sls	prim:ltChar^	1
+P	infer	vhc/runtime/primops-int.sls	prim:ltInt64^	1
+P	infer	vhc/runtime/primops-int.sls	prim:ltWord64^	1
+P	infer	vhc/runtime/primops-int.sls	prim:neChar^	1
+P	infer	vhc/runtime/primops-int.sls	prim:neInt64^	1
+P	infer	vhc/runtime/primops-int.sls	prim:neWord64^	1
+P	infer	vhc/runtime/primops-int.sls	prim:negateInt64^	1
+P	infer	vhc/runtime/primops-int.sls	prim:not64^	1
+P	infer	vhc/runtime/primops-int.sls	prim:or64^	1
+P	infer	vhc/runtime/primops-int.sls	prim:pdep64^	1
+P	infer	vhc/runtime/primops-int.sls	prim:pext64^	1
+P	infer	vhc/runtime/primops-int.sls	prim:plusInt64^	1
+P	infer	vhc/runtime/primops-int.sls	prim:plusWord64^	1
+P	infer	vhc/runtime/primops-int.sls	prim:plusWord^	1
+P	infer	vhc/runtime/primops-int.sls	prim:popCnt64^	1
+P	infer	vhc/runtime/primops-int.sls	prim:quotInt64^	1
+P	infer	vhc/runtime/primops-int.sls	prim:quotWord64^	1
+P	infer	vhc/runtime/primops-int.sls	prim:remInt64^	1
+P	infer	vhc/runtime/primops-int.sls	prim:remWord64^	1
+P	infer	vhc/runtime/primops-int.sls	prim:subInt64^	1
+P	infer	vhc/runtime/primops-int.sls	prim:subWord64^	1
+P	infer	vhc/runtime/primops-int.sls	prim:timesInt64^	1
+P	infer	vhc/runtime/primops-int.sls	prim:timesWord64^	1
+P	infer	vhc/runtime/primops-int.sls	prim:uncheckedIShiftL64^	1
+P	infer	vhc/runtime/primops-int.sls	prim:uncheckedIShiftL^	1
+P	infer	vhc/runtime/primops-int.sls	prim:uncheckedIShiftRA64^	1
+P	infer	vhc/runtime/primops-int.sls	prim:uncheckedIShiftRL64^	1
+P	infer	vhc/runtime/primops-int.sls	prim:uncheckedIShiftRL^	1
+P	infer	vhc/runtime/primops-int.sls	prim:uncheckedShiftL64^	1
+P	infer	vhc/runtime/primops-int.sls	prim:uncheckedShiftRL64^	1
+P	infer	vhc/runtime/primops-int.sls	prim:word64ToInt64^	1
+P	infer	vhc/runtime/primops-int.sls	prim:word64ToWord^	1
+P	infer	vhc/runtime/primops-int.sls	prim:xor64^	1
+P	infer	vhc/runtime/primops-int.sls	two63	1
+P	infer	vhc/runtime/primops-int.sls	two64	1
+P	infer	vhc/runtime/primops-int.sls	word-mask	1
+P	infer	vhc/runtime/primops-misc.sls	c-poll	1
+P	infer	vhc/runtime/primops-misc.sls	prim:dataToTagLarge^	1
+P	infer	vhc/runtime/primops-misc.sls	prim:dataToTagSmall^	1
+P	infer	vhc/runtime/primops-narrow.sls	prim:intToInt8^	1
+P	infer	vhc/runtime/prims.sls	header-layout-ok?	1
+P	infer	vhc/runtime/prims.sls	immobile-space	1
+P	infer	vhc/runtime/prims.sls	prims-variant	1
+P	infer	vhc/runtime/prims.sls	space-of	1
+P	infer	vhc/runtime/rts.sls	alloc-limit-kill	1
+P	infer	vhc/runtime/rts.sls	alloc-limit-kill-in-ffi	1
+P	infer	vhc/runtime/rts.sls	arenas	1
+P	infer	vhc/runtime/rts.sls	argv-source	1
+P	infer	vhc/runtime/rts.sls	block-size	1
+P	infer	vhc/runtime/rts.sls	cmdline->argv	1
+P	infer	vhc/runtime/rts.sls	default-argv	1
+P	infer	vhc/runtime/rts.sls	exit-flush!	1
+P	infer	vhc/runtime/rts.sls	flush-std-handles!	1
+P	infer	vhc/runtime/rts.sls	full-image	1
+P	infer	vhc/runtime/rts.sls	get-or-set!	1
+P	infer	vhc/runtime/rts.sls	install-default-signal-handlers!	1
+P	infer	vhc/runtime/rts.sls	io-manager-control-fd	1
+P	infer	vhc/runtime/rts.sls	io-manager-wakeup-fd	1
+P	infer	vhc/runtime/rts.sls	last-arena-id	1
+P	infer	vhc/runtime/rts.sls	lock-ids	1
+P	infer	vhc/runtime/rts.sls	locks	1
+P	infer	vhc/runtime/rts.sls	main-thread-weak	1
+P	infer	vhc/runtime/rts.sls	no-die-signals	1
+P	infer	vhc/runtime/rts.sls	prog-image	1
+P	infer	vhc/runtime/rts.sls	prog-name	1
+P	infer	vhc/runtime/rts.sls	ptr-size	1
+P	infer	vhc/runtime/rts.sls	read-cmdline	1
+P	infer	vhc/runtime/rts.sls	rts-stats-size	1
+P	infer	vhc/runtime/rts.sls	rts:RtsFlags	1
+P	infer	vhc/runtime/rts.sls	rts:enabled_capabilities	1
+P	infer	vhc/runtime/rts.sls	rts:getOrSetGHCConcSignalSignalHandlerStore	1
+P	infer	vhc/runtime/rts.sls	rts:getProgArgv	1
+P	infer	vhc/runtime/rts.sls	rts:rts_setMainThread	1
+P	infer	vhc/runtime/rts.sls	rts:shutdownHaskellAndExit	1
+P	infer	vhc/runtime/rts.sls	rts:stg_sig_install	1
+P	infer	vhc/runtime/rts.sls	rts:unlockFile	1
+P	infer	vhc/runtime/rts.sls	signal-actions	1
+P	infer	vhc/runtime/rts.sls	split-at-nul	1
+P	infer	vhc/runtime/rts.sls	split-program-arguments!	1
+P	infer	vhc/runtime/rts.sls	stores	1
+P	infer	vhc/runtime/rts.sls	timer-manager-control-fd	1
+P	infer	vhc/runtime/rts.sls	valid-signal?	1
+P	infer	vhc/runtime/rts.sls	write-argv!	1
+P	infer	vhc/runtime/rtsflags.sls	bytes-from	1
+P	infer	vhc/runtime/rtsflags.sls	parse-rts-options	1
+P	infer	vhc/runtime/rtsflags.sls	rts-info-text	1
+P	infer	vhc/runtime/rtsflags.sls	rts-usage-lines	1
+P	infer	vhc/runtime/rtsflags.sls	split-rts-args	1
+P	infer	vhc/runtime/rtsflags.sls	stats-header-line	1
+P	infer	vhc/runtime/stable.sls	build-slots	1
+P	infer	vhc/runtime/stable.sls	free-head	1
+P	infer	vhc/runtime/stable.sls	names	1
+P	infer	vhc/runtime/stable.sls	next-number	1
+P	infer	vhc/runtime/stable.sls	prim:addrToAny^	1
+P	infer	vhc/runtime/stable.sls	prim:anyToAddr^	1
+P	infer	vhc/runtime/stable.sls	prim:makeStablePtr^	1
+P	infer	vhc/runtime/stable.sls	slots	1
+P	infer	vhc/runtime/stats.sls	c-fopen	1
+P	infer	vhc/runtime/stats.sls	exit-snap	1
+P	infer	vhc/runtime/stats.sls	file	1
+P	infer	vhc/runtime/stats.sls	init-snap	1
+P	infer	vhc/runtime/stats.sls	max-pause	1
+P	infer	vhc/runtime/stats.sls	max-residency	1
+P	infer	vhc/runtime/stats.sls	on?	1
+P	infer	vhc/runtime/stats.sls	samples	1
+P	infer	vhc/runtime/stats.sls	snapshots->summary	1
+P	infer	vhc/runtime/stats.sls	stats-exit-start!	1
+P	infer	vhc/runtime/stats.sls	stats-init-done!	1
+P	infer	vhc/runtime/stats.sls	stats-report!	1
+P	infer	vhc/runtime/stats.sls	stats-start!	1
+P	infer	vhc/runtime/stats.sls	stats-text	1
+P	infer	vhc/runtime/stm.sls	retry-mark	1
+P	infer	vhc/runtime/thread.sls	allocated	1
+P	infer	vhc/runtime/thread.sls	new-thread!	1
+P	infer	vhc/runtime/thread.sls	next-id	1
+P	infer	vhc/runtime/thread.sls	prim:myThreadId^	1
+P	infer	vhc/runtime/thread.sls	running	1
+P	infer	vhc/runtime/thread.sls	status-died	1
+P	infer	vhc/runtime/thread.sls	status-finished	1
+P	infer	vhc/runtime/thread.sls	status-running	1
+P	infer	vhc/runtime/thunk.sls	head	1
+P	infer	vhc/runtime/thunk.sls	in-window?	1
+P	infer	vhc/runtime/thunk.sls	set-update-list-head!	1
+P	infer	vhc/runtime/thunk.sls	the-blackhole	1
+P	infer	vhc/runtime/thunk.sls	window-debug?	1
+P	infer	vhc/runtime/weak.sls	key-table	1
+P	infer	vhc/runtime/weak.sls	prim:mkWeakNoFinalizer^	1
+P	infer	vhc/runtime/weak.sls	the-guardian	1
+PB	infer	force-thunk-claim	690905317
+PB	infer	force-thunk-not-procedure	936890042
+PB	infer	whnf-on-thunk	1623935235
+PB	infer	over-application	1722804
+G	infer	vhc-bytes-allocated	41225977088
+G	infer	vhc-mut-s	11.882
+G	infer	vhc-gc-s	3.004
+G	infer	vhc-gc-pct	20.180
+G	infer	ghc-bytes-allocated	5813693952
+G	infer	alloc-ratio	7.091
+M	infer	force-claim	690905317	5.5	3799.979	31.981
+M	infer	whnf-evaluated	936890042	1.1	1030.579	8.673
+M	infer	whnf-value	1321216592	0.18	237.819	2.002
+M	infer	apply-fast	833846836	1.4	1167.386	9.825
+M	infer	apply-over	1722804	6.4	11.026	0.093
+M	infer	apply-fn	203	9.5	0.002	0.000
+M	infer	pap-table	644073	5.0	3.220	0.027
+M	infer	pap-wrapper	0	42.0	0.000	0.000
+M	infer	prim-compare	285108847	1.0	285.109	2.400
+M	infer	prim-int-add-sub	1084302	2.0	2.169	0.018
+M	infer	prim-other	4250294	2.0	8.501	0.072
+MSUM	infer	6545.789	55.090
+PX	infer	vhc/runtime/thunk.sls:294	2945151827
+PX	infer	vhc/runtime/thunk.sls:253	1627795359
+PX	infer	vhc/runtime/thunk.sls:254	1627795359
+PX	infer	vhc/runtime/thunk.sls:255	1627795359
+PX	infer	vhc/runtime/thunk.sls:276	936890042
+PX	infer	vhc/runtime/prims.sls:56	837292653
+PX	infer	vhc/runtime/prims.sls:57	837292653
+PX	infer	vhc/runtime/prims.sls:59	837292653
+PX	infer	vhc/runtime/apply.sls:214	809015475
+PX	infer	vhc/runtime/apply.sls:215	809015475
+PX	infer	vhc/runtime/apply.sls:216	809015475
+PX	infer	vhc/runtime/apply.sls:217	807273713
+PX	infer	vhc/runtime/thunk.sls:256	690905317
+PX	infer	vhc/runtime/thunk.sls:258	690905317
+PX	infer	vhc/runtime/thunk.sls:259	690905317
+PX	infer	vhc/runtime/thunk.sls:261	690905317
+PX	infer	vhc/runtime/thunk.sls:262	690905317
+PX	infer	vhc/runtime/thunk.sls:263	690905317
+PX	infer	vhc/runtime/thunk.sls:264	690905317
+PX	infer	vhc/runtime/thunk.sls:265	690905317
+PX	infer	vhc/runtime/thunk.sls:270	690905317
+PX	infer	vhc/runtime/thunk.sls:271	690905317
+PX	infer	vhc/runtime/thunk.sls:272	690905317
+PX	infer	vhc/runtime/thunk.sls:273	690905317
+PX	infer	vhc/runtime/thunk.sls:274	690905317
+PX	infer	vhc/runtime/thunk.sls:275	690905317
+PX	infer	vhc/runtime/primops-int.sls:176	281833325
+PX	infer	vhc/runtime/apply.sls:205	26793812
+PX	infer	vhc/runtime/apply.sls:206	26793812
+PX	infer	vhc/runtime/apply.sls:207	26793812
+PX	infer	vhc/runtime/apply.sls:208	26550521
+PX	infer	vhc/runtime/apply.sls:77	2366877
+PX	infer	vhc/runtime/apply.sls:78	2366877
+PX	infer	vhc/runtime/apply.sls:79	2366877
+PX	infer	vhc/runtime/primops-int.sls:178	2288268
+PX	infer	vhc/runtime/apply.sls:177	1741762
+PX	infer	vhc/runtime/apply.sls:179	1741762
+PX	infer	vhc/runtime/apply.sls:180	1741762
+PX	infer	vhc/runtime/apply.sls:218	1741762
+PX	infer	vhc/runtime/apply.sls:223	1483153
+PX	infer	vhc/runtime/apply.sls:224	1483153
+PX	infer	vhc/runtime/apply.sls:225	1483153
+PX	infer	vhc/runtime/apply.sls:181	1340980
+PX	infer	vhc/runtime/apply.sls:226	1101329
+PX	infer	vhc/runtime/primops-int.sls:252	985760
+PX	infer	vhc/runtime/primops-int.sls:136	809634
+PX	infer	vhc/runtime/primops-int.sls:137	809634
+PX	infer	vhc/runtime/primops-addr.sls:180	725218
+PX	infer	vhc/runtime/primops-int.sls:185	585054
+PX	infer	vhc/runtime/primops-int.sls:247	450011
+PX	infer	vhc/runtime/apply.sls:99	400981
+PX	infer	vhc/runtime/apply.sls:182	400782
+PX	infer	vhc/runtime/apply.sls:98	400782
+PX	infer	vhc/runtime/apply.sls:185	381824
+PX	infer	vhc/runtime/apply.sls:187	381824
+PX	infer	vhc/runtime/apply.sls:188	381824
+PX	infer	vhc/runtime/apply.sls:190	381824
+PX	infer	vhc/runtime/apply.sls:227	381824
+PX	infer	vhc/runtime/primops-addr.sls:155	381291
+PX	infer	vhc/runtime/primops-addr.sls:156	381291
+PX	infer	vhc/runtime/primops-int.sls:183	332322
+PX	infer	vhc/runtime/primops-int.sls:144	280807
+PX	infer	vhc/runtime/primops-int.sls:145	280807
+PX	infer	vhc/runtime/primops-int.sls:140	274668
+PX	infer	vhc/runtime/primops-int.sls:141	274668
+PX	infer	vhc/runtime/apply.sls:172	243291
+PX	infer	vhc/runtime/apply.sls:174	243291
+PX	infer	vhc/runtime/apply.sls:209	243291
+PX	infer	vhc/runtime/apply.sls:86	243291
+PX	infer	vhc/runtime/primops-int.sls:244	236107
+PX	infer	vhc/runtime/primops-int.sls:175	228941
+PX	infer	vhc/runtime/primops-int.sls:240	215043
+PX	infer	vhc/runtime/primops-narrow.sls:170	215028
+PX	infer	vhc/runtime/primops-addr.sls:188	215014
+PX	infer	vhc/runtime/primops-int.sls:159	208800
+PX	infer	vhc/runtime/primops-int.sls:161	208800
+PX	infer	vhc/runtime/primops-int.sls:162	208800
+PX	infer	vhc/runtime/primops-int.sls:163	208800
+PX	infer	vhc/runtime/apply.sls:88	122400
+PX	infer	vhc/runtime/apply.sls:87	121092
+PX	infer	vhc/runtime/primops-int.sls:212	84635
+PX	infer	vhc/runtime/primops-int.sls:213	84635
+PX	infer	vhc/runtime/primops-int.sls:174	70800
+PX	infer	vhc/runtime/weak.sls:246	14820
+PX	infer	vhc/runtime/weak.sls:247	14820
+PX	infer	vhc/runtime/stats.sls:92	9764
+PX	infer	vhc/runtime/stats.sls:94	9755
+PX	infer	vhc/runtime/primops-narrow.sls:173	5344
+PX	infer	vhc/runtime/primops-addr.sls:181	5308
+PX	infer	vhc/runtime/primops-addr.sls:220	5308
+PX	infer	vhc/runtime/stats.sls:104	4876
+PX	infer	vhc/runtime/stats.sls:105	4876
+PX	infer	vhc/runtime/stats.sls:106	4876
+PX	infer	vhc/runtime/stats.sls:107	4876
+PX	infer	vhc/runtime/stats.sls:108	4876
+PX	infer	vhc/runtime/stats.sls:109	4876
+PX	infer	vhc/runtime/stats.sls:110	4876
+PX	infer	vhc/runtime/stats.sls:150	4876
+PX	infer	vhc/runtime/primops-addr.sls:227	4216
+PX	infer	vhc/runtime/prims.sls:231	3849
+PX	infer	vhc/runtime/prims.sls:232	3849
+PX	infer	vhc/runtime/prims.sls:233	3849
+PX	infer	vhc/runtime/prims.sls:89	3849
+PX	infer	vhc/runtime/prims.sls:237	3847
+PX	infer	vhc/runtime/prims.sls:226	3839
+PX	infer	vhc/runtime/ffi.sls:87	3830
+PX	infer	vhc/runtime/ffi.sls:88	3830
+PX	infer	vhc/runtime/ffi.sls:89	3830
+PX	infer	vhc/runtime/ffi.sls:90	3830
+PX	infer	vhc/runtime/ffi.sls:91	3830
+PX	infer	vhc/runtime/ffi.sls:95	3830
+PX	infer	vhc/runtime/thread.sls:175	1230
+PX	infer	vhc/runtime/primops-narrow.sls:205	1108
+PX	infer	vhc/runtime/mutvar.sls:34	1014
+PX	infer	vhc/runtime/mutvar.sls:36	606
+PX	infer	vhc/runtime/data.sls:107	510
+PX	infer	vhc/runtime/primops-int.sls:283	473
+PX	infer	vhc/runtime/thunk.sls:178	416
+PX	infer	vhc/runtime/control.sls:84	415
+PX	infer	vhc/runtime/control.sls:85	415
+PX	infer	vhc/runtime/control.sls:86	415
+PX	infer	vhc/runtime/control.sls:87	415
+PX	infer	vhc/runtime/control.sls:88	415
+PX	infer	vhc/runtime/control.sls:89	415
+PX	infer	vhc/runtime/control.sls:90	415
+PX	infer	vhc/runtime/control.sls:91	415
+PX	infer	vhc/runtime/control.sls:92	415
+PX	infer	vhc/runtime/control.sls:95	415
+PX	infer	vhc/runtime/control.sls:96	415
+PX	infer	vhc/runtime/mvar.sls:60	410
+PX	infer	vhc/runtime/mvar.sls:61	410
+PX	infer	vhc/runtime/control.sls:222	407
+PX	infer	vhc/runtime/control.sls:226	407
+PX	infer	vhc/runtime/control.sls:227	407
+PX	infer	vhc/runtime/control.sls:228	407
+PX	infer	vhc/runtime/control.sls:229	407
+PX	infer	vhc/runtime/control.sls:230	407
+PX	infer	vhc/runtime/control.sls:232	407
+PX	infer	vhc/runtime/control.sls:233	407
+PX	infer	vhc/runtime/control.sls:234	407
+PX	infer	vhc/runtime/control.sls:246	407
+PX	infer	vhc/runtime/control.sls:237	406
+PX	infer	vhc/runtime/ffi.sls:140	406
+PX	infer	vhc/runtime/mvar.sls:49	406
+PX	infer	vhc/runtime/mvar.sls:50	406
+PX	infer	vhc/runtime/mvar.sls:51	406
+PX	infer	vhc/runtime/mvar.sls:52	406
+PX	infer	vhc/runtime/data.sls:108	328
+PX	infer	vhc/runtime/data.sls:109	328
+PX	infer	vhc/runtime/data.sls:111	328
+PX	infer	vhc/runtime/data.sls:113	328
+PX	infer	vhc/runtime/data.sls:114	328
+PX	infer	vhc/runtime/data.sls:116	328
+PX	infer	vhc/runtime/data.sls:117	328
+PX	infer	vhc/runtime/data.sls:52	328
+PX	infer	vhc/runtime/data.sls:97	328
+PX	infer	vhc/runtime/data.sls:122	265
+PX	infer	vhc/runtime/data.sls:123	265
+PX	infer	vhc/runtime/data.sls:124	265
+PX	infer	vhc/runtime/data.sls:125	265
+PX	infer	vhc/runtime/data.sls:127	265
+PX	infer	vhc/runtime/data.sls:128	265
+PX	infer	vhc/runtime/data.sls:98	265
+PX	infer	vhc/runtime/primops-int.sls:179	254
+PX	infer	vhc/runtime/ffi.sls:170	249
+PX	infer	vhc/runtime/primops-int.sls:171	233
+PX	infer	vhc/runtime/primops-int.sls:172	233
+PX	infer	vhc/runtime/apply.sls:148	203
+PX	infer	vhc/runtime/apply.sls:149	203
+PX	infer	vhc/runtime/apply.sls:150	203
+PX	infer	vhc/runtime/apply.sls:151	203
+PX	infer	vhc/runtime/apply.sls:163	203
+PX	infer	vhc/runtime/apply.sls:165	203
+PX	infer	vhc/runtime/rts.sls:343	197
+PX	infer	vhc/runtime/rts.sls:344	197
+PX	infer	vhc/runtime/rts.sls:346	196
+PX	infer	vhc/runtime/rts.sls:348	190
+PX	infer	vhc/runtime/ffi.sls:182	189
+PX	infer	vhc/runtime/ffi.sls:158	185
+PX	infer	vhc/runtime/ffi.sls:167	185
+PX	infer	vhc/runtime/ffi.sls:169	185
+PX	infer	vhc/runtime/ffi.sls:172	185
+PX	infer	vhc/runtime/ffi.sls:177	185
+PX	infer	vhc/runtime/data.sls:93	182
+PX	infer	vhc/runtime/data.sls:95	182
+PX	infer	vhc/runtime/data.sls:96	182
+PX	infer	vhc/runtime/data.sls:99	182
+PX	infer	vhc/runtime/ffi.sls:445	165
+PX	infer	vhc/runtime/ffi.sls:446	165
+PX	infer	vhc/runtime/ffi.sls:447	165
+PX	infer	vhc/runtime/ffi.sls:448	165
+PX	infer	vhc/runtime/ffi.sls:451	165
+PX	infer	vhc/runtime/ffi.sls:457	165
+PX	infer	vhc/runtime/ffi.sls:458	165
+PX	infer	vhc/runtime/ffi.sls:161	157
+PX	infer	vhc/runtime/ffi.sls:144	145
+PX	infer	vhc/runtime/ffi.sls:149	114
+PX	infer	vhc/runtime/rtsflags.sls:166	111
+PX	infer	vhc/runtime/rtsflags.sls:167	109
+PX	infer	vhc/runtime/rtsflags.sls:168	109
+K	infer	2	10	10
+K	infer	4	3	7
+KF	infer	14	14
+KS	infer	13	17
+H	stats-prolog	unprofiled
+P	prolog	vhc/runtime/thunk.sls	whnf	2742362996
+P	prolog	vhc/runtime/thunk.sls	force-thunk	1375704479
+P	prolog	vhc/runtime/prims.sls	arity-mask	1004976516
+P	prolog	vhc/runtime/apply.sls	apply2	646210022
+P	prolog	vhc/runtime/apply.sls	apply1	347835666
+P	prolog	vhc/runtime/primops-int.sls	prim:==^	189207616
+P	prolog	vhc/runtime/primops-int.sls	prim:<^	47755459
+P	prolog	vhc/runtime/primops-addr.sls	prim:indexCharOffAddr^	24205454
+P	prolog	vhc/runtime/primops-int.sls	prim:+^	23715649
+P	prolog	vhc/runtime/primops-addr.sls	prim:plusAddr^	21608395
+P	prolog	vhc/runtime/apply.sls	function-arity	20325826
+P	prolog	vhc/runtime/primops-int.sls	prim:ord^	19591427
+P	prolog	vhc/runtime/apply.sls	apply2-slow	12727631
+P	prolog	vhc/runtime/primops-int.sls	prim:int2Word^	12491441
+P	prolog	vhc/runtime/primops-int.sls	prim:/=^	11595223
+P	prolog	vhc/runtime/apply.sls	pap2	11588426
+P	prolog	vhc/runtime/primops-int.sls	prim:*^	11352610
+P	prolog	vhc/runtime/primops-int.sls	prim:>^	11244900
+P	prolog	vhc/runtime/apply.sls	apply3	10930575
+P	prolog	vhc/runtime/primops-int.sls	prim:<=^	10081894
+P	prolog	vhc/runtime/primops-int.sls	prim:-^	8923393
+P	prolog	vhc/runtime/primops-int.sls	prim:leWord^	6894203
+P	prolog	vhc/runtime/apply.sls	apply3-slow	5660305
+P	prolog	vhc/runtime/primops-int.sls	prim:>=^	5636256
+P	prolog	vhc/runtime/primops-int.sls	prim:word2Int^	5592675
+P	prolog	vhc/runtime/primops-narrow.sls	prim:word8ToWord^	5592658
+P	prolog	vhc/runtime/primops-addr.sls	prim:indexWord8OffAddr^	5592644
+P	prolog	vhc/runtime/apply.sls	apply1-slow	1937890
+P	prolog	vhc/runtime/apply.sls	pap1	1937890
+P	prolog	vhc/runtime/weak.sls	prim:touch^	74474
+P	prolog	vhc/runtime/primops-narrow.sls	prim:wordToWord8^	35230
+P	prolog	vhc/runtime/primops-addr.sls	prim:indexWideCharOffAddr^	35185
+P	prolog	vhc/runtime/primops-addr.sls	prim:writeWideCharOffAddr^	35185
+P	prolog	vhc/runtime/primops-int.sls	prim:chr^	34899
+P	prolog	vhc/runtime/primops-narrow.sls	prim:gtWord8^	31085
+P	prolog	vhc/runtime/stats.sls	time->ns	10972
+P	prolog	vhc/runtime/stats.sls	now-ns	10963
+P	prolog	vhc/runtime/stats.sls	timed-collect!	5480
+P	prolog	vhc/runtime/primops-addr.sls	prim:writeWord8OffAddr^	4117
+P	prolog	vhc/runtime/prims.sls	finish-pinned!	3826
+P	prolog	vhc/runtime/prims.sls	make-pinned-bytevector	3826
+P	prolog	vhc/runtime/prims.sls	register-pinned!	3826
+P	prolog	vhc/runtime/prims.sls	pinned-bytevector-address	3824
+P	prolog	vhc/runtime/ffi.sls	make-string-literal	3802
+P	prolog	vhc/runtime/ffi.sls	string-literal-address	3802
+P	prolog	vhc/runtime/primops-int.sls	prim:quotRemInt^	3600
+P	prolog	vhc/runtime/thread.sls	current-thread	1325
+P	prolog	vhc/runtime/mutvar.sls	prim:readMutVar^	1061
+P	prolog	vhc/runtime/mutvar.sls	prim:writeMutVar^	660
+P	prolog	vhc/runtime/primops-int.sls	prim:intToInt64^	511
+P	prolog	vhc/runtime/data.sls	check-entries	504
+P	prolog	vhc/runtime/thunk.sls	update-list-head	459
+P	prolog	vhc/runtime/control.sls	prim:catch^	458
+P	prolog	vhc/runtime/ffi.sls	arg-type	435
+P	prolog	vhc/runtime/control.sls	restore-mask!	434
+P	prolog	vhc/runtime/control.sls	with-mask	434
+P	prolog	vhc/runtime/mvar.sls	prim:putMVar^	433
+P	prolog	vhc/runtime/control.sls	prim:getMaskingState^	432
+P	prolog	vhc/runtime/control.sls	prim:maskAsyncExceptions^	430
+P	prolog	vhc/runtime/mvar.sls	prim:takeMVar^	428
+P	prolog	vhc/runtime/data.sls	index?	326
+P	prolog	vhc/runtime/apply.sls	apply-fn	238
+P	prolog	vhc/runtime/apply.sls	apply-list	238
+P	prolog	vhc/runtime/ffi.sls	check-name	204
+P	prolog	vhc/runtime/ffi.sls	arg-types	200
+P	prolog	vhc/runtime/ffi.sls	check-result-type	200
+P	prolog	vhc/runtime/ffi.sls	result-type	200
+P	prolog	vhc/runtime/data.sls	register-tag-table!	178
+P	prolog	vhc/runtime/ffi.sls	foreign-call	165
+P	prolog	vhc/runtime/primops-narrow.sls	prim:int32ToInt^	60
+P	prolog	vhc/runtime/stats.sls	pad-left	49
+P	prolog	vhc/runtime/primops-narrow.sls	prim:int8ToInt^	44
+P	prolog	vhc/runtime/primops-narrow.sls	prim:intToInt32^	38
+P	prolog	vhc/runtime/primops-int.sls	prim:negateInt^	37
+P	prolog	vhc/runtime/data.sls	data->tag	36
+P	prolog	vhc/runtime/ffi.sls	ensure-entry!	34
+P	prolog	vhc/runtime/ffi.sls	rts-entry	31
+P	prolog	vhc/runtime/ffi.sls	rts-value	31
+P	prolog	vhc/runtime/mutvar.sls	prim:newMutVar^	31
+P	prolog	vhc/runtime/primops-int.sls	prim:and^	30
+P	prolog	vhc/runtime/primops-addr.sls	prim:indexInt8OffAddr^	29
+P	prolog	vhc/runtime/thread.sls	prim:noDuplicate^	28
+P	prolog	vhc/runtime/ffi.sls	errno-procedure-for	24
+P	prolog	vhc/runtime/ffi.sls	get-errno-address	24
+P	prolog	vhc/runtime/primops-int.sls	prim:int64ToInt^	24
+P	prolog	vhc/runtime/primops-int.sls	prim:wordToWord64^	18
+P	prolog	vhc/runtime/stats.sls	fixed	18
+P	prolog	vhc/runtime/rtsflags.sls	bv	17
+P	prolog	vhc/runtime/primops-int.sls	prim:or^	16
+P	prolog	vhc/runtime/primops-int.sls	prim:uncheckedShiftL^	16
+P	prolog	vhc/runtime/primops-int.sls	prim:uncheckedShiftRL^	14
+P	prolog	vhc/runtime/stats.sls	secs	14
+P	prolog	vhc/runtime/primops-bytearray.sls	prim:newPinnedByteArray^	13
+P	prolog	vhc/runtime/primops-narrow.sls	prim:negateInt32^	12
+P	prolog	vhc/runtime/rtsflags.sls	bytes=?	12
+P	prolog	vhc/runtime/ffi.sls	foreign-procedure-for	11
+P	prolog	vhc/runtime/stats.sls	commas	11
+P	prolog	vhc/runtime/primops-bytearray.sls	prim:mutableByteArrayContents^	9
+P	prolog	vhc/runtime/primops-int.sls	prim:andI^	9
+P	prolog	vhc/runtime/apply.sls	apply4	8
+P	prolog	vhc/runtime/primops-bytearray.sls	prim:unsafeFreezeByteArray^	7
+P	prolog	vhc/runtime/rts.sls	sub-bytevector	7
+P	prolog	vhc/runtime/primops-bytearray.sls	prim:byteArrayContents^	6
+P	prolog	vhc/runtime/weak.sls	prim:keepAlive^	6
+P	prolog	vhc/runtime/mvar.sls	prim:newMVar^	5
+P	prolog	vhc/runtime/primops-int.sls	prim:plusWord^	5
+P	prolog	vhc/runtime/weak.sls	add-weak!	5
+P	prolog	vhc/runtime/control.sls	prim:unmaskAsyncExceptions^	4
+P	prolog	vhc/runtime/ffi.sls	foreign-label	4
+P	prolog	vhc/runtime/stats.sls	percent	4
+P	prolog	vhc/runtime/weak.sls	new-cell!	4
+P	prolog	vhc/runtime/weak.sls	prim:mkWeak^	4
+P	prolog	vhc/runtime/primops-int.sls	prim:orI^	3
+P	prolog	vhc/runtime/stats.sls	take-snapshot	3
+P	prolog	vhc/runtime/entry.sls	load-native!	2
+P	prolog	vhc/runtime/primops-bytearray.sls	prim:newAlignedPinnedByteArray^	2
+P	prolog	vhc/runtime/primops-int.sls	prim:eqWord^	2
+P	prolog	vhc/runtime/prims.sls	header-ref	2
+P	prolog	vhc/runtime/rts.sls	bytes->image	2
+P	prolog	vhc/runtime/rts.sls	ensure-images!	2
+P	prolog	vhc/runtime/rts.sls	rts:rtsSupportsBoundThreads	2
+P	prolog	vhc/runtime/rts.sls	sync-prog-name-to-c!	2
+P	prolog	vhc/runtime/rtsflags.sls	starts-with-bytes?	2
+P	prolog	vhc/runtime/stats.sls	c-string	2
+P	prolog	vhc/runtime/stats.sls	write-out!	2
+P	prolog	vhc/runtime/control.sls	display-cap	1
+P	prolog	vhc/runtime/control.sls	handle	1
+P	prolog	vhc/runtime/control.sls	prim:raiseIO^	1
+P	prolog	vhc/runtime/control.sls	raise-message	1
+P	prolog	vhc/runtime/control.sls	re-raise-update!	1
+P	prolog	vhc/runtime/data.sls	tags	1
+P	prolog	vhc/runtime/entry.sls	hs-main	1
+P	prolog	vhc/runtime/entry.sls	rts-options!	1
+P	prolog	vhc/runtime/entry.sls	start!	1
+P	prolog	vhc/runtime/exception.sls	blocked-mvar-name	1
+P	prolog	vhc/runtime/exception.sls	blocked-stm-name	1
+P	prolog	vhc/runtime/exception.sls	display-exception-name	1
+P	prolog	vhc/runtime/exception.sls	div-zero-name	1
+P	prolog	vhc/runtime/exception.sls	flush-std-handles-name	1
+P	prolog	vhc/runtime/exception.sls	nested-atomically-name	1
+P	prolog	vhc/runtime/exception.sls	non-termination-name	1
+P	prolog	vhc/runtime/exception.sls	overflow-name	1
+P	prolog	vhc/runtime/exception.sls	raise-haskell-exception	1
+P	prolog	vhc/runtime/exception.sls	runtime-roots	1
+P	prolog	vhc/runtime/exception.sls	some-exception-dict-name	1
+P	prolog	vhc/runtime/exception.sls	underflow-name	1
+P	prolog	vhc/runtime/ffi.sls	c-finalizer-1	1
+P	prolog	vhc/runtime/ffi.sls	c-finalizer-2	1
+P	prolog	vhc/runtime/ffi.sls	errno-address	1
+P	prolog	vhc/runtime/ffi.sls	errno-cell	1
+P	prolog	vhc/runtime/ffi.sls	errno-procedures	1
+P	prolog	vhc/runtime/ffi.sls	foreign-procedures	1
+P	prolog	vhc/runtime/ffi.sls	libc-loaded?	1
+P	prolog	vhc/runtime/ffi.sls	literals	1
+P	prolog	vhc/runtime/ffi.sls	rts-env	1
+P	prolog	vhc/runtime/ffi.sls	rts-env-tried?	1
+P	prolog	vhc/runtime/mvar.sls	empty	1
+P	prolog	vhc/runtime/primops-addr.sls	c-memmove	1
+P	prolog	vhc/runtime/primops-addr.sls	c-memset	1
+P	prolog	vhc/runtime/primops-addr.sls	int-max	1
+P	prolog	vhc/runtime/primops-addr.sls	prim:atomicCasAddrAddr^	1
+P	prolog	vhc/runtime/primops-addr.sls	prim:atomicCasWord64Addr^	1
+P	prolog	vhc/runtime/primops-addr.sls	prim:atomicExchangeAddrAddr^	1
+P	prolog	vhc/runtime/primops-addr.sls	prim:copyAddrToAddrNonOverlapping^	1
+P	prolog	vhc/runtime/primops-addr.sls	prim:eqAddr^	1
+P	prolog	vhc/runtime/primops-addr.sls	prim:indexStablePtrOffAddr^	1
+P	prolog	vhc/runtime/primops-addr.sls	prim:indexWord8OffAddrAsChar^	1
+P	prolog	vhc/runtime/primops-addr.sls	prim:indexWord8OffAddrAsStablePtr^	1
+P	prolog	vhc/runtime/primops-addr.sls	prim:readAddrOffAddr^	1
+P	prolog	vhc/runtime/primops-addr.sls	prim:readCharOffAddr^	1
+P	prolog	vhc/runtime/primops-addr.sls	prim:readDoubleOffAddr^	1
+P	prolog	vhc/runtime/primops-addr.sls	prim:readFloatOffAddr^	1
+P	prolog	vhc/runtime/primops-addr.sls	prim:readInt16OffAddr^	1
+P	prolog	vhc/runtime/primops-addr.sls	prim:readInt32OffAddr^	1
+P	prolog	vhc/runtime/primops-addr.sls	prim:readInt64OffAddr^	1
+P	prolog	vhc/runtime/primops-addr.sls	prim:readInt8OffAddr^	1
+P	prolog	vhc/runtime/primops-addr.sls	prim:readIntOffAddr^	1
+P	prolog	vhc/runtime/primops-addr.sls	prim:readStablePtrOffAddr^	1
+P	prolog	vhc/runtime/primops-addr.sls	prim:readWideCharOffAddr^	1
+P	prolog	vhc/runtime/primops-addr.sls	prim:readWord16OffAddr^	1
+P	prolog	vhc/runtime/primops-addr.sls	prim:readWord32OffAddr^	1
+P	prolog	vhc/runtime/primops-addr.sls	prim:readWord64OffAddr^	1
+P	prolog	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsAddr^	1
+P	prolog	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsChar^	1
+P	prolog	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsDouble^	1
+P	prolog	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsFloat^	1
+P	prolog	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsInt16^	1
+P	prolog	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsInt32^	1
+P	prolog	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsInt64^	1
+P	prolog	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsInt^	1
+P	prolog	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsStablePtr^	1
+P	prolog	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsWideChar^	1
+P	prolog	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsWord16^	1
+P	prolog	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsWord32^	1
+P	prolog	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsWord64^	1
+P	prolog	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsWord^	1
+P	prolog	vhc/runtime/primops-addr.sls	prim:readWord8OffAddr^	1
+P	prolog	vhc/runtime/primops-addr.sls	prim:readWordOffAddr^	1
+P	prolog	vhc/runtime/primops-addr.sls	prim:writeStablePtrOffAddr^	1
+P	prolog	vhc/runtime/primops-addr.sls	prim:writeWord8OffAddrAsChar^	1
+P	prolog	vhc/runtime/primops-addr.sls	prim:writeWord8OffAddrAsStablePtr^	1
+P	prolog	vhc/runtime/primops-addr.sls	two63	1
+P	prolog	vhc/runtime/primops-addr.sls	two64	1
+P	prolog	vhc/runtime/primops-addr.sls	word-mask	1
+P	prolog	vhc/runtime/primops-array.sls	prim:casSmallArray^	1
+P	prolog	vhc/runtime/primops-array.sls	prim:cloneMutableArray^	1
+P	prolog	vhc/runtime/primops-array.sls	prim:cloneSmallArray^	1
+P	prolog	vhc/runtime/primops-array.sls	prim:cloneSmallMutableArray^	1
+P	prolog	vhc/runtime/primops-array.sls	prim:copyMutableArray^	1
+P	prolog	vhc/runtime/primops-array.sls	prim:copySmallArray^	1
+P	prolog	vhc/runtime/primops-array.sls	prim:copySmallMutableArray^	1
+P	prolog	vhc/runtime/primops-array.sls	prim:freezeSmallArray^	1
+P	prolog	vhc/runtime/primops-array.sls	prim:getSizeofSmallMutableArray^	1
+P	prolog	vhc/runtime/primops-array.sls	prim:indexSmallArray^	1
+P	prolog	vhc/runtime/primops-array.sls	prim:newArray^	1
+P	prolog	vhc/runtime/primops-array.sls	prim:newSmallArray^	1
+P	prolog	vhc/runtime/primops-array.sls	prim:readArray^	1
+P	prolog	vhc/runtime/primops-array.sls	prim:readSmallArray^	1
+P	prolog	vhc/runtime/primops-array.sls	prim:sizeofMutableArray^	1
+P	prolog	vhc/runtime/primops-array.sls	prim:sizeofSmallArray^	1
+P	prolog	vhc/runtime/primops-array.sls	prim:sizeofSmallMutableArray^	1
+P	prolog	vhc/runtime/primops-array.sls	prim:thawArray^	1
+P	prolog	vhc/runtime/primops-array.sls	prim:thawSmallArray^	1
+P	prolog	vhc/runtime/primops-array.sls	prim:unsafeFreezeSmallArray^	1
+P	prolog	vhc/runtime/primops-array.sls	prim:unsafeThawArray^	1
+P	prolog	vhc/runtime/primops-array.sls	prim:unsafeThawSmallArray^	1
+P	prolog	vhc/runtime/primops-array.sls	prim:writeArray^	1
+P	prolog	vhc/runtime/primops-array.sls	prim:writeSmallArray^	1
+P	prolog	vhc/runtime/primops-bytearray.sls	c-memcmp	1
+P	prolog	vhc/runtime/primops-bytearray.sls	c-memmove	1
+P	prolog	vhc/runtime/primops-bytearray.sls	c-memset	1
+P	prolog	vhc/runtime/primops-bytearray.sls	prim:atomicReadIntArray^	1
+P	prolog	vhc/runtime/primops-bytearray.sls	prim:atomicWriteIntArray^	1
+P	prolog	vhc/runtime/primops-bytearray.sls	prim:casInt64Array^	1
+P	prolog	vhc/runtime/primops-bytearray.sls	prim:copyMutableByteArrayNonOverlapping^	1
+P	prolog	vhc/runtime/primops-bytearray.sls	prim:copyMutableByteArrayToAddr^	1
+P	prolog	vhc/runtime/primops-bytearray.sls	prim:copyMutableByteArray^	1
+P	prolog	vhc/runtime/primops-bytearray.sls	prim:getSizeofMutableByteArray^	1
+P	prolog	vhc/runtime/primops-bytearray.sls	prim:indexStablePtrArray^	1
+P	prolog	vhc/runtime/primops-bytearray.sls	prim:indexWord8ArrayAsChar^	1
+P	prolog	vhc/runtime/primops-bytearray.sls	prim:indexWord8ArrayAsStablePtr^	1
+P	prolog	vhc/runtime/primops-bytearray.sls	prim:indexWordArray^	1
+P	prolog	vhc/runtime/primops-bytearray.sls	prim:isByteArrayWeaklyPinned^	1
+P	prolog	vhc/runtime/primops-bytearray.sls	prim:isMutableByteArrayPinned^	1
+P	prolog	vhc/runtime/primops-bytearray.sls	prim:isMutableByteArrayWeaklyPinned^	1
+P	prolog	vhc/runtime/primops-bytearray.sls	prim:newByteArray^	1
+P	prolog	vhc/runtime/primops-bytearray.sls	prim:readAddrArray^	1
+P	prolog	vhc/runtime/primops-bytearray.sls	prim:readCharArray^	1
+P	prolog	vhc/runtime/primops-bytearray.sls	prim:readDoubleArray^	1
+P	prolog	vhc/runtime/primops-bytearray.sls	prim:readFloatArray^	1
+P	prolog	vhc/runtime/primops-bytearray.sls	prim:readInt16Array^	1
+P	prolog	vhc/runtime/primops-bytearray.sls	prim:readInt32Array^	1
+P	prolog	vhc/runtime/primops-bytearray.sls	prim:readInt64Array^	1
+P	prolog	vhc/runtime/primops-bytearray.sls	prim:readInt8Array^	1
+P	prolog	vhc/runtime/primops-bytearray.sls	prim:readIntArray^	1
+P	prolog	vhc/runtime/primops-bytearray.sls	prim:readStablePtrArray^	1
+P	prolog	vhc/runtime/primops-bytearray.sls	prim:readWideCharArray^	1
+P	prolog	vhc/runtime/primops-bytearray.sls	prim:readWord16Array^	1
+P	prolog	vhc/runtime/primops-bytearray.sls	prim:readWord32Array^	1
+P	prolog	vhc/runtime/primops-bytearray.sls	prim:readWord64Array^	1
+P	prolog	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsAddr^	1
+P	prolog	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsChar^	1
+P	prolog	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsDouble^	1
+P	prolog	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsFloat^	1
+P	prolog	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsInt16^	1
+P	prolog	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsInt32^	1
+P	prolog	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsInt64^	1
+P	prolog	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsInt^	1
+P	prolog	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsStablePtr^	1
+P	prolog	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsWideChar^	1
+P	prolog	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsWord16^	1
+P	prolog	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsWord32^	1
+P	prolog	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsWord64^	1
+P	prolog	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsWord^	1
+P	prolog	vhc/runtime/primops-bytearray.sls	prim:readWord8Array^	1
+P	prolog	vhc/runtime/primops-bytearray.sls	prim:readWordArray^	1
+P	prolog	vhc/runtime/primops-bytearray.sls	prim:sizeofByteArray^	1
+P	prolog	vhc/runtime/primops-bytearray.sls	prim:sizeofMutableByteArray^	1
+P	prolog	vhc/runtime/primops-bytearray.sls	prim:writeStablePtrArray^	1
+P	prolog	vhc/runtime/primops-bytearray.sls	prim:writeWord8ArrayAsChar^	1
+P	prolog	vhc/runtime/primops-bytearray.sls	prim:writeWord8ArrayAsStablePtr^	1
+P	prolog	vhc/runtime/primops-bytearray.sls	prim:writeWordArray^	1
+P	prolog	vhc/runtime/primops-bytearray.sls	two63	1
+P	prolog	vhc/runtime/primops-bytearray.sls	two64	1
+P	prolog	vhc/runtime/primops-bytearray.sls	word-mask	1
+P	prolog	vhc/runtime/primops-float.sls	c-acosh	1
+P	prolog	vhc/runtime/primops-float.sls	c-asinh	1
+P	prolog	vhc/runtime/primops-float.sls	c-atanh	1
+P	prolog	vhc/runtime/primops-float.sls	c-cosh	1
+P	prolog	vhc/runtime/primops-float.sls	c-expm1	1
+P	prolog	vhc/runtime/primops-float.sls	c-log1p	1
+P	prolog	vhc/runtime/primops-float.sls	c-sinh	1
+P	prolog	vhc/runtime/primops-float.sls	c-tanh	1
+P	prolog	vhc/runtime/primops-float.sls	int-min	1
+P	prolog	vhc/runtime/primops-float.sls	minus-two53	1
+P	prolog	vhc/runtime/primops-float.sls	prim:eqFloat^	1
+P	prolog	vhc/runtime/primops-float.sls	prim:fabsFloat^	1
+P	prolog	vhc/runtime/primops-float.sls	prim:float2Int^	1
+P	prolog	vhc/runtime/primops-float.sls	prim:geFloat^	1
+P	prolog	vhc/runtime/primops-float.sls	prim:gtFloat^	1
+P	prolog	vhc/runtime/primops-float.sls	prim:leFloat^	1
+P	prolog	vhc/runtime/primops-float.sls	prim:ltFloat^	1
+P	prolog	vhc/runtime/primops-float.sls	prim:maxFloat^	1
+P	prolog	vhc/runtime/primops-float.sls	prim:minFloat^	1
+P	prolog	vhc/runtime/primops-float.sls	prim:neFloat^	1
+P	prolog	vhc/runtime/primops-float.sls	prim:negateFloat^	1
+P	prolog	vhc/runtime/primops-float.sls	prim:word2Double^	1
+P	prolog	vhc/runtime/primops-float.sls	rts:rintFloat	1
+P	prolog	vhc/runtime/primops-float.sls	two128	1
+P	prolog	vhc/runtime/primops-float.sls	two53	1
+P	prolog	vhc/runtime/primops-float.sls	two60-fl	1
+P	prolog	vhc/runtime/primops-float.sls	two63-fl	1
+P	prolog	vhc/runtime/primops-int.sls	int-max	1
+P	prolog	vhc/runtime/primops-int.sls	int-min	1
+P	prolog	vhc/runtime/primops-int.sls	prim:and64^	1
+P	prolog	vhc/runtime/primops-int.sls	prim:bitReverse64^	1
+P	prolog	vhc/runtime/primops-int.sls	prim:byteSwap64^	1
+P	prolog	vhc/runtime/primops-int.sls	prim:clz64^	1
+P	prolog	vhc/runtime/primops-int.sls	prim:ctz64^	1
+P	prolog	vhc/runtime/primops-int.sls	prim:eqChar^	1
+P	prolog	vhc/runtime/primops-int.sls	prim:eqInt64^	1
+P	prolog	vhc/runtime/primops-int.sls	prim:eqWord64^	1
+P	prolog	vhc/runtime/primops-int.sls	prim:geChar^	1
+P	prolog	vhc/runtime/primops-int.sls	prim:geInt64^	1
+P	prolog	vhc/runtime/primops-int.sls	prim:geWord64^	1
+P	prolog	vhc/runtime/primops-int.sls	prim:gtChar^	1
+P	prolog	vhc/runtime/primops-int.sls	prim:gtInt64^	1
+P	prolog	vhc/runtime/primops-int.sls	prim:gtWord64^	1
+P	prolog	vhc/runtime/primops-int.sls	prim:int64ToWord64^	1
+P	prolog	vhc/runtime/primops-int.sls	prim:leChar^	1
+P	prolog	vhc/runtime/primops-int.sls	prim:leInt64^	1
+P	prolog	vhc/runtime/primops-int.sls	prim:leWord64^	1
+P	prolog	vhc/runtime/primops-int.sls	prim:ltChar^	1
+P	prolog	vhc/runtime/primops-int.sls	prim:ltInt64^	1
+P	prolog	vhc/runtime/primops-int.sls	prim:ltWord64^	1
+P	prolog	vhc/runtime/primops-int.sls	prim:neChar^	1
+P	prolog	vhc/runtime/primops-int.sls	prim:neInt64^	1
+P	prolog	vhc/runtime/primops-int.sls	prim:neWord64^	1
+P	prolog	vhc/runtime/primops-int.sls	prim:negateInt64^	1
+P	prolog	vhc/runtime/primops-int.sls	prim:not64^	1
+P	prolog	vhc/runtime/primops-int.sls	prim:or64^	1
+P	prolog	vhc/runtime/primops-int.sls	prim:pdep64^	1
+P	prolog	vhc/runtime/primops-int.sls	prim:pext64^	1
+P	prolog	vhc/runtime/primops-int.sls	prim:plusInt64^	1
+P	prolog	vhc/runtime/primops-int.sls	prim:plusWord64^	1
+P	prolog	vhc/runtime/primops-int.sls	prim:popCnt64^	1
+P	prolog	vhc/runtime/primops-int.sls	prim:quotInt64^	1
+P	prolog	vhc/runtime/primops-int.sls	prim:quotWord64^	1
+P	prolog	vhc/runtime/primops-int.sls	prim:remInt64^	1
+P	prolog	vhc/runtime/primops-int.sls	prim:remWord64^	1
+P	prolog	vhc/runtime/primops-int.sls	prim:subInt64^	1
+P	prolog	vhc/runtime/primops-int.sls	prim:subWord64^	1
+P	prolog	vhc/runtime/primops-int.sls	prim:timesInt64^	1
+P	prolog	vhc/runtime/primops-int.sls	prim:timesWord64^	1
+P	prolog	vhc/runtime/primops-int.sls	prim:uncheckedIShiftL64^	1
+P	prolog	vhc/runtime/primops-int.sls	prim:uncheckedIShiftL^	1
+P	prolog	vhc/runtime/primops-int.sls	prim:uncheckedIShiftRA64^	1
+P	prolog	vhc/runtime/primops-int.sls	prim:uncheckedIShiftRL64^	1
+P	prolog	vhc/runtime/primops-int.sls	prim:uncheckedIShiftRL^	1
+P	prolog	vhc/runtime/primops-int.sls	prim:uncheckedShiftL64^	1
+P	prolog	vhc/runtime/primops-int.sls	prim:uncheckedShiftRL64^	1
+P	prolog	vhc/runtime/primops-int.sls	prim:word64ToInt64^	1
+P	prolog	vhc/runtime/primops-int.sls	prim:word64ToWord^	1
+P	prolog	vhc/runtime/primops-int.sls	prim:xor64^	1
+P	prolog	vhc/runtime/primops-int.sls	two63	1
+P	prolog	vhc/runtime/primops-int.sls	two64	1
+P	prolog	vhc/runtime/primops-int.sls	word-mask	1
+P	prolog	vhc/runtime/primops-misc.sls	c-poll	1
+P	prolog	vhc/runtime/primops-misc.sls	prim:dataToTagLarge^	1
+P	prolog	vhc/runtime/primops-misc.sls	prim:dataToTagSmall^	1
+P	prolog	vhc/runtime/primops-narrow.sls	prim:intToInt8^	1
+P	prolog	vhc/runtime/primops-narrow.sls	prim:wordToWord32^	1
+P	prolog	vhc/runtime/prims.sls	header-layout-ok?	1
+P	prolog	vhc/runtime/prims.sls	immobile-space	1
+P	prolog	vhc/runtime/prims.sls	prims-variant	1
+P	prolog	vhc/runtime/prims.sls	space-of	1
+P	prolog	vhc/runtime/rts.sls	alloc-limit-kill	1
+P	prolog	vhc/runtime/rts.sls	alloc-limit-kill-in-ffi	1
+P	prolog	vhc/runtime/rts.sls	arenas	1
+P	prolog	vhc/runtime/rts.sls	argv-source	1
+P	prolog	vhc/runtime/rts.sls	block-size	1
+P	prolog	vhc/runtime/rts.sls	cmdline->argv	1
+P	prolog	vhc/runtime/rts.sls	default-argv	1
+P	prolog	vhc/runtime/rts.sls	exit-flush!	1
+P	prolog	vhc/runtime/rts.sls	flush-std-handles!	1
+P	prolog	vhc/runtime/rts.sls	full-image	1
+P	prolog	vhc/runtime/rts.sls	get-or-set!	1
+P	prolog	vhc/runtime/rts.sls	install-default-signal-handlers!	1
+P	prolog	vhc/runtime/rts.sls	io-manager-control-fd	1
+P	prolog	vhc/runtime/rts.sls	io-manager-wakeup-fd	1
+P	prolog	vhc/runtime/rts.sls	last-arena-id	1
+P	prolog	vhc/runtime/rts.sls	lock-ids	1
+P	prolog	vhc/runtime/rts.sls	locks	1
+P	prolog	vhc/runtime/rts.sls	main-thread-weak	1
+P	prolog	vhc/runtime/rts.sls	no-die-signals	1
+P	prolog	vhc/runtime/rts.sls	prog-image	1
+P	prolog	vhc/runtime/rts.sls	prog-name	1
+P	prolog	vhc/runtime/rts.sls	ptr-size	1
+P	prolog	vhc/runtime/rts.sls	push-lock!	1
+P	prolog	vhc/runtime/rts.sls	read-cmdline	1
+P	prolog	vhc/runtime/rts.sls	rts-stats-size	1
+P	prolog	vhc/runtime/rts.sls	rts:RtsFlags	1
+P	prolog	vhc/runtime/rts.sls	rts:enabled_capabilities	1
+P	prolog	vhc/runtime/rts.sls	rts:getOrSetGHCConcSignalSignalHandlerStore	1
+P	prolog	vhc/runtime/rts.sls	rts:getProgArgv	1
+P	prolog	vhc/runtime/rts.sls	rts:lockFile	1
+P	prolog	vhc/runtime/rts.sls	rts:rts_setMainThread	1
+P	prolog	vhc/runtime/rts.sls	rts:shutdownHaskellAndExit	1
+P	prolog	vhc/runtime/rts.sls	rts:stg_sig_install	1
+P	prolog	vhc/runtime/rts.sls	rts:unlockFile	1
+P	prolog	vhc/runtime/rts.sls	signal-actions	1
+P	prolog	vhc/runtime/rts.sls	split-at-nul	1
+P	prolog	vhc/runtime/rts.sls	split-program-arguments!	1
+P	prolog	vhc/runtime/rts.sls	stores	1
+P	prolog	vhc/runtime/rts.sls	timer-manager-control-fd	1
+P	prolog	vhc/runtime/rts.sls	valid-signal?	1
+P	prolog	vhc/runtime/rts.sls	write-argv!	1
+P	prolog	vhc/runtime/rtsflags.sls	bytes-from	1
+P	prolog	vhc/runtime/rtsflags.sls	parse-rts-options	1
+P	prolog	vhc/runtime/rtsflags.sls	rts-info-text	1
+P	prolog	vhc/runtime/rtsflags.sls	rts-usage-lines	1
+P	prolog	vhc/runtime/rtsflags.sls	split-rts-args	1
+P	prolog	vhc/runtime/rtsflags.sls	stats-header-line	1
+P	prolog	vhc/runtime/stable.sls	build-slots	1
+P	prolog	vhc/runtime/stable.sls	free-head	1
+P	prolog	vhc/runtime/stable.sls	names	1
+P	prolog	vhc/runtime/stable.sls	next-number	1
+P	prolog	vhc/runtime/stable.sls	prim:addrToAny^	1
+P	prolog	vhc/runtime/stable.sls	prim:anyToAddr^	1
+P	prolog	vhc/runtime/stable.sls	prim:makeStablePtr^	1
+P	prolog	vhc/runtime/stable.sls	slots	1
+P	prolog	vhc/runtime/stats.sls	c-fopen	1
+P	prolog	vhc/runtime/stats.sls	exit-snap	1
+P	prolog	vhc/runtime/stats.sls	file	1
+P	prolog	vhc/runtime/stats.sls	init-snap	1
+P	prolog	vhc/runtime/stats.sls	max-pause	1
+P	prolog	vhc/runtime/stats.sls	max-residency	1
+P	prolog	vhc/runtime/stats.sls	on?	1
+P	prolog	vhc/runtime/stats.sls	samples	1
+P	prolog	vhc/runtime/stats.sls	snapshots->summary	1
+P	prolog	vhc/runtime/stats.sls	stats-exit-start!	1
+P	prolog	vhc/runtime/stats.sls	stats-init-done!	1
+P	prolog	vhc/runtime/stats.sls	stats-report!	1
+P	prolog	vhc/runtime/stats.sls	stats-start!	1
+P	prolog	vhc/runtime/stats.sls	stats-text	1
+P	prolog	vhc/runtime/stm.sls	retry-mark	1
+P	prolog	vhc/runtime/thread.sls	allocated	1
+P	prolog	vhc/runtime/thread.sls	new-thread!	1
+P	prolog	vhc/runtime/thread.sls	next-id	1
+P	prolog	vhc/runtime/thread.sls	prim:myThreadId^	1
+P	prolog	vhc/runtime/thread.sls	running	1
+P	prolog	vhc/runtime/thread.sls	status-died	1
+P	prolog	vhc/runtime/thread.sls	status-finished	1
+P	prolog	vhc/runtime/thread.sls	status-running	1
+P	prolog	vhc/runtime/thunk.sls	head	1
+P	prolog	vhc/runtime/thunk.sls	in-window?	1
+P	prolog	vhc/runtime/thunk.sls	set-update-list-head!	1
+P	prolog	vhc/runtime/thunk.sls	the-blackhole	1
+P	prolog	vhc/runtime/thunk.sls	window-debug?	1
+P	prolog	vhc/runtime/weak.sls	key-table	1
+P	prolog	vhc/runtime/weak.sls	prim:mkWeakNoFinalizer^	1
+P	prolog	vhc/runtime/weak.sls	the-guardian	1
+PB	prolog	force-thunk-claim	713159323
+PB	prolog	force-thunk-not-procedure	662545156
+PB	prolog	whnf-on-thunk	1373082294
+PB	prolog	over-application	6799510
+G	prolog	vhc-bytes-allocated	46293099536
+G	prolog	vhc-mut-s	17.189
+G	prolog	vhc-gc-s	0.906
+G	prolog	vhc-gc-pct	5.007
+G	prolog	ghc-bytes-allocated	13244304448
+G	prolog	alloc-ratio	3.495
+M	prolog	force-claim	713159323	5.5	3922.376	22.819
+M	prolog	whnf-evaluated	662545156	1.1	728.800	4.240
+M	prolog	whnf-value	1369280702	0.18	246.471	1.434
+M	prolog	apply-fast	991377251	1.4	1387.928	8.075
+M	prolog	apply-over	6799510	6.4	43.517	0.253
+M	prolog	apply-fn	238	9.5	0.002	0.000
+M	prolog	pap-table	13526316	5.0	67.632	0.393
+M	prolog	pap-wrapper	0	42.0	0.000	0.000
+M	prolog	prim-compare	282446663	1.0	282.447	1.643
+M	prolog	prim-int-add-sub	32639042	2.0	65.278	0.380
+M	prolog	prim-other	106176613	2.0	212.353	1.235
+MSUM	prolog	6956.803	40.472
+PX	prolog	vhc/runtime/thunk.sls:294	2742362996
+PX	prolog	vhc/runtime/thunk.sls:253	1375704479
+PX	prolog	vhc/runtime/thunk.sls:254	1375704479
+PX	prolog	vhc/runtime/thunk.sls:255	1375704479
+PX	prolog	vhc/runtime/prims.sls:56	1004976516
+PX	prolog	vhc/runtime/prims.sls:57	1004976516
+PX	prolog	vhc/runtime/prims.sls:59	1004976516
+PX	prolog	vhc/runtime/thunk.sls:256	713159323
+PX	prolog	vhc/runtime/thunk.sls:258	713159323
+PX	prolog	vhc/runtime/thunk.sls:259	713159323
+PX	prolog	vhc/runtime/thunk.sls:261	713159323
+PX	prolog	vhc/runtime/thunk.sls:262	713159323
+PX	prolog	vhc/runtime/thunk.sls:263	713159323
+PX	prolog	vhc/runtime/thunk.sls:264	713159323
+PX	prolog	vhc/runtime/thunk.sls:265	713159323
+PX	prolog	vhc/runtime/thunk.sls:270	713159323
+PX	prolog	vhc/runtime/thunk.sls:271	713159323
+PX	prolog	vhc/runtime/thunk.sls:272	713159323
+PX	prolog	vhc/runtime/thunk.sls:273	713159323
+PX	prolog	vhc/runtime/thunk.sls:274	713159323
+PX	prolog	vhc/runtime/thunk.sls:275	713159323
+PX	prolog	vhc/runtime/thunk.sls:276	662545156
+PX	prolog	vhc/runtime/apply.sls:214	646210022
+PX	prolog	vhc/runtime/apply.sls:215	646210022
+PX	prolog	vhc/runtime/apply.sls:216	646210022
+PX	prolog	vhc/runtime/apply.sls:217	633482391
+PX	prolog	vhc/runtime/apply.sls:205	347835666
+PX	prolog	vhc/runtime/apply.sls:206	347835666
+PX	prolog	vhc/runtime/apply.sls:207	347835666
+PX	prolog	vhc/runtime/apply.sls:208	345897776
+PX	prolog	vhc/runtime/primops-int.sls:176	189207616
+PX	prolog	vhc/runtime/primops-int.sls:178	47755459
+PX	prolog	vhc/runtime/primops-addr.sls:180	24205454
+PX	prolog	vhc/runtime/primops-int.sls:136	23715649
+PX	prolog	vhc/runtime/primops-int.sls:137	23715649
+PX	prolog	vhc/runtime/primops-addr.sls:155	21608395
+PX	prolog	vhc/runtime/primops-addr.sls:156	21608395
+PX	prolog	vhc/runtime/apply.sls:87	21180466
+PX	prolog	vhc/runtime/apply.sls:77	20325826
+PX	prolog	vhc/runtime/apply.sls:78	20325826
+PX	prolog	vhc/runtime/apply.sls:79	20325826
+PX	prolog	vhc/runtime/primops-int.sls:252	19591427
+PX	prolog	vhc/runtime/apply.sls:177	12727631
+PX	prolog	vhc/runtime/apply.sls:179	12727631
+PX	prolog	vhc/runtime/apply.sls:180	12727631
+PX	prolog	vhc/runtime/apply.sls:218	12727631
+PX	prolog	vhc/runtime/primops-int.sls:185	12491441
+PX	prolog	vhc/runtime/primops-int.sls:177	11595223
+PX	prolog	vhc/runtime/apply.sls:99	11588625
+PX	prolog	vhc/runtime/apply.sls:182	11588426
+PX	prolog	vhc/runtime/apply.sls:98	11588426
+PX	prolog	vhc/runtime/primops-int.sls:144	11352610
+PX	prolog	vhc/runtime/primops-int.sls:145	11352610
+PX	prolog	vhc/runtime/primops-int.sls:174	11244900
+PX	prolog	vhc/runtime/apply.sls:223	10930575
+PX	prolog	vhc/runtime/apply.sls:224	10930575
+PX	prolog	vhc/runtime/apply.sls:225	10930575
+PX	prolog	vhc/runtime/primops-int.sls:179	10081894
+PX	prolog	vhc/runtime/primops-int.sls:140	8923393
+PX	prolog	vhc/runtime/primops-int.sls:141	8923393
+PX	prolog	vhc/runtime/primops-int.sls:247	6894203
+PX	prolog	vhc/runtime/apply.sls:185	5660305
+PX	prolog	vhc/runtime/apply.sls:187	5660305
+PX	prolog	vhc/runtime/apply.sls:188	5660305
+PX	prolog	vhc/runtime/apply.sls:190	5660305
+PX	prolog	vhc/runtime/apply.sls:227	5660305
+PX	prolog	vhc/runtime/primops-int.sls:175	5636256
+PX	prolog	vhc/runtime/primops-int.sls:240	5592675
+PX	prolog	vhc/runtime/primops-narrow.sls:170	5592658
+PX	prolog	vhc/runtime/primops-addr.sls:188	5592644
+PX	prolog	vhc/runtime/apply.sls:226	5270270
+PX	prolog	vhc/runtime/apply.sls:172	1937890
+PX	prolog	vhc/runtime/apply.sls:174	1937890
+PX	prolog	vhc/runtime/apply.sls:209	1937890
+PX	prolog	vhc/runtime/apply.sls:86	1937890
+PX	prolog	vhc/runtime/apply.sls:181	1139205
+PX	prolog	vhc/runtime/weak.sls:246	74474
+PX	prolog	vhc/runtime/weak.sls:247	74474
+PX	prolog	vhc/runtime/primops-narrow.sls:173	35230
+PX	prolog	vhc/runtime/primops-addr.sls:181	35185
+PX	prolog	vhc/runtime/primops-addr.sls:220	35185
+PX	prolog	vhc/runtime/primops-int.sls:183	34899
+PX	prolog	vhc/runtime/primops-narrow.sls:205	31085
+PX	prolog	vhc/runtime/stats.sls:92	10972
+PX	prolog	vhc/runtime/stats.sls:94	10963
+PX	prolog	vhc/runtime/stats.sls:104	5480
+PX	prolog	vhc/runtime/stats.sls:105	5480
+PX	prolog	vhc/runtime/stats.sls:106	5480
+PX	prolog	vhc/runtime/stats.sls:107	5480
+PX	prolog	vhc/runtime/stats.sls:108	5480
+PX	prolog	vhc/runtime/stats.sls:109	5480
+PX	prolog	vhc/runtime/stats.sls:110	5480
+PX	prolog	vhc/runtime/stats.sls:150	5480
+PX	prolog	vhc/runtime/primops-addr.sls:227	4117
+PX	prolog	vhc/runtime/prims.sls:231	3826
+PX	prolog	vhc/runtime/prims.sls:232	3826
+PX	prolog	vhc/runtime/prims.sls:233	3826
+PX	prolog	vhc/runtime/prims.sls:89	3826
+PX	prolog	vhc/runtime/prims.sls:237	3824
+PX	prolog	vhc/runtime/prims.sls:226	3811
+PX	prolog	vhc/runtime/ffi.sls:87	3802
+PX	prolog	vhc/runtime/ffi.sls:88	3802
+PX	prolog	vhc/runtime/ffi.sls:89	3802
+PX	prolog	vhc/runtime/ffi.sls:90	3802
+PX	prolog	vhc/runtime/ffi.sls:91	3802
+PX	prolog	vhc/runtime/ffi.sls:95	3802
+PX	prolog	vhc/runtime/primops-int.sls:159	3600
+PX	prolog	vhc/runtime/primops-int.sls:161	3600
+PX	prolog	vhc/runtime/primops-int.sls:162	3600
+PX	prolog	vhc/runtime/primops-int.sls:163	3600
+PX	prolog	vhc/runtime/thread.sls:175	1325
+PX	prolog	vhc/runtime/mutvar.sls:34	1061
+PX	prolog	vhc/runtime/mutvar.sls:36	660
+PX	prolog	vhc/runtime/primops-int.sls:283	511
+PX	prolog	vhc/runtime/data.sls:107	504
+PX	prolog	vhc/runtime/thunk.sls:178	459
+PX	prolog	vhc/runtime/control.sls:84	458
+PX	prolog	vhc/runtime/control.sls:85	458
+PX	prolog	vhc/runtime/control.sls:86	458
+PX	prolog	vhc/runtime/control.sls:87	458
+PX	prolog	vhc/runtime/control.sls:88	458
+PX	prolog	vhc/runtime/control.sls:89	458
+PX	prolog	vhc/runtime/control.sls:90	458
+PX	prolog	vhc/runtime/control.sls:91	458
+PX	prolog	vhc/runtime/control.sls:92	458
+PX	prolog	vhc/runtime/control.sls:95	458
+PX	prolog	vhc/runtime/control.sls:96	458
+PX	prolog	vhc/runtime/ffi.sls:140	435
+PX	prolog	vhc/runtime/control.sls:222	434
+PX	prolog	vhc/runtime/control.sls:226	434
+PX	prolog	vhc/runtime/control.sls:227	434
+PX	prolog	vhc/runtime/control.sls:228	434
+PX	prolog	vhc/runtime/control.sls:229	434
+PX	prolog	vhc/runtime/control.sls:230	434
+PX	prolog	vhc/runtime/control.sls:232	434
+PX	prolog	vhc/runtime/control.sls:233	434
+PX	prolog	vhc/runtime/control.sls:234	434
+PX	prolog	vhc/runtime/mvar.sls:60	433
+PX	prolog	vhc/runtime/mvar.sls:61	433
+PX	prolog	vhc/runtime/control.sls:246	432
+PX	prolog	vhc/runtime/control.sls:237	430
+PX	prolog	vhc/runtime/mvar.sls:49	428
+PX	prolog	vhc/runtime/mvar.sls:50	428
+PX	prolog	vhc/runtime/mvar.sls:51	428
+PX	prolog	vhc/runtime/mvar.sls:52	428
+PX	prolog	vhc/runtime/data.sls:108	326
+PX	prolog	vhc/runtime/data.sls:109	326
+PX	prolog	vhc/runtime/data.sls:111	326
+PX	prolog	vhc/runtime/data.sls:113	326
+PX	prolog	vhc/runtime/data.sls:114	326
+PX	prolog	vhc/runtime/data.sls:116	326
+PX	prolog	vhc/runtime/data.sls:117	326
+PX	prolog	vhc/runtime/data.sls:52	326
+PX	prolog	vhc/runtime/data.sls:97	326
+PX	prolog	vhc/runtime/ffi.sls:170	263
+PX	prolog	vhc/runtime/data.sls:122	259
+PX	prolog	vhc/runtime/data.sls:123	259
+PX	prolog	vhc/runtime/data.sls:124	259
+PX	prolog	vhc/runtime/data.sls:125	259
+PX	prolog	vhc/runtime/data.sls:127	259
+PX	prolog	vhc/runtime/data.sls:128	259
+PX	prolog	vhc/runtime/data.sls:98	259
+PX	prolog	vhc/runtime/apply.sls:148	238
+PX	prolog	vhc/runtime/apply.sls:149	238
+PX	prolog	vhc/runtime/apply.sls:150	238
+PX	prolog	vhc/runtime/apply.sls:151	238
+PX	prolog	vhc/runtime/apply.sls:163	238
+PX	prolog	vhc/runtime/apply.sls:165	238
+PX	prolog	vhc/runtime/ffi.sls:182	204
+PX	prolog	vhc/runtime/apply.sls:88	200
+PX	prolog	vhc/runtime/ffi.sls:158	200
+PX	prolog	vhc/runtime/ffi.sls:167	200
+PX	prolog	vhc/runtime/ffi.sls:169	200
+PX	prolog	vhc/runtime/ffi.sls:172	200
+PX	prolog	vhc/runtime/ffi.sls:177	200
+PX	prolog	vhc/runtime/rts.sls:343	200
+PX	prolog	vhc/runtime/rts.sls:344	200
+PX	prolog	vhc/runtime/rts.sls:346	199
+PX	prolog	vhc/runtime/rts.sls:348	193
+PX	prolog	vhc/runtime/data.sls:93	178
+PX	prolog	vhc/runtime/data.sls:95	178
+PX	prolog	vhc/runtime/data.sls:96	178
+PX	prolog	vhc/runtime/data.sls:99	178
+PX	prolog	vhc/runtime/ffi.sls:161	172
+PX	prolog	vhc/runtime/ffi.sls:445	165
+PX	prolog	vhc/runtime/ffi.sls:446	165
+PX	prolog	vhc/runtime/ffi.sls:447	165
+PX	prolog	vhc/runtime/ffi.sls:448	165
+PX	prolog	vhc/runtime/ffi.sls:451	165
+PX	prolog	vhc/runtime/ffi.sls:457	165
+PX	prolog	vhc/runtime/ffi.sls:458	165
+PX	prolog	vhc/runtime/ffi.sls:144	157
+PX	prolog	vhc/runtime/ffi.sls:149	120
+PX	prolog	vhc/runtime/rtsflags.sls:166	114
+PX	prolog	vhc/runtime/rtsflags.sls:167	112
+PX	prolog	vhc/runtime/rtsflags.sls:168	112
+PX	prolog	vhc/runtime/rtsflags.sls:170	112
+PX	prolog	vhc/runtime/rtsflags.sls:171	112
+PX	prolog	vhc/runtime/stats.sls:264	71
+PX	prolog	vhc/runtime/data.sls:118	67
+K	prolog	2	14	14
+K	prolog	6	1	1
+KF	prolog	21	23
+KS	prolog	15	15
+H	stats-rewrite	unprofiled
+P	rewrite	vhc/runtime/thunk.sls	whnf	13389453763
+P	rewrite	vhc/runtime/thunk.sls	force-thunk	7644301447
+P	rewrite	vhc/runtime/prims.sls	arity-mask	4719141350
+P	rewrite	vhc/runtime/apply.sls	apply1	2679055178
+P	rewrite	vhc/runtime/apply.sls	apply2	2040084467
+P	rewrite	vhc/runtime/primops-int.sls	prim:==^	537017624
+P	rewrite	vhc/runtime/primops-int.sls	prim:>=^	471000267
+P	rewrite	vhc/runtime/primops-int.sls	prim:<=^	228000388
+P	rewrite	vhc/runtime/apply.sls	function-arity	132005849
+P	rewrite	vhc/runtime/apply.sls	apply2-slow	69003982
+P	rewrite	vhc/runtime/apply.sls	apply1-slow	63000770
+P	rewrite	vhc/runtime/apply.sls	pap1	63000770
+P	rewrite	vhc/runtime/apply.sls	pap2	33001467
+P	rewrite	vhc/runtime/primops-int.sls	prim:<^	24000093
+P	rewrite	vhc/runtime/primops-int.sls	prim:+^	12002893
+P	rewrite	vhc/runtime/primops-int.sls	prim:>^	9001775
+P	rewrite	vhc/runtime/primops-int.sls	prim:-^	3000336
+P	rewrite	vhc/runtime/stats.sls	time->ns	60362
+P	rewrite	vhc/runtime/stats.sls	now-ns	60353
+P	rewrite	vhc/runtime/stats.sls	timed-collect!	30175
+P	rewrite	vhc/runtime/prims.sls	finish-pinned!	3818
+P	rewrite	vhc/runtime/prims.sls	make-pinned-bytevector	3818
+P	rewrite	vhc/runtime/prims.sls	register-pinned!	3818
+P	rewrite	vhc/runtime/prims.sls	pinned-bytevector-address	3817
+P	rewrite	vhc/runtime/ffi.sls	make-string-literal	3799
+P	rewrite	vhc/runtime/ffi.sls	string-literal-address	3799
+P	rewrite	vhc/runtime/apply.sls	apply3	1696
+P	rewrite	vhc/runtime/apply.sls	apply3-slow	1097
+P	rewrite	vhc/runtime/data.sls	check-entries	507
+P	rewrite	vhc/runtime/ffi.sls	arg-type	405
+P	rewrite	vhc/runtime/data.sls	index?	327
+P	rewrite	vhc/runtime/primops-addr.sls	prim:indexCharOffAddr^	220
+P	rewrite	vhc/runtime/ffi.sls	check-name	190
+P	rewrite	vhc/runtime/ffi.sls	arg-types	186
+P	rewrite	vhc/runtime/ffi.sls	check-result-type	186
+P	rewrite	vhc/runtime/ffi.sls	result-type	186
+P	rewrite	vhc/runtime/data.sls	register-tag-table!	180
+P	rewrite	vhc/runtime/primops-addr.sls	prim:plusAddr^	173
+P	rewrite	vhc/runtime/ffi.sls	foreign-call	171
+P	rewrite	vhc/runtime/primops-narrow.sls	prim:int8ToInt^	60
+P	rewrite	vhc/runtime/stats.sls	pad-left	49
+P	rewrite	vhc/runtime/primops-int.sls	prim:int2Word^	44
+P	rewrite	vhc/runtime/primops-addr.sls	prim:indexInt8OffAddr^	37
+P	rewrite	vhc/runtime/weak.sls	prim:touch^	31
+P	rewrite	vhc/runtime/primops-int.sls	prim:ord^	28
+P	rewrite	vhc/runtime/primops-narrow.sls	prim:wordToWord8^	28
+P	rewrite	vhc/runtime/thread.sls	current-thread	25
+P	rewrite	vhc/runtime/primops-int.sls	prim:word2Int^	23
+P	rewrite	vhc/runtime/primops-narrow.sls	prim:word8ToWord^	23
+P	rewrite	vhc/runtime/rtsflags.sls	bv	22
+P	rewrite	vhc/runtime/primops-int.sls	prim:chr^	21
+P	rewrite	vhc/runtime/stats.sls	fixed	18
+P	rewrite	vhc/runtime/mutvar.sls	prim:newMutVar^	17
+P	rewrite	vhc/runtime/rtsflags.sls	bytes=?	16
+P	rewrite	vhc/runtime/ffi.sls	ensure-entry!	14
+P	rewrite	vhc/runtime/primops-int.sls	prim:intToInt64^	14
+P	rewrite	vhc/runtime/stats.sls	secs	14
+P	rewrite	vhc/runtime/mutvar.sls	prim:readMutVar^	12
+P	rewrite	vhc/runtime/primops-addr.sls	prim:indexWideCharOffAddr^	12
+P	rewrite	vhc/runtime/primops-addr.sls	prim:writeWideCharOffAddr^	12
+P	rewrite	vhc/runtime/ffi.sls	foreign-procedure-for	11
+P	rewrite	vhc/runtime/stats.sls	commas	11
+P	rewrite	vhc/runtime/control.sls	prim:catch^	10
+P	rewrite	vhc/runtime/thunk.sls	update-list-head	10
+P	rewrite	vhc/runtime/ffi.sls	rts-entry	9
+P	rewrite	vhc/runtime/ffi.sls	rts-value	9
+P	rewrite	vhc/runtime/primops-addr.sls	prim:indexWord8OffAddr^	9
+P	rewrite	vhc/runtime/control.sls	restore-mask!	8
+P	rewrite	vhc/runtime/control.sls	with-mask	8
+P	rewrite	vhc/runtime/mvar.sls	prim:putMVar^	8
+P	rewrite	vhc/runtime/rts.sls	sub-bytevector	8
+P	rewrite	vhc/runtime/thread.sls	prim:noDuplicate^	8
+P	rewrite	vhc/runtime/control.sls	prim:getMaskingState^	7
+P	rewrite	vhc/runtime/primops-narrow.sls	prim:gtWord8^	7
+P	rewrite	vhc/runtime/primops-narrow.sls	prim:int32ToInt^	7
+P	rewrite	vhc/runtime/primops-narrow.sls	prim:intToInt32^	7
+P	rewrite	vhc/runtime/control.sls	prim:maskAsyncExceptions^	6
+P	rewrite	vhc/runtime/primops-bytearray.sls	prim:mutableByteArrayContents^	6
+P	rewrite	vhc/runtime/primops-bytearray.sls	prim:newPinnedByteArray^	6
+P	rewrite	vhc/runtime/primops-int.sls	prim:*^	6
+P	rewrite	vhc/runtime/primops-int.sls	prim:leWord^	6
+P	rewrite	vhc/runtime/primops-int.sls	prim:timesInt2^	6
+P	rewrite	vhc/runtime/mvar.sls	prim:takeMVar^	5
+P	rewrite	vhc/runtime/primops-addr.sls	prim:writeWord8OffAddr^	5
+P	rewrite	vhc/runtime/primops-int.sls	prim:/=^	5
+P	rewrite	vhc/runtime/ffi.sls	errno-procedure-for	4
+P	rewrite	vhc/runtime/ffi.sls	foreign-label	4
+P	rewrite	vhc/runtime/ffi.sls	get-errno-address	4
+P	rewrite	vhc/runtime/primops-int.sls	prim:eqWord^	4
+P	rewrite	vhc/runtime/stats.sls	percent	4
+P	rewrite	vhc/runtime/apply.sls	apply-fn	3
+P	rewrite	vhc/runtime/apply.sls	apply-list	3
+P	rewrite	vhc/runtime/mutvar.sls	prim:writeMutVar^	3
+P	rewrite	vhc/runtime/mvar.sls	prim:newMVar^	3
+P	rewrite	vhc/runtime/primops-int.sls	prim:andI^	3
+P	rewrite	vhc/runtime/rts.sls	ensure-images!	3
+P	rewrite	vhc/runtime/stats.sls	take-snapshot	3
+P	rewrite	vhc/runtime/weak.sls	add-weak!	3
+P	rewrite	vhc/runtime/control.sls	prim:unmaskAsyncExceptions^	2
+P	rewrite	vhc/runtime/entry.sls	load-native!	2
+P	rewrite	vhc/runtime/primops-addr.sls	prim:indexAddrOffAddr^	2
+P	rewrite	vhc/runtime/primops-bytearray.sls	prim:byteArrayContents^	2
+P	rewrite	vhc/runtime/primops-bytearray.sls	prim:newAlignedPinnedByteArray^	2
+P	rewrite	vhc/runtime/primops-bytearray.sls	prim:unsafeFreezeByteArray^	2
+P	rewrite	vhc/runtime/primops-int.sls	prim:minusWord^	2
+P	rewrite	vhc/runtime/primops-narrow.sls	prim:intToInt8^	2
+P	rewrite	vhc/runtime/prims.sls	header-ref	2
+P	rewrite	vhc/runtime/rts.sls	bytes->image	2
+P	rewrite	vhc/runtime/rts.sls	rts:getProgArgv	2
+P	rewrite	vhc/runtime/rts.sls	sync-prog-name-to-c!	2
+P	rewrite	vhc/runtime/rts.sls	write-argv!	2
+P	rewrite	vhc/runtime/rtsflags.sls	starts-with-bytes?	2
+P	rewrite	vhc/runtime/stats.sls	c-string	2
+P	rewrite	vhc/runtime/stats.sls	write-out!	2
+P	rewrite	vhc/runtime/weak.sls	new-cell!	2
+P	rewrite	vhc/runtime/weak.sls	prim:keepAlive^	2
+P	rewrite	vhc/runtime/weak.sls	prim:mkWeak^	2
+P	rewrite	vhc/runtime/apply.sls	apply4	1
+P	rewrite	vhc/runtime/control.sls	display-cap	1
+P	rewrite	vhc/runtime/control.sls	raise-message	1
+P	rewrite	vhc/runtime/data.sls	tags	1
+P	rewrite	vhc/runtime/entry.sls	hs-main	1
+P	rewrite	vhc/runtime/entry.sls	rts-options!	1
+P	rewrite	vhc/runtime/entry.sls	start!	1
+P	rewrite	vhc/runtime/exception.sls	blocked-mvar-name	1
+P	rewrite	vhc/runtime/exception.sls	blocked-stm-name	1
+P	rewrite	vhc/runtime/exception.sls	display-exception-name	1
+P	rewrite	vhc/runtime/exception.sls	div-zero-name	1
+P	rewrite	vhc/runtime/exception.sls	flush-std-handles-name	1
+P	rewrite	vhc/runtime/exception.sls	nested-atomically-name	1
+P	rewrite	vhc/runtime/exception.sls	non-termination-name	1
+P	rewrite	vhc/runtime/exception.sls	overflow-name	1
+P	rewrite	vhc/runtime/exception.sls	runtime-roots	1
+P	rewrite	vhc/runtime/exception.sls	some-exception-dict-name	1
+P	rewrite	vhc/runtime/exception.sls	underflow-name	1
+P	rewrite	vhc/runtime/ffi.sls	c-finalizer-1	1
+P	rewrite	vhc/runtime/ffi.sls	c-finalizer-2	1
+P	rewrite	vhc/runtime/ffi.sls	errno-address	1
+P	rewrite	vhc/runtime/ffi.sls	errno-cell	1
+P	rewrite	vhc/runtime/ffi.sls	errno-procedures	1
+P	rewrite	vhc/runtime/ffi.sls	foreign-procedures	1
+P	rewrite	vhc/runtime/ffi.sls	libc-loaded?	1
+P	rewrite	vhc/runtime/ffi.sls	literals	1
+P	rewrite	vhc/runtime/ffi.sls	rts-env	1
+P	rewrite	vhc/runtime/ffi.sls	rts-env-tried?	1
+P	rewrite	vhc/runtime/mvar.sls	empty	1
+P	rewrite	vhc/runtime/primops-addr.sls	c-memmove	1
+P	rewrite	vhc/runtime/primops-addr.sls	c-memset	1
+P	rewrite	vhc/runtime/primops-addr.sls	int-max	1
+P	rewrite	vhc/runtime/primops-addr.sls	prim:atomicCasAddrAddr^	1
+P	rewrite	vhc/runtime/primops-addr.sls	prim:atomicCasWord64Addr^	1
+P	rewrite	vhc/runtime/primops-addr.sls	prim:atomicExchangeAddrAddr^	1
+P	rewrite	vhc/runtime/primops-addr.sls	prim:copyAddrToAddrNonOverlapping^	1
+P	rewrite	vhc/runtime/primops-addr.sls	prim:eqAddr^	1
+P	rewrite	vhc/runtime/primops-addr.sls	prim:indexInt32OffAddr^	1
+P	rewrite	vhc/runtime/primops-addr.sls	prim:indexStablePtrOffAddr^	1
+P	rewrite	vhc/runtime/primops-addr.sls	prim:indexWord8OffAddrAsChar^	1
+P	rewrite	vhc/runtime/primops-addr.sls	prim:indexWord8OffAddrAsStablePtr^	1
+P	rewrite	vhc/runtime/primops-addr.sls	prim:readAddrOffAddr^	1
+P	rewrite	vhc/runtime/primops-addr.sls	prim:readCharOffAddr^	1
+P	rewrite	vhc/runtime/primops-addr.sls	prim:readDoubleOffAddr^	1
+P	rewrite	vhc/runtime/primops-addr.sls	prim:readFloatOffAddr^	1
+P	rewrite	vhc/runtime/primops-addr.sls	prim:readInt16OffAddr^	1
+P	rewrite	vhc/runtime/primops-addr.sls	prim:readInt32OffAddr^	1
+P	rewrite	vhc/runtime/primops-addr.sls	prim:readInt64OffAddr^	1
+P	rewrite	vhc/runtime/primops-addr.sls	prim:readInt8OffAddr^	1
+P	rewrite	vhc/runtime/primops-addr.sls	prim:readIntOffAddr^	1
+P	rewrite	vhc/runtime/primops-addr.sls	prim:readStablePtrOffAddr^	1
+P	rewrite	vhc/runtime/primops-addr.sls	prim:readWideCharOffAddr^	1
+P	rewrite	vhc/runtime/primops-addr.sls	prim:readWord16OffAddr^	1
+P	rewrite	vhc/runtime/primops-addr.sls	prim:readWord32OffAddr^	1
+P	rewrite	vhc/runtime/primops-addr.sls	prim:readWord64OffAddr^	1
+P	rewrite	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsAddr^	1
+P	rewrite	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsChar^	1
+P	rewrite	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsDouble^	1
+P	rewrite	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsFloat^	1
+P	rewrite	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsInt16^	1
+P	rewrite	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsInt32^	1
+P	rewrite	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsInt64^	1
+P	rewrite	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsInt^	1
+P	rewrite	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsStablePtr^	1
+P	rewrite	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsWideChar^	1
+P	rewrite	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsWord16^	1
+P	rewrite	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsWord32^	1
+P	rewrite	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsWord64^	1
+P	rewrite	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsWord^	1
+P	rewrite	vhc/runtime/primops-addr.sls	prim:readWord8OffAddr^	1
+P	rewrite	vhc/runtime/primops-addr.sls	prim:readWordOffAddr^	1
+P	rewrite	vhc/runtime/primops-addr.sls	prim:writeStablePtrOffAddr^	1
+P	rewrite	vhc/runtime/primops-addr.sls	prim:writeWord8OffAddrAsChar^	1
+P	rewrite	vhc/runtime/primops-addr.sls	prim:writeWord8OffAddrAsStablePtr^	1
+P	rewrite	vhc/runtime/primops-addr.sls	two63	1
+P	rewrite	vhc/runtime/primops-addr.sls	two64	1
+P	rewrite	vhc/runtime/primops-addr.sls	word-mask	1
+P	rewrite	vhc/runtime/primops-array.sls	prim:casSmallArray^	1
+P	rewrite	vhc/runtime/primops-array.sls	prim:cloneMutableArray^	1
+P	rewrite	vhc/runtime/primops-array.sls	prim:cloneSmallArray^	1
+P	rewrite	vhc/runtime/primops-array.sls	prim:cloneSmallMutableArray^	1
+P	rewrite	vhc/runtime/primops-array.sls	prim:copyMutableArray^	1
+P	rewrite	vhc/runtime/primops-array.sls	prim:copySmallArray^	1
+P	rewrite	vhc/runtime/primops-array.sls	prim:copySmallMutableArray^	1
+P	rewrite	vhc/runtime/primops-array.sls	prim:freezeSmallArray^	1
+P	rewrite	vhc/runtime/primops-array.sls	prim:getSizeofSmallMutableArray^	1
+P	rewrite	vhc/runtime/primops-array.sls	prim:indexSmallArray^	1
+P	rewrite	vhc/runtime/primops-array.sls	prim:newArray^	1
+P	rewrite	vhc/runtime/primops-array.sls	prim:newSmallArray^	1
+P	rewrite	vhc/runtime/primops-array.sls	prim:readArray^	1
+P	rewrite	vhc/runtime/primops-array.sls	prim:readSmallArray^	1
+P	rewrite	vhc/runtime/primops-array.sls	prim:sizeofMutableArray^	1
+P	rewrite	vhc/runtime/primops-array.sls	prim:sizeofSmallArray^	1
+P	rewrite	vhc/runtime/primops-array.sls	prim:sizeofSmallMutableArray^	1
+P	rewrite	vhc/runtime/primops-array.sls	prim:thawArray^	1
+P	rewrite	vhc/runtime/primops-array.sls	prim:thawSmallArray^	1
+P	rewrite	vhc/runtime/primops-array.sls	prim:unsafeFreezeSmallArray^	1
+P	rewrite	vhc/runtime/primops-array.sls	prim:unsafeThawArray^	1
+P	rewrite	vhc/runtime/primops-array.sls	prim:unsafeThawSmallArray^	1
+P	rewrite	vhc/runtime/primops-array.sls	prim:writeArray^	1
+P	rewrite	vhc/runtime/primops-array.sls	prim:writeSmallArray^	1
+P	rewrite	vhc/runtime/primops-bytearray.sls	c-memcmp	1
+P	rewrite	vhc/runtime/primops-bytearray.sls	c-memmove	1
+P	rewrite	vhc/runtime/primops-bytearray.sls	c-memset	1
+P	rewrite	vhc/runtime/primops-bytearray.sls	prim:atomicReadIntArray^	1
+P	rewrite	vhc/runtime/primops-bytearray.sls	prim:atomicWriteIntArray^	1
+P	rewrite	vhc/runtime/primops-bytearray.sls	prim:casInt64Array^	1
+P	rewrite	vhc/runtime/primops-bytearray.sls	prim:copyMutableByteArrayNonOverlapping^	1
+P	rewrite	vhc/runtime/primops-bytearray.sls	prim:copyMutableByteArrayToAddr^	1
+P	rewrite	vhc/runtime/primops-bytearray.sls	prim:copyMutableByteArray^	1
+P	rewrite	vhc/runtime/primops-bytearray.sls	prim:getSizeofMutableByteArray^	1
+P	rewrite	vhc/runtime/primops-bytearray.sls	prim:indexStablePtrArray^	1
+P	rewrite	vhc/runtime/primops-bytearray.sls	prim:indexWord8ArrayAsChar^	1
+P	rewrite	vhc/runtime/primops-bytearray.sls	prim:indexWord8ArrayAsStablePtr^	1
+P	rewrite	vhc/runtime/primops-bytearray.sls	prim:isByteArrayWeaklyPinned^	1
+P	rewrite	vhc/runtime/primops-bytearray.sls	prim:isMutableByteArrayPinned^	1
+P	rewrite	vhc/runtime/primops-bytearray.sls	prim:isMutableByteArrayWeaklyPinned^	1
+P	rewrite	vhc/runtime/primops-bytearray.sls	prim:readAddrArray^	1
+P	rewrite	vhc/runtime/primops-bytearray.sls	prim:readCharArray^	1
+P	rewrite	vhc/runtime/primops-bytearray.sls	prim:readDoubleArray^	1
+P	rewrite	vhc/runtime/primops-bytearray.sls	prim:readFloatArray^	1
+P	rewrite	vhc/runtime/primops-bytearray.sls	prim:readInt16Array^	1
+P	rewrite	vhc/runtime/primops-bytearray.sls	prim:readInt32Array^	1
+P	rewrite	vhc/runtime/primops-bytearray.sls	prim:readInt64Array^	1
+P	rewrite	vhc/runtime/primops-bytearray.sls	prim:readInt8Array^	1
+P	rewrite	vhc/runtime/primops-bytearray.sls	prim:readIntArray^	1
+P	rewrite	vhc/runtime/primops-bytearray.sls	prim:readStablePtrArray^	1
+P	rewrite	vhc/runtime/primops-bytearray.sls	prim:readWideCharArray^	1
+P	rewrite	vhc/runtime/primops-bytearray.sls	prim:readWord16Array^	1
+P	rewrite	vhc/runtime/primops-bytearray.sls	prim:readWord32Array^	1
+P	rewrite	vhc/runtime/primops-bytearray.sls	prim:readWord64Array^	1
+P	rewrite	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsAddr^	1
+P	rewrite	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsChar^	1
+P	rewrite	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsDouble^	1
+P	rewrite	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsFloat^	1
+P	rewrite	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsInt16^	1
+P	rewrite	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsInt32^	1
+P	rewrite	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsInt64^	1
+P	rewrite	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsInt^	1
+P	rewrite	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsStablePtr^	1
+P	rewrite	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsWideChar^	1
+P	rewrite	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsWord16^	1
+P	rewrite	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsWord32^	1
+P	rewrite	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsWord64^	1
+P	rewrite	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsWord^	1
+P	rewrite	vhc/runtime/primops-bytearray.sls	prim:readWord8Array^	1
+P	rewrite	vhc/runtime/primops-bytearray.sls	prim:readWordArray^	1
+P	rewrite	vhc/runtime/primops-bytearray.sls	prim:sizeofMutableByteArray^	1
+P	rewrite	vhc/runtime/primops-bytearray.sls	prim:writeStablePtrArray^	1
+P	rewrite	vhc/runtime/primops-bytearray.sls	prim:writeWord8ArrayAsChar^	1
+P	rewrite	vhc/runtime/primops-bytearray.sls	prim:writeWord8ArrayAsStablePtr^	1
+P	rewrite	vhc/runtime/primops-bytearray.sls	two63	1
+P	rewrite	vhc/runtime/primops-bytearray.sls	two64	1
+P	rewrite	vhc/runtime/primops-bytearray.sls	word-mask	1
+P	rewrite	vhc/runtime/primops-float.sls	c-acosh	1
+P	rewrite	vhc/runtime/primops-float.sls	c-asinh	1
+P	rewrite	vhc/runtime/primops-float.sls	c-atanh	1
+P	rewrite	vhc/runtime/primops-float.sls	c-cosh	1
+P	rewrite	vhc/runtime/primops-float.sls	c-expm1	1
+P	rewrite	vhc/runtime/primops-float.sls	c-log1p	1
+P	rewrite	vhc/runtime/primops-float.sls	c-sinh	1
+P	rewrite	vhc/runtime/primops-float.sls	c-tanh	1
+P	rewrite	vhc/runtime/primops-float.sls	int-min	1
+P	rewrite	vhc/runtime/primops-float.sls	minus-two53	1
+P	rewrite	vhc/runtime/primops-float.sls	prim:eqFloat^	1
+P	rewrite	vhc/runtime/primops-float.sls	prim:fabsFloat^	1
+P	rewrite	vhc/runtime/primops-float.sls	prim:float2Int^	1
+P	rewrite	vhc/runtime/primops-float.sls	prim:geFloat^	1
+P	rewrite	vhc/runtime/primops-float.sls	prim:gtFloat^	1
+P	rewrite	vhc/runtime/primops-float.sls	prim:leFloat^	1
+P	rewrite	vhc/runtime/primops-float.sls	prim:ltFloat^	1
+P	rewrite	vhc/runtime/primops-float.sls	prim:maxFloat^	1
+P	rewrite	vhc/runtime/primops-float.sls	prim:minFloat^	1
+P	rewrite	vhc/runtime/primops-float.sls	prim:neFloat^	1
+P	rewrite	vhc/runtime/primops-float.sls	prim:negateFloat^	1
+P	rewrite	vhc/runtime/primops-float.sls	prim:word2Double^	1
+P	rewrite	vhc/runtime/primops-float.sls	rts:rintFloat	1
+P	rewrite	vhc/runtime/primops-float.sls	two128	1
+P	rewrite	vhc/runtime/primops-float.sls	two53	1
+P	rewrite	vhc/runtime/primops-float.sls	two60-fl	1
+P	rewrite	vhc/runtime/primops-float.sls	two63-fl	1
+P	rewrite	vhc/runtime/primops-int.sls	int-max	1
+P	rewrite	vhc/runtime/primops-int.sls	int-min	1
+P	rewrite	vhc/runtime/primops-int.sls	prim:and64^	1
+P	rewrite	vhc/runtime/primops-int.sls	prim:bitReverse64^	1
+P	rewrite	vhc/runtime/primops-int.sls	prim:byteSwap64^	1
+P	rewrite	vhc/runtime/primops-int.sls	prim:clz64^	1
+P	rewrite	vhc/runtime/primops-int.sls	prim:ctz64^	1
+P	rewrite	vhc/runtime/primops-int.sls	prim:eqChar^	1
+P	rewrite	vhc/runtime/primops-int.sls	prim:eqInt64^	1
+P	rewrite	vhc/runtime/primops-int.sls	prim:eqWord64^	1
+P	rewrite	vhc/runtime/primops-int.sls	prim:geChar^	1
+P	rewrite	vhc/runtime/primops-int.sls	prim:geInt64^	1
+P	rewrite	vhc/runtime/primops-int.sls	prim:geWord64^	1
+P	rewrite	vhc/runtime/primops-int.sls	prim:gtChar^	1
+P	rewrite	vhc/runtime/primops-int.sls	prim:gtInt64^	1
+P	rewrite	vhc/runtime/primops-int.sls	prim:gtWord64^	1
+P	rewrite	vhc/runtime/primops-int.sls	prim:int64ToInt^	1
+P	rewrite	vhc/runtime/primops-int.sls	prim:int64ToWord64^	1
+P	rewrite	vhc/runtime/primops-int.sls	prim:leChar^	1
+P	rewrite	vhc/runtime/primops-int.sls	prim:leInt64^	1
+P	rewrite	vhc/runtime/primops-int.sls	prim:leWord64^	1
+P	rewrite	vhc/runtime/primops-int.sls	prim:ltChar^	1
+P	rewrite	vhc/runtime/primops-int.sls	prim:ltInt64^	1
+P	rewrite	vhc/runtime/primops-int.sls	prim:ltWord64^	1
+P	rewrite	vhc/runtime/primops-int.sls	prim:neChar^	1
+P	rewrite	vhc/runtime/primops-int.sls	prim:neInt64^	1
+P	rewrite	vhc/runtime/primops-int.sls	prim:neWord64^	1
+P	rewrite	vhc/runtime/primops-int.sls	prim:negateInt64^	1
+P	rewrite	vhc/runtime/primops-int.sls	prim:negateInt^	1
+P	rewrite	vhc/runtime/primops-int.sls	prim:not64^	1
+P	rewrite	vhc/runtime/primops-int.sls	prim:or64^	1
+P	rewrite	vhc/runtime/primops-int.sls	prim:pdep64^	1
+P	rewrite	vhc/runtime/primops-int.sls	prim:pext64^	1
+P	rewrite	vhc/runtime/primops-int.sls	prim:plusInt64^	1
+P	rewrite	vhc/runtime/primops-int.sls	prim:plusWord64^	1
+P	rewrite	vhc/runtime/primops-int.sls	prim:popCnt64^	1
+P	rewrite	vhc/runtime/primops-int.sls	prim:quotInt64^	1
+P	rewrite	vhc/runtime/primops-int.sls	prim:quotWord64^	1
+P	rewrite	vhc/runtime/primops-int.sls	prim:remInt64^	1
+P	rewrite	vhc/runtime/primops-int.sls	prim:remWord64^	1
+P	rewrite	vhc/runtime/primops-int.sls	prim:subInt64^	1
+P	rewrite	vhc/runtime/primops-int.sls	prim:subWord64^	1
+P	rewrite	vhc/runtime/primops-int.sls	prim:timesInt64^	1
+P	rewrite	vhc/runtime/primops-int.sls	prim:timesWord64^	1
+P	rewrite	vhc/runtime/primops-int.sls	prim:uncheckedIShiftL64^	1
+P	rewrite	vhc/runtime/primops-int.sls	prim:uncheckedIShiftRA64^	1
+P	rewrite	vhc/runtime/primops-int.sls	prim:uncheckedIShiftRL64^	1
+P	rewrite	vhc/runtime/primops-int.sls	prim:uncheckedShiftL64^	1
+P	rewrite	vhc/runtime/primops-int.sls	prim:uncheckedShiftRL64^	1
+P	rewrite	vhc/runtime/primops-int.sls	prim:word64ToInt64^	1
+P	rewrite	vhc/runtime/primops-int.sls	prim:xor64^	1
+P	rewrite	vhc/runtime/primops-int.sls	two63	1
+P	rewrite	vhc/runtime/primops-int.sls	two64	1
+P	rewrite	vhc/runtime/primops-int.sls	word-mask	1
+P	rewrite	vhc/runtime/primops-misc.sls	c-poll	1
+P	rewrite	vhc/runtime/primops-misc.sls	prim:dataToTagLarge^	1
+P	rewrite	vhc/runtime/primops-misc.sls	prim:dataToTagSmall^	1
+P	rewrite	vhc/runtime/primops-narrow.sls	prim:negateInt32^	1
+P	rewrite	vhc/runtime/prims.sls	header-layout-ok?	1
+P	rewrite	vhc/runtime/prims.sls	immobile-space	1
+P	rewrite	vhc/runtime/prims.sls	prims-variant	1
+P	rewrite	vhc/runtime/prims.sls	space-of	1
+P	rewrite	vhc/runtime/rts.sls	alloc-limit-kill	1
+P	rewrite	vhc/runtime/rts.sls	alloc-limit-kill-in-ffi	1
+P	rewrite	vhc/runtime/rts.sls	arenas	1
+P	rewrite	vhc/runtime/rts.sls	argv-source	1
+P	rewrite	vhc/runtime/rts.sls	block-size	1
+P	rewrite	vhc/runtime/rts.sls	cmdline->argv	1
+P	rewrite	vhc/runtime/rts.sls	default-argv	1
+P	rewrite	vhc/runtime/rts.sls	exit-flush!	1
+P	rewrite	vhc/runtime/rts.sls	flush-std-handles!	1
+P	rewrite	vhc/runtime/rts.sls	full-image	1
+P	rewrite	vhc/runtime/rts.sls	get-or-set!	1
+P	rewrite	vhc/runtime/rts.sls	install-default-signal-handlers!	1
+P	rewrite	vhc/runtime/rts.sls	io-manager-control-fd	1
+P	rewrite	vhc/runtime/rts.sls	io-manager-wakeup-fd	1
+P	rewrite	vhc/runtime/rts.sls	last-arena-id	1
+P	rewrite	vhc/runtime/rts.sls	lock-ids	1
+P	rewrite	vhc/runtime/rts.sls	locks	1
+P	rewrite	vhc/runtime/rts.sls	main-thread-weak	1
+P	rewrite	vhc/runtime/rts.sls	no-die-signals	1
+P	rewrite	vhc/runtime/rts.sls	prog-image	1
+P	rewrite	vhc/runtime/rts.sls	prog-name	1
+P	rewrite	vhc/runtime/rts.sls	ptr-size	1
+P	rewrite	vhc/runtime/rts.sls	read-cmdline	1
+P	rewrite	vhc/runtime/rts.sls	rts-stats-size	1
+P	rewrite	vhc/runtime/rts.sls	rts:RtsFlags	1
+P	rewrite	vhc/runtime/rts.sls	rts:enabled_capabilities	1
+P	rewrite	vhc/runtime/rts.sls	rts:getOrSetGHCConcSignalSignalHandlerStore	1
+P	rewrite	vhc/runtime/rts.sls	rts:rtsSupportsBoundThreads	1
+P	rewrite	vhc/runtime/rts.sls	rts:rts_setMainThread	1
+P	rewrite	vhc/runtime/rts.sls	rts:shutdownHaskellAndExit	1
+P	rewrite	vhc/runtime/rts.sls	rts:stg_sig_install	1
+P	rewrite	vhc/runtime/rts.sls	signal-actions	1
+P	rewrite	vhc/runtime/rts.sls	split-at-nul	1
+P	rewrite	vhc/runtime/rts.sls	split-program-arguments!	1
+P	rewrite	vhc/runtime/rts.sls	stores	1
+P	rewrite	vhc/runtime/rts.sls	timer-manager-control-fd	1
+P	rewrite	vhc/runtime/rts.sls	valid-signal?	1
+P	rewrite	vhc/runtime/rtsflags.sls	bytes-from	1
+P	rewrite	vhc/runtime/rtsflags.sls	parse-rts-options	1
+P	rewrite	vhc/runtime/rtsflags.sls	rts-info-text	1
+P	rewrite	vhc/runtime/rtsflags.sls	rts-usage-lines	1
+P	rewrite	vhc/runtime/rtsflags.sls	split-rts-args	1
+P	rewrite	vhc/runtime/rtsflags.sls	stats-header-line	1
+P	rewrite	vhc/runtime/stable.sls	build-slots	1
+P	rewrite	vhc/runtime/stable.sls	free-head	1
+P	rewrite	vhc/runtime/stable.sls	names	1
+P	rewrite	vhc/runtime/stable.sls	next-number	1
+P	rewrite	vhc/runtime/stable.sls	prim:addrToAny^	1
+P	rewrite	vhc/runtime/stable.sls	prim:anyToAddr^	1
+P	rewrite	vhc/runtime/stable.sls	prim:makeStablePtr^	1
+P	rewrite	vhc/runtime/stable.sls	slots	1
+P	rewrite	vhc/runtime/stats.sls	c-fopen	1
+P	rewrite	vhc/runtime/stats.sls	exit-snap	1
+P	rewrite	vhc/runtime/stats.sls	file	1
+P	rewrite	vhc/runtime/stats.sls	init-snap	1
+P	rewrite	vhc/runtime/stats.sls	max-pause	1
+P	rewrite	vhc/runtime/stats.sls	max-residency	1
+P	rewrite	vhc/runtime/stats.sls	on?	1
+P	rewrite	vhc/runtime/stats.sls	samples	1
+P	rewrite	vhc/runtime/stats.sls	snapshots->summary	1
+P	rewrite	vhc/runtime/stats.sls	stats-exit-start!	1
+P	rewrite	vhc/runtime/stats.sls	stats-init-done!	1
+P	rewrite	vhc/runtime/stats.sls	stats-report!	1
+P	rewrite	vhc/runtime/stats.sls	stats-start!	1
+P	rewrite	vhc/runtime/stats.sls	stats-text	1
+P	rewrite	vhc/runtime/stm.sls	retry-mark	1
+P	rewrite	vhc/runtime/thread.sls	allocated	1
+P	rewrite	vhc/runtime/thread.sls	new-thread!	1
+P	rewrite	vhc/runtime/thread.sls	next-id	1
+P	rewrite	vhc/runtime/thread.sls	prim:myThreadId^	1
+P	rewrite	vhc/runtime/thread.sls	running	1
+P	rewrite	vhc/runtime/thread.sls	status-died	1
+P	rewrite	vhc/runtime/thread.sls	status-finished	1
+P	rewrite	vhc/runtime/thread.sls	status-running	1
+P	rewrite	vhc/runtime/thunk.sls	head	1
+P	rewrite	vhc/runtime/thunk.sls	in-window?	1
+P	rewrite	vhc/runtime/thunk.sls	the-blackhole	1
+P	rewrite	vhc/runtime/thunk.sls	window-debug?	1
+P	rewrite	vhc/runtime/weak.sls	key-table	1
+P	rewrite	vhc/runtime/weak.sls	prim:mkWeakNoFinalizer^	1
+P	rewrite	vhc/runtime/weak.sls	the-guardian	1
+PB	rewrite	force-thunk-claim	4704165306
+PB	rewrite	force-thunk-not-procedure	2940136141
+PB	rewrite	whnf-on-thunk	7302285292
+PB	rewrite	over-application	36003612
+G	rewrite	vhc-bytes-allocated	253368788224
+G	rewrite	vhc-mut-s	77.257
+G	rewrite	vhc-gc-s	1.697
+G	rewrite	vhc-gc-pct	2.149
+G	rewrite	ghc-bytes-allocated	21002296720
+G	rewrite	alloc-ratio	12.064
+M	rewrite	force-claim	4704165306	5.5	25872.909	33.489
+M	rewrite	whnf-evaluated	2940136141	1.1	3234.150	4.186
+M	rewrite	whnf-value	6087168471	0.18	1095.690	1.418
+M	rewrite	apply-fast	4647134118	1.4	6505.988	8.421
+M	rewrite	apply-over	36003612	6.4	230.423	0.298
+M	rewrite	apply-fn	3	9.5	0.000	0.000
+M	rewrite	pap-table	96002237	5.0	480.011	0.621
+M	rewrite	pap-wrapper	0	42.0	0.000	0.000
+M	rewrite	prim-compare	1269020194	1.0	1269.020	1.643
+M	rewrite	prim-int-add-sub	15003229	2.0	30.006	0.039
+M	rewrite	prim-other	947	2.0	0.002	0.000
+MSUM	rewrite	38718.200	50.116
+PX	rewrite	vhc/runtime/thunk.sls:294	13389453763
+PX	rewrite	vhc/runtime/thunk.sls:253	7644301447
+PX	rewrite	vhc/runtime/thunk.sls:254	7644301447
+PX	rewrite	vhc/runtime/thunk.sls:255	7644301447
+PX	rewrite	vhc/runtime/prims.sls:56	4719141350
+PX	rewrite	vhc/runtime/prims.sls:57	4719141350
+PX	rewrite	vhc/runtime/prims.sls:59	4719141350
+PX	rewrite	vhc/runtime/thunk.sls:256	4704165306
+PX	rewrite	vhc/runtime/thunk.sls:258	4704165306
+PX	rewrite	vhc/runtime/thunk.sls:259	4704165306
+PX	rewrite	vhc/runtime/thunk.sls:261	4704165306
+PX	rewrite	vhc/runtime/thunk.sls:262	4704165306
+PX	rewrite	vhc/runtime/thunk.sls:263	4704165306
+PX	rewrite	vhc/runtime/thunk.sls:264	4704165306
+PX	rewrite	vhc/runtime/thunk.sls:265	4704165306
+PX	rewrite	vhc/runtime/thunk.sls:270	4704165306
+PX	rewrite	vhc/runtime/thunk.sls:271	4704165306
+PX	rewrite	vhc/runtime/thunk.sls:272	4704165306
+PX	rewrite	vhc/runtime/thunk.sls:273	4704165306
+PX	rewrite	vhc/runtime/thunk.sls:274	4704165306
+PX	rewrite	vhc/runtime/thunk.sls:275	4704165306
+PX	rewrite	vhc/runtime/thunk.sls:276	2940136141
+PX	rewrite	vhc/runtime/apply.sls:205	2679055178
+PX	rewrite	vhc/runtime/apply.sls:206	2679055178
+PX	rewrite	vhc/runtime/apply.sls:207	2679055178
+PX	rewrite	vhc/runtime/apply.sls:208	2616054408
+PX	rewrite	vhc/runtime/apply.sls:214	2040084467
+PX	rewrite	vhc/runtime/apply.sls:215	2040084467
+PX	rewrite	vhc/runtime/apply.sls:216	2040084467
+PX	rewrite	vhc/runtime/apply.sls:217	1971080485
+PX	rewrite	vhc/runtime/primops-int.sls:176	537017624
+PX	rewrite	vhc/runtime/primops-int.sls:175	471000267
+PX	rewrite	vhc/runtime/primops-int.sls:179	228000388
+PX	rewrite	vhc/runtime/apply.sls:87	141001266
+PX	rewrite	vhc/runtime/apply.sls:77	132005849
+PX	rewrite	vhc/runtime/apply.sls:78	132005849
+PX	rewrite	vhc/runtime/apply.sls:79	132005849
+PX	rewrite	vhc/runtime/apply.sls:177	69003982
+PX	rewrite	vhc/runtime/apply.sls:179	69003982
+PX	rewrite	vhc/runtime/apply.sls:180	69003982
+PX	rewrite	vhc/runtime/apply.sls:218	69003982
+PX	rewrite	vhc/runtime/apply.sls:172	63000770
+PX	rewrite	vhc/runtime/apply.sls:174	63000770
+PX	rewrite	vhc/runtime/apply.sls:209	63000770
+PX	rewrite	vhc/runtime/apply.sls:86	63000770
+PX	rewrite	vhc/runtime/apply.sls:88	39000025
+PX	rewrite	vhc/runtime/apply.sls:181	36002515
+PX	rewrite	vhc/runtime/apply.sls:99	33001468
+PX	rewrite	vhc/runtime/apply.sls:182	33001467
+PX	rewrite	vhc/runtime/apply.sls:98	33001467
+PX	rewrite	vhc/runtime/primops-int.sls:178	24000093
+PX	rewrite	vhc/runtime/primops-int.sls:136	12002893
+PX	rewrite	vhc/runtime/primops-int.sls:137	12002893
+PX	rewrite	vhc/runtime/primops-int.sls:174	9001775
+PX	rewrite	vhc/runtime/primops-int.sls:140	3000336
+PX	rewrite	vhc/runtime/primops-int.sls:141	3000336
+PX	rewrite	vhc/runtime/stats.sls:92	60362
+PX	rewrite	vhc/runtime/stats.sls:94	60353
+PX	rewrite	vhc/runtime/stats.sls:104	30175
+PX	rewrite	vhc/runtime/stats.sls:105	30175
+PX	rewrite	vhc/runtime/stats.sls:106	30175
+PX	rewrite	vhc/runtime/stats.sls:107	30175
+PX	rewrite	vhc/runtime/stats.sls:108	30175
+PX	rewrite	vhc/runtime/stats.sls:109	30175
+PX	rewrite	vhc/runtime/stats.sls:110	30175
+PX	rewrite	vhc/runtime/stats.sls:150	30175
+PX	rewrite	vhc/runtime/prims.sls:231	3818
+PX	rewrite	vhc/runtime/prims.sls:232	3818
+PX	rewrite	vhc/runtime/prims.sls:233	3818
+PX	rewrite	vhc/runtime/prims.sls:89	3818
+PX	rewrite	vhc/runtime/prims.sls:237	3817
+PX	rewrite	vhc/runtime/prims.sls:226	3810
+PX	rewrite	vhc/runtime/ffi.sls:87	3799
+PX	rewrite	vhc/runtime/ffi.sls:88	3799
+PX	rewrite	vhc/runtime/ffi.sls:89	3799
+PX	rewrite	vhc/runtime/ffi.sls:90	3799
+PX	rewrite	vhc/runtime/ffi.sls:91	3799
+PX	rewrite	vhc/runtime/ffi.sls:95	3799
+PX	rewrite	vhc/runtime/apply.sls:223	1696
+PX	rewrite	vhc/runtime/apply.sls:224	1696
+PX	rewrite	vhc/runtime/apply.sls:225	1696
+PX	rewrite	vhc/runtime/apply.sls:185	1097
+PX	rewrite	vhc/runtime/apply.sls:187	1097
+PX	rewrite	vhc/runtime/apply.sls:188	1097
+PX	rewrite	vhc/runtime/apply.sls:190	1097
+PX	rewrite	vhc/runtime/apply.sls:227	1097
+PX	rewrite	vhc/runtime/apply.sls:226	599
+PX	rewrite	vhc/runtime/data.sls:107	507
+PX	rewrite	vhc/runtime/ffi.sls:140	405
+PX	rewrite	vhc/runtime/data.sls:108	327
+PX	rewrite	vhc/runtime/data.sls:109	327
+PX	rewrite	vhc/runtime/data.sls:111	327
+PX	rewrite	vhc/runtime/data.sls:113	327
+PX	rewrite	vhc/runtime/data.sls:114	327
+PX	rewrite	vhc/runtime/data.sls:116	327
+PX	rewrite	vhc/runtime/data.sls:117	327
+PX	rewrite	vhc/runtime/data.sls:52	327
+PX	rewrite	vhc/runtime/data.sls:97	327
+PX	rewrite	vhc/runtime/data.sls:122	263
+PX	rewrite	vhc/runtime/data.sls:123	263
+PX	rewrite	vhc/runtime/data.sls:124	263
+PX	rewrite	vhc/runtime/data.sls:125	263
+PX	rewrite	vhc/runtime/data.sls:127	263
+PX	rewrite	vhc/runtime/data.sls:128	263
+PX	rewrite	vhc/runtime/data.sls:98	263
+PX	rewrite	vhc/runtime/ffi.sls:170	246
+PX	rewrite	vhc/runtime/primops-addr.sls:180	220
+PX	rewrite	vhc/runtime/rts.sls:343	211
+PX	rewrite	vhc/runtime/rts.sls:344	211
+PX	rewrite	vhc/runtime/rts.sls:346	210
+PX	rewrite	vhc/runtime/rts.sls:348	203
+PX	rewrite	vhc/runtime/ffi.sls:182	190
+PX	rewrite	vhc/runtime/ffi.sls:158	186
+PX	rewrite	vhc/runtime/ffi.sls:167	186
+PX	rewrite	vhc/runtime/ffi.sls:169	186
+PX	rewrite	vhc/runtime/ffi.sls:172	186
+PX	rewrite	vhc/runtime/ffi.sls:177	186
+PX	rewrite	vhc/runtime/data.sls:93	180
+PX	rewrite	vhc/runtime/data.sls:95	180
+PX	rewrite	vhc/runtime/data.sls:96	180
+PX	rewrite	vhc/runtime/data.sls:99	180
+PX	rewrite	vhc/runtime/primops-addr.sls:155	173
+PX	rewrite	vhc/runtime/primops-addr.sls:156	173
+PX	rewrite	vhc/runtime/ffi.sls:445	171
+PX	rewrite	vhc/runtime/ffi.sls:446	171
+PX	rewrite	vhc/runtime/ffi.sls:447	171
+PX	rewrite	vhc/runtime/ffi.sls:448	171
+PX	rewrite	vhc/runtime/ffi.sls:451	171
+PX	rewrite	vhc/runtime/ffi.sls:457	171
+PX	rewrite	vhc/runtime/ffi.sls:458	171
+PX	rewrite	vhc/runtime/ffi.sls:161	159
+PX	rewrite	vhc/runtime/ffi.sls:144	144
+PX	rewrite	vhc/runtime/rtsflags.sls:166	125
+PX	rewrite	vhc/runtime/rtsflags.sls:167	122
+PX	rewrite	vhc/runtime/rtsflags.sls:168	122
+PX	rewrite	vhc/runtime/rtsflags.sls:170	122
+PX	rewrite	vhc/runtime/rtsflags.sls:171	122
+PX	rewrite	vhc/runtime/ffi.sls:149	116
+PX	rewrite	vhc/runtime/stats.sls:264	71
+PX	rewrite	vhc/runtime/ffi.sls:460	67
+PX	rewrite	vhc/runtime/data.sls:118	64
+PX	rewrite	vhc/runtime/data.sls:121	64
+PX	rewrite	vhc/runtime/stable.sls:127	63
+PX	rewrite	vhc/runtime/stable.sls:128	62
+PX	rewrite	vhc/runtime/stable.sls:129	62
+PX	rewrite	vhc/runtime/primops-narrow.sls:109	60
+PX	rewrite	vhc/runtime/stats.sls:230	49
+PX	rewrite	vhc/runtime/ffi.sls:459	44
+PX	rewrite	vhc/runtime/primops-int.sls:185	44
+PX	rewrite	vhc/runtime/ffi.sls:141	37
+PX	rewrite	vhc/runtime/primops-addr.sls:187	37
+PX	rewrite	vhc/runtime/ffi.sls:145	34
+PX	rewrite	vhc/runtime/ffi.sls:461	34
+PX	rewrite	vhc/runtime/weak.sls:246	31
+PX	rewrite	vhc/runtime/weak.sls:247	31
+PX	rewrite	vhc/runtime/primops-int.sls:252	28
+PX	rewrite	vhc/runtime/primops-narrow.sls:173	28
+PX	rewrite	vhc/runtime/ffi.sls:159	27
+PX	rewrite	vhc/runtime/stats.sls:232	26
+PX	rewrite	vhc/runtime/ffi.sls:151	25
+PX	rewrite	vhc/runtime/thread.sls:175	25
+PX	rewrite	vhc/runtime/primops-int.sls:240	23
+PX	rewrite	vhc/runtime/primops-narrow.sls:170	23
+PX	rewrite	vhc/runtime/stats.sls:231	23
+PX	rewrite	vhc/runtime/rtsflags.sls:49	22
+PX	rewrite	vhc/runtime/ffi.sls:462	21
+PX	rewrite	vhc/runtime/primops-int.sls:183	21
+PX	rewrite	vhc/runtime/stats.sls:265	19
+PX	rewrite	vhc/runtime/ffi.sls:148	18
+PX	rewrite	vhc/runtime/ffi.sls:152	18
+PX	rewrite	vhc/runtime/stats.sls:237	18
+PX	rewrite	vhc/runtime/stats.sls:238	18
+PX	rewrite	vhc/runtime/stats.sls:239	18
+PX	rewrite	vhc/runtime/stats.sls:240	18
+PX	rewrite	vhc/runtime/stats.sls:241	18
+PX	rewrite	vhc/runtime/stats.sls:242	18
+PX	rewrite	vhc/runtime/stats.sls:243	18
+PX	rewrite	vhc/runtime/mutvar.sls:32	17
+PX	rewrite	vhc/runtime/rtsflags.sls:60	16
+PX	rewrite	vhc/runtime/ffi.sls:194	14
+PX	rewrite	vhc/runtime/primops-int.sls:283	14
+PX	rewrite	vhc/runtime/stats.sls:246	14
+PX	rewrite	vhc/runtime/mutvar.sls:34	12
+PX	rewrite	vhc/runtime/primops-addr.sls:181	12
+PX	rewrite	vhc/runtime/primops-addr.sls:220	12
+PX	rewrite	vhc/runtime/ffi.sls:205	11
+PX	rewrite	vhc/runtime/ffi.sls:206	11
+PX	rewrite	vhc/runtime/ffi.sls:207	11
+PX	rewrite	vhc/runtime/ffi.sls:208	11
+PX	rewrite	vhc/runtime/ffi.sls:209	11
+PX	rewrite	vhc/runtime/stats.sls:223	11
+PX	rewrite	vhc/runtime/stats.sls:224	11
+PX	rewrite	vhc/runtime/control.sls:84	10
+PX	rewrite	vhc/runtime/control.sls:85	10
+PX	rewrite	vhc/runtime/control.sls:86	10
+PX	rewrite	vhc/runtime/control.sls:87	10
+PX	rewrite	vhc/runtime/control.sls:88	10
+PX	rewrite	vhc/runtime/control.sls:89	10
+PX	rewrite	vhc/runtime/control.sls:90	10
+PX	rewrite	vhc/runtime/control.sls:91	10
+K	rewrite	2	24	24
+K	rewrite	3	12	12
+KF	rewrite	41	53
+KS	rewrite	36	36
+H	stats-veritas	unprofiled
+P	veritas	vhc/runtime/thunk.sls	whnf	1203313893
+P	veritas	vhc/runtime/thunk.sls	force-thunk	849052144
+P	veritas	vhc/runtime/prims.sls	arity-mask	280597991
+P	veritas	vhc/runtime/apply.sls	apply2	182585333
+P	veritas	vhc/runtime/apply.sls	apply1	94732336
+P	veritas	vhc/runtime/apply.sls	function-arity	40603572
+P	veritas	vhc/runtime/apply.sls	apply2-slow	36842341
+P	veritas	vhc/runtime/primops-int.sls	prim:==^	36620729
+P	veritas	vhc/runtime/apply.sls	pap2	33042305
+P	veritas	vhc/runtime/primops-int.sls	prim:+^	31960486
+P	veritas	vhc/runtime/primops-int.sls	prim:ord^	29580096
+P	veritas	vhc/runtime/primops-int.sls	prim:*^	27820007
+P	veritas	vhc/runtime/primops-addr.sls	prim:indexCharOffAddr^	13560450
+P	veritas	vhc/runtime/primops-addr.sls	prim:plusAddr^	10400634
+P	veritas	vhc/runtime/primops-int.sls	prim:-^	4500369
+P	veritas	vhc/runtime/apply.sls	apply1-slow	3121231
+P	veritas	vhc/runtime/apply.sls	pap1	3121231
+P	veritas	vhc/runtime/apply.sls	apply3	2320258
+P	veritas	vhc/runtime/data.sls	data->tag	2320002
+P	veritas	vhc/runtime/primops-int.sls	prim:chr^	2180265
+P	veritas	vhc/runtime/primops-int.sls	prim:int2Word^	2000255
+P	veritas	vhc/runtime/primops-int.sls	prim:<^	1620280
+P	veritas	vhc/runtime/primops-int.sls	prim:>=^	1560507
+P	veritas	vhc/runtime/primops-int.sls	prim:leWord^	1540015
+P	veritas	vhc/runtime/weak.sls	prim:touch^	1260457
+P	veritas	vhc/runtime/apply.sls	apply4	880053
+P	veritas	vhc/runtime/apply.sls	apply3-slow	640000
+P	veritas	vhc/runtime/primops-int.sls	prim:<=^	460234
+P	veritas	vhc/runtime/primops-addr.sls	prim:indexWideCharOffAddr^	420201
+P	veritas	vhc/runtime/primops-addr.sls	prim:writeWideCharOffAddr^	420201
+P	veritas	vhc/runtime/primops-narrow.sls	prim:wordToWord8^	420125
+P	veritas	vhc/runtime/primops-addr.sls	prim:writeWord8OffAddr^	420000
+P	veritas	vhc/runtime/primops-int.sls	prim:quotRemInt^	360000
+P	veritas	vhc/runtime/primops-int.sls	prim:>^	180003
+P	veritas	vhc/runtime/primops-int.sls	prim:uncheckedIShiftL^	120041
+P	veritas	vhc/runtime/thread.sls	current-thread	120032
+P	veritas	vhc/runtime/primops-int.sls	prim:/=^	100111
+P	veritas	vhc/runtime/mutvar.sls	prim:readMutVar^	100064
+P	veritas	vhc/runtime/apply.sls	apply-fn	80006
+P	veritas	vhc/runtime/apply.sls	apply-list	80006
+P	veritas	vhc/runtime/primops-int.sls	prim:eqWord^	80004
+P	veritas	vhc/runtime/mutvar.sls	prim:writeMutVar^	60052
+P	veritas	vhc/runtime/primops-int.sls	prim:intToInt64^	40327
+P	veritas	vhc/runtime/primops-int.sls	prim:word2Int^	40217
+P	veritas	vhc/runtime/primops-narrow.sls	prim:word8ToWord^	40217
+P	veritas	vhc/runtime/primops-addr.sls	prim:indexWord8OffAddr^	40203
+P	veritas	vhc/runtime/primops-int.sls	prim:negateInt^	40056
+P	veritas	vhc/runtime/control.sls	prim:catch^	40013
+P	veritas	vhc/runtime/thunk.sls	update-list-head	40013
+P	veritas	vhc/runtime/mvar.sls	prim:putMVar^	40011
+P	veritas	vhc/runtime/control.sls	restore-mask!	40010
+P	veritas	vhc/runtime/control.sls	with-mask	40010
+P	veritas	vhc/runtime/control.sls	prim:getMaskingState^	40009
+P	veritas	vhc/runtime/control.sls	prim:maskAsyncExceptions^	40008
+P	veritas	vhc/runtime/mvar.sls	prim:takeMVar^	40007
+P	veritas	vhc/runtime/primops-int.sls	prim:minusWord^	40002
+P	veritas	vhc/runtime/stats.sls	time->ns	9650
+P	veritas	vhc/runtime/stats.sls	now-ns	9641
+P	veritas	vhc/runtime/stats.sls	timed-collect!	4819
+P	veritas	vhc/runtime/prims.sls	finish-pinned!	4759
+P	veritas	vhc/runtime/prims.sls	make-pinned-bytevector	4759
+P	veritas	vhc/runtime/prims.sls	register-pinned!	4759
+P	veritas	vhc/runtime/prims.sls	pinned-bytevector-address	4758
+P	veritas	vhc/runtime/ffi.sls	make-string-literal	4738
+P	veritas	vhc/runtime/ffi.sls	string-literal-address	4738
+P	veritas	vhc/runtime/data.sls	check-entries	634
+P	veritas	vhc/runtime/data.sls	index?	431
+P	veritas	vhc/runtime/ffi.sls	arg-type	409
+P	veritas	vhc/runtime/data.sls	register-tag-table!	203
+P	veritas	vhc/runtime/ffi.sls	check-name	191
+P	veritas	vhc/runtime/ffi.sls	arg-types	187
+P	veritas	vhc/runtime/ffi.sls	check-result-type	187
+P	veritas	vhc/runtime/ffi.sls	result-type	187
+P	veritas	vhc/runtime/ffi.sls	foreign-call	171
+P	veritas	vhc/runtime/primops-narrow.sls	prim:int32ToInt^	164
+P	veritas	vhc/runtime/primops-narrow.sls	prim:intToInt32^	112
+P	veritas	vhc/runtime/primops-int.sls	prim:andI^	65
+P	veritas	vhc/runtime/primops-narrow.sls	prim:int8ToInt^	56
+P	veritas	vhc/runtime/primops-int.sls	prim:int64ToInt^	53
+P	veritas	vhc/runtime/primops-int.sls	prim:plusWord^	52
+P	veritas	vhc/runtime/stats.sls	pad-left	49
+P	veritas	vhc/runtime/primops-addr.sls	prim:indexInt8OffAddr^	35
+P	veritas	vhc/runtime/mutvar.sls	prim:newMutVar^	25
+P	veritas	vhc/runtime/rtsflags.sls	bv	22
+P	veritas	vhc/runtime/stats.sls	fixed	18
+P	veritas	vhc/runtime/rtsflags.sls	bytes=?	16
+P	veritas	vhc/runtime/ffi.sls	ensure-entry!	15
+P	veritas	vhc/runtime/stats.sls	secs	14
+P	veritas	vhc/runtime/ffi.sls	foreign-procedure-for	11
+P	veritas	vhc/runtime/stats.sls	commas	11
+P	veritas	vhc/runtime/ffi.sls	rts-entry	10
+P	veritas	vhc/runtime/ffi.sls	rts-value	10
+P	veritas	vhc/runtime/thread.sls	prim:noDuplicate^	10
+P	veritas	vhc/runtime/primops-bytearray.sls	prim:mutableByteArrayContents^	8
+P	veritas	vhc/runtime/primops-bytearray.sls	prim:newPinnedByteArray^	8
+P	veritas	vhc/runtime/rts.sls	sub-bytevector	8
+P	veritas	vhc/runtime/ffi.sls	errno-procedure-for	5
+P	veritas	vhc/runtime/ffi.sls	get-errno-address	5
+P	veritas	vhc/runtime/primops-narrow.sls	prim:gtWord8^	5
+P	veritas	vhc/runtime/ffi.sls	foreign-label	4
+P	veritas	vhc/runtime/mvar.sls	prim:newMVar^	4
+P	veritas	vhc/runtime/primops-int.sls	prim:timesInt2^	4
+P	veritas	vhc/runtime/stats.sls	percent	4
+P	veritas	vhc/runtime/weak.sls	add-weak!	4
+P	veritas	vhc/runtime/primops-int.sls	prim:notI^	3
+P	veritas	vhc/runtime/primops-int.sls	prim:orI^	3
+P	veritas	vhc/runtime/rts.sls	ensure-images!	3
+P	veritas	vhc/runtime/stats.sls	take-snapshot	3
+P	veritas	vhc/runtime/weak.sls	new-cell!	3
+P	veritas	vhc/runtime/weak.sls	prim:mkWeak^	3
+P	veritas	vhc/runtime/control.sls	prim:unmaskAsyncExceptions^	2
+P	veritas	vhc/runtime/entry.sls	load-native!	2
+P	veritas	vhc/runtime/primops-addr.sls	prim:indexAddrOffAddr^	2
+P	veritas	vhc/runtime/primops-bytearray.sls	prim:byteArrayContents^	2
+P	veritas	vhc/runtime/primops-bytearray.sls	prim:newAlignedPinnedByteArray^	2
+P	veritas	vhc/runtime/primops-bytearray.sls	prim:unsafeFreezeByteArray^	2
+P	veritas	vhc/runtime/primops-int.sls	prim:remInt^	2
+P	veritas	vhc/runtime/primops-narrow.sls	prim:intToInt8^	2
+P	veritas	vhc/runtime/primops-narrow.sls	prim:negateInt32^	2
+P	veritas	vhc/runtime/prims.sls	header-ref	2
+P	veritas	vhc/runtime/rts.sls	bytes->image	2
+P	veritas	vhc/runtime/rts.sls	rts:getProgArgv	2
+P	veritas	vhc/runtime/rts.sls	sync-prog-name-to-c!	2
+P	veritas	vhc/runtime/rts.sls	write-argv!	2
+P	veritas	vhc/runtime/rtsflags.sls	starts-with-bytes?	2
+P	veritas	vhc/runtime/stats.sls	c-string	2
+P	veritas	vhc/runtime/stats.sls	write-out!	2
+P	veritas	vhc/runtime/weak.sls	prim:keepAlive^	2
+P	veritas	vhc/runtime/control.sls	display-cap	1
+P	veritas	vhc/runtime/control.sls	raise-message	1
+P	veritas	vhc/runtime/data.sls	tags	1
+P	veritas	vhc/runtime/entry.sls	hs-main	1
+P	veritas	vhc/runtime/entry.sls	rts-options!	1
+P	veritas	vhc/runtime/entry.sls	start!	1
+P	veritas	vhc/runtime/exception.sls	blocked-mvar-name	1
+P	veritas	vhc/runtime/exception.sls	blocked-stm-name	1
+P	veritas	vhc/runtime/exception.sls	display-exception-name	1
+P	veritas	vhc/runtime/exception.sls	div-zero-name	1
+P	veritas	vhc/runtime/exception.sls	flush-std-handles-name	1
+P	veritas	vhc/runtime/exception.sls	nested-atomically-name	1
+P	veritas	vhc/runtime/exception.sls	non-termination-name	1
+P	veritas	vhc/runtime/exception.sls	overflow-name	1
+P	veritas	vhc/runtime/exception.sls	runtime-roots	1
+P	veritas	vhc/runtime/exception.sls	some-exception-dict-name	1
+P	veritas	vhc/runtime/exception.sls	underflow-name	1
+P	veritas	vhc/runtime/ffi.sls	c-finalizer-1	1
+P	veritas	vhc/runtime/ffi.sls	c-finalizer-2	1
+P	veritas	vhc/runtime/ffi.sls	errno-address	1
+P	veritas	vhc/runtime/ffi.sls	errno-cell	1
+P	veritas	vhc/runtime/ffi.sls	errno-procedures	1
+P	veritas	vhc/runtime/ffi.sls	foreign-procedures	1
+P	veritas	vhc/runtime/ffi.sls	libc-loaded?	1
+P	veritas	vhc/runtime/ffi.sls	literals	1
+P	veritas	vhc/runtime/ffi.sls	rts-env	1
+P	veritas	vhc/runtime/ffi.sls	rts-env-tried?	1
+P	veritas	vhc/runtime/mvar.sls	empty	1
+P	veritas	vhc/runtime/primops-addr.sls	c-memmove	1
+P	veritas	vhc/runtime/primops-addr.sls	c-memset	1
+P	veritas	vhc/runtime/primops-addr.sls	int-max	1
+P	veritas	vhc/runtime/primops-addr.sls	prim:atomicCasAddrAddr^	1
+P	veritas	vhc/runtime/primops-addr.sls	prim:atomicCasWord64Addr^	1
+P	veritas	vhc/runtime/primops-addr.sls	prim:atomicExchangeAddrAddr^	1
+P	veritas	vhc/runtime/primops-addr.sls	prim:copyAddrToAddrNonOverlapping^	1
+P	veritas	vhc/runtime/primops-addr.sls	prim:eqAddr^	1
+P	veritas	vhc/runtime/primops-addr.sls	prim:indexInt32OffAddr^	1
+P	veritas	vhc/runtime/primops-addr.sls	prim:indexStablePtrOffAddr^	1
+P	veritas	vhc/runtime/primops-addr.sls	prim:indexWord8OffAddrAsChar^	1
+P	veritas	vhc/runtime/primops-addr.sls	prim:indexWord8OffAddrAsStablePtr^	1
+P	veritas	vhc/runtime/primops-addr.sls	prim:readAddrOffAddr^	1
+P	veritas	vhc/runtime/primops-addr.sls	prim:readCharOffAddr^	1
+P	veritas	vhc/runtime/primops-addr.sls	prim:readDoubleOffAddr^	1
+P	veritas	vhc/runtime/primops-addr.sls	prim:readFloatOffAddr^	1
+P	veritas	vhc/runtime/primops-addr.sls	prim:readInt16OffAddr^	1
+P	veritas	vhc/runtime/primops-addr.sls	prim:readInt32OffAddr^	1
+P	veritas	vhc/runtime/primops-addr.sls	prim:readInt64OffAddr^	1
+P	veritas	vhc/runtime/primops-addr.sls	prim:readInt8OffAddr^	1
+P	veritas	vhc/runtime/primops-addr.sls	prim:readIntOffAddr^	1
+P	veritas	vhc/runtime/primops-addr.sls	prim:readStablePtrOffAddr^	1
+P	veritas	vhc/runtime/primops-addr.sls	prim:readWideCharOffAddr^	1
+P	veritas	vhc/runtime/primops-addr.sls	prim:readWord16OffAddr^	1
+P	veritas	vhc/runtime/primops-addr.sls	prim:readWord32OffAddr^	1
+P	veritas	vhc/runtime/primops-addr.sls	prim:readWord64OffAddr^	1
+P	veritas	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsAddr^	1
+P	veritas	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsChar^	1
+P	veritas	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsDouble^	1
+P	veritas	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsFloat^	1
+P	veritas	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsInt16^	1
+P	veritas	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsInt32^	1
+P	veritas	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsInt64^	1
+P	veritas	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsInt^	1
+P	veritas	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsStablePtr^	1
+P	veritas	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsWideChar^	1
+P	veritas	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsWord16^	1
+P	veritas	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsWord32^	1
+P	veritas	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsWord64^	1
+P	veritas	vhc/runtime/primops-addr.sls	prim:readWord8OffAddrAsWord^	1
+P	veritas	vhc/runtime/primops-addr.sls	prim:readWord8OffAddr^	1
+P	veritas	vhc/runtime/primops-addr.sls	prim:readWordOffAddr^	1
+P	veritas	vhc/runtime/primops-addr.sls	prim:writeStablePtrOffAddr^	1
+P	veritas	vhc/runtime/primops-addr.sls	prim:writeWord8OffAddrAsChar^	1
+P	veritas	vhc/runtime/primops-addr.sls	prim:writeWord8OffAddrAsStablePtr^	1
+P	veritas	vhc/runtime/primops-addr.sls	two63	1
+P	veritas	vhc/runtime/primops-addr.sls	two64	1
+P	veritas	vhc/runtime/primops-addr.sls	word-mask	1
+P	veritas	vhc/runtime/primops-array.sls	prim:casSmallArray^	1
+P	veritas	vhc/runtime/primops-array.sls	prim:cloneMutableArray^	1
+P	veritas	vhc/runtime/primops-array.sls	prim:cloneSmallArray^	1
+P	veritas	vhc/runtime/primops-array.sls	prim:cloneSmallMutableArray^	1
+P	veritas	vhc/runtime/primops-array.sls	prim:copyMutableArray^	1
+P	veritas	vhc/runtime/primops-array.sls	prim:copySmallArray^	1
+P	veritas	vhc/runtime/primops-array.sls	prim:copySmallMutableArray^	1
+P	veritas	vhc/runtime/primops-array.sls	prim:freezeSmallArray^	1
+P	veritas	vhc/runtime/primops-array.sls	prim:getSizeofSmallMutableArray^	1
+P	veritas	vhc/runtime/primops-array.sls	prim:indexSmallArray^	1
+P	veritas	vhc/runtime/primops-array.sls	prim:newArray^	1
+P	veritas	vhc/runtime/primops-array.sls	prim:newSmallArray^	1
+P	veritas	vhc/runtime/primops-array.sls	prim:readArray^	1
+P	veritas	vhc/runtime/primops-array.sls	prim:readSmallArray^	1
+P	veritas	vhc/runtime/primops-array.sls	prim:sizeofMutableArray^	1
+P	veritas	vhc/runtime/primops-array.sls	prim:sizeofSmallArray^	1
+P	veritas	vhc/runtime/primops-array.sls	prim:sizeofSmallMutableArray^	1
+P	veritas	vhc/runtime/primops-array.sls	prim:thawArray^	1
+P	veritas	vhc/runtime/primops-array.sls	prim:thawSmallArray^	1
+P	veritas	vhc/runtime/primops-array.sls	prim:unsafeFreezeSmallArray^	1
+P	veritas	vhc/runtime/primops-array.sls	prim:unsafeThawArray^	1
+P	veritas	vhc/runtime/primops-array.sls	prim:unsafeThawSmallArray^	1
+P	veritas	vhc/runtime/primops-array.sls	prim:writeArray^	1
+P	veritas	vhc/runtime/primops-array.sls	prim:writeSmallArray^	1
+P	veritas	vhc/runtime/primops-bytearray.sls	c-memcmp	1
+P	veritas	vhc/runtime/primops-bytearray.sls	c-memmove	1
+P	veritas	vhc/runtime/primops-bytearray.sls	c-memset	1
+P	veritas	vhc/runtime/primops-bytearray.sls	prim:atomicReadIntArray^	1
+P	veritas	vhc/runtime/primops-bytearray.sls	prim:atomicWriteIntArray^	1
+P	veritas	vhc/runtime/primops-bytearray.sls	prim:casInt64Array^	1
+P	veritas	vhc/runtime/primops-bytearray.sls	prim:copyMutableByteArrayNonOverlapping^	1
+P	veritas	vhc/runtime/primops-bytearray.sls	prim:copyMutableByteArrayToAddr^	1
+P	veritas	vhc/runtime/primops-bytearray.sls	prim:copyMutableByteArray^	1
+P	veritas	vhc/runtime/primops-bytearray.sls	prim:getSizeofMutableByteArray^	1
+P	veritas	vhc/runtime/primops-bytearray.sls	prim:indexStablePtrArray^	1
+P	veritas	vhc/runtime/primops-bytearray.sls	prim:indexWord8ArrayAsChar^	1
+P	veritas	vhc/runtime/primops-bytearray.sls	prim:indexWord8ArrayAsStablePtr^	1
+P	veritas	vhc/runtime/primops-bytearray.sls	prim:isByteArrayWeaklyPinned^	1
+P	veritas	vhc/runtime/primops-bytearray.sls	prim:isMutableByteArrayPinned^	1
+P	veritas	vhc/runtime/primops-bytearray.sls	prim:isMutableByteArrayWeaklyPinned^	1
+P	veritas	vhc/runtime/primops-bytearray.sls	prim:readAddrArray^	1
+P	veritas	vhc/runtime/primops-bytearray.sls	prim:readCharArray^	1
+P	veritas	vhc/runtime/primops-bytearray.sls	prim:readDoubleArray^	1
+P	veritas	vhc/runtime/primops-bytearray.sls	prim:readFloatArray^	1
+P	veritas	vhc/runtime/primops-bytearray.sls	prim:readInt16Array^	1
+P	veritas	vhc/runtime/primops-bytearray.sls	prim:readInt32Array^	1
+P	veritas	vhc/runtime/primops-bytearray.sls	prim:readInt64Array^	1
+P	veritas	vhc/runtime/primops-bytearray.sls	prim:readInt8Array^	1
+P	veritas	vhc/runtime/primops-bytearray.sls	prim:readIntArray^	1
+P	veritas	vhc/runtime/primops-bytearray.sls	prim:readStablePtrArray^	1
+P	veritas	vhc/runtime/primops-bytearray.sls	prim:readWideCharArray^	1
+P	veritas	vhc/runtime/primops-bytearray.sls	prim:readWord16Array^	1
+P	veritas	vhc/runtime/primops-bytearray.sls	prim:readWord32Array^	1
+P	veritas	vhc/runtime/primops-bytearray.sls	prim:readWord64Array^	1
+P	veritas	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsAddr^	1
+P	veritas	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsChar^	1
+P	veritas	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsDouble^	1
+P	veritas	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsFloat^	1
+P	veritas	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsInt16^	1
+P	veritas	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsInt32^	1
+P	veritas	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsInt64^	1
+P	veritas	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsInt^	1
+P	veritas	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsStablePtr^	1
+P	veritas	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsWideChar^	1
+P	veritas	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsWord16^	1
+P	veritas	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsWord32^	1
+P	veritas	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsWord64^	1
+P	veritas	vhc/runtime/primops-bytearray.sls	prim:readWord8ArrayAsWord^	1
+P	veritas	vhc/runtime/primops-bytearray.sls	prim:readWord8Array^	1
+P	veritas	vhc/runtime/primops-bytearray.sls	prim:readWordArray^	1
+P	veritas	vhc/runtime/primops-bytearray.sls	prim:sizeofMutableByteArray^	1
+P	veritas	vhc/runtime/primops-bytearray.sls	prim:writeStablePtrArray^	1
+P	veritas	vhc/runtime/primops-bytearray.sls	prim:writeWord8ArrayAsChar^	1
+P	veritas	vhc/runtime/primops-bytearray.sls	prim:writeWord8ArrayAsStablePtr^	1
+P	veritas	vhc/runtime/primops-bytearray.sls	two63	1
+P	veritas	vhc/runtime/primops-bytearray.sls	two64	1
+P	veritas	vhc/runtime/primops-bytearray.sls	word-mask	1
+P	veritas	vhc/runtime/primops-float.sls	c-acosh	1
+P	veritas	vhc/runtime/primops-float.sls	c-asinh	1
+P	veritas	vhc/runtime/primops-float.sls	c-atanh	1
+P	veritas	vhc/runtime/primops-float.sls	c-cosh	1
+P	veritas	vhc/runtime/primops-float.sls	c-expm1	1
+P	veritas	vhc/runtime/primops-float.sls	c-log1p	1
+P	veritas	vhc/runtime/primops-float.sls	c-sinh	1
+P	veritas	vhc/runtime/primops-float.sls	c-tanh	1
+P	veritas	vhc/runtime/primops-float.sls	int-min	1
+P	veritas	vhc/runtime/primops-float.sls	minus-two53	1
+P	veritas	vhc/runtime/primops-float.sls	prim:eqFloat^	1
+P	veritas	vhc/runtime/primops-float.sls	prim:fabsFloat^	1
+P	veritas	vhc/runtime/primops-float.sls	prim:float2Int^	1
+P	veritas	vhc/runtime/primops-float.sls	prim:geFloat^	1
+P	veritas	vhc/runtime/primops-float.sls	prim:gtFloat^	1
+P	veritas	vhc/runtime/primops-float.sls	prim:leFloat^	1
+P	veritas	vhc/runtime/primops-float.sls	prim:ltFloat^	1
+P	veritas	vhc/runtime/primops-float.sls	prim:maxFloat^	1
+P	veritas	vhc/runtime/primops-float.sls	prim:minFloat^	1
+P	veritas	vhc/runtime/primops-float.sls	prim:neFloat^	1
+P	veritas	vhc/runtime/primops-float.sls	prim:negateFloat^	1
+P	veritas	vhc/runtime/primops-float.sls	prim:word2Double^	1
+P	veritas	vhc/runtime/primops-float.sls	rts:rintFloat	1
+P	veritas	vhc/runtime/primops-float.sls	two128	1
+P	veritas	vhc/runtime/primops-float.sls	two53	1
+P	veritas	vhc/runtime/primops-float.sls	two60-fl	1
+P	veritas	vhc/runtime/primops-float.sls	two63-fl	1
+P	veritas	vhc/runtime/primops-int.sls	int-max	1
+P	veritas	vhc/runtime/primops-int.sls	int-min	1
+P	veritas	vhc/runtime/primops-int.sls	prim:and64^	1
+P	veritas	vhc/runtime/primops-int.sls	prim:bitReverse64^	1
+P	veritas	vhc/runtime/primops-int.sls	prim:byteSwap64^	1
+P	veritas	vhc/runtime/primops-int.sls	prim:clz64^	1
+P	veritas	vhc/runtime/primops-int.sls	prim:ctz64^	1
+P	veritas	vhc/runtime/primops-int.sls	prim:eqChar^	1
+P	veritas	vhc/runtime/primops-int.sls	prim:eqInt64^	1
+P	veritas	vhc/runtime/primops-int.sls	prim:eqWord64^	1
+P	veritas	vhc/runtime/primops-int.sls	prim:geChar^	1
+P	veritas	vhc/runtime/primops-int.sls	prim:geInt64^	1
+P	veritas	vhc/runtime/primops-int.sls	prim:geWord64^	1
+P	veritas	vhc/runtime/primops-int.sls	prim:gtChar^	1
+P	veritas	vhc/runtime/primops-int.sls	prim:gtInt64^	1
+P	veritas	vhc/runtime/primops-int.sls	prim:gtWord64^	1
+P	veritas	vhc/runtime/primops-int.sls	prim:int64ToWord64^	1
+P	veritas	vhc/runtime/primops-int.sls	prim:leChar^	1
+P	veritas	vhc/runtime/primops-int.sls	prim:leInt64^	1
+P	veritas	vhc/runtime/primops-int.sls	prim:leWord64^	1
+P	veritas	vhc/runtime/primops-int.sls	prim:ltChar^	1
+P	veritas	vhc/runtime/primops-int.sls	prim:ltInt64^	1
+P	veritas	vhc/runtime/primops-int.sls	prim:ltWord64^	1
+P	veritas	vhc/runtime/primops-int.sls	prim:neChar^	1
+P	veritas	vhc/runtime/primops-int.sls	prim:neInt64^	1
+P	veritas	vhc/runtime/primops-int.sls	prim:neWord64^	1
+P	veritas	vhc/runtime/primops-int.sls	prim:negateInt64^	1
+P	veritas	vhc/runtime/primops-int.sls	prim:not64^	1
+P	veritas	vhc/runtime/primops-int.sls	prim:or64^	1
+P	veritas	vhc/runtime/primops-int.sls	prim:pdep64^	1
+P	veritas	vhc/runtime/primops-int.sls	prim:pext64^	1
+P	veritas	vhc/runtime/primops-int.sls	prim:plusInt64^	1
+P	veritas	vhc/runtime/primops-int.sls	prim:plusWord64^	1
+P	veritas	vhc/runtime/primops-int.sls	prim:popCnt64^	1
+P	veritas	vhc/runtime/primops-int.sls	prim:quotInt64^	1
+P	veritas	vhc/runtime/primops-int.sls	prim:quotInt^	1
+P	veritas	vhc/runtime/primops-int.sls	prim:quotWord64^	1
+P	veritas	vhc/runtime/primops-int.sls	prim:remInt64^	1
+P	veritas	vhc/runtime/primops-int.sls	prim:remWord64^	1
+P	veritas	vhc/runtime/primops-int.sls	prim:subInt64^	1
+P	veritas	vhc/runtime/primops-int.sls	prim:subWord64^	1
+P	veritas	vhc/runtime/primops-int.sls	prim:timesInt64^	1
+P	veritas	vhc/runtime/primops-int.sls	prim:timesWord64^	1
+P	veritas	vhc/runtime/primops-int.sls	prim:uncheckedIShiftL64^	1
+P	veritas	vhc/runtime/primops-int.sls	prim:uncheckedIShiftRA64^	1
+P	veritas	vhc/runtime/primops-int.sls	prim:uncheckedIShiftRL64^	1
+P	veritas	vhc/runtime/primops-int.sls	prim:uncheckedShiftL64^	1
+P	veritas	vhc/runtime/primops-int.sls	prim:uncheckedShiftRL64^	1
+P	veritas	vhc/runtime/primops-int.sls	prim:word64ToInt64^	1
+P	veritas	vhc/runtime/primops-int.sls	prim:xor64^	1
+P	veritas	vhc/runtime/primops-int.sls	two63	1
+P	veritas	vhc/runtime/primops-int.sls	two64	1
+P	veritas	vhc/runtime/primops-int.sls	word-mask	1
+P	veritas	vhc/runtime/primops-misc.sls	c-poll	1
+P	veritas	vhc/runtime/primops-misc.sls	prim:dataToTagLarge^	1
+P	veritas	vhc/runtime/primops-misc.sls	prim:dataToTagSmall^	1
+P	veritas	vhc/runtime/prims.sls	header-layout-ok?	1
+P	veritas	vhc/runtime/prims.sls	immobile-space	1
+P	veritas	vhc/runtime/prims.sls	prims-variant	1
+P	veritas	vhc/runtime/prims.sls	space-of	1
+P	veritas	vhc/runtime/rts.sls	alloc-limit-kill	1
+P	veritas	vhc/runtime/rts.sls	alloc-limit-kill-in-ffi	1
+P	veritas	vhc/runtime/rts.sls	arenas	1
+P	veritas	vhc/runtime/rts.sls	argv-source	1
+P	veritas	vhc/runtime/rts.sls	block-size	1
+P	veritas	vhc/runtime/rts.sls	cmdline->argv	1
+P	veritas	vhc/runtime/rts.sls	default-argv	1
+P	veritas	vhc/runtime/rts.sls	exit-flush!	1
+P	veritas	vhc/runtime/rts.sls	flush-std-handles!	1
+P	veritas	vhc/runtime/rts.sls	full-image	1
+P	veritas	vhc/runtime/rts.sls	get-or-set!	1
+P	veritas	vhc/runtime/rts.sls	install-default-signal-handlers!	1
+P	veritas	vhc/runtime/rts.sls	io-manager-control-fd	1
+P	veritas	vhc/runtime/rts.sls	io-manager-wakeup-fd	1
+P	veritas	vhc/runtime/rts.sls	last-arena-id	1
+P	veritas	vhc/runtime/rts.sls	lock-ids	1
+P	veritas	vhc/runtime/rts.sls	locks	1
+P	veritas	vhc/runtime/rts.sls	main-thread-weak	1
+P	veritas	vhc/runtime/rts.sls	no-die-signals	1
+P	veritas	vhc/runtime/rts.sls	prog-image	1
+P	veritas	vhc/runtime/rts.sls	prog-name	1
+P	veritas	vhc/runtime/rts.sls	ptr-size	1
+P	veritas	vhc/runtime/rts.sls	read-cmdline	1
+P	veritas	vhc/runtime/rts.sls	rts-stats-size	1
+P	veritas	vhc/runtime/rts.sls	rts:RtsFlags	1
+P	veritas	vhc/runtime/rts.sls	rts:enabled_capabilities	1
+P	veritas	vhc/runtime/rts.sls	rts:getOrSetGHCConcSignalSignalHandlerStore	1
+P	veritas	vhc/runtime/rts.sls	rts:rtsSupportsBoundThreads	1
+P	veritas	vhc/runtime/rts.sls	rts:rts_setMainThread	1
+P	veritas	vhc/runtime/rts.sls	rts:shutdownHaskellAndExit	1
+P	veritas	vhc/runtime/rts.sls	rts:stg_sig_install	1
+P	veritas	vhc/runtime/rts.sls	signal-actions	1
+P	veritas	vhc/runtime/rts.sls	split-at-nul	1
+P	veritas	vhc/runtime/rts.sls	split-program-arguments!	1
+P	veritas	vhc/runtime/rts.sls	stores	1
+P	veritas	vhc/runtime/rts.sls	timer-manager-control-fd	1
+P	veritas	vhc/runtime/rts.sls	valid-signal?	1
+P	veritas	vhc/runtime/rtsflags.sls	bytes-from	1
+P	veritas	vhc/runtime/rtsflags.sls	parse-rts-options	1
+P	veritas	vhc/runtime/rtsflags.sls	rts-info-text	1
+P	veritas	vhc/runtime/rtsflags.sls	rts-usage-lines	1
+P	veritas	vhc/runtime/rtsflags.sls	split-rts-args	1
+P	veritas	vhc/runtime/rtsflags.sls	stats-header-line	1
+P	veritas	vhc/runtime/stable.sls	build-slots	1
+P	veritas	vhc/runtime/stable.sls	free-head	1
+P	veritas	vhc/runtime/stable.sls	names	1
+P	veritas	vhc/runtime/stable.sls	next-number	1
+P	veritas	vhc/runtime/stable.sls	prim:addrToAny^	1
+P	veritas	vhc/runtime/stable.sls	prim:anyToAddr^	1
+P	veritas	vhc/runtime/stable.sls	prim:makeStablePtr^	1
+P	veritas	vhc/runtime/stable.sls	slots	1
+P	veritas	vhc/runtime/stats.sls	c-fopen	1
+P	veritas	vhc/runtime/stats.sls	exit-snap	1
+P	veritas	vhc/runtime/stats.sls	file	1
+P	veritas	vhc/runtime/stats.sls	init-snap	1
+P	veritas	vhc/runtime/stats.sls	max-pause	1
+P	veritas	vhc/runtime/stats.sls	max-residency	1
+P	veritas	vhc/runtime/stats.sls	on?	1
+P	veritas	vhc/runtime/stats.sls	samples	1
+P	veritas	vhc/runtime/stats.sls	snapshots->summary	1
+P	veritas	vhc/runtime/stats.sls	stats-exit-start!	1
+P	veritas	vhc/runtime/stats.sls	stats-init-done!	1
+P	veritas	vhc/runtime/stats.sls	stats-report!	1
+P	veritas	vhc/runtime/stats.sls	stats-start!	1
+P	veritas	vhc/runtime/stats.sls	stats-text	1
+P	veritas	vhc/runtime/stm.sls	retry-mark	1
+P	veritas	vhc/runtime/thread.sls	allocated	1
+P	veritas	vhc/runtime/thread.sls	new-thread!	1
+P	veritas	vhc/runtime/thread.sls	next-id	1
+P	veritas	vhc/runtime/thread.sls	prim:myThreadId^	1
+P	veritas	vhc/runtime/thread.sls	running	1
+P	veritas	vhc/runtime/thread.sls	status-died	1
+P	veritas	vhc/runtime/thread.sls	status-finished	1
+P	veritas	vhc/runtime/thread.sls	status-running	1
+P	veritas	vhc/runtime/thunk.sls	head	1
+P	veritas	vhc/runtime/thunk.sls	in-window?	1
+P	veritas	vhc/runtime/thunk.sls	the-blackhole	1
+P	veritas	vhc/runtime/thunk.sls	window-debug?	1
+P	veritas	vhc/runtime/weak.sls	key-table	1
+P	veritas	vhc/runtime/weak.sls	prim:mkWeakNoFinalizer^	1
+P	veritas	vhc/runtime/weak.sls	the-guardian	1
+PB	veritas	force-thunk-claim	732571570
+PB	veritas	force-thunk-not-procedure	116480574
+PB	veritas	whnf-on-thunk	813832032
+PB	veritas	over-application	4440036
+G	veritas	vhc-bytes-allocated	40844697488
+G	veritas	vhc-mut-s	15.248
+G	veritas	vhc-gc-s	0.771
+G	veritas	vhc-gc-pct	4.813
+G	veritas	ghc-bytes-allocated	21050399408
+G	veritas	alloc-ratio	1.940
+M	veritas	force-claim	732571570	5.5	4029.144	26.424
+M	veritas	whnf-evaluated	116480574	1.1	128.129	0.840
+M	veritas	whnf-value	389481861	0.18	70.107	0.460
+M	veritas	apply-fast	271637908	1.4	380.293	2.494
+M	veritas	apply-over	4440036	6.4	28.416	0.186
+M	veritas	apply-fn	80006	9.5	0.760	0.005
+M	veritas	pap-table	36163536	5.0	180.818	1.186
+M	veritas	pap-wrapper	0	42.0	0.000	0.000
+M	veritas	prim-compare	42161913	1.0	42.162	0.277
+M	veritas	prim-int-add-sub	36460855	2.0	72.922	0.478
+M	veritas	prim-other	87944057	2.0	175.888	1.154
+MSUM	veritas	5108.638	33.504
+PX	veritas	vhc/runtime/thunk.sls:294	1203313893
+PX	veritas	vhc/runtime/thunk.sls:253	849052144
+PX	veritas	vhc/runtime/thunk.sls:254	849052144
+PX	veritas	vhc/runtime/thunk.sls:255	849052144
+PX	veritas	vhc/runtime/thunk.sls:256	732571570
+PX	veritas	vhc/runtime/thunk.sls:258	732571570
+PX	veritas	vhc/runtime/thunk.sls:259	732571570
+PX	veritas	vhc/runtime/thunk.sls:261	732571570
+PX	veritas	vhc/runtime/thunk.sls:262	732571570
+PX	veritas	vhc/runtime/thunk.sls:263	732571570
+PX	veritas	vhc/runtime/thunk.sls:264	732571570
+PX	veritas	vhc/runtime/thunk.sls:265	732571570
+PX	veritas	vhc/runtime/thunk.sls:270	732571570
+PX	veritas	vhc/runtime/thunk.sls:271	732571570
+PX	veritas	vhc/runtime/thunk.sls:272	732571570
+PX	veritas	vhc/runtime/thunk.sls:273	732571570
+PX	veritas	vhc/runtime/thunk.sls:274	732571570
+PX	veritas	vhc/runtime/thunk.sls:275	732571570
+PX	veritas	vhc/runtime/prims.sls:56	280597991
+PX	veritas	vhc/runtime/prims.sls:57	280597991
+PX	veritas	vhc/runtime/prims.sls:59	280597991
+PX	veritas	vhc/runtime/apply.sls:214	182585333
+PX	veritas	vhc/runtime/apply.sls:215	182585333
+PX	veritas	vhc/runtime/apply.sls:216	182585333
+PX	veritas	vhc/runtime/apply.sls:217	145742992
+PX	veritas	vhc/runtime/thunk.sls:276	116480574
+PX	veritas	vhc/runtime/apply.sls:205	94732336
+PX	veritas	vhc/runtime/apply.sls:206	94732336
+PX	veritas	vhc/runtime/apply.sls:207	94732336
+PX	veritas	vhc/runtime/apply.sls:208	91611105
+PX	veritas	vhc/runtime/apply.sls:77	40603572
+PX	veritas	vhc/runtime/apply.sls:78	40603572
+PX	veritas	vhc/runtime/apply.sls:79	40603572
+PX	veritas	vhc/runtime/apply.sls:177	36842341
+PX	veritas	vhc/runtime/apply.sls:179	36842341
+PX	veritas	vhc/runtime/apply.sls:180	36842341
+PX	veritas	vhc/runtime/apply.sls:218	36842341
+PX	veritas	vhc/runtime/primops-int.sls:176	36620729
+PX	veritas	vhc/runtime/apply.sls:99	33622304
+PX	veritas	vhc/runtime/apply.sls:182	33042305
+PX	veritas	vhc/runtime/apply.sls:98	33042305
+PX	veritas	vhc/runtime/primops-int.sls:136	31960486
+PX	veritas	vhc/runtime/primops-int.sls:137	31960486
+PX	veritas	vhc/runtime/primops-int.sls:252	29580096
+PX	veritas	vhc/runtime/primops-int.sls:144	27820007
+PX	veritas	vhc/runtime/primops-int.sls:145	27820007
+PX	veritas	vhc/runtime/primops-addr.sls:180	13560450
+PX	veritas	vhc/runtime/primops-addr.sls:155	10400634
+PX	veritas	vhc/runtime/primops-addr.sls:156	10400634
+PX	veritas	vhc/runtime/primops-int.sls:140	4500369
+PX	veritas	vhc/runtime/primops-int.sls:141	4500369
+PX	veritas	vhc/runtime/apply.sls:181	3800036
+PX	veritas	vhc/runtime/apply.sls:172	3121231
+PX	veritas	vhc/runtime/apply.sls:174	3121231
+PX	veritas	vhc/runtime/apply.sls:209	3121231
+PX	veritas	vhc/runtime/apply.sls:86	3121231
+PX	veritas	vhc/runtime/apply.sls:87	3021276
+PX	veritas	vhc/runtime/apply.sls:223	2320258
+PX	veritas	vhc/runtime/apply.sls:224	2320258
+PX	veritas	vhc/runtime/apply.sls:225	2320258
+PX	veritas	vhc/runtime/data.sls:159	2320002
+PX	veritas	vhc/runtime/data.sls:160	2320002
+PX	veritas	vhc/runtime/data.sls:161	2320002
+PX	veritas	vhc/runtime/primops-int.sls:183	2180265
+PX	veritas	vhc/runtime/primops-int.sls:185	2000255
+PX	veritas	vhc/runtime/apply.sls:226	1680258
+PX	veritas	vhc/runtime/primops-int.sls:178	1620280
+PX	veritas	vhc/runtime/primops-int.sls:175	1560507
+PX	veritas	vhc/runtime/primops-int.sls:247	1540015
+PX	veritas	vhc/runtime/weak.sls:246	1260457
+PX	veritas	vhc/runtime/weak.sls:247	1260457
+PX	veritas	vhc/runtime/apply.sls:232	880053
+PX	veritas	vhc/runtime/apply.sls:233	880053
+PX	veritas	vhc/runtime/apply.sls:234	880053
+PX	veritas	vhc/runtime/apply.sls:235	880053
+PX	veritas	vhc/runtime/apply.sls:185	640000
+PX	veritas	vhc/runtime/apply.sls:187	640000
+PX	veritas	vhc/runtime/apply.sls:188	640000
+PX	veritas	vhc/runtime/apply.sls:190	640000
+PX	veritas	vhc/runtime/apply.sls:227	640000
+PX	veritas	vhc/runtime/primops-int.sls:179	460234
+PX	veritas	vhc/runtime/primops-addr.sls:181	420201
+PX	veritas	vhc/runtime/primops-addr.sls:220	420201
+PX	veritas	vhc/runtime/primops-narrow.sls:173	420125
+PX	veritas	vhc/runtime/primops-addr.sls:227	420000
+PX	veritas	vhc/runtime/primops-int.sls:159	360000
+PX	veritas	vhc/runtime/primops-int.sls:161	360000
+PX	veritas	vhc/runtime/primops-int.sls:162	360000
+PX	veritas	vhc/runtime/primops-int.sls:163	360000
+PX	veritas	vhc/runtime/apply.sls:88	300000
+PX	veritas	vhc/runtime/data.sls:162	200000
+PX	veritas	vhc/runtime/data.sls:163	200000
+PX	veritas	vhc/runtime/data.sls:164	200000
+PX	veritas	vhc/runtime/data.sls:165	200000
+PX	veritas	vhc/runtime/data.sls:166	200000
+PX	veritas	vhc/runtime/data.sls:167	200000
+PX	veritas	vhc/runtime/data.sls:168	200000
+PX	veritas	vhc/runtime/primops-int.sls:174	180003
+PX	veritas	vhc/runtime/primops-int.sls:189	120041
+PX	veritas	vhc/runtime/primops-int.sls:190	120041
+PX	veritas	vhc/runtime/primops-int.sls:191	120041
+PX	veritas	vhc/runtime/thread.sls:175	120032
+PX	veritas	vhc/runtime/primops-int.sls:177	100111
+PX	veritas	vhc/runtime/mutvar.sls:34	100064
+PX	veritas	vhc/runtime/apply.sls:148	80006
+PX	veritas	vhc/runtime/apply.sls:149	80006
+PX	veritas	vhc/runtime/apply.sls:150	80006
+PX	veritas	vhc/runtime/apply.sls:151	80006
+PX	veritas	vhc/runtime/apply.sls:163	80006
+PX	veritas	vhc/runtime/apply.sls:165	80006
+PX	veritas	vhc/runtime/primops-int.sls:244	80004
+PX	veritas	vhc/runtime/mutvar.sls:36	60052
+PX	veritas	vhc/runtime/primops-int.sls:283	40327
+PX	veritas	vhc/runtime/primops-int.sls:240	40217
+PX	veritas	vhc/runtime/primops-narrow.sls:170	40217
+PX	veritas	vhc/runtime/primops-addr.sls:188	40203
+PX	veritas	vhc/runtime/primops-int.sls:171	40056
+PX	veritas	vhc/runtime/primops-int.sls:172	40056
+PX	veritas	vhc/runtime/control.sls:84	40013
+PX	veritas	vhc/runtime/control.sls:85	40013
+PX	veritas	vhc/runtime/control.sls:86	40013
+PX	veritas	vhc/runtime/control.sls:87	40013
+PX	veritas	vhc/runtime/control.sls:88	40013
+PX	veritas	vhc/runtime/control.sls:89	40013
+PX	veritas	vhc/runtime/control.sls:90	40013
+PX	veritas	vhc/runtime/control.sls:91	40013
+PX	veritas	vhc/runtime/control.sls:92	40013
+PX	veritas	vhc/runtime/control.sls:95	40013
+PX	veritas	vhc/runtime/control.sls:96	40013
+PX	veritas	vhc/runtime/thunk.sls:178	40013
+PX	veritas	vhc/runtime/mvar.sls:60	40011
+PX	veritas	vhc/runtime/mvar.sls:61	40011
+PX	veritas	vhc/runtime/control.sls:222	40010
+PX	veritas	vhc/runtime/control.sls:226	40010
+PX	veritas	vhc/runtime/control.sls:227	40010
+PX	veritas	vhc/runtime/control.sls:228	40010
+PX	veritas	vhc/runtime/control.sls:229	40010
+PX	veritas	vhc/runtime/control.sls:230	40010
+PX	veritas	vhc/runtime/control.sls:232	40010
+PX	veritas	vhc/runtime/control.sls:233	40010
+PX	veritas	vhc/runtime/control.sls:234	40010
+PX	veritas	vhc/runtime/control.sls:246	40009
+PX	veritas	vhc/runtime/control.sls:237	40008
+PX	veritas	vhc/runtime/mvar.sls:49	40007
+PX	veritas	vhc/runtime/mvar.sls:50	40007
+PX	veritas	vhc/runtime/mvar.sls:51	40007
+PX	veritas	vhc/runtime/mvar.sls:52	40007
+PX	veritas	vhc/runtime/primops-int.sls:212	40002
+PX	veritas	vhc/runtime/primops-int.sls:213	40002
+PX	veritas	vhc/runtime/stats.sls:92	9650
+PX	veritas	vhc/runtime/stats.sls:94	9641
+PX	veritas	vhc/runtime/stats.sls:104	4819
+PX	veritas	vhc/runtime/stats.sls:105	4819
+PX	veritas	vhc/runtime/stats.sls:106	4819
+PX	veritas	vhc/runtime/stats.sls:107	4819
+PX	veritas	vhc/runtime/stats.sls:108	4819
+PX	veritas	vhc/runtime/stats.sls:109	4819
+PX	veritas	vhc/runtime/stats.sls:110	4819
+PX	veritas	vhc/runtime/stats.sls:150	4819
+PX	veritas	vhc/runtime/prims.sls:231	4759
+PX	veritas	vhc/runtime/prims.sls:232	4759
+PX	veritas	vhc/runtime/prims.sls:233	4759
+PX	veritas	vhc/runtime/prims.sls:89	4759
+PX	veritas	vhc/runtime/prims.sls:237	4758
+PX	veritas	vhc/runtime/prims.sls:226	4749
+PX	veritas	vhc/runtime/ffi.sls:87	4738
+PX	veritas	vhc/runtime/ffi.sls:88	4738
+PX	veritas	vhc/runtime/ffi.sls:89	4738
+PX	veritas	vhc/runtime/ffi.sls:90	4738
+PX	veritas	vhc/runtime/ffi.sls:91	4738
+PX	veritas	vhc/runtime/ffi.sls:95	4738
+PX	veritas	vhc/runtime/data.sls:107	634
+PX	veritas	vhc/runtime/data.sls:108	431
+PX	veritas	vhc/runtime/data.sls:109	431
+PX	veritas	vhc/runtime/data.sls:111	431
+PX	veritas	vhc/runtime/data.sls:113	431
+PX	veritas	vhc/runtime/data.sls:114	431
+PX	veritas	vhc/runtime/data.sls:116	431
+PX	veritas	vhc/runtime/data.sls:117	431
+PX	veritas	vhc/runtime/data.sls:52	431
+PX	veritas	vhc/runtime/data.sls:97	431
+PX	veritas	vhc/runtime/ffi.sls:140	409
+PX	veritas	vhc/runtime/data.sls:122	343
+PX	veritas	vhc/runtime/data.sls:123	343
+PX	veritas	vhc/runtime/data.sls:124	343
+PX	veritas	vhc/runtime/data.sls:125	343
+PX	veritas	vhc/runtime/data.sls:127	343
+PX	veritas	vhc/runtime/data.sls:128	343
+PX	veritas	vhc/runtime/data.sls:98	343
+PX	veritas	vhc/runtime/ffi.sls:170	249
+PX	veritas	vhc/runtime/rts.sls:343	209
+PX	veritas	vhc/runtime/rts.sls:344	209
+PX	veritas	vhc/runtime/rts.sls:346	208
+PX	veritas	vhc/runtime/data.sls:93	203
+PX	veritas	vhc/runtime/data.sls:95	203
+PX	veritas	vhc/runtime/data.sls:96	203
+PX	veritas	vhc/runtime/data.sls:99	203
+PX	veritas	vhc/runtime/rts.sls:348	201
+PX	veritas	vhc/runtime/ffi.sls:182	191
+PX	veritas	vhc/runtime/ffi.sls:158	187
+K	veritas	2	171	171
+K	veritas	3	82	100
+K	veritas	4	106	142
+K	veritas	5	40	90
+K	veritas	6	42	65
+K	veritas	8	44	57
+K	veritas	12	121	243
+K	veritas	24	16	25
+KT	veritas	main:Core_datatype.Attribute_Value	24	16	25
+KT	veritas	main:Core_datatype.ITrm	12	121	243
+KF	veritas	355	441
+KS	veritas	622	893
+H	load-end	1.00 1.01 0.92
