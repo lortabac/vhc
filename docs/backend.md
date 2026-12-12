@@ -725,7 +725,7 @@ with no C gives no library. On the store: `ghc-internal`, then `base`
 
 Caps: an export 120 s, a compile 120 s, a link 60 s, a run 60 s. On
 the store each takes under 1 s. `TRUNK_CHECK_TIMEOUT` (21600 s) caps
-the whole run: enough for 52 rows that each hit every cap.
+the whole run: enough for 56 rows that each hit every cap.
 
 It prints a table, a row as soon as it is done, then the summed
 `timing-total` phases (CPU ms) and the peak RSS of the vhc-backend
@@ -745,7 +745,7 @@ level, export, compile, link, run ms, size in bytes, status), and its
 notes (diffs, the first lines of stderr) to stderr, as soon as the
 row is done. So a run that is killed keeps what it did.
 
-An ok row's executable is deleted: about 80 MB each, about 4 GB for
+An ok row's executable is deleted: about 80 MB each, about 4.5 GB for
 all. `TRUNK_CHECK_KEEP=1` keeps them:
 
     make trunk-check ... TRUNK_CHECK_KEEP=1

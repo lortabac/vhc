@@ -3315,6 +3315,43 @@ checks that the table minus the exports is exactly this list.
 | `compactNew#` `compactResize#` `compactContains#` `compactContainsAny#` `compactGetFirstBlock#` `compactGetNextBlock#` `compactAllocateBlock#` `compactFixupPointers#` `compactAdd#` `compactAddWithSharing#` `compactSize#` | left out on purpose (§11) |
 | `tagToEnum#` | lowered: lowering drops it |
 
+## Left for M4
+
+Index only. Each line points to the section that has the detail.
+
+- The one-thread raises: "(vhc runtime mvar)", the paragraph that
+  starts "M4 replaces the raises"; "(vhc runtime stm)", "Differences
+  from GHC".
+- `wait-fd` and `poll`, and `delay#`, `waitRead#`, `waitWrite#`:
+  "(vhc runtime primops-misc)", "delay#, waitRead#, waitWrite#".
+- The guardian poll: "(vhc runtime weak)", "The poll".
+- The weak `ThreadId` question (an open decision for M4): "(vhc
+  runtime weak)", "Differences from GHC".
+- The thread record fields marked "nobody (M4)": "(vhc runtime
+  thread)", "The record".
+- `errno` on a context switch: "(vhc runtime ffi): errno".
+- Signal delivery: "(vhc runtime rts)", "Signals".
+- The `__collect_safe` calls: "(vhc runtime ffi): foreign calls".
+- `"wrapper"` imports and `freeHaskellFunctionPtr`: "(vhc runtime
+  rts)", the entries table and "Wrappers".
+- `-K` is an error until M4: "(vhc runtime rtsflags)", spec §14 item
+  44 (D125).
+- The interrupt guards: "(vhc runtime stable)", "Differences from
+  GHC"; "(vhc runtime spt)", "Differences from GHC"; "(vhc runtime
+  weak)", "The poll"; "(vhc runtime control)", "Differences from GHC"
+  (the landing); "(vhc runtime rts)", "State" (the rts state's
+  window).
+- Async exception delivery points: "(vhc runtime control)", "The mask
+  primops".
+- `re-raise-update!` in `vhc-run`: "(vhc runtime control)",
+  "Printing an uncaught exception".
+- Frozen or resumed thunk states: "(vhc runtime thunk)" (the state
+  table) and "force-thunk and the windows".
+- The `collect-request-handler` order: "(vhc runtime stats)".
+- `$continuation-link`: "(vhc runtime prims)".
+- `fork#` and the five others marked M4: "Not in the runtime" above.
+- Others: grep M4 in this file.
+
 ## Variants
 
 One file, two bodies in a `meta-cond` on `rts-variant` from
