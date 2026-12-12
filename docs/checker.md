@@ -211,7 +211,7 @@ the targets and variables.
   compares their output. Needs `BOOT_DIR` (the store's `core` and
   `db`). Not in `ci`. It does not run `trunk-build`. `TRUNK_CHECK_TIMEOUT`
   (21600, the run); `TRUNK_CHECK_KEEP=1` keeps the executables of `ok`
-  rows (else deleted, about 80 MB each). The last line is
+  rows (else deleted, about 26 MB each). The last line is
   `trunk-check: status N`. See `docs/backend.md` ("trunk-check").
 - `make boot-prune`: removes from `BOOT_DIR` what no tool reads (the
   `src` tree, and the objects under `dist/*/build` that verify

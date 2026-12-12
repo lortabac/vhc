@@ -129,7 +129,7 @@
   §9.1's standalone packaging embeds scheme.boot too (D202), so eval
   works everywhere.
 
-  M2 runs every call as unsafe (no __collect_safe). So a bytevector
+  Before M4 every call runs as unsafe (no __collect_safe). So a bytevector
   (unlifted) can go to C even if it is not pinned: no collection runs
   until the call returns. C must not keep the pointer. M4's safe calls
   need GHC's rule: pinned arrays only.

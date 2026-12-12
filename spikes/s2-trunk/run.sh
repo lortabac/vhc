@@ -17,7 +17,7 @@
 #   BOOT_DIR       the boot store (absolute, required)
 #   TRUNK_OBJ      the objects of make trunk-build (absolute; default
 #                  $BOOT_DIR/obj, like the Makefile). Only read. A
-#                  worktree passes its own, the one it gave make
+#                  worktree must pass its own, the one it gave make
 #                  trunk-build.
 #   BENCH_CPU      pins the runs: taskset -c N make bench-run
 #   S2_BUILD_CPUS  pins the builds (a taskset list, e.g. 0-3; default

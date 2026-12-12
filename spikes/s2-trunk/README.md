@@ -28,7 +28,7 @@ the `case` dispatch of the generated code (`profile.sh --gen`, see
   - `BOOT_DIR`: the boot store (absolute, required). A worktree passes
     the main checkout's `build/boot`.
   - `TRUNK_OBJ`: the objects of `make trunk-build` (absolute; default
-    `$BOOT_DIR/obj`, like the Makefile). Only read. A worktree passes
+    `$BOOT_DIR/obj`, like the Makefile). Only read. A worktree must pass
     its own, the one it gave `make trunk-build`. Its stamps must be
     current: `make ci` rebuilds `build/obj`, so run `make trunk-build`
     after it.

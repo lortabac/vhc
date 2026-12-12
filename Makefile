@@ -26,9 +26,9 @@ RUN_CHECK_TIMEOUT ?= 1800
 # compile.
 TRUNK_BUILD_TIMEOUT ?= 14400
 TRUNK_COMPILE_TIMEOUT ?= 7200
-# trunk-check's cap for the whole run, in seconds: enough for 52 rows
+# trunk-check's cap for the whole run, in seconds: enough for 56 rows
 # that each hit every step's cap (120 + 120 + 60 + 60 s). TRUNK_CHECK_KEEP=1
-# keeps the executables of ok rows (else deleted: about 80 MB each).
+# keeps the executables of ok rows (else deleted: about 26 MB each).
 TRUNK_CHECK_TIMEOUT ?= 21600
 TRUNK_CHECK_KEEP ?=
 # Setup build -j for the boot packages.

@@ -745,7 +745,7 @@ level, export, compile, link, run ms, size in bytes, status), and its
 notes (diffs, the first lines of stderr) to stderr, as soon as the
 row is done. So a run that is killed keeps what it did.
 
-An ok row's executable is deleted: about 80 MB each, about 4.5 GB for
+An ok row's executable is deleted: about 26 MB each, about 1.5 GB for
 all. `TRUNK_CHECK_KEEP=1` keeps them:
 
     make trunk-check ... TRUNK_CHECK_KEEP=1

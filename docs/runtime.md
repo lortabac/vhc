@@ -963,7 +963,7 @@ is the same in both variants.
 A `ccall` of a static C function is a procedure from `foreign-call`.
 Codegen binds one per distinct signature (label, arg reps, result
 rep) per module, at module load: `(define U:M.%fK (foreign-call …))`.
-A safe and an unsafe call share one (M2 runs all calls unsafe).
+A safe and an unsafe call share one (before M4 all calls run as unsafe).
 
 | Export | What it does |
 |---|---|
@@ -1041,7 +1041,7 @@ A safe and an unsafe call share one (M2 runs all calls unsafe).
   `petite.boot`. Before that exists: embed `scheme.boot` too, or let
   codegen emit a `(lambda () (foreign-procedure …))` maker per site
   and drop the eval.
-- M2 runs every call as unsafe: `safe` and `interruptible` too. So an
+- Before M4 every call runs as unsafe: `safe` and `interruptible` too. So an
   unpinned bytevector may go to C: no collection runs until the call
   returns. C must not keep the pointer. M4's `__collect_safe` calls
   need GHC's rule (pinned arrays only).
