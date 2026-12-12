@@ -16,7 +16,9 @@
 # Env:
 #   BOOT_DIR       the boot store (absolute, required)
 #   TRUNK_OBJ      the objects of make trunk-build (absolute; default
-#                  build/trunk-obj of this checkout). Only read.
+#                  $BOOT_DIR/obj, like the Makefile). Only read. A
+#                  worktree passes its own, the one it gave make
+#                  trunk-build.
 #   BENCH_CPU      pins the runs: taskset -c N make bench-run
 #   S2_BUILD_CPUS  pins the builds (a taskset list, e.g. 0-3; default
 #                  none)
@@ -69,7 +71,7 @@ done
 mkdir -p "$R/stats" || m2_die "cannot make $R/stats"
 
 [ -n "${BOOT_DIR:-}" ] || m2_die "BOOT_DIR is not set (the boot store, absolute)"
-TRUNK_OBJ=${TRUNK_OBJ:-$M2_ROOT/build/trunk-obj}
+TRUNK_OBJ=${TRUNK_OBJ:-$BOOT_DIR/obj}
 for v in "BOOT_DIR=$BOOT_DIR" "TRUNK_OBJ=$TRUNK_OBJ"; do
   case ${v#*=} in
     /*) ;;

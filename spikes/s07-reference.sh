@@ -27,7 +27,10 @@
 #   SCHEME         default ~/.local/share/chez/10.4.1/bin/scheme
 #   BOOT_DIR       default <main checkout>/build/boot
 #   NOFIB_DIR      default <main checkout>/deps/nofib
-#   TRUNK_OBJ      default <this checkout>/build/trunk-obj
+#   TRUNK_OBJ      default <this checkout>/build/trunk-obj in a worktree
+#                  (a worktree passes its own TRUNK_OBJ, as the Makefile
+#                  says), $BOOT_DIR/obj in the main checkout (the
+#                  Makefile's default). Setup and the steps use the same one.
 #   BENCH_CPU      default 0
 #   S2_BUILD_CPUS  default 0-3
 #   BENCH_JOBS     default 4
@@ -54,7 +57,11 @@ case $OUT/ in "$ROOT"/*|"$MAIN"/*) die "OUT must be outside the repo: $OUT" ;; e
 export SCHEME=${SCHEME:-$HOME/.local/share/chez/10.4.1/bin/scheme}
 export BOOT_DIR=${BOOT_DIR:-$MAIN/build/boot}
 export NOFIB_DIR=${NOFIB_DIR:-$MAIN/deps/nofib}
-export TRUNK_OBJ=${TRUNK_OBJ:-$ROOT/build/trunk-obj}
+if [ "$ROOT" = "$MAIN" ]; then
+  export TRUNK_OBJ=${TRUNK_OBJ:-$BOOT_DIR/obj}
+else
+  export TRUNK_OBJ=${TRUNK_OBJ:-$ROOT/build/trunk-obj}
+fi
 export BENCH_CPU=${BENCH_CPU:-0}
 export S2_BUILD_CPUS=${S2_BUILD_CPUS:-0-3}
 export BENCH_JOBS=${BENCH_JOBS:-4}

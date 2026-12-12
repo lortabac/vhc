@@ -2,7 +2,7 @@
 # Builds a scratch "trunk root" F for spike S2 (S07.T04b): a fake
 # checkout outside the repo with its own runtime and tool objects and
 # its own trunk objects, so a variant runtime (profiled, level 3,
-# another body) never touches build/, build/trunk-obj or the store.
+# another body) never touches build/, the trunk objects or the store.
 # Used by profile.sh, and by T06-T08 for their variants. See
 # README.md, "Trunk root".
 #

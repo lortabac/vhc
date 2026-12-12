@@ -28,7 +28,8 @@ the `case` dispatch of the generated code (`profile.sh --gen`, see
   - `BOOT_DIR`: the boot store (absolute, required). A worktree passes
     the main checkout's `build/boot`.
   - `TRUNK_OBJ`: the objects of `make trunk-build` (absolute; default
-    `build/trunk-obj` of this checkout). Only read. Its stamps must be
+    `$BOOT_DIR/obj`, like the Makefile). Only read. A worktree passes
+    its own, the one it gave `make trunk-build`. Its stamps must be
     current: `make ci` rebuilds `build/obj`, so run `make trunk-build`
     after it.
   - `BENCH_CPU`: pins the runs (`taskset -c N make bench-run`).
@@ -261,7 +262,7 @@ sites. Time shares come from the counts times D221's unit costs
     trunk-root.sh SCHEME F [--profile] [--level N] [--runtime-src DIR] [--build-wrapper FILE]
 
 A fake checkout `F` outside the repo, so a variant runtime never
-touches `build/`, `build/trunk-obj` or the store. `F` gets a copy of
+touches `build/`, the trunk objects (`TRUNK_OBJ`) or the store. `F` gets a copy of
 `vhc/`, symlinks `bin tools tests overlay` to the repo, copies of
 `build/.toolchain` and `build/gen` (its objects dropped), a symlink
 `build/plugin`, then its own `build/obj`, `build/ychr-rt` and
