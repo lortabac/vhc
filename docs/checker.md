@@ -198,6 +198,31 @@ the targets and variables.
   Prints the bad references and a count; exits 1 if any. Not in `ci`.
   Run it after a re-export. Needs the export. The code is `tools/extid-sweep.ss`; see `docs/backend.md`
   ("After a plugin change").
+- `make trunk-build`: compiles every package of the boot store into
+  `TRUNK_OBJ` (default `$(BOOT_DIR)/obj`; a worktree passes the main
+  `BOOT_DIR` and its own `TRUNK_OBJ`), then each package's C library.
+  Only stale packages compile. Not in `ci`. Timeouts, in seconds:
+  `TRUNK_BUILD_TIMEOUT` (14400, the run), `TRUNK_COMPILE_TIMEOUT`
+  (7200, one package). The last line is `trunk-build: status N`. Run it
+  after `make ci`, not before: `ci` makes the stamps stale. See
+  `docs/backend.md` ("trunk-build").
+- `make trunk-check`: exports, compiles, links and runs the programs
+  of `tests/run/main` at `-O0` and `-O1` against `TRUNK_OBJ`, and
+  compares their output. Needs `BOOT_DIR` (the store's `core` and
+  `db`). Not in `ci`. It does not run `trunk-build`. `TRUNK_CHECK_TIMEOUT`
+  (21600, the run); `TRUNK_CHECK_KEEP=1` keeps the executables of `ok`
+  rows (else deleted, about 26 MB each). The last line is
+  `trunk-check: status N`. See `docs/backend.md` ("trunk-check").
+- `make boot-prune`: removes from `BOOT_DIR` what no tool reads (the
+  `src` tree, and the objects under `dist/*/build` that verify
+  doesn't check). `PRUNE_ARGS=-n` only lists them. It runs
+  verify before and after, so it needs an up-to-date store. Not in
+  `ci`. See `docs/backend.md` ("The boot store").
+- `tools/trunk-hc.sh` and `tools/trunk-cabal.sh`: not make targets.
+  The first takes GHC's arguments and gives a VHC executable; the
+  second does the same for one executable of a cabal project. Both
+  need `trunk-build`'s objects. See `docs/backend.md` ("trunk-hc",
+  "trunk-cabal").
 - `make gen-primops`: writes `vhc/backend/primop-table.sls`. Not in
   `ci`; reads `PRIMOPS_TXT` (default `$(BOOT_DIR)/gen/primops.txt`). See
   spec §7.3 ("Primop table").

@@ -15,7 +15,7 @@
 ;;;    WORK-DIR/<lvl>/<P>/cwd, and compare stdout, the exit status and
 ;;;    stderr with the program's files.
 ;;; The executable of an ok row is deleted, unless TRUNK_CHECK_KEEP is
-;;; 1 (each is about 80 MB).
+;;; 1 (each is about 26 MB).
 ;;;
 ;;; It does not build OBJ-DIR, it checks it: every package stamp and C
 ;;; library stamp must be the key trunk-build would compute now

@@ -963,7 +963,7 @@ is the same in both variants.
 A `ccall` of a static C function is a procedure from `foreign-call`.
 Codegen binds one per distinct signature (label, arg reps, result
 rep) per module, at module load: `(define U:M.%fK (foreign-call …))`.
-A safe and an unsafe call share one (M2 runs all calls unsafe).
+A safe and an unsafe call share one (before M4 all calls run as unsafe).
 
 | Export | What it does |
 |---|---|
@@ -1041,7 +1041,7 @@ A safe and an unsafe call share one (M2 runs all calls unsafe).
   `petite.boot`. Before that exists: embed `scheme.boot` too, or let
   codegen emit a `(lambda () (foreign-procedure …))` maker per site
   and drop the eval.
-- M2 runs every call as unsafe: `safe` and `interruptible` too. So an
+- Before M4 every call runs as unsafe: `safe` and `interruptible` too. So an
   unpinned bytevector may go to C: no collection runs until the call
   returns. C must not keep the pointer. M4's `__collect_safe` calls
   need GHC's rule (pinned arrays only).
@@ -3314,6 +3314,43 @@ checks that the table minus the exports is exactly this list.
 | `mkApUpd0#` `newBCO#` `unpackClosure#` `closureSize#` `getApStackVal#` | left out on purpose (§11) |
 | `compactNew#` `compactResize#` `compactContains#` `compactContainsAny#` `compactGetFirstBlock#` `compactGetNextBlock#` `compactAllocateBlock#` `compactFixupPointers#` `compactAdd#` `compactAddWithSharing#` `compactSize#` | left out on purpose (§11) |
 | `tagToEnum#` | lowered: lowering drops it |
+
+## Left for M4
+
+Index only. Each line points to the section that has the detail.
+
+- The one-thread raises: "(vhc runtime mvar)", the paragraph that
+  starts "M4 replaces the raises"; "(vhc runtime stm)", "Differences
+  from GHC".
+- `wait-fd` and `poll`, and `delay#`, `waitRead#`, `waitWrite#`:
+  "(vhc runtime primops-misc)", "delay#, waitRead#, waitWrite#".
+- The guardian poll: "(vhc runtime weak)", "The poll".
+- The weak `ThreadId` question (an open decision for M4): "(vhc
+  runtime weak)", "Differences from GHC".
+- The thread record fields marked "nobody (M4)": "(vhc runtime
+  thread)", "The record".
+- `errno` on a context switch: "(vhc runtime ffi): errno".
+- Signal delivery: "(vhc runtime rts)", "Signals".
+- The `__collect_safe` calls: "(vhc runtime ffi): foreign calls".
+- `"wrapper"` imports and `freeHaskellFunctionPtr`: "(vhc runtime
+  rts)", the entries table and "Wrappers".
+- `-K` is an error until M4: "(vhc runtime rtsflags)", spec §14 item
+  44 (D125).
+- The interrupt guards: "(vhc runtime stable)", "Differences from
+  GHC"; "(vhc runtime spt)", "Differences from GHC"; "(vhc runtime
+  weak)", "The poll"; "(vhc runtime control)", "Differences from GHC"
+  (the landing); "(vhc runtime rts)", "State" (the rts state's
+  window).
+- Async exception delivery points: "(vhc runtime control)", "The mask
+  primops".
+- `re-raise-update!` in `vhc-run`: "(vhc runtime control)",
+  "Printing an uncaught exception".
+- Frozen or resumed thunk states: "(vhc runtime thunk)" (the state
+  table) and "force-thunk and the windows".
+- The `collect-request-handler` order: "(vhc runtime stats)".
+- `$continuation-link`: "(vhc runtime prims)".
+- `fork#` and the five others marked M4: "Not in the runtime" above.
+- Others: grep M4 in this file.
 
 ## Variants
 
