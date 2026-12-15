@@ -17,11 +17,38 @@
 ;;;                     (HEAD's raise-haskell-exception)
 ;;;   naive-start       no safe point at a thread's start
 ;;;   naive-noarm       the timer's marked spot does not arm the timer
+;;;   reread            the fixed set, force-thunk reads code again
+;;;                     inside the calling arm (T01b's finding)
+;;; For stress.ss (plus markers; see stress.ss):
+;;;   stress            the fixed set with window-debug? on, the tier-2
+;;;                     and gap markers, quick-switch-ticks 1
+;;;   stress-reread     the same on reread
+;;;   stress-claim      stress-reread plus a poll right after the claim
+;;;   stress-write      stress-reread plus a poll in the write arm
+;;;   stress-freeze     stress-reread plus an enable/poll/disable inside
+;;;                     the freeze
+;;;   stress-wakeafter  stress-reread with HEAD's order in update-slow:
+;;;                     the waiters woken after the enable
+;;; For bench.ss:
+;;;   bench-kf1         the fixed set with kf taken by call/1cc
 ;;; The fixed patches are the draft of T02 (sched, mvar, control,
 ;;; thread, exception) and T04 (thunk). See the plan, Part A and §B3.
 
 ;; forms when mode is m, else none.
 (define (only-in mode m forms) (if (eq? mode m) forms '()))
+
+;; Is mode one of stress.ss's?
+(define (stress? mode)
+  (and (memq mode '(stress stress-reread stress-claim stress-write stress-freeze
+                    stress-wakeafter))
+       #t))
+
+;; forms in stress.ss's modes, else none.
+(define (when-stress mode forms) (if (stress? mode) forms '()))
+
+;; Closes the tier-2 marker, in thunk's forms (stress only). Goes right
+;; before the enable-interrupts that ends a tier-2 window.
+(define (t2-off mode) (when-stress mode '((set! in-tier2? #f))))
 
 ;;; thread: the frame's outer list (note 5)
 
@@ -64,48 +91,137 @@
          [(not code) (thunk-s1 t)]
          [else (force-slow t)]))))
 
-;; The plan's A3: test the state first. The write arm makes no call,
-;; so a thunk stays on the list until update-slow is done with it.
-(define fixed-force-thunk
+;; Does mode use the re-read entry (see reread-force-thunk-form)?
+(define (reread? mode)
+  (and (memq mode '(reread stress-reread stress-claim stress-write stress-freeze
+                    stress-wakeafter))
+       #t))
+
+;; The claim, the call and the update of force-thunk, once code (a
+;; procedure) was read. The plan's A3: test the state first. The write
+;; arm makes no call, so a thunk stays on the list until update-slow is
+;; done with it. Stress: in-us-entry? is set from the body's return to
+;; update-slow's window (the gap of A3); the broken copies add a poll.
+(define (claim-and-update mode)
+  `((thunk-code-set! t the-blackhole)
+    ,@(only-in mode 'stress-claim '((s10-poll!)))
+    (let ([fv1 (thunk-s1 t)])
+      (thunk-s1-set! t head)
+      (set! head t)
+      (when window-debug? (set! in-window? #f))
+      (let ([v (code t fv1)])
+        ,@(when-stress mode '((when window-debug? (set! in-us-entry? #t))))
+        (if (eq? (thunk-code t) the-blackhole)
+            (begin
+              ,@(when-stress mode '((when window-debug? (set! in-us-entry? #f))))
+              (when window-debug? (set! in-window? #t))
+              (set! head (thunk-s1 t))
+              ,@(only-in mode 'stress-write '((s10-poll!)))
+              (thunk-s1-set! t v)
+              (thunk-code-set! t #f)
+              (when window-debug? (set! in-window? #f))
+              v)
+            (update-slow t v))))))
+
+;; The plan's force-thunk (HEAD's entry, A3's update). In stress modes
+;; the hot-window marker starts right after the read of code, not at
+;; the claim: Chez puts an interrupt check at the start of the arm that
+;; calls (code t fv1), so after the read. A switch there and the claim
+;; acts on a stale read: two threads claim and run the same thunk.
+(define (fixed-force-thunk-form mode)
+  `(define (force-thunk t)
+     (let ([code (thunk-code t)])
+       ,@(when-stress mode '((when window-debug? (set! in-window? #t))))
+       (cond
+         [(procedure? code)
+          (when window-debug? (set! in-window? #t))
+          ,@(claim-and-update mode)]
+         [(not code) ,@(when-stress mode '((when window-debug? (set! in-window? #f))))
+                     (thunk-s1 t)]
+         [else ,@(when-stress mode '((when window-debug? (set! in-window? #f))))
+               (force-slow t)]))))
+
+;; The same with the read done again inside the calling arm, after its
+;; check: no check between that read and the claim (probe: the timer at
+;; every check never fires there; same fire count, so no new check).
+(define (reread-force-thunk-form mode)
+  `(define (force-thunk t)
+     (let ([code (thunk-code t)])
+       (cond
+         [(procedure? code)
+          (let ([code (thunk-code t)])
+            (when window-debug? (set! in-window? #t))
+            (if (procedure? code)
+                (begin ,@(claim-and-update mode))
+                (begin
+                  (when window-debug? (set! in-window? #f))
+                  (force-thunk t))))]
+         [(not code) (thunk-s1 t)]
+         [else (force-slow t)]))))
+
+;; The fallback (plan §B7, for the bench only): a disable/enable pair
+;; around both hot windows. The read is done again inside the first
+;; one (the check at the arm's start comes before it).
+(define fallback-force-thunk
   '(define (force-thunk t)
      (let ([code (thunk-code t)])
        (cond
          [(procedure? code)
-          (when window-debug? (set! in-window? #t))
-          (thunk-code-set! t the-blackhole)
-          (let ([fv1 (thunk-s1 t)])
-            (thunk-s1-set! t head)
-            (set! head t)
-            (when window-debug? (set! in-window? #f))
-            (let ([v (code t fv1)])
-              (if (eq? (thunk-code t) the-blackhole)
-                  (begin
-                    (when window-debug? (set! in-window? #t))
-                    (set! head (thunk-s1 t))
-                    (thunk-s1-set! t v)
-                    (thunk-code-set! t #f)
-                    (when window-debug? (set! in-window? #f))
-                    v)
-                  (update-slow t v))))]
+          (disable-interrupts)
+          (let ([code (thunk-code t)])
+            (if (procedure? code)
+                (begin
+                  (thunk-code-set! t the-blackhole)
+                  (let ([fv1 (thunk-s1 t)])
+                    (thunk-s1-set! t head)
+                    (set! head t)
+                    (enable-interrupts)
+                    (let ([v (code t fv1)])
+                      (disable-interrupts)
+                      (if (eq? (thunk-code t) the-blackhole)
+                          (begin
+                            (set! head (thunk-s1 t))
+                            (thunk-s1-set! t v)
+                            (thunk-code-set! t #f)
+                            (enable-interrupts)
+                            v)
+                          (begin
+                            (enable-interrupts)
+                            (update-slow t v))))))
+                (begin
+                  (enable-interrupts)
+                  (force-thunk t))))]
          [(not code) (thunk-s1 t)]
          [else (force-slow t)]))))
 
 ;; Reads code again in its own window and does the writes there.
-(define fixed-update-slow
-  '(define (update-slow t v)
+(define (fixed-update-slow-form mode)
+  `(define (update-slow t v)
      (update-slow-hook)
      (disable-interrupts)
+     ,@(when-stress mode '((set! in-us-entry? #f)
+                           (when (eq? gap-thread (current-thread)) (set! gap-thread #f))
+                           (set! in-tier2? #t)))
      (let ([code (thunk-code t)])
        (cond
          [(eq? code the-blackhole)
           (write-update! t v)
+          ,@(t2-off mode)
           (enable-interrupts)
           v]
+         ;; The wake is in the window (T01b): after the enable, a
+         ;; delivery at the call's check would drop it, and the waiters
+         ;; would wait for ever.
          [(and (blackhole-waiters? code)
                (eq? (blackhole-waiters-blackhole code) the-blackhole))
           (write-update! t v)
-          (enable-interrupts)
-          (wake-thunk-waiters! code)
+          ,@(when-stress mode
+              '((set! updates-with-waiters (+ updates-with-waiters 1))
+                (set! waiters-woken (+ waiters-woken (blackhole-waiters-length code)))))
+          ,@(if (eq? mode 'stress-wakeafter)
+                ;; HEAD's order: the wake after the enable.
+                `(,@(t2-off mode) (enable-interrupts) (wake-thunk-waiters! code))
+                `((wake-thunk-waiters! code) ,@(t2-off mode) (enable-interrupts)))
           v]
          [(and (resumed? code) (eq? (resumed-owner code) (current-thread)))
           (write-update! t v)
@@ -215,6 +331,7 @@
                        (s10-retire! rec rr)
                        ((resumed-kf rr) v))
                      (begin
+                       ,@(t2-off mode)
                        (enable-interrupts)
                        v))))))))
 
@@ -252,7 +369,11 @@
                        (reverse (cons rec recs))
                        (let ([code (thunk-code y)] [next (thunk-s1 y)])
                          (cond
-                           [(eq? code the-blackhole) (thunk-code-set! y rec) (walk next)]
+                           [(eq? code the-blackhole)
+                            (thunk-code-set! y rec)
+                            ,@(only-in mode 'stress-freeze
+                                '((enable-interrupts) (s10-poll!) (disable-interrupts)))
+                            (walk next)]
                            [(and (blackhole-waiters? code)
                                  (eq? (blackhole-waiters-blackhole code) the-blackhole))
                             (thunk-code-set! y rec)
@@ -273,6 +394,7 @@
                               (s10-retire! old code)
                               (run next
                                    (lambda ()
+                                     ,@(t2-off mode)
                                      (enable-interrupts)
                                      (let ([v (force-thunk y)])
                                        (disable-interrupts)
@@ -309,7 +431,13 @@
 
     (define (new-frozen resume dhead stop kind)
       (set! frozen-count (+ frozen-count 1))
-      (make-frozen resume dhead stop #f #f kind frozen-count))
+      ,(if (stress? mode)
+           '(let ([r (make-frozen resume dhead stop #f #f kind frozen-count)])
+              (record-hook r)
+              r)
+           '(make-frozen resume dhead stop #f #f kind frozen-count)))
+
+    ,@(when-stress mode (stress-thunk-extra))
 
     ;; Is the thread o done?
     (define (dead-thread? o)
@@ -337,8 +465,9 @@
           (all-interrupts-on!)
           (error 'force-thunk "can't resume a frozen thunk here"))
         (set! resume-count (+ resume-count 1))
-        (let ([v (call/cc
+        (let ([v (,(if (eq? mode 'bench-kf1) 'call/1cc 'call/cc)
                   (lambda (kf)
+                    ,@(when-stress mode '((set! in-tier2? #t)))
                     (frozen-running-set! rec me)
                     (frozen-q-set! rec (make-blackhole-waiters the-blackhole #f))
                     ;; The thunks above t are mine now (D122).
@@ -369,6 +498,7 @@
                     (thunk-s1-set! t head)
                     (set! head (frozen-dhead rec))
                     ((frozen-resume rec))))])
+          ,@(t2-off mode)
           (enable-interrupts)
           v)))
 
@@ -393,6 +523,37 @@
     ,(update-resumed-form mode)
     ,(freeze-form mode)))
 
+;; stress.ss's markers and hooks, in thunk. All plain set!s where they
+;; are read by the handler: a call would add a check.
+(define (stress-thunk-extra)
+  '(;; #t inside a tier-2 window: the freeze (deliver-pending!), a
+    ;; resume, update-slow's window and the re-freeze.
+    (define in-tier2? #f)
+    (define (tier2-open?) in-tier2?)
+    (define (s10-tier2! x) (set! in-tier2? x))
+    ;; #t from a body's return to update-slow's window, when the update
+    ;; is not the plain one (A3's gap).
+    (define in-us-entry? #f)
+    (define (us-entry?) in-us-entry?)
+    ;; The thread the handler found in that gap, until its update-slow
+    ;; window.
+    (define gap-thread #f)
+    (define (s10-gap-thread) gap-thread)
+    (define (s10-gap! t) (set! in-us-entry? #f) (set! gap-thread t))
+    ;; The broken copies' poll: a call through a variable that is set!,
+    ;; so it has its own check.
+    (define poll-target (lambda () 0))
+    (define (set-poll-target! p) (set! poll-target p))
+    (define (s10-poll!) (poll-target) (void))
+    ;; Updates that found waiters, and the waiters they woke (stale
+    ;; ones too): the wake path of update-slow is taken.
+    (define updates-with-waiters 0)
+    (define waiters-woken 0)
+    (define (s10-wake-counts) (list updates-with-waiters waiters-woken))
+    ;; Called with each new frozen record.
+    (define record-hook (lambda (r) (void)))
+    (define (set-record-hook! p) (set! record-hook p))))
+
 (define (thunk-patches mode)
   `((exports frozen? frozen-resume frozen-dhead frozen-stop frozen-running frozen-kind
              frozen-id resumed? resumed-owner resumed-rec resumed-outer
@@ -408,9 +569,18 @@
                          current-thread thread-status thread-blocked-on
                          status-finished status-died all-interrupts-on!
                          thread-mask thread-mask-set!))))
-    (redefine force-thunk ,(if (eq? mode 'naive-shape) head-force-thunk fixed-force-thunk))
+    ,@(when-stress mode
+        `((exports tier2-open? s10-tier2! us-entry? s10-gap-thread s10-gap!
+                   set-poll-target! s10-poll! set-record-hook! s10-wake-counts)
+          (replace window-debug (define window-debug? #f) (define window-debug? #t))))
+    (redefine force-thunk ,(cond
+                             [(eq? mode 'naive-shape) head-force-thunk]
+                             [(reread? mode) (reread-force-thunk-form mode)]
+                             [else (fixed-force-thunk-form mode)]))
     (redefine force-slow ,fixed-force-slow)
-    (redefine update-slow ,(if (eq? mode 'naive-shape) head-update-slow fixed-update-slow))
+    (redefine update-slow ,(if (eq? mode 'naive-shape)
+                               head-update-slow
+                               (fixed-update-slow-form mode)))
     (redefine thunk-state ,fixed-thunk-state)
     (append ,@(thunk-extra mode))))
 
@@ -570,24 +740,33 @@
              [frames (thread-handlers t)]
              [f (and (pair? frames) (car frames))]
              [stop (and f (handler-frame-head f))])
+        ,@(when-stress mode '((s10-tier2! #t) (note-delivery! t stop kind)))
         (thread-pending-set! t (cdr (thread-pending t)))
-        (call/cc
-         (lambda (k)
-           (let ([recs (freeze-update-list! (update-list-head) stop
-                                            (lambda () (k 'resume)) kind)])
-             (set! last-delivery (list t kind recs (s10-entry-payload entry)))
-             (set-update-list-head! stop)
-             (cond
-               [f
-                ,@(if (eq? mode 'naive-order)
-                      '()
-                      '((thread-mask-set! t (if (= (handler-frame-mask f) 1) 1 2))))
-                (enable-interrupts)
-                ((handler-frame-escape f)
-                 (make-thrown f (s10-entry-payload entry) (s10-entry-message entry)))]
-               [else
-                (enable-interrupts)
-                (thread-exit! status-died)]))))))
+        ,(let ([capture
+                `(call/cc
+                  (lambda (k)
+                    (let ([recs (freeze-update-list! (update-list-head) stop
+                                                     (lambda () (k 'resume)) kind)])
+                      (set! last-delivery (list t kind recs (s10-entry-payload entry)))
+                      (set-update-list-head! stop)
+                      (cond
+                        [f
+                         ,@(if (eq? mode 'naive-order)
+                               '()
+                               '((thread-mask-set! t (if (= (handler-frame-mask f) 1) 1 2))))
+                         ,@(when-stress mode '((s10-tier2! #f)))
+                         (enable-interrupts)
+                         ((handler-frame-escape f)
+                          (make-thrown f (s10-entry-payload entry) (s10-entry-message entry)))]
+                        [else
+                         ,@(when-stress mode '((s10-tier2! #f)))
+                         (enable-interrupts)
+                         (thread-exit! status-died)]))))])
+           ;; Stress: the call/cc returns in a resumer, inside its
+           ;; tier-2 window; the caller enables.
+           (if (stress? mode)
+               `(let ([r ,capture]) (s10-tier2! #f) r)
+               capture))))
 
     ;; Pushes an entry with no source on t's pending, at the back.
     (define (s10-push-entry! t payload)
@@ -628,6 +807,34 @@
             (enable-interrupts)
             0)))
 
+    ;; Forgets the last delivery (it holds the records). For bench.ss.
+    (define (s10-clear-last-delivery!) (set! last-delivery #f))
+
+    ,@(when-stress mode
+        '(;; stress.ss's counts: deliveries; those whose list down to
+          ;; stop crosses a resumed thunk (A1's run rule); those that
+          ;; found the thread in A3's gap (the handler saw it there),
+          ;; and of these the ones with the head resumed.
+          (define deliveries 0)
+          (define run-rule 0)
+          (define gap-deliveries 0)
+          (define gap-resumed 0)
+          (define by-kind (make-eq-hashtable))
+          (define (note-delivery! t stop kind)
+            (hashtable-update! by-kind kind (lambda (n) (+ n 1)) 0)
+            (set! deliveries (+ deliveries 1))
+            (let loop ([x (update-list-head)])
+              (unless (or (eq? x stop) (not (thunk? x)))
+                (if (resumed? (thunk-code x))
+                    (set! run-rule (+ run-rule 1))
+                    (loop (thunk-s1 x)))))
+            (when (eq? (s10-gap-thread) t)
+              (set! gap-deliveries (+ gap-deliveries 1))
+              (let ([h (update-list-head)])
+                (when (and h (resumed? (thunk-code h)))
+                  (set! gap-resumed (+ gap-resumed 1))))))
+          (define (s10-delivery-counts) (list deliveries gap-deliveries gap-resumed run-rule by-kind))))
+
     ;; What the timer's marked spot does, without a switch. For case 13.
     (define (timer-spot!)
       (disable-interrupts)
@@ -638,7 +845,12 @@
 
 (define (sched-patches mode)
   `((exports deliver-pending! s10-throw! s10-push-entry! s10-self-throw! timer-spot!
-             set-mvar-remove-hook! s10-last-delivery)
+             set-mvar-remove-hook! s10-last-delivery s10-clear-last-delivery!)
+    ,@(when-stress mode
+        '((exports s10-delivery-counts)
+          (replace quick-switch-ticks
+                   (define quick-switch-ticks 1000)
+                   (define quick-switch-ticks 1))))
     ,@(map (lambda (d) `(redefine ,(caadr d) ,d))
            (filter (lambda (d)
                      (not (and (eq? mode 'naive-start) (eq? (caadr d) 'start-thread!))))
@@ -812,8 +1024,9 @@
                       [(or (eq? state (current-blackhole)) (blackhole-waiters? state))
                        (thunk-code-set! x code)
                        (thunk-s1-set! x 0)
-                       (enable-interrupts)
+                       ;; The wake in the window, as update-slow's.
                        (when (blackhole-waiters? state) (wake-thunk-waiters! state))
+                       (enable-interrupts)
                        (loop link)]
                       [(and (resumed? state) (eq? (resumed-owner state) (current-thread)))
                        ;; Its run's outer thunks raise again too.

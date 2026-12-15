@@ -1,0 +1,4 @@
+("A0 B2",MaskedInterruptible,MaskedInterruptible,Unmasked)
+("A2 B0",Unmasked,Unmasked)
+("A0(mask_ inside) B1",(MaskedUninterruptible,Unmasked),Unmasked,Unmasked)
+("A0(mask_ inside) B0",(Unmasked,Unmasked),Unmasked)
