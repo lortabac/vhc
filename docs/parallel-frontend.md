@@ -19,7 +19,8 @@ threads and keeps the worker processes.
 
 ## Where it comes from
 
-AIHC (`ai-haskell-compiler/aihc`) states on aihc.app an `-O0` compile
+AIHC (https://github.com/ai-haskell-compiler/aihc, read at commit
+`936c33823`; paths below are in that repository) states on aihc.app an `-O0` compile
 time of 0.12× GHC's (wall-clock, all cores, 13 benchmarks). The figure
 is not in its repository and was not reproduced. How much of it the
 task graph explains is not measured either; it is the part that can be
@@ -41,7 +42,8 @@ These edges are the same at every level. Two things make that work:
   no backend facts of another module;
 - at `-O1` the unfoldings and rules a module offers are taken from its
   **desugared** code, before its own passes
-  (`compiler/fc/src/Aihc/Fc/Interface.hs`). The desugar task writes
+  (`bin/aihc/compiler/fc/src/Aihc/Fc/Interface.hs`). The desugar task
+  writes
   them. That is why desugar is a chain and the backend is not.
 
 So the backend, the slow part, is never on the critical path. Its own
