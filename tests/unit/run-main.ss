@@ -183,7 +183,7 @@
 
 (check-equal! "main's programs, then ghc's" programs (append main-only ghc-only))
 (check! "at least 20 programs in main" (>= (length main-only) 20))
-(check! "at least 2 programs in ghc" (>= (length ghc-only) 2))
+(check! "at least 19 programs in ghc" (>= (length ghc-only) 19))
 (check-equal! "no problem with the files" '() (program-problems))
 (check! "Show and Lists are programs"
         (and (member "Show" programs) (member "Lists" programs) #t))

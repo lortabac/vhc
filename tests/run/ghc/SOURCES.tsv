@@ -1,3 +1,20 @@
 program	files	all.T	entry	changes
+AtomicPrimops	tests/concurrent/should_run/AtomicPrimops.hs,tests/concurrent/should_run/AtomicPrimops.stdout	tests/concurrent/should_run/all.T:91	test('AtomicPrimops', normal, compile_and_run, [''])	none
+T5421	tests/concurrent/should_run/T5421.hs	tests/concurrent/should_run/all.T:78	test('T5421', normal, compile_and_run, [''])	empty .stdout added (the testsuite has none; its driver expects empty stdout)
 conc001	tests/concurrent/should_run/conc001.hs,tests/concurrent/should_run/conc001.stdout	tests/concurrent/should_run/all.T:124	test('conc001', normal, compile_and_run, [''])	none
+conc002	tests/concurrent/should_run/conc002.hs,tests/concurrent/should_run/conc002.stdout	tests/concurrent/should_run/all.T:125	test('conc002', normal, compile_and_run, [''])	none
+conc003	tests/concurrent/should_run/conc003.hs,tests/concurrent/should_run/conc003.stdout	tests/concurrent/should_run/all.T:4	test('conc003', normal, compile_and_run, [''])	none
+conc004	tests/concurrent/should_run/conc004.hs,tests/concurrent/should_run/conc004.stdout	tests/concurrent/should_run/all.T:126	test('conc004', normal, compile_and_run, [''])	none
+conc006	tests/concurrent/should_run/conc006.hs,tests/concurrent/should_run/conc006.stdout	tests/concurrent/should_run/all.T:5	test('conc006', normal, compile_and_run, [''])	none
+conc013	tests/concurrent/should_run/conc013.hs,tests/concurrent/should_run/conc013.stdout	tests/concurrent/should_run/all.T:139	test('conc013', normal, compile_and_run, [''])	none
+conc025	tests/concurrent/should_run/conc025.hs,tests/concurrent/should_run/conc025.stdout	tests/concurrent/should_run/all.T:162	test('conc025', normal, compile_and_run, [''])	none
+conc026	tests/concurrent/should_run/conc026.hs	tests/concurrent/should_run/all.T:163	test('conc026', normal, compile_and_run, [''])	empty .stdout added (the testsuite has none; its driver expects empty stdout)
+conc027	tests/concurrent/should_run/conc027.hs	tests/concurrent/should_run/all.T:6	test('conc027', normal, compile_and_run, [''])	empty .stdout added (the testsuite has none; its driver expects empty stdout)
+conc028	tests/concurrent/should_run/conc028.hs,tests/concurrent/should_run/conc028.stdout	tests/concurrent/should_run/all.T:164	test('conc028', normal, compile_and_run, [''])	none
+conc051	tests/concurrent/should_run/conc051.hs	tests/concurrent/should_run/all.T:7	test('conc051', normal, compile_and_run, [''])	empty .stdout added (the testsuite has none; its driver expects empty stdout)
+conc071	tests/concurrent/should_run/conc071.hs,tests/concurrent/should_run/conc071.stdout	tests/concurrent/should_run/all.T:20-23	test('conc071', [ omit_ways(concurrent_ways) , js_skip # JS RTS doesn't report the same cap/locked status ] , compile_and_run, [''])	none
+readMVar1	tests/concurrent/should_run/readMVar1.hs	tests/concurrent/should_run/all.T:84	test('readMVar1', normal, compile_and_run, [''])	empty .stdout added (the testsuite has none; its driver expects empty stdout)
+readMVar3	tests/concurrent/should_run/readMVar3.hs	tests/concurrent/should_run/all.T:86	test('readMVar3', normal, compile_and_run, [''])	empty .stdout added (the testsuite has none; its driver expects empty stdout)
 threadstatus-9333	tests/concurrent/should_run/threadstatus-9333.hs,tests/concurrent/should_run/threadstatus-9333.stdout	tests/concurrent/should_run/all.T:94-97	test('threadstatus-9333', [fragile_for(16555, ['ghci', 'profthreaded']), omit_ways(concurrent_ways), # wasm32 rts has no timer and scheduler always behaves as -C0. See # Note [No timer on wasm32] in rts when(arch('wasm32'), skip)], compile_and_run, [''])	none
+tryReadMVar1	tests/concurrent/should_run/tryReadMVar1.hs	tests/concurrent/should_run/all.T:87	test('tryReadMVar1', normal, compile_and_run, [''])	empty .stdout added (the testsuite has none; its driver expects empty stdout)
+tryReadMVar2	tests/concurrent/should_run/tryReadMVar2.hs	tests/concurrent/should_run/all.T:88	test('tryReadMVar2', normal, compile_and_run, [''])	empty .stdout added (the testsuite has none; its driver expects empty stdout)
