@@ -254,8 +254,9 @@
     ;; (vhc runtime thread)
     current-thread handler-frame-escape handler-frame-handler handler-frame-head
     handler-frame-mask handler-frame? haskell-thread? make-handler-frame make-thrown
-    new-thread! prim:getSpark^ prim:isCurrentThreadBound^ prim:labelThread^
-    prim:listThreads^ prim:myThreadId^ prim:noDuplicate^ prim:numSparks^ prim:par^
+    new-thread! reset-thread-registry! prim:getSpark^ prim:isCurrentThreadBound^
+    prim:labelThread^ prim:listThreads^ prim:myThreadId^ prim:noDuplicate^
+    prim:numSparks^ prim:par^
     prim:setOtherThreadAllocationCounter^ prim:setThreadAllocationCounter^ prim:spark^
     prim:threadLabel^ prim:threadStatus^ rts:cmp_thread rts:eq_thread
     rts:rts_disableThreadAllocationLimit rts:rts_enableThreadAllocationLimit

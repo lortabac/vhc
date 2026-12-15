@@ -22,7 +22,8 @@
 ;;;
 ;;; The scheduler holds strongly the threads in the run queue, the
 ;;; sleepers and the IO waiters (D103), and nothing else. It holds
-;;; the main thread weakly. (current-thread) is #f while the
+;;; the main thread weakly. thread's registry (listThreads#) holds
+;;; every thread weakly too. (current-thread) is #f while the
 ;;; scheduler itself runs.
 ;;;
 ;;; The timer preempts the running thread at the end of each slice
@@ -809,18 +810,16 @@
       (enable-interrupts)
       t))
 
-  ;; A thread for fork!, not queued yet: nobody else sees it.
+  ;; A thread for fork!, not queued yet: only listThreads# sees it.
   (define (new-child action)
     (let* ([parent (current-thread)]
-           [mask (if parent (thread-mask parent) 0)])
-      (disable-interrupts)
-      (let ([t (new-thread!)])
-        (enable-interrupts)
-        (thread-mask-set! t mask)
-        (thread-cont-set! t (lambda (v)
-                              (run-in-empty-continuation
-                               (lambda () (start-thread! action)))))
-        t)))
+           [mask (if parent (thread-mask parent) 0)]
+           [t (new-thread!)])
+      (thread-mask-set! t mask)
+      (thread-cont-set! t (lambda (v)
+                            (run-in-empty-continuation
+                             (lambda () (start-thread! action)))))
+      t))
 
   ;; Counts t as live and queues it. Interrupts off.
   (define (launch! t)
@@ -911,9 +910,10 @@
 
   ;; Back to one thread: the main thread is current again (its live
   ;; state from its fields, if it was not running), the queue is
-  ;; empty (the threads in it are dropped), the timer is off. If main
-  ;; was collected, a new thread takes its place. reset-haskell-state!
-  ;; in (vhc runtime control) calls it first.
+  ;; empty (the threads in it are dropped), listThreads# gives main
+  ;; only, the timer is off. If main was collected, a new thread
+  ;; takes its place. reset-haskell-state! in (vhc runtime control)
+  ;; calls it first.
   ;;
   ;; A main that is not current is taken as switched out: its fields
   ;; hold its head, errno and counter. A caller that made another
@@ -932,6 +932,7 @@
         (set-current-errno! (thread-errno m))
         (load-alloc-counter! m))
       (switch-blackhole! m)
+      (reset-thread-registry! m)
       (set! run-head '())
       (set! run-tail '())
       (set! sleepers '())

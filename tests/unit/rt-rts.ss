@@ -702,6 +702,16 @@
           (install-default-signal-handlers!)
           (install-default-signal-handlers!)
           (write (pipe-report))]
+         [(string=? mode "stats-wrap")
+          ;; The handler installed before stats-start! still runs,
+          ;; once per request. A collect request of Chez's own may
+          ;; come before the explicit call: count from there.
+          (let ([n 0])
+            (collect-request-handler (lambda () (set! n (+ n 1)) (collect)))
+            (stats-start! #f (string->utf8 ""))
+            (let ([before n])
+              ((collect-request-handler))
+              (write (- n before))))]
          [else (display "bad mode")]))))
   'replace)
 
@@ -784,6 +794,10 @@
 ;; stg_sig_install only records: the OS dispositions stay.
 (check-equal! "child stg_sig_install: SigIgn and SigCgt unchanged" '(0 "(-1 #t)" "")
               (run-child "sig-install"))
+
+;; stats-start! wraps the collect-request-handler it finds.
+(check-equal! "child stats-start!: the old handler runs inside the new one" '(0 "1" "")
+              (run-child "stats-wrap"))
 
 ;; Each report: SIGPIPE ignored, SIGPIPE caught, write's result,
 ;; errno (EPIPE is 32), SIGPIPE ignored in an exec'd grep.

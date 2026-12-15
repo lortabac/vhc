@@ -11,10 +11,13 @@
 ;;; - the FILE* is 0 for stderr, as GHC's NULL;
 ;;; - guard with else around the writes: best effort, at the edge.
 ;;;
-;;; M4/M12: the collect-request-handler is per thread. stats-start!
-;;; wraps the one it finds, so M4's handler (the poll of dead weaks)
-;;; must be installed before it, or wrap it in turn. (bytes-allocated)
-;;; takes Chez's tc mutex, which is recursive: fine in the handler.
+;;; The collect-request-handler is a global parameter: one for every
+;;; Haskell thread (and every OS thread, M12). stats-start! wraps the
+;;; one installed when it runs, so the handler that polls dead weaks
+;;; and finds unreachable threads (S04) must be installed before it,
+;;; in hs-main, or wrap it in turn. Then the -s samples time the
+;;; whole handler. (bytes-allocated) takes Chez's tc mutex, which is
+;;; recursive: fine in the handler.
 (library (vhc runtime stats)
   (export stats-start! stats-init-done! stats-exit-start! stats-report! stats-collect!
           make-stats-snapshot snapshots->summary make-stats-summary stats-text)

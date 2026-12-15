@@ -1,8 +1,8 @@
 ;;; The interrupt windows of the runtime's shared tables (Note [RTS
 ;;; state windows] in vhc/runtime/rts.sls): stable pointers and names,
 ;;; the SPT, the ffi caches, file locks, signal actions, arenas, weak
-;;; pointers, the stores and the pinned table. An rt- test: make test
-;;; runs it against both variants.
+;;; pointers, the stores, the pinned table and the thread registry. An
+;;; rt- test: make test runs it against both variants.
 ;;;
 ;;; A. Interference: a timer handler stands in for another thread. It
 ;;;    fires every 1..53 ticks (a fixed sequence) and does its own op
@@ -598,6 +598,37 @@
     bad))
 
 (check-case! "pinned table" pinned (lib '(vhc runtime prims)) #f)
+
+;;; The thread registry
+;; op: make a thread. The handler makes one too, and lists the threads
+;; at every 8th run. Every thread must have its own id, and the last
+;; listThreads# must give them all.
+;; Defensive on 10.4.1: the eq hashtable ops make no check, and the
+;; write of next-id comes right after its read.
+
+(define (thread-registry env)
+  (let ([new (eval 'new-thread! env)]
+        [list-threads (eval 'prim:listThreads^ env)]
+        [id-of (eval 'thread-id env)]
+        [kept '()])
+    (interfere 20000 53
+               (lambda (i) (let ([t (new)]) (set! kept (cons t kept))))
+               (lambda (k)
+                 (let ([t (new)]) (set! kept (cons t kept)))
+                 (when (= 0 (modulo k 8)) (list-threads))))
+    (let ([listed (make-eq-hashtable)] [ids (make-eqv-hashtable)] [bad 0])
+      (vector-for-each (lambda (t) (hashtable-set! listed t #t)) (list-threads))
+      (for-each (lambda (t)
+                  (unless (hashtable-contains? listed t) (set! bad (+ bad 1)))
+                  (when (hashtable-contains? ids (id-of t)) (set! bad (+ bad 1)))
+                  (hashtable-set! ids (id-of t) #t))
+                kept)
+      bad)))
+
+(check-case! "thread registry" thread-registry (lib '(vhc runtime thread)) #f)
+;; The real registry now holds the threads made above, until they are
+;; collected: back to main only.
+(reset!)
 
 ;;; D. The error paths leave interrupts on
 

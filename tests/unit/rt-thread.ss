@@ -30,6 +30,7 @@
                  thread-fd thread-fd-set!
                  thread-locked? thread-locked?-set!
                  new-thread! save-alloc-counter! load-alloc-counter!
+                 reset-thread-registry!
                  make-blackhole blackhole? blackhole-owner
                  make-handler-frame handler-frame? handler-frame-handler
                  handler-frame-head handler-frame-mask handler-frame-escape
@@ -135,10 +136,6 @@
 (check! "myThreadId# after set-current-thread!" (eq? (prim:myThreadId^) t2))
 (check! "current-thread after set-current-thread!" (eq? (current-thread) t2))
 (set-current-thread! main-thread)
-(set-current-thread! t2)
-(check! "listThreads# after set-current-thread!"
-        (eq? (vector-ref (prim:listThreads^) 0) t2))
-(set-current-thread! main-thread)
 (check! "set back to main" (eq? (prim:myThreadId^) main-thread))
 
 ;;; threadStatus#
@@ -152,6 +149,10 @@
 (check-equal! "threadStatus# died" '(17 0 0)
               (results (lambda () (prim:threadStatus^ t2))))
 (thread-status-set! t2 status-running)
+(thread-locked?-set! t2 #t)
+(check-equal! "threadStatus# locked" '(0 0 1)
+              (results (lambda () (prim:threadStatus^ t2))))
+(thread-locked?-set! t2 #f)
 
 ;;; labelThread#, threadLabel#
 
@@ -170,14 +171,19 @@
 (thread-label-set! main-thread #f)
 
 ;;; listThreads#
+;; new-thread! puts every thread in the registry. rt-thread-status.ss
+;; tests it with real threads.
 
 (let ([v (prim:listThreads^)])
   (check! "listThreads# is a vector" (vector? v))
-  (check-equal! "listThreads# has one element" 1 (vector-length v))
-  (check! "listThreads#: main" (eq? (vector-ref v 0) main-thread))
+  (check! "listThreads#: newest first, t3 t2 before main"
+          (let ([ts (vector->list v)])
+            (and (eq? (car ts) t3) (eq? (cadr ts) t2) (memq main-thread ts) #t)))
   (check! "listThreads#: a fresh vector" (not (eq? v (prim:listThreads^)))))
-(check! "listThreads#: no new thread"
-        (not (memq t2 (vector->list (prim:listThreads^)))))
+(reset-thread-registry! main-thread)
+(let ([v (prim:listThreads^)])
+  (check-equal! "reset-thread-registry!: one element" 1 (vector-length v))
+  (check! "reset-thread-registry!: main" (eq? (vector-ref v 0) main-thread)))
 
 ;;; The small ones
 

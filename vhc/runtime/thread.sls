@@ -14,6 +14,13 @@
 ;;; The blackhole record is here too: new-thread! makes one per thread,
 ;;; and thunk (which imports this) writes it into a thunk's code.
 ;;;
+;;; new-thread! also puts each thread in the registry, a weak eq
+;;; hashtable: listThreads# reads it. It holds no thread strongly
+;;; (D103): a strong list would keep every blocked thread alive, and
+;;; deadlock detection needs them collectable. GHC's list keeps a
+;;; thread until the collector finds it dead too, finished ones
+;;; included.
+;;;
 ;;; There is no spark pool: par# and spark# drop the spark. Sparks
 ;;; are optional work, so this is allowed. There is no allocation
 ;;; limit either: the alloc-limit? flag is kept, but nothing raises
@@ -35,9 +42,13 @@
 ;;; The runtime is checked --no-types. So this library can break some
 ;;; STYLE rules, and does:
 ;;; - top-level variables that are set! (next-id and running, like the
-;;;   update-list head in thunk, D38);
+;;;   update-list head in thunk, D38), and the registry, a hashtable
+;;;   that changes;
 ;;; - work at load: running is made by new-thread!, which set!s
-;;;   next-id, and its alloc-counter is seeded at the end;
+;;;   next-id and fills the registry, and its alloc-counter is seeded
+;;;   at the end;
+;;; - interrupt windows around the reads and writes of next-id and
+;;;   the registry (Note [RTS state windows] in (vhc runtime rts));
 ;;; - fields that hold #f or a value (label, saved-head, trec, cont,
 ;;;   blocked-on, wake-at, fd, a blackhole's owner), and a
 ;;;   handler-frame whose handler is #f (atomically#'s);
@@ -75,6 +86,7 @@
           thread-fd thread-fd-set!
           thread-locked? thread-locked?-set!
           new-thread! save-alloc-counter! load-alloc-counter!
+          reset-thread-registry!
           ;; Blackholes
           make-blackhole blackhole? blackhole-owner
           ;; The handler stack
@@ -175,17 +187,33 @@
   ;; The id of the next thread.
   (define next-id 1)
 
+  ;; Every thread not collected yet, as keys (the values are #t). Weak:
+  ;; see the header.
+  (define registry (make-weak-eq-hashtable))
+
   ;; A fresh thread: the next id, no label, running, unmasked, no
   ;; handlers, errno 0, counter 0, no transaction, no limit flag. The
   ;; M4 fields are empty: no cont, not blocked, wake value 0. It gets
-  ;; its own blackhole. For sched's fork! and the tests.
+  ;; its own blackhole, and goes in the registry. For sched's fork!
+  ;; and the tests.
   (define (new-thread!)
+    (disable-interrupts)
     (let ([id next-id])
       (set! next-id (+ id 1))
       (let ([t (make-thread id #f status-running 0 '() #f 0 0 #f #f
                             #f #f 0 '() #f '() #f #f #f)])
         (thread-blackhole-set! t (make-blackhole t))
+        (hashtable-set! registry t #t)
+        (enable-interrupts)
         t)))
+
+  ;; The tool rule (sched's reset-scheduler!): the registry then
+  ;; holds only t.
+  (define (reset-thread-registry! t)
+    (disable-interrupts)
+    (hashtable-clear! registry)
+    (hashtable-set! registry t #t)
+    (enable-interrupts))
 
   ;;; Blackholes
 
@@ -269,8 +297,10 @@
 
   (define (prim:myThreadId^) running)
 
-  ;; Status, capability 0, not locked: GHC's non-threaded RTS.
-  (define (prim:threadStatus^ t) (values (thread-status t) 0 0))
+  ;; Status, capability 0 (one capability), locked 1 for a forkOn#
+  ;; thread (GHC's TSO_LOCKED).
+  (define (prim:threadStatus^ t)
+    (values (thread-status t) 0 (if (thread-locked? t) 1 0)))
 
   ;; Stores bv itself, not a copy (GHC's labelThread).
   (define (prim:labelThread^ t bv) (thread-label-set! t bv))
@@ -280,9 +310,15 @@
     (let ([label (thread-label t)])
       (if label (values 1 label) (values 0 0))))
 
-  ;; One thread in M3. A fresh vector (Array#) each call. M4 replaces
-  ;; this with its registry (weak, D103).
-  (define (prim:listThreads^) (vector running))
+  ;; The threads of the registry, newest first: a fresh vector
+  ;; (Array#) each call. GHC's order is newest first until a
+  ;; collection, then it depends on the generations.
+  (define (prim:listThreads^)
+    (disable-interrupts)
+    (let ([ts (hashtable-keys registry)])
+      (enable-interrupts)
+      (vector-sort! (lambda (a b) (> (thread-id a) (thread-id b))) ts)
+      ts))
 
   (define (prim:isCurrentThreadBound^) 0)
 
