@@ -1,0 +1,3 @@
+program	files	all.T	entry	changes
+conc001	tests/concurrent/should_run/conc001.hs,tests/concurrent/should_run/conc001.stdout	tests/concurrent/should_run/all.T:124	test('conc001', normal, compile_and_run, [''])	none
+threadstatus-9333	tests/concurrent/should_run/threadstatus-9333.hs,tests/concurrent/should_run/threadstatus-9333.stdout	tests/concurrent/should_run/all.T:94-97	test('threadstatus-9333', [fragile_for(16555, ['ghci', 'profthreaded']), omit_ways(concurrent_ways), # wasm32 rts has no timer and scheduler always behaves as -C0. See # Note [No timer on wasm32] in rts when(arch('wasm32'), skip)], compile_and_run, [''])	none

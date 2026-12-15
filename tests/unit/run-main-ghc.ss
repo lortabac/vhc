@@ -1,6 +1,7 @@
-;;; The programs of tests/run/main against GHC 9.14.1: builds each
-;;; one natively at each level, runs it as trunk-check runs ours, and
-;;; checks stdout, the exit status and stderr against its files.
+;;; The programs of tests/run/main and tests/run/ghc against GHC
+;;; 9.14.1: builds each one natively at each of its levels, runs it as
+;;; trunk-check runs ours, and checks stdout (not with .ignore-stdout),
+;;; the exit status and stderr against its files.
 ;;; Everything it writes is under build/run-main-ghc. Without GHC, or
 ;;; with a GHC other than 9.14.1, it prints a line and checks nothing,
 ;;; as show-oracle.ss does.
@@ -33,16 +34,17 @@
 ;; is named P, since getProgName prints it.
 (define (build! p level)
   (let* ([d (string-append dir "/" (car level) "/" p)]
-         [own (string-append main-dir "/" p)]
+         [src (program-dir p)]
+         [own (string-append src "/" p)]
          [cmd (string-append
                (timeout-command) " 300 " (ghc-bin) " -package-env - --make -v0"
                " " (cadr level)
-               " -i" main-dir
+               " -i" src
                (if (file-directory? own) (string-append " -i" own) "")
                " -tmpdir " (sh-quote (string-append d "/tmp"))
                " -outputdir " (sh-quote (string-append d "/ghc"))
                " -o " (sh-quote (string-append d "/" p))
-               " " (sh-quote (string-append main-dir "/" p ".hs")))])
+               " " (sh-quote (string-append src "/" p ".hs")))])
     (system (string-append "rm -rf " (sh-quote d) " && mkdir -p " (sh-quote d) "/tmp "
                            (sh-quote d) "/cwd"))
     (let-values ([(status o e) (run-capture-in d cmd)])
@@ -74,5 +76,7 @@
     [else
      (printf "run-main-ghc: ghc ~a\n" version)
      (for-each (lambda (level)
-                 (for-each (lambda (p) (check-program! p level)) (main-programs)))
+                 (for-each (lambda (p) (check-program! p level))
+                           (filter (lambda (p) (member level (program-levels p)))
+                                   (main-programs))))
                main-levels)]))

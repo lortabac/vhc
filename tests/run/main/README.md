@@ -37,9 +37,12 @@ They are GHC's, byte for byte.
 Rules:
 - Deterministic output only: no times, addresses, `StableName`
   hashes or environment from outside (the run has an empty one).
-- No M4 features: no `forkIO`, `throwTo`, `System.Timeout`, nothing
-  that needs a finalizer run by the collector or at exit. `finalize`
-  runs one at once, which is fine.
+- Concurrency programs go in `tests/run/ghc` (D269): no `forkIO`,
+  `MVar` blocking, `throwTo`, `System.Timeout`, STM, nothing that
+  needs a finalizer run by the collector or at exit. `finalize` runs
+  one at once, which is fine.
+- Program names are unique across `tests/run/main` and
+  `tests/run/ghc`.
 - No library call site in a `.stderr`. GHC prints
   `libraries/ghc-internal/src/...` where VHC prints `src/...` (the
   store was exported from `src/`). Call sites in a program are fine:

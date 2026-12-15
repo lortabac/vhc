@@ -663,11 +663,13 @@ file for `fake-d` when `cc` is on PATH.
 
 ## trunk-check
 
-`make trunk-check` runs the programs of `tests/run/main` as real
-executables against the objects of `make trunk-build` (D250; the
-programs and their files are in `tests/run/main/README.md`). Not in
-`make ci`. A worktree passes the main checkout's store and the obj dir
-it built:
+`make trunk-check` runs the programs of `tests/run/main` and
+`tests/run/ghc` as real executables against the objects of `make
+trunk-build` (D250, D269; the programs and their files are in
+`tests/run/main/README.md` and `tests/run/ghc/README.md`). Program
+names are unique across the two dirs: the work dirs are
+`build/trunk-check/<lvl>/<P>`. Not in `make ci`. A worktree passes
+the main checkout's store and the obj dir it built:
 
     make trunk-check BOOT_DIR=/abs/main/build/boot TRUNK_OBJ=/abs/scratch/obj
 
@@ -700,10 +702,12 @@ Then WORK-DIR is wiped, and exit 2 for:
   (above);
 - a missing or stale C library (below);
 - no plugin (or an empty file); no GHC, or a GHC other than 9.14.1;
-- bad files in `tests/run/main`.
+- bad program files in `tests/run/main` or `tests/run/ghc` (each
+  problem starts with its dir).
 
-For each level (`O0`, then `O1`), for each program P, in
-`build/trunk-check/<lvl>/<P>`:
+For each level (`O0`, then `O1`), for each program P that runs at it,
+`tests/run/main`'s first, in `build/trunk-check/<lvl>/<P>`. A program
+runs at both levels, unless it has `P.levels` (one level per line).
 
 1. Export: GHC with the plugin, `-clear-package-db -package-db
    $(BOOT_DIR)/db` (the db the store was built from), into `out/`;
@@ -717,7 +721,8 @@ For each level (`O0`, then `O1`), for each program P, in
 4. Run it in a fresh `cwd/`, as the README says (`env -i
    LC_ALL=C.UTF-8`, `.args`, `.stdin` through a pipe), stdout and
    stderr into `run/`. Compare stdout, then the exit status, then
-   stderr, byte for byte.
+   stderr, byte for byte. With the marker `P.ignore-stdout` (an empty
+   file, in place of `P.stdout`), stdout is not compared.
 
 The `--native` libraries come from the db, not from trunk-build's
 `packages.tsv` (WORK-DIR is wiped on each run). For each package with
@@ -732,19 +737,21 @@ with no C gives no library. On the store: `ghc-internal`, then `base`
 (`ghc-prim` has no C).
 
 Caps: an export 120 s, a compile 120 s, a link 60 s, a run 60 s. On
-the store each takes under 1 s. `TRUNK_CHECK_TIMEOUT` (21600 s) caps
-the whole run: enough for 56 rows that each hit every cap.
+the store each takes under 1 s. `TRUNK_CHECK_TIMEOUT` (36000 s) caps
+the whole run: enough for 94 rows (main's 56 and batch 1's 38) where
+each step takes up to its cap.
 
 It prints a table, a row as soon as it is done, then the summed
 `timing-total` phases (CPU ms) and the peak RSS of the vhc-backend
 and vhc-link runs:
 
-    program        level  export  compile   link    run    MB  status
-    Args              O0     122       16    841    589    79  ok
-    Hello             O1     101       13    740    682    79  ok
+    program             level  export  compile   link    run    MB  status
+    Args                   O0     122       16    841    589    79  ok
+    threadstatus-9333      O1     101       13    740    682    79  ok
 
 export, link and run are wall ms; compile is the `timing-total` sum
-(CPU ms); MB is the executable's size. Status: ok, export (GHC
+(CPU ms); MB is the executable's size. The program column is as wide
+as the longest name needs (at least 14). Status: ok, export (GHC
 failed, not one `Main.vcore`, a `.vcore` not in unit `main`, or a
 `.error`), compile, link, diff (stdout), run (the exit status or
 stderr). The notes say when a step hit its cap (124 or 137). Each
@@ -758,15 +765,19 @@ all. `TRUNK_CHECK_KEEP=1` keeps them:
 
     make trunk-check ... TRUNK_CHECK_KEEP=1
     ./build/trunk-check/O1/Hello/Hello
+    ./build/trunk-check/O1/threadstatus-9333/threadstatus-9333
 
 The tool exits 0 all ok, 1 a failed row, 2 a tool problem. Make fails
 on any non-zero, so read the last line, `trunk-check: status N`.
 
-`make test` (`tests/unit/run-main.ss`) only exports the programs
-(global db, no store), one of them into a path with a space. On a
-fake store it checks `stamp-problem` and `native-libs` (stale stamps,
-an overlay, a failed export, stubs, the seed, cbits) and the tool's
-exit 2 problems.
+`make test` (`tests/unit/run-main.ss`) only exports the programs of
+both dirs (global db, no store), one of them into a path with a
+space. It checks `tests/run/ghc/SOURCES.tsv`, and the markers and dir
+rules on fake dirs. On a fake store it checks `stamp-problem` and
+`native-libs` (stale stamps, an overlay, a failed export, stubs, the
+seed, cbits) and the tool's exit 2 problems.
+`tests/unit/run-main-ghc.ss` builds and runs both dirs with GHC
+9.14.1 natively.
 
 ## trunk-hc
 

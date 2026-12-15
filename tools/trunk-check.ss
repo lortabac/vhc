@@ -1,9 +1,12 @@
 ;;; trunk-check CORE-DIR OBJ-DIR WORK-DIR: runs the programs of
-;;; tests/run/main as executables against the boot objects that
-;;; trunk-build wrote into OBJ-DIR. Run it with make trunk-check, from
-;;; the repo root (D250, docs/backend.md "trunk-check").
+;;; tests/run/main and tests/run/ghc as executables against the boot
+;;; objects that trunk-build wrote into OBJ-DIR. Run it with make
+;;; trunk-check, from the repo root (D250, D269, docs/backend.md
+;;; "trunk-check").
 ;;;
-;;; For each level (-O0, then -O1), for each program:
+;;; For each level (-O0, then -O1), for each program that runs at it
+;;; (all, but P.levels can narrow them), tests/run/main's programs
+;;; first:
 ;;; 1. export it with GHC and the plugin against the boot db
 ;;;    (CORE-DIR/../db, alone) into WORK-DIR/<lvl>/<P>/out;
 ;;; 2. vhc-backend compile its .vcore into WORK-DIR/<lvl>/<P>/obj, with
@@ -12,8 +15,9 @@
 ;;;    then OBJ-DIR, and the --native libraries of the db's units
 ;;;    (native-libs in (tests run-main));
 ;;; 4. run it as (tests run-main) run-command says, in a fresh
-;;;    WORK-DIR/<lvl>/<P>/cwd, and compare stdout, the exit status and
-;;;    stderr with the program's files.
+;;;    WORK-DIR/<lvl>/<P>/cwd, and compare stdout (not with
+;;;    P.ignore-stdout), the exit status and stderr with the program's
+;;;    files.
 ;;; The executable of an ok row is deleted, unless TRUNK_CHECK_KEEP is
 ;;; 1 (each is about 26 MB).
 ;;;
@@ -145,10 +149,15 @@
         [(not (string=? o "9.14.1\n"))
          (string-append "GHC " (ghc-bin) " is " (first-line o) ", not 9.14.1")]
         [(pair? problems)
-         (string-append "bad files in " main-dir ": " (join-with problems "; "))]
+         (string-append "bad program files: " (join-with problems "; "))]
         [else #f]))))
 
 ;;; Rows
+
+;; The width of the program column: the longest name and 2 spaces,
+;; at least 14.
+(define (name-width)
+  (fold-left (lambda (w p) (max w (+ 2 (string-length p)))) 14 (main-programs)))
 
 (define-record-type row
   (fields program level export-ms compile-ms link-ms run-ms size status)
@@ -164,8 +173,8 @@
 (define (totals lines)
   (map (lambda (ph) (cons ph (phase-ms lines ph))) phase-names))
 
-(define header
-  (string-append (pad-right "program" 14) (pad-left "level" 6) (pad-left "export" 8)
+(define (header w)
+  (string-append (pad-right "program" w) (pad-left "level" 6) (pad-left "export" 8)
                  (pad-left "compile" 9) (pad-left "link" 7) (pad-left "run" 7)
                  (pad-left "MB" 6) "  status\n"))
 
@@ -173,8 +182,8 @@
 (define (size-mb bytes)
   (and bytes (quotient bytes (* 1024 1024))))
 
-(define (row-line r)
-  (string-append (pad-right (row-program r) 14) (pad-left (row-level r) 6)
+(define (row-line r w)
+  (string-append (pad-right (row-program r) w) (pad-left (row-level r) 6)
                  (pad-left (opt-ms (row-export-ms r) "-") 8)
                  (pad-left (opt-ms (row-compile-ms r) "-") 9)
                  (pad-left (opt-ms (row-link-ms r) "-") 7)
@@ -331,8 +340,7 @@
                 (run-capture-in (prog-dir g)
                                 (string-append
                                  "diff -u "
-                                 (sh-quote (string-append main-dir "/" (prog-name g)
-                                                          ".stdout"))
+                                 (sh-quote (program-file (prog-name g) "stdout"))
                                  " " (sh-quote (string-append out "/stdout"))))])
     (head-lines o 40)))
 
@@ -342,14 +350,15 @@
 (define (ok-count rows)
   (length (filter (lambda (r) (string=? (row-status r) "ok")) rows)))
 
-;; Runs every program at every level. Each row goes to stdout, its
+;; Runs every program at each of its levels. Each row goes to stdout, its
 ;; notes to stderr and its line to programs.tsv as soon as it is done,
 ;; so a run that is killed keeps what it did.
 (define (run core obj work libs plugin)
   (let ([status 0]
         [peak-kb 0]
         [sums zero-totals]
-        [tsv (string-append work "/programs.tsv")])
+        [tsv (string-append work "/programs.tsv")]
+        [w (name-width)])
     (define (note! s)
       (display s (current-error-port))
       (flush-output-port (current-error-port)))
@@ -357,7 +366,7 @@
                        (lambda (kb) (when kb (set! peak-kb (max peak-kb kb))))
                        (lambda (t) (set! sums (add-totals sums t))))])
       (call-with-output-file tsv (lambda (port) (put-string port "")) 'replace)
-      (display header)
+      (display (header w))
       (flush-output-port (current-output-port))
       ;; fold-left: the rows run in order.
       (let ([rows
@@ -367,7 +376,7 @@
                  (fold-left
                   (lambda (acc p)
                     (let ([r (program-row c p level)])
-                      (display (row-line r))
+                      (display (row-line r w))
                       (flush-output-port (current-output-port))
                       (call-with-output-file tsv
                         (lambda (port) (put-string port (row-tsv r)))
@@ -376,7 +385,8 @@
                         (set! status (worst-status status 1)))
                       (cons r acc)))
                   acc
-                  (main-programs)))
+                  (filter (lambda (p) (member level (program-levels p)))
+                          (main-programs))))
                '()
                main-levels))])
         (display "\n")

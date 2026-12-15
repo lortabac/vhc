@@ -1,6 +1,9 @@
-;;; The programs of tests/run/main, the GHC side only: their files are
-;;; well formed, the README names each one, and each exports at each
-;;; level with the installed GHC and the plugin (no boot store). Three
+;;; The programs of tests/run/main and tests/run/ghc, the GHC side
+;;; only: their files are well formed, main's README names each of
+;;; main's programs, ghc's SOURCES.tsv has a row for each of ghc's, and
+;;; each exports at each of its levels with the installed GHC and the
+;;; plugin (no boot store). The markers (.ignore-stdout, .levels) and
+;;; the dir rules are checked on fake dirs. Three
 ;;; shapes in the Core: derived Eq on a sum with fields calls patError
 ;;; (spec §14 item 29), at -O1 rules give build (item 30), and in
 ;;; Heads a case-headed app is an arg of another (D255). Then an export
@@ -39,11 +42,148 @@
 (check-equal! "args: not UTF-8" #f (parse-args (bytevector 97 255 10)))
 (check-equal! "args: NUL" #f (parse-args (bytevector 97 0 10)))
 
+;;; parse-levels and program-name?
+
+(check-equal! "levels: O1" '(("O1" "-O1")) (parse-levels (string->utf8 "O1\n")))
+(check-equal! "levels: both" main-levels (parse-levels (string->utf8 "O0\nO1\n")))
+(check-equal! "levels: both, O1 first" main-levels
+              (parse-levels (string->utf8 "O1\nO0\n")))
+(check-equal! "levels: empty" #f (parse-levels (bytevector)))
+(check-equal! "levels: O2" #f (parse-levels (string->utf8 "O2\n")))
+(check-equal! "levels: no newline" #f (parse-levels (string->utf8 "O1")))
+(check-equal! "levels: twice" #f (parse-levels (string->utf8 "O1\nO1\n")))
+(check-equal! "levels: an empty line" #f (parse-levels (string->utf8 "O1\n\n")))
+(check-equal! "program names: good" '(#t #t #t #t #t)
+              (map program-name? '("Hello" "conc001" "a-b9" "threadstatus-9333"
+                                   "T367_letnoescape")))
+(check-equal! "program names: bad" '(#f #f #f #f #f #f)
+              (map program-name? '("" "9x" "-a" "_a" "a.b" "\x3bb;x")))
+
+;;; The dirs and the markers, on fake dirs
+
+(define fake-main (string-append work "/fake-main"))
+(define fake-ghc (string-append work "/fake-ghc"))
+
+(define (write-file! path text)
+  (call-with-output-file path (lambda (p) (display text p)) 'replace))
+
+;; Good in fake-main; in fake-ghc conc001, a-b9 (stdout not compared)
+;; and levels1 (O1 only), with the files a dir may have.
+(system (string-append "mkdir -p " fake-main " " fake-ghc))
+(for-each (lambda (f) (write-file! (car f) (cdr f)))
+          `((,(string-append fake-main "/Good.hs") . "")
+            (,(string-append fake-main "/Good.stdout") . "")
+            (,(string-append fake-main "/README.md") . "")
+            (,(string-append fake-ghc "/conc001.hs") . "")
+            (,(string-append fake-ghc "/conc001.stdout") . "ok\n")
+            (,(string-append fake-ghc "/a-b9.hs") . "")
+            (,(string-append fake-ghc "/a-b9.ignore-stdout") . "")
+            (,(string-append fake-ghc "/levels1.hs") . "")
+            (,(string-append fake-ghc "/levels1.stdout") . "")
+            (,(string-append fake-ghc "/levels1.levels") . "O1\n")
+            (,(string-append fake-ghc "/README.md") . "")
+            (,(string-append fake-ghc "/LICENSE") . "")
+            (,(string-append fake-ghc "/SOURCES.tsv") . "")))
+
+;; thunk's value, with the fake dirs as the program dirs.
+(define (with-fake-dirs thunk)
+  (parameterize ([program-dirs (list fake-main fake-ghc)]) (thunk)))
+
+;; program-problems on the fake dirs after changes. A change is
+;; (path . text) to write a file, or (path . #f) to delete it. The
+;; files are put back after.
+(define (problems-with changes)
+  (let ([saved (map (lambda (c)
+                      (cons (car c)
+                            (and (file-exists? (car c))
+                                 (utf8->string (read-bytes (car c))))))
+                    changes)])
+    (define (apply! cs)
+      (for-each (lambda (c)
+                  (if (cdr c)
+                      (write-file! (car c) (cdr c))
+                      (when (file-exists? (car c)) (delete-file (car c)))))
+                cs))
+    (apply! changes)
+    (let ([problems (with-fake-dirs program-problems)])
+      (apply! saved)
+      problems)))
+
+(define (in-ghc f) (string-append fake-ghc "/" f))
+
+(with-fake-dirs
+  (lambda ()
+    (check-equal! "fake: the programs, main's first"
+                  '("Good" "a-b9" "conc001" "levels1")
+                  (main-programs))
+    (check-equal! "fake: no problem (README.md, LICENSE, SOURCES.tsv are fine)" '()
+                  (program-problems))
+    (check-equal! "fake: program-dir" (list fake-main fake-ghc)
+                  (map program-dir '("Good" "conc001")))
+    (check-equal! "fake: program-levels" (list main-levels '(("O1" "-O1")))
+                  (map program-levels '("conc001" "levels1")))
+    (check-equal! "fake: ignore-stdout?" '(#t #f)
+                  (map ignore-stdout? '("a-b9" "conc001")))))
+
+(check-equal! "fake: an unknown file"
+              (list (string-append (in-ghc "notes.txt") ": unknown file"))
+              (problems-with (list (cons (in-ghc "notes.txt") ""))))
+(check-equal! "fake: .stdout and .ignore-stdout"
+              (list (string-append (in-ghc "conc001")
+                                   ": both .stdout and .ignore-stdout"))
+              (problems-with (list (cons (in-ghc "conc001.ignore-stdout") ""))))
+(check-equal! "fake: a .ignore-stdout not empty"
+              (list (string-append (in-ghc "a-b9") ".ignore-stdout: not empty"))
+              (problems-with (list (cons (in-ghc "a-b9.ignore-stdout") "x"))))
+(check-equal! "fake: neither"
+              (list (string-append (in-ghc "conc001") ": no .stdout"))
+              (problems-with (list (cons (in-ghc "conc001.stdout") #f))))
+(check-equal! "fake: a bad .levels"
+              (list (string-append (in-ghc "levels1") ".levels: not O0 or O1 lines,"
+                                   " each once, each with a newline"))
+              (problems-with (list (cons (in-ghc "levels1.levels") "O2\n"))))
+(check-equal! "fake: a .levels with no program"
+              (list (string-append (in-ghc "x.levels") ": no x.hs"))
+              (problems-with (list (cons (in-ghc "x.levels") "O1\n"))))
+(check-equal! "fake: not a program name"
+              (list (string-append (in-ghc "9x.hs") ": not a program name"))
+              (problems-with (list (cons (in-ghc "9x.hs") ""))))
+(check-equal! "fake: a name in both dirs"
+              (list (string-append (in-ghc "conc001") ": named like a program of "
+                                   fake-main))
+              (problems-with
+               (list (cons (string-append fake-main "/conc001.hs") "")
+                     (cons (string-append fake-main "/conc001.stdout") ""))))
+
+;; run-problems on a run written by hand into out.
+(define fake-out (string-append work "/fake-out"))
+(system (string-append "mkdir -p " fake-out))
+
+(define (fake-run-problems p status stdout stderr)
+  (write-file! (string-append fake-out "/stdout") stdout)
+  (write-file! (string-append fake-out "/stderr") stderr)
+  (with-fake-dirs (lambda () (run-problems p status fake-out))))
+
+(check-equal! "fake run: .ignore-stdout, another stdout" '()
+              (fake-run-problems "a-b9" 0 "anything\n" ""))
+(check-equal! "fake run: .ignore-stdout, a bad status" '("exit status 1, not 0")
+              (fake-run-problems "a-b9" 1 "anything\n" ""))
+(check-equal! "fake run: .ignore-stdout, stderr" '("stderr differs: boom")
+              (fake-run-problems "a-b9" 0 "" "boom\n"))
+(check-equal! "fake run: stdout as .stdout" '() (fake-run-problems "conc001" 0 "ok\n" ""))
+(check-equal! "fake run: another stdout"
+              (list (string-append "stdout differs from " (in-ghc "conc001.stdout")))
+              (fake-run-problems "conc001" 0 "no\n" ""))
+
 ;;; The set of programs
 
 (define programs (main-programs))
+(define main-only (dir-programs main-dir))
+(define ghc-only (dir-programs ghc-dir))
 
-(check! "at least 20 programs" (>= (length programs) 20))
+(check-equal! "main's programs, then ghc's" programs (append main-only ghc-only))
+(check! "at least 20 programs in main" (>= (length main-only) 20))
+(check! "at least 2 programs in ghc" (>= (length ghc-only) 2))
 (check-equal! "no problem with the files" '() (program-problems))
 (check! "Show and Lists are programs"
         (and (member "Show" programs) (member "Lists" programs) #t))
@@ -77,11 +217,11 @@
       [(and (< i j) (char=? (string-ref s (- j 1)) #\space)) (loop i (- j 1))]
       [else (substring s i j)])))
 
-;; The programs no row of the README's table names.
+;; The programs of main no row of the README's table names.
 (define (readme-missing text)
   (let* ([rows (filter (lambda (l) (starts-with? l "|")) (split-lines text))]
          [named (apply append (map row-programs rows))])
-    (filter (lambda (p) (not (member p named))) programs)))
+    (filter (lambda (p) (not (member p named))) main-only)))
 
 (check-equal! "row: last cell" '("ST") (row-programs "| `runST`, ST and IORef | ST |"))
 (check-equal! "row: two programs" '("Arith" "Lists")
@@ -104,7 +244,82 @@
                                  (filter (lambda (l) (not (ends-with? l "| Integer |")))
                                          (split-lines text)))))))))
 
-;;; Each program, at each level
+;;; tests/run/ghc: its files and SOURCES.tsv
+
+(define sources-header "program\tfiles\tall.T\tentry\tchanges")
+
+;; What is wrong with dir's SOURCES.tsv, as lines (none: '()): the
+;; header line, a row for each program of dir in order, 5 fields that
+;; are not empty, and files naming the program's .hs.
+(define (sources-problems dir)
+  (let ([path (string-append dir "/SOURCES.tsv")])
+    (if (not (file-exists? path))
+        (list (string-append "no " path))
+        (let* ([lines (split-lines (slurp path))]
+               [rows (if (pair? lines) (map split-tabs (cdr lines)) '())]
+               [ps (dir-programs dir)])
+          (define (row-problems row)
+            (let ([p (car row)])
+              (append
+               (if (and (= (length row) 5)
+                        (for-all (lambda (f) (not (string=? f ""))) row))
+                   '()
+                   (list (string-append p ": not 5 fields that are not empty")))
+               (if (and (>= (length row) 2)
+                        (exists (lambda (f) (ends-with? f (string-append "/" p ".hs")))
+                                (split-on #\, (cadr row))))
+                   '()
+                   (list (string-append p ": files has no " p ".hs"))))))
+          (append
+           (if (and (pair? lines) (string=? (car lines) sources-header))
+               '()
+               (list "not the header line"))
+           (if (equal? (map car rows) ps)
+               '()
+               (list (string-append "rows " (join-with (map car rows) " ") ", not "
+                                    (join-with ps " "))))
+           (apply append (map row-problems rows)))))))
+
+(for-each (lambda (f)
+            (check! (string-append ghc-dir "/" f " is there")
+                    (file-exists? (string-append ghc-dir "/" f))))
+          '("README.md" "LICENSE" "SOURCES.tsv"))
+(check-equal! "SOURCES.tsv: a row for each program" '() (sources-problems ghc-dir))
+
+(define (fake-sources text)
+  (write-file! (in-ghc "SOURCES.tsv") text)
+  (with-fake-dirs (lambda () (sources-problems fake-ghc))))
+
+(define (fake-row p files)
+  (string-append p "\t" files "\tall.T:1\ttest()\tnone\n"))
+
+(define good-rows
+  (string-append (fake-row "a-b9" "t/a-b9.hs") (fake-row "conc001" "t/conc001.hs,t/x")
+                 (fake-row "levels1" "t/levels1.hs")))
+
+(check-equal! "fake SOURCES.tsv: good" '()
+              (fake-sources (string-append sources-header "\n" good-rows)))
+(check-equal! "fake SOURCES.tsv: no header" '("not the header line")
+              (fake-sources (string-append "program\tfiles\n" good-rows)))
+(check-equal! "fake SOURCES.tsv: a row missing"
+              '("rows a-b9 conc001, not a-b9 conc001 levels1")
+              (fake-sources (string-append sources-header "\n"
+                                           (fake-row "a-b9" "t/a-b9.hs")
+                                           (fake-row "conc001" "t/conc001.hs"))))
+(check-equal! "fake SOURCES.tsv: an empty field"
+              '("a-b9: not 5 fields that are not empty")
+              (fake-sources (string-append sources-header "\n"
+                                           "a-b9\tt/a-b9.hs\t\ttest()\tnone\n"
+                                           (fake-row "conc001" "t/conc001.hs")
+                                           (fake-row "levels1" "t/levels1.hs"))))
+(check-equal! "fake SOURCES.tsv: files without the .hs"
+              '("conc001: files has no conc001.hs")
+              (fake-sources (string-append sources-header "\n"
+                                           (fake-row "a-b9" "t/a-b9.hs")
+                                           (fake-row "conc001" "t/conc001.stdout")
+                                           (fake-row "levels1" "t/levels1.hs"))))
+
+;;; Each program, at each of its levels
 
 ;; The unit and module of the .vcore at path, as a pair, or #f if
 ;; it doesn't read.
@@ -124,7 +339,7 @@
 
 ;; The modules p must export: Main, and the .hs files of its dir.
 (define (wanted-modules p)
-  (let ([own (string-append main-dir "/" p)])
+  (let ([own (string-append (program-dir p) "/" p)])
     (list-sort string<?
                (cons "Main"
                      (if (file-directory? own)
@@ -219,7 +434,8 @@
                   (and (member build-name (extid-names main)) #t)))))))
 
 (for-each (lambda (level)
-            (for-each (lambda (p) (check-export! p level)) programs))
+            (for-each (lambda (p) (check-export! p level))
+                      (filter (lambda (p) (member level (program-levels p))) programs)))
           main-levels)
 
 ;;; A work path with a space: the export quotes its paths.
@@ -239,9 +455,6 @@
 (define core (string-append boot "/core"))
 (define obj (string-append work "/obj"))
 (define ov (string-append work "/overlay"))
-
-(define (write-file! path text)
-  (call-with-output-file path (lambda (p) (display text p)) 'replace))
 
 ;; rts has no modules. ghc-internal's unit dir is its name; the others
 ;; use their id. gi-1 waits for rts-1, so prim-1 goes first: it is
