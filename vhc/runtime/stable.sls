@@ -14,12 +14,14 @@
 ;;; The six element ops (index, read, write on arrays and Addr#) are
 ;;; in primops-bytearray and primops-addr, as aliases of the Addr ones.
 ;;;
-;;; M4: make, free, growth and the lookup-then-insert of names must
-;;; not be interrupted (GHC's stablePtrLock and stableNameLock). Use
-;;; disable-interrupts, as weak.sls. M12 needs a mutex on the free
-;;; list and on the names table: Chez hashtables are not thread-safe.
-;;; Deref can stay lock-free if growth copies into the new vector
-;;; before the set!.
+;;; Make (with growth), free and the lookup-then-insert of names run
+;;; in an interrupt window, where GHC takes stable_ptr_mutex and
+;;; stable_name_mutex (Note [RTS state windows] in (vhc runtime rts)).
+;;; Without them a thread switched in during a grow! loses its slot,
+;;; and an object can get two names. Deref needs no window, as in GHC:
+;;; grow! copies into the new vector before the set!, and an old
+;;; vector stays valid. M12 needs a mutex on the free list and on the
+;;; names table: Chez hashtables are not thread-safe.
 ;;;
 ;;; Breaks of STYLE.md:
 ;;; - top-level variables changed with set! (slots, free-head,
@@ -147,11 +149,14 @@
       (set! slots v)
       (set! free-head n)))
 
+  ;; A window: grow!'s loops have interrupt checks.
   (define (prim:makeStablePtr^ x)
+    (disable-interrupts)
     (when (= free-head 0) (grow!))
     (let ([i free-head])
       (set! free-head (free-slot-next (vector-ref slots i)))
       (vector-set! slots i x)
+      (enable-interrupts)
       i))
 
   ;; Is sp the index of a used slot?
@@ -169,12 +174,19 @@
   (define (prim:eqStablePtr^ a b) (if (= a b) 1 0))
 
   ;; Frees slot sp. 0 is a no-op (NULL). eqv?: sp may be any Ptr value.
+  ;; The check and the free are one window, so two frees of one slot
+  ;; can't both pass. The error comes after it.
   (define (rts:hs_free_stable_ptr sp)
     (unless (eqv? sp 0)
-      (unless (used? sp)
-        (errorf 'hs_free_stable_ptr "invalid or freed stable pointer ~s" sp))
-      (vector-set! slots sp (make-free-slot free-head))
-      (set! free-head sp))
+      (disable-interrupts)
+      (let ([ok? (used? sp)])
+        (when ok?
+          (vector-set! slots sp (make-free-slot free-head))
+          (set! free-head sp))
+        (enable-interrupts)
+        (unless ok?
+          (errorf 'hs_free_stable_ptr "invalid or freed stable pointer ~s"
+                  sp))))
     (void))
 
   ;;; Addr# of any value (Note [Addr# of any value])
@@ -192,12 +204,16 @@
   (define names (make-weak-eq-hashtable))   ; object -> stable-name
   (define next-number 1)
 
+  ;; The lookup, the counter and the insert are one window.
   (define (prim:makeStableName^ x)
     (let ([o (if (and (thunk? x) (not (thunk-code x))) (thunk-s1 x) x)])
-      (or (hashtable-ref names o #f)
-          (let ([sn (make-stable-name next-number)])
-            (set! next-number (+ next-number 1))
-            (hashtable-set! names o sn)
-            sn))))
+      (disable-interrupts)
+      (let ([sn (or (hashtable-ref names o #f)
+                    (let ([new (make-stable-name next-number)])
+                      (set! next-number (+ next-number 1))
+                      (hashtable-set! names o new)
+                      new))])
+        (enable-interrupts)
+        sn)))
 
   (define (prim:stableNameToInt^ sn) (stable-name-number sn)))

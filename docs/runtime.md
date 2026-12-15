@@ -92,8 +92,10 @@ Contracts:
 - `pinned-bytevector?`: internal, the segment's space is Chez's
   immobile space (read at load from a probe bytevector, no magic
   number). Portable, a weak eq hashtable that `make-pinned-bytevector`
-  fills. With one thread only: M12 adds a lock. Every pinned
-  bytevector must come from `make-pinned-bytevector`.
+  fills, in an interrupt window (defensive: `eq-hashtable-set!` makes
+  no interrupt check on 10.4.1, but Chez promises nothing; D275). M12
+  adds a lock. Every pinned bytevector must come from
+  `make-pinned-bytevector`.
 - `bytevector-shrink!`: for `n > 0` it is `bytevector-truncate!`
   (checked at level 2: `n` past the length or negative raises). Chez's
   truncate can't reach length 0 (it returns the shared `#vu8()` and
@@ -994,7 +996,10 @@ is the same in both variants.
   in M3; M2 reads the bytes through the address), and may compute the
   address once at module load.
 - The cost: literals are never freed, and live reload adds them
-  again. The registry is a top-level mutable: M12 needs a lock.
+  again. The registry is a top-level mutable with no interrupt
+  window: codegen adds to it only in module bodies, which all run
+  before `main` (D275). Loading modules at run time would need a
+  window; M12 needs a lock.
 - A write into a literal changes it silently (GHC would segfault:
   `.rodata`).
 
@@ -1037,7 +1042,10 @@ A safe and an unsafe call share one (before M4 all calls run as unsafe).
 - The `rts:` dispatch (Note [RTS dispatch] in ffi.sls, D240). At the
   first call, `foreign-call` looks up `rts:NAME` in `(vhc runtime)`,
   by name: `(environment '(vhc runtime))`, made once, then
-  `top-level-bound?` and `top-level-value`. ffi can't import the
+  `top-level-bound?` and `top-level-value`. The env is stored before
+  the flag that says it was tried: `environment` can switch threads,
+  and a thread that saw the flag with no env would go to C for good
+  (D275). ffi can't import the
   libraries with `rts:` entries (they import ffi), and the umbrella
   already has them all. If the entry is there, the call site keeps
   it and C is never touched: no `foreign-entry?`, no
@@ -1072,9 +1080,13 @@ A safe and an unsafe call share one (before M4 all calls run as unsafe).
   and the rep map lives in one place. The first eval of a signature
   costs about 0.3 ms; calls then run as fast as a compiled one. M3
   measures the cost with `base`'s imports. A cache keyed by name and
-  Chez types (`equal?`) shares one procedure between sites. Two
-  threads on a first call write the cache at once, and
-  `hashtable-set!` is not thread-safe. M12: lock.
+  Chez types (`equal?`) shares one procedure between sites. The
+  lookup, the symbol check and the `eval` run outside any window; on
+  a miss a window looks again and sets only if the key is still
+  missing, and returns the winner. So one signature always gives one
+  procedure (D275). The lazy caches (`libc-loaded?`, the errno
+  address, a call site's procedure, a label's address) have no
+  window: a race only does the work twice. M12: a lock.
 - `eval` needs the compiler. Under petite the first call raises
   "compiler is not loaded". M2 always has it (dev packaging, the
   REPL), but spec §9.1's standalone packaging embeds only
@@ -1091,7 +1103,9 @@ A safe and an unsafe call share one (before M4 all calls run as unsafe).
   address `fptr` as GHC's `runCFinalizers`: flag 0 is `fptr(ptr)`,
   else `fptr(eptr, ptr)`, all args `uptr`, result `void`. Two makers
   `(lambda (f) (foreign-procedure f …))` are built by `eval` at the
-  first call. Used by (vhc runtime weak).
+  first call, both before either is set: `eval` can switch threads,
+  and another caller must not see one set and the other not (D275).
+  Used by (vhc runtime weak).
 
 ## (vhc runtime ffi): errno
 
@@ -1554,9 +1568,29 @@ can.
 
 The state (the main Weak#, the two flags, the fds, the slots, the
 argv images and their source, the signal actions, the locks, the
-arenas and the last arena id) is in top-level variables and tables, the RTS's own globals.
-M3 has one thread, so nothing interleaves. M4 needs an interrupt
-window around them; M12 a lock.
+arenas and the last arena id) is in top-level variables and tables,
+the RTS's own globals. GHC's non-threaded RTS never switches threads
+inside an RTS function; ours can switch at any interrupt check. So
+each read-then-write runs in an interrupt window, with checks, C
+calls and errors outside it (Note [RTS state windows], D275):
+
+- the stores: the test and the set (GHC's `globalStoreLock`);
+- `stg_sig_install`: the ref and the set, after the checks and the
+  panic (GHC blocks the signals there);
+- `lockFile`, `unlockFile`: the whole body (GHC's
+  `file_lock_mutex`);
+- `newArena`: the id and the insert, after `foreign-alloc`.
+  `arenaAlloc`: the lookup and the bump; a new block is allocated
+  between two windows. `arenaFree`: the lookup and the delete, the
+  frees after. GHC `-threaded` has no lock here; we keep the
+  non-threaded RTS's atomicity;
+- the lazy build of the argv images: built outside, put in only if
+  still missing, so it never overwrites a `setProgArgv`.
+
+No window: a single `set!` with no read before it (the main Weak#,
+the allocation-limit flags, the IO manager fds, `setProgArgv`), the
+`reset-*-for-tests!` entries (tests, one thread), and the exit path
+(only the main thread gets there). M12 needs a lock.
 
 ## (vhc runtime entry)
 
@@ -1716,6 +1750,12 @@ the struct sizes in (vhc runtime rts).
 M4/M12: the `collect-request-handler` is per thread, and
 `stats-start!` wraps the one it finds. So M4's handler (the poll of
 dead weaks) must be installed before it, or wrap it in turn.
+
+The samples change in an interrupt window: `performGC` can run from
+any thread, and so can the collect handler. The pause and the
+residency (`bytes-allocated` is a call) are read first, then the
+three `set!`s are one window (D275). The rest of the state changes
+only at start and exit, with one thread.
 
 The report is GHC's `report_summary` (non-threaded) with what Chez
 can tell:
@@ -2333,12 +2373,14 @@ raises (a frozen or resumed thunk), nothing catches that, and
   `displayExceptionWithInfo`: the exception's type and its context
   too.
 
-M4: the landing writes the handler stack and the thunks outside any
-interrupt guard. M3 has one thread and no delivery, so nothing can
-hurt it. D109's tier 2 needs a guard; `with-interrupts-disabled` is a
-`dynamic-wind`, so use `disable-interrupts` and `enable-interrupts`.
-Async delivery: freeze down to the frame's head, then call the frame's
-escape with a `thrown`; the landing is the same.
+The landing writes the handler stack and the update-list head with
+no interrupt window. With preemption only, that is fine: the handler
+stack and the mask are the current thread's own (through
+`current-thread`), the head is a per-capability cache that the
+switch moves, and the thunks have their own windows (D273). Async
+delivery (S02) may need more. It would freeze down to the frame's
+head, then call the frame's escape with a `thrown`; the landing is
+the same.
 
 ### Tests
 
@@ -2762,9 +2804,20 @@ skipped, so a finalizer is handed out once. This is GHC's
 the guardian queue with what they hold, and nothing runs at exit.
 Only the tests poll, by hand. M4's `collect-request-handler` calls
 `(collect)`, then `take-dead-weaks!`, then forks one thread that runs
-`runFinalizerBatch` over the list (§8.6, D103). M4 also puts an
-interrupt guard around `finalizeWeak#`, `addCFinalizerToWeak#` and the
-poll (GHC's `LOCK_CLOSURE`). Two more M4 points:
+`runFinalizerBatch` over the list (§8.6, D103).
+
+Every weak primop that reads and then writes a weak, a cell or the
+key table does it in an interrupt window (GHC's `LOCK_CLOSURE`,
+D275): `mkWeak#`, `mkWeakNoFinalizer#`, `addCFinalizerToWeak#` (the
+whole body, so a C finalizer added with result 1 always runs),
+`deRefWeak#`, `finalizeWeak#` (the check, the unlink and the detach).
+The poll takes one window per cell. C finalizers run after the
+window, as GHC runs them after `unlockClosure`: a C call in a window
+would stop preemption. The cell's `keep` is cleared after the last C
+call, so the value lives through them (GHC #10904). For S04: the
+collect handler runs with interrupts off, so C finalizers run there
+would run any callback with interrupts off too; better run them in
+the finalizer thread, as GHC 9.x does. Two more M4 points:
 
 - a C finalizer that raises (a bad address, a callback that raises)
   leaves the rest of its cell and of the queue. GHC's C finalizers
@@ -2911,10 +2964,14 @@ object: a reboxed one may get a new name.
 - Equal `Int`s and `Char`s built separately share a name, as above.
 - A name keeps its table entry while the object lives. GHC frees the
   entry when the name dies. Only memory.
-- M4: make, free, growth and the lookup-then-insert of names need
-  `disable-interrupts` (GHC's `stablePtrLock`, `stableNameLock`). M8:
-  the C `hs_free_stable_ptr` forwards to `rts:hs_free_stable_ptr`.
-  M12: a mutex on the free list and on the names table.
+- Make (with growth), free and the lookup-then-insert of names run
+  in interrupt windows, where GHC takes `stable_ptr_mutex` and
+  `stable_name_mutex` (D275). The misuse check of
+  `hs_free_stable_ptr` is in the window, and its error after it.
+  Deref has no window, as GHC's: growth copies into the new vector
+  before the `set!`, and an old vector stays valid. M8: the C
+  `hs_free_stable_ptr` forwards to `rts:hs_free_stable_ptr`. M12: a
+  mutex on the free list and on the names table.
 
 ### Tests
 
@@ -2983,8 +3040,12 @@ can change from run to run.
 - `hs_spt_keys` gives insertion order; GHC's order is unspecified.
 - The value is a thunk behind a stable pointer, not a static con
   (D238 (8)).
-- M4: insert and reset need `disable-interrupts`. M12: a mutex.
-  Lookup can stay lock-free.
+- Insert, reset and lookup touch the table in interrupt windows, as
+  GHC's `spt_lock` (D275). The stable pointer is made before the
+  window, and the key block too when a first look finds no entry;
+  the old pointer is freed after it.
+  `hs_spt_keys` reads the entry list once and needs none. M12: a
+  mutex.
 
 ### Tests
 
@@ -3517,11 +3578,9 @@ Index only. Each line points to the section that has the detail.
   rts)", the entries table and "Wrappers".
 - `-K` is an error until M4: "(vhc runtime rtsflags)", spec §14 item
   44 (D125).
-- The interrupt guards: "(vhc runtime stable)", "Differences from
-  GHC"; "(vhc runtime spt)", "Differences from GHC"; "(vhc runtime
-  weak)", "The poll"; "(vhc runtime control)", "Differences from GHC"
-  (the landing); "(vhc runtime rts)", "State" (the rts state's
-  window).
+- The interrupt windows of the runtime tables are done (D275). Async
+  delivery and the landing: "(vhc runtime control)", "Differences
+  from GHC".
 - Async exception delivery points: "(vhc runtime control)", "The mask
   primops".
 - `re-raise-update!` in `vhc-run`: "(vhc runtime control)",

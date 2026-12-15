@@ -10,51 +10,19 @@
 ;;; show that the test can fail, in either window. Nothing is written
 ;;; to disk.
 ;;; See Note [No interrupt check in the windows] in thunk.sls.
-(import (chezscheme) (tests harness) (vhc runtime thunk))
+(import (chezscheme) (tests harness) (tests rt-util) (vhc runtime thunk))
 
 ;;; Compiler settings
 
-;; The copies must be compiled like the build: tools/build.ss turns off
-;; inspector information, and the Makefile gives --optimize-level 2.
-(define build-level 2)
-
-;; The n in each "--optimize-level n" of text.
-(define (levels text)
-  (let ([key "--optimize-level "] [n (string-length text)])
-    (let loop ([i 0] [acc '()])
-      (let ([j (+ i (string-length key))])
-        (cond
-          [(> j n) (reverse acc)]
-          [(string=? (substring text i j) key)
-           (loop j (cons (string (string-ref text j)) acc))]
-          [else (loop (+ i 1) acc)])))))
-
-;; If this fails, change build-level to match the Makefile.
-(let ([found (levels (call-with-input-file "Makefile" get-string-all))])
-  (check! "setup: the Makefile builds at build-level"
-          (and (pair? found)
-               (for-all (lambda (l) (string=? l (number->string build-level)))
-                        found))))
-
-(check! "setup: interrupt trap is on" (generate-interrupt-trap))
-(check! "setup: cross-library optimization is on"
-        (enable-cross-library-optimization))
+;; The copies are compiled like the build (compile-copy in (tests
+;; rt-util)).
+(check-build-level!)
 
 ;;; Rewriting the source
 
 (define source (with-input-from-file "vhc/runtime/thunk.sls" read))
 
 (check-equal! "source: the library" '(vhc runtime thunk) (cadr source))
-
-;; x with each subform equal? to old replaced by new. Returns
-;; (form . hits).
-(define (replace x old new)
-  (cond
-    [(equal? x old) (cons new 1)]
-    [(pair? x)
-     (let ([a (replace (car x) old new)] [d (replace (cdr x) old new)])
-       (cons (cons (car a) (car d)) (+ (cdr a) (cdr d))))]
-    [else (cons x 0)]))
 
 (define claim '(thunk-code-set! t the-blackhole))
 (define pop '(set! head (thunk-s1 t)))
@@ -86,14 +54,6 @@
     (check-equal! (format "rewrite ~a: flag" name) 1 (cdr on))
     (check-equal! (format "rewrite ~a: anchor" name) 1 (cdr broken))
     (car broken)))
-
-;; Compiles library form in memory, like the build. Returns its
-;; environment.
-(define (compile-copy form)
-  (parameterize ([optimize-level build-level]
-                  [generate-inspector-information #f])
-    (eval form))
-  (environment (cadr form)))
 
 ;;; Running under the timer
 

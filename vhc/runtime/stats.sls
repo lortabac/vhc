@@ -5,9 +5,9 @@
 ;;; The runtime is checked --no-types. So this library can break some
 ;;; STYLE rules, and does:
 ;;; - top-level variables that are set! (whether -s is on, the FILE*,
-;;;   the snapshots, the samples). They are the RTS's own globals; M3
-;;;   has one thread. M4: change them with interrupts off (the
-;;;   collect handler already runs so);
+;;;   the snapshots, the samples). They are the RTS's own globals.
+;;;   The samples change in a window (timed-collect!); the rest only
+;;;   at start and exit, with one thread;
 ;;; - the FILE* is 0 for stderr, as GHC's NULL;
 ;;; - guard with else around the writes: best effort, at the edge.
 ;;;
@@ -100,14 +100,20 @@
                            (time->ns (sstats-gc-cpu s)) (time->ns (sstats-gc-real s)))))
 
   ;; Runs (thunk), a collection, and takes a sample after it.
+  ;; performGC runs it from any thread, and the collect handler too.
+  ;; bytes-allocated is a call, where a switch or the handler could
+  ;; land, so it runs first and the three set!s are one window (Note
+  ;; [RTS state windows] in (vhc runtime rts)).
   (define (timed-collect! thunk)
     (let ([t0 (now-ns)])
       (thunk)
-      (let ([pause (- (now-ns) t0)])
+      (let* ([pause (- (now-ns) t0)]
+             [residency (- (bytes-allocated) (bytes-allocated 'static))])
+        (disable-interrupts)
         (set! samples (+ samples 1))
-        (set! max-residency
-              (max max-residency (- (bytes-allocated) (bytes-allocated 'static))))
-        (set! max-pause (max max-pause pause)))))
+        (set! max-residency (max max-residency residency))
+        (set! max-pause (max max-pause pause))
+        (enable-interrupts))))
 
   ;;; The C calls
 

@@ -18,8 +18,9 @@
 ;;;   allocation-limit flags, the IO manager fds, the argv images and
 ;;;   their source, the last arena id), a top-level mutable vector
 ;;;   (the five stores) and top-level hashtables (signal actions,
-;;;   file locks, arenas). They are the RTS's own globals. M3 has one thread, so nothing
-;;;   interleaves. M4: they need an interrupt window; M12 a lock;
+;;;   file locks, arenas). They are the RTS's own globals. They change
+;;;   in interrupt windows (Note [RTS state windows]); M12 needs a
+;;;   lock;
 ;;; - unset values: the fds start at -1, the main Weak# and the argv
 ;;;   images at #f, as in the C RTS;
 ;;; - reset-stores-for-tests!, reset-argv-for-tests!,
@@ -90,6 +91,47 @@
           (only (vhc runtime rtsflags) split-rts-args)
           (only (vhc runtime stats) stats-exit-start! stats-report! stats-collect!)
           (vhc runtime platform))
+
+  #| Note [RTS state windows]
+
+  GHC's non-threaded RTS never switches threads inside a C RTS
+  function: switches happen only at heap checks in Haskell code. Our
+  rts: entries and primops are Scheme, with interrupt checks at calls
+  and loop heads, and the timer can switch threads at any of them
+  (Note [The timer] in (vhc runtime sched)). So every entry or primop
+  that reads and then writes runtime state does that part in a
+  window: disable-interrupts to enable-interrupts. That is where GHC
+  -threaded takes its lock. The rules are those of Note [Windows in
+  sched] and Note [Interrupt windows] in (vhc runtime
+  primops-bytearray):
+  - checks, C calls, eval, and anything that can raise or block run
+    outside the window. The window looks again and commits;
+  - allocation in a window is fine: a full heap aborts in Chez, it
+    doesn't raise;
+  - the collect-request-handler never runs in a window: Chez runs it
+    only at a check with the count at 0.
+
+  Equal hashtables lose inserts without a window: equal-hash has
+  interrupt checks, and another insert's resize in between drops the
+  write. Eq and eqv tables have no check inside one operation on Chez
+  10.4.1, but a ref then a set! has one between them. Chez promises
+  nothing here, so they get windows too.
+
+  The windows: stable pointers and names (stable), the static pointer
+  table (spt), weak pointers (weak), the foreign procedure caches
+  (ffi), the portable pinned-table (prims), the -s samples (stats),
+  and here: the stores, the signal actions, the file locks, the
+  arenas and the lazy build of the argv images.
+
+  No window:
+  - tables written only at load, before main: data's tags, ffi's
+    literals;
+  - lazy caches where a race only does the work twice (ffi's
+    libc-loaded? and errno address, a call site's procedure);
+  - a single set! with no read before it: the main thread's Weak#,
+    the allocation-limit flags, the IO manager fds, setProgArgv;
+  - the exit path: only the main thread gets there.
+  |#
 
   ;;; Constants
   ;;; No bound threads, not threaded, no stats (no +RTS -T), one
@@ -172,11 +214,17 @@
   ;; The five slots, in the order of the exports.
   (define stores (make-vector 5 0))
 
-  ;; The value of slot i: ptr if it was empty.
+  ;; The value of slot i: ptr if it was empty. A window, as GHC's
+  ;; globalStoreLock: else two callers could each get their own.
+  ;; eqv?, not =: = raises on a non-number, and nothing in a window
+  ;; may raise.
   (define (get-or-set! i ptr)
-    (when (= (vector-ref stores i) 0)
+    (disable-interrupts)
+    (when (eqv? (vector-ref stores i) 0)
       (vector-set! stores i ptr))
-    (vector-ref stores i))
+    (let ([v (vector-ref stores i)])
+      (enable-interrupts)
+      v))
 
   ;; Test only: empties the five slots. A test that fills them calls
   ;; it before and after, so later tests (and base's sharedCAF) never
@@ -304,12 +352,19 @@
 
   ;; Builds the two images if they are not there yet, and pushes the
   ;; program name to C. Lazy init: the callers that only read
-  ;; (prog-name) keep their names without !.
+  ;; (prog-name) keep their names without !. The images are built
+  ;; outside the window and put in only if still missing, so a racing
+  ;; setProgArgv is not overwritten.
   (define (ensure-images!)
     (unless prog-image
-      (let ([args (or argv-source (default-argv))])
-        (set! prog-image (bytes->image args))
-        (set! full-image (bytes->image args))
+      (let* ([args (or argv-source (default-argv))]
+             [prog (bytes->image args)]
+             [full (bytes->image args)])
+        (disable-interrupts)
+        (unless prog-image
+          (set! prog-image prog)
+          (set! full-image full))
+        (enable-interrupts)
         (sync-prog-name-to-c!))))
 
   ;; The args of this process, as bytevectors. Chez's (command-line)
@@ -593,8 +648,11 @@
       [else
        (unless (memv spi (list stg-sig-dfl stg-sig-ign stg-sig-han stg-sig-rst))
          (raise-haskell-panic "stg_sig_install: bad spi"))
+       ;; The checks are above: GHC blocks the signals here.
+       (disable-interrupts)
        (let ([old (hashtable-ref signal-actions sig stg-sig-dfl)])
          (hashtable-set! signal-actions sig spi)
+         (enable-interrupts)
          old)]))
 
   ;; True if libc takes sig in a sigset_t.
@@ -639,41 +697,50 @@
 
   ;; lockFile: 0 if id got the lock on (dev, ino), -1 if the file is
   ;; locked against it. for-writing is a C int: non-zero is a writer.
+  ;; The lookup and the update are one window, as GHC's
+  ;; file_lock_mutex: else two writers could both get the lock.
   (define (rts:lockFile id dev ino for-writing)
-    (let* ([key (cons dev ino)]
-           [lock (hashtable-ref locks key #f)]
-           [writer? (not (= for-writing 0))])
-      (cond
-        [(not lock)
-         (let ([new (make-file-lock key (if writer? -1 1))])
-           (hashtable-set! locks key new)
-           (push-lock! id new)
-           0)]
-        [(or writer? (< (file-lock-readers lock) 0)) -1]
-        [else
-         (push-lock! id lock)
-         (file-lock-readers-set! lock (+ (file-lock-readers lock) 1))
-         0])))
+    (let ([key (cons dev ino)]
+          [writer? (not (= for-writing 0))])
+      (disable-interrupts)
+      (let* ([lock (hashtable-ref locks key #f)]
+             [r (cond
+                  [(not lock)
+                   (let ([new (make-file-lock key (if writer? -1 1))])
+                     (hashtable-set! locks key new)
+                     (push-lock! id new)
+                     0)]
+                  [(or writer? (< (file-lock-readers lock) 0)) -1]
+                  [else
+                   (push-lock! id lock)
+                   (file-lock-readers-set! lock (+ (file-lock-readers lock) 1))
+                   0])])
+        (enable-interrupts)
+        r)))
 
   (define (push-lock! id lock)
     (hashtable-update! lock-ids id (lambda (ls) (cons lock ls)) '()))
 
   ;; unlockFile: drops id's newest lock and returns 0, or 1 if id has
-  ;; none. base calls it on every close, so 1 is normal.
+  ;; none. base calls it on every close, so 1 is normal. One window,
+  ;; as lockFile.
   (define (rts:unlockFile id)
-    (let ([ls (hashtable-ref lock-ids id '())])
-      (if (null? ls)
-          1
-          (let* ([lock (car ls)]
-                 [n (file-lock-readers lock)]
-                 [n2 (if (< n 0) (+ n 1) (- n 1))])
-            (file-lock-readers-set! lock n2)
-            (when (= n2 0)
-              (hashtable-delete! locks (file-lock-key lock)))
-            (if (null? (cdr ls))
-                (hashtable-delete! lock-ids id)
-                (hashtable-set! lock-ids id (cdr ls)))
-            0))))
+    (disable-interrupts)
+    (let* ([ls (hashtable-ref lock-ids id '())]
+           [r (if (null? ls)
+                  1
+                  (let* ([lock (car ls)]
+                         [n (file-lock-readers lock)]
+                         [n2 (if (< n 0) (+ n 1) (- n 1))])
+                    (file-lock-readers-set! lock n2)
+                    (when (= n2 0)
+                      (hashtable-delete! locks (file-lock-key lock)))
+                    (if (null? (cdr ls))
+                        (hashtable-delete! lock-ids id)
+                        (hashtable-set! lock-ids id (cdr ls)))
+                    0))])
+      (enable-interrupts)
+      r))
 
   ;; Test only: drops every lock.
   (define (reset-locks-for-tests!)
@@ -703,43 +770,66 @@
 
   (define block-size 4096)
 
+  ;; GHC -threaded has no lock here. We keep the non-threaded RTS's
+  ;; atomicity: each entry reads and writes the state in a window, and
+  ;; foreign-alloc, foreign-free and the errors run outside it.
+
   ;; newArena: a new arena with one block, as GHC.
   (define (rts:newArena)
     (let ([block (foreign-alloc block-size)])
-      (set! last-arena-id (+ last-arena-id 1))
-      (hashtable-set! arenas last-arena-id
-                      (make-arena (list block) block (+ block block-size)))
-      last-arena-id))
+      (disable-interrupts)
+      (let ([id (+ last-arena-id 1)])
+        (set! last-arena-id id)
+        (hashtable-set! arenas id
+                        (make-arena (list block) block (+ block block-size)))
+        (enable-interrupts)
+        id)))
 
-  ;; The state of handle, or a Chez error.
-  (define (arena-of who handle)
-    (or (hashtable-ref arenas handle #f)
-        (error who "not a live arena" handle)))
+  ;; The error for a handle that is not in arenas.
+  (define (no-arena who handle)
+    (error who "not a live arena" handle))
 
   ;; arenaAlloc: size bytes, rounded up to 8 (GHC's MIN_ALIGN), so
   ;; the address is 8-aligned. The current block if it fits (GHC's
   ;; strict <), else a new one of enough blocks; the old block's tail
-  ;; is wasted, as in GHC.
+  ;; is wasted, as in GHC. The new block is allocated between two
+  ;; windows. An arenaFree of the same arena in between is misuse
+  ;; (undefined in GHC too): the block then leaks onto the dead
+  ;; record.
   (define (rts:arenaAlloc handle size)
-    (let* ([a (arena-of 'arenaAlloc handle)]
-           [n (* 8 (quotient (+ size 7) 8))]
-           [p (arena-next a)])
-      (if (< (+ p n) (arena-lim a))
-          (begin
-            (arena-next-set! a (+ p n))
-            p)
-          (let* ([len (* block-size (max 1 (quotient (+ n block-size -1) block-size)))]
-                 [block (foreign-alloc len)])
-            (arena-blocks-set! a (cons block (arena-blocks a)))
-            (arena-next-set! a (+ block n))
-            (arena-lim-set! a (+ block len))
-            block))))
+    (let ([n (* 8 (quotient (+ size 7) 8))])
+      (disable-interrupts)
+      (let ([a (hashtable-ref arenas handle #f)])
+        (cond
+          [(not a)
+           (enable-interrupts)
+           (no-arena 'arenaAlloc handle)]
+          [(< (+ (arena-next a) n) (arena-lim a))
+           (let ([p (arena-next a)])
+             (arena-next-set! a (+ p n))
+             (enable-interrupts)
+             p)]
+          [else
+           (enable-interrupts)
+           (let* ([len (* block-size
+                          (max 1 (quotient (+ n block-size -1) block-size)))]
+                  [block (foreign-alloc len)])
+             (disable-interrupts)
+             (arena-blocks-set! a (cons block (arena-blocks a)))
+             (arena-next-set! a (+ block n))
+             (arena-lim-set! a (+ block len))
+             (enable-interrupts)
+             block)]))))
 
   ;; arenaFree: frees every block.
   (define (rts:arenaFree handle)
-    (let ([a (arena-of 'arenaFree handle)])
-      (for-each foreign-free (arena-blocks a))
-      (hashtable-delete! arenas handle)))
+    (disable-interrupts)
+    (let* ([a (hashtable-ref arenas handle #f)]
+           [blocks (if a (arena-blocks a) '())])
+      (when a (hashtable-delete! arenas handle))
+      (enable-interrupts)
+      (unless a (no-arena 'arenaFree handle))
+      (for-each foreign-free blocks)))
 
   ;;; Wrappers
 

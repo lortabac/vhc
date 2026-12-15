@@ -163,9 +163,14 @@
      (define (pinned-bytevector? bv)
        (hashtable-contains? pinned-table bv))
 
-     ;; Remembers the new pinned bytevector bv.
+     ;; Remembers the new pinned bytevector bv. A window, though
+     ;; eq-hashtable-set! has no interrupt check inside on 10.4.1:
+     ;; Chez promises nothing (Note [RTS state windows] in (vhc
+     ;; runtime rts)).
      (define (register-pinned! bv)
-       (hashtable-set! pinned-table bv #t))
+       (disable-interrupts)
+       (hashtable-set! pinned-table bv #t)
+       (enable-interrupts))
 
      ;; The header word of bv: its length times 8, plus type bits. It
      ;; is the word before the data. It runs in a window (Note
