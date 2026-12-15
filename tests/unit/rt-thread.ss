@@ -30,12 +30,13 @@
                  thread-fd thread-fd-set!
                  thread-locked? thread-locked?-set!
                  new-thread! save-alloc-counter! load-alloc-counter!
+                 make-blackhole blackhole? blackhole-owner
                  make-handler-frame handler-frame? handler-frame-handler
                  handler-frame-head handler-frame-mask handler-frame-escape
                  handler-frame-depth
                  make-thrown thrown? thrown-frame thrown-payload thrown-message
-                 status-running status-blocked-on-mvar status-blocked-on-mvar-read
-                 status-finished status-died
+                 status-running status-blocked-on-mvar status-blocked-on-black-hole
+                 status-blocked-on-mvar-read status-finished status-died
                  current-thread set-current-thread!
                  prim:myThreadId^ prim:threadStatus^ prim:labelThread^
                  prim:threadLabel^ prim:listThreads^ prim:isCurrentThreadBound^
@@ -76,8 +77,9 @@
 (check! "current is main" (eq? (current-thread) main-thread))
 (check-equal! "main label" #f (thread-label main-thread))
 (check-equal! "main status" status-running (thread-status main-thread))
-(check-equal! "status codes" '(0 1 14 16 17)
-              (list status-running status-blocked-on-mvar status-blocked-on-mvar-read
+(check-equal! "status codes" '(0 1 2 14 16 17)
+              (list status-running status-blocked-on-mvar status-blocked-on-black-hole
+                    status-blocked-on-mvar-read
                     status-finished status-died))
 (check-equal! "main mask" 0 (thread-mask main-thread))
 (check-equal! "main handlers" '() (thread-handlers main-thread))
@@ -107,10 +109,18 @@
                     (thread-handlers t2) (thread-saved-head t2) (thread-errno t2)
                     (thread-alloc-counter t2) (thread-trec t2)))
 (check-equal! "a new thread: the M4 fields are empty"
-              (list #f #f 0 '() #f '() #f #f #f)
+              (list #f #f 0 '() '() #f #f #f)
               (list (thread-cont t2) (thread-blocked-on t2) (thread-wake-value t2)
-                    (thread-pending t2) (thread-blackhole t2) (thread-metacont t2)
+                    (thread-pending t2) (thread-metacont t2)
                     (thread-wake-at t2) (thread-fd t2) (thread-locked? t2)))
+(check! "a new thread has its own blackhole"
+        (and (blackhole? (thread-blackhole t2))
+             (eq? t2 (blackhole-owner (thread-blackhole t2)))
+             (not (eq? (thread-blackhole t2) (thread-blackhole t3)))))
+(check! "main has its own blackhole"
+        (eq? main-thread (blackhole-owner (thread-blackhole main-thread))))
+(check-equal! "uid: blackhole" 'vhc:blackhole
+              (record-type-uid (record-rtd (thread-blackhole t2))))
 
 ;;; myThreadId# and set-current-thread!
 

@@ -235,6 +235,35 @@
   (check-equal! "errno: main's after the join" 7 (current-errno))
   (set-current-errno! 0))
 
+;; Each thread's blackhole is current while it runs, and none while
+;; the scheduler runs. Main's comes back.
+(let ([seen '()])
+  (define (child tag)
+    (act (lambda ()
+           (let ([before? (eq? (current-blackhole) (thread-blackhole (current-thread)))])
+             (prim:yield^)
+             (set! seen (cons (list tag before?
+                                    (eq? (current-blackhole)
+                                         (thread-blackhole (current-thread))))
+                              seen))))))
+  (prim:fork^ (child 'a))
+  (prim:fork^ (child 'b))
+  (check! "blackhole: join" (join!))
+  (check-equal! "blackhole: each thread has its own" '((a #t #t) (b #t #t))
+                (reverse seen))
+  (check! "blackhole: main's after the join"
+          (eq? (current-blackhole) (thread-blackhole me)))
+  ;; reset! switches main back in.
+  (disable-interrupts)
+  (switch-out! me)
+  (let ([no-thread-bh (current-blackhole)])
+    (enable-interrupts)
+    (reset!)
+    (check-equal! "blackhole: none while no thread runs" #f
+                  (blackhole-owner no-thread-bh))
+    (check! "blackhole: main's after the reset"
+            (eq? (current-blackhole) (thread-blackhole me)))))
+
 ;; Each child forces its own thunk, whose code yields. The head is the
 ;; thunk before and after the yields, in each thread.
 (let ([seen '()])
@@ -242,10 +271,10 @@
     (act (lambda ()
            (whnf (make-thunk1
                   (lambda (self fv1)
-                    (let ([before (eq? (update-list-head) self)])
+                    (let ([before? (eq? (update-list-head) self)])
                       (prim:yield^)
                       (prim:yield^)
-                      (set! seen (cons (list tag before (eq? (update-list-head) self))
+                      (set! seen (cons (list tag before? (eq? (update-list-head) self))
                                        seen))
                       0))
                   0)))))

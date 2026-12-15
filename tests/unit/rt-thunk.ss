@@ -2,7 +2,9 @@
 ;;; against both variants (it uses nothing from prims, so both must
 ;;; give the same results).
 (import (chezscheme) (tests harness) (vhc runtime exception)
-        (vhc runtime thunk))
+        (vhc runtime thunk)
+        (only (vhc runtime thread) current-thread thread-blackhole make-blackhole
+                                  blackhole? blackhole-owner))
 
 ;;; Exports
 
@@ -29,7 +31,11 @@
                 '(thunk? thunk-code thunk-code-set! thunk-s1 thunk-s1-set!
                   make-thunk1 thunk1?
                   make-thunkv thunkv? thunkv-fvs thunkv-fvs-set!
-                  blackhole? the-blackhole
+                  current-blackhole switch-blackhole!
+                  set-blackhole-hooks! wake-thunk-waiters!
+                  remove-from-blackhole-queue!
+                  blackhole-waiters? blackhole-waiters-blackhole
+                  blackhole-waiters-length
                   force-thunk whnf
                   thunk-state update-list-head set-update-list-head!
                   window-open?)
@@ -110,12 +116,16 @@
    (check! (format "thunk?: not ~s" (car x)) (not (thunk? (cdr x)))))
  (list (cons "fixnum" 0) (cons "pair" (cons 1 2)) (cons "()" '())
        (cons "procedure" code-fv1) (cons "record" (make-other 1))
-       (cons "the-blackhole" the-blackhole)))
+       (cons "the blackhole" (current-blackhole))))
 
-(check! "blackhole?: the-blackhole" (blackhole? the-blackhole))
+(check! "blackhole?: the current one" (blackhole? (current-blackhole)))
 (check! "blackhole?: not a thunk" (not (blackhole? (make-thunk1 code-fv1 0))))
 (check-equal! "uid: blackhole" 'vhc:blackhole
-              (record-type-uid (record-rtd the-blackhole)))
+              (record-type-uid (record-rtd (current-blackhole))))
+(check! "the current blackhole is the current thread's"
+        (eq? (current-blackhole) (thread-blackhole (current-thread))))
+(check! "the current blackhole's owner is the current thread"
+        (eq? (current-thread) (blackhole-owner (current-blackhole))))
 
 ;;; Sizes (spec §8.10)
 
@@ -306,7 +316,7 @@
                 (guard (e [(haskell-exception? e) (haskell-exception-payload e)])
                   (force-thunk (make-thunk1 (lambda (t fv1) (whnf t)) 0))))
   (check-equal! "loop: left evaluating" 'evaluating (thunk-state t))
-  (check! "loop: code is the-blackhole" (eq? the-blackhole (thunk-code t)))
+  (check! "loop: code is the current blackhole" (eq? (current-blackhole) (thunk-code t)))
   ;; The guard case above left its own thunk on the list, above t.
   (check! "loop: head is a thunk" (thunk? (update-list-head)))
   (set-update-list-head! saved)
@@ -435,7 +445,7 @@
 (for-each
  (lambda (v)
    (check! (format "whnf: identity on ~s" v) (eq? v (whnf v))))
- (list 0 #f '() 'x the-blackhole code-fv1 (make-other 1)))
+ (list 0 #f '() 'x (make-blackhole #f) code-fv1 (make-other 1)))
 
 ;;; Inlining (both variants)
 

@@ -3,10 +3,15 @@
 ;;;
 ;;; A thunk is a record. Field code is its state:
 ;;;   a procedure      unevaluated (s1 is fv1)
-;;;   the-blackhole    evaluating (s1 is the update-list link)
+;;;   a blackhole      evaluating (s1 is the update-list link)
+;;;   a waiters record evaluating, and other threads wait for it
 ;;;   #f               evaluated (s1 is the value)
-;;;   anything else    frozen or resumed: M4. Raises an error here.
-;;; So code holds three kinds of value, and s1 three meanings, on
+;;;   anything else    frozen or resumed: not there yet (S02). An error
+;;;                    here.
+;;; The blackhole is the owner thread's own (thread.sls). The running
+;;; thread's is in the-blackhole; sched's switch swaps it. See Note
+;;; [Blackholes and waiters].
+;;; So code holds four kinds of value, and s1 three meanings, on
 ;;; purpose: it is the spec layout (§8.2).
 ;;; Slots s2... hold the other free variables. thunkK has K free
 ;;; variables, K = 1...8. thunkv has more: fv2... are in a vector.
@@ -33,7 +38,8 @@
 ;;; A raise out of a thunk's code leaves it blackholed. If catch#
 ;;; catches it, control.sls gives the thunk a code that raises again
 ;;; (the re-raise update). A Chez error leaves it blackholed: a later
-;;; force says <<loop>>.
+;;; force says <<loop>> (in the same thread, or once the owner is
+;;; dead).
 ;;;
 ;;; letrec back-patching writes slots (thunk-s1-set!, thunkK-sJ-set!)
 ;;; before the first force. A CAF is a thunk in a top-level variable.
@@ -45,9 +51,14 @@
 ;;; The runtime is checked --no-types. So this library can break some
 ;;; checker-only STYLE rules, and does:
 ;;; - records with a parent (the spec's layout);
-;;; - top-level variables that are set! (the update-list head, D38, and
-;;;   in-window?, in the window test's copy);
-;;; - fields that hold several kinds of value (code, s1, above);
+;;; - top-level variables that are set! (the update-list head, D38,
+;;;   the-blackhole, the two hooks, and in-window?, in the window
+;;;   test's copy);
+;;; - fields that hold several kinds of value (code, s1, above) or #f
+;;;   (the waiter records' thread and next, the waiters' head);
+;;; - work at load: the-blackhole starts as the main thread's
+;;;   blackhole (thread.sls makes main at its own load), and
+;;;   no-thread-blackhole is made then;
 ;;; - procedure?, which has no checker type.
 (library (vhc runtime thunk)
   (export ;; The parent
@@ -78,15 +89,23 @@
           thunk8-s6 thunk8-s6-set! thunk8-s7 thunk8-s7-set!
           thunk8-s8 thunk8-s8-set!
           make-thunkv thunkv? thunkv-fvs thunkv-fvs-set!
-          ;; Blackhole
-          blackhole? the-blackhole
+          ;; Blackholes and waiters
+          current-blackhole switch-blackhole!
+          set-blackhole-hooks! wake-thunk-waiters!
+          remove-from-blackhole-queue!
+          blackhole-waiters? blackhole-waiters-blackhole blackhole-waiters-length
           ;; Forcing
           force-thunk whnf
           ;; Inspection and the update list
           thunk-state update-list-head set-update-list-head!
           ;; The window test
           window-open?)
-  (import (chezscheme) (vhc runtime exception))
+  (import (chezscheme)
+          (vhc runtime exception)
+          (only (vhc runtime thread)
+                make-blackhole blackhole? blackhole-owner thread-blackhole
+                current-thread thread-status thread-blocked-on
+                status-finished status-died))
 
   ;;; Records
 
@@ -155,16 +174,125 @@
     (nongenerative vhc:thunkv)
     (sealed #t))
 
-  ;; What code holds while the thunk runs. owner is the thread that
-  ;; runs it. M2 has one thread, so one blackhole. M4: one per Haskell
-  ;; thread.
-  (define-record-type blackhole
-    (fields owner)
-    (nongenerative vhc:blackhole)
+  ;;; Blackholes and waiters
+
+  #| Note [Blackholes and waiters]
+
+  Each thread has its own blackhole (thread.sls, made by new-thread!).
+  force-thunk claims a thunk with the-blackhole: the running thread's.
+  It is one top-level variable, swapped by sched's switch like the
+  update-list head. With no thread current it holds a blackhole with
+  owner #f, so it never pins a thread (D103).
+
+  Forcing a thunk that is being evaluated (force-slow):
+
+  - Our own blackhole, or a waiters record that holds it: <<loop>>
+    (NonTermination), as before. GHC would block on itself and find
+    the loop at GC; we raise at once.
+  - The blackhole of a thread that is #f, finished or died: nobody
+    will ever update it, so <<loop>> too (the orphan rule, no GHC
+    equivalent). It happens only after a Chez error, a panic or a
+    tool's escape. It helps new forcers only: waiters already queued
+    when such an owner died are never woken (S04's deadlock detection
+    finds them).
+  - Another thread's blackhole: the first forcer swaps code to a new
+    blackhole-waiters record (GHC's BLOCKING_QUEUE, D89), which keeps
+    the owner's blackhole. Then it pushes its waiter (GHC's
+    MSG_BLACKHOLE) and blocks with status 2. Later forcers push on
+    the same record. sched moves the owner to the front of the run
+    queue (GHC's promoteInRunQueue).
+  - A woken forcer re-forces. It finds the value, the re-raise code
+    (control.sls: it raises the same exception), or a new owner's
+    blackhole (it blocks again). The loop is a tail call.
+
+  The queue is a stack: push at the head, wake from the head. So the
+  newest waiter wakes first. This is GHC's order (messageBlackHole,
+  wakeBlockingQueue): don't make it FIFO.
+
+  A waiter is live while its thread's blocked-on is that waiter (as
+  Note [MVar queue]). The wake skips stale ones.
+
+  The wake: the update tests the old state after its writes. A waiters
+  record there means wake-thunk-waiters!, after the window. control's
+  re-raise update wakes them too, after it writes the raise code. Any
+  new code that writes over a waiters record must wake them (S02's
+  freeze, GHC's raiseAsync).
+
+  thunk can't import sched (sched imports thunk). So the block and
+  the wake go through two hooks that sched sets at load
+  (set-blackhole-hooks!). They are on slow paths only.
+
+  The read of code in force-slow is redone in a window. There is no
+  preemption yet, but with it the entry check may switch threads, and
+  the owner may update the thunk meanwhile. Blocking needs the disable
+  count at exactly 1 (Note [Windows in sched]): a caller's open
+  window, or no current thread, is a Chez error, raised with
+  interrupts fully on.
+
+  For S02 and S04:
+  - remove-from-blackhole-queue! is GHC's removeFromQueues for
+    BlockedOnBlackHole: it unlinks a live waiter.
+  - force-slow re-forces whatever the wake value is. So an async
+    exception for a thread blocked here must be raised in or right
+    after block!, not left to the re-force.
+  - A freeze over a waiters record calls wake-thunk-waiters! after
+    its write.
+  - Haskell code run from a handler (a collect-request-handler, a
+    finalizer callback) runs with the count at 1 or more already. So
+    there a force of a thunk another thread evaluates is a Chez error,
+    not a block.
+  |#
+
+  ;; The running thread's blackhole: what force-thunk claims with. Set
+  ;; only by switch-blackhole!.
+  (define the-blackhole (thread-blackhole (current-thread)))
+
+  ;; the-blackhole while no thread is current: it pins no thread.
+  (define no-thread-blackhole (make-blackhole #f))
+
+  ;; The running thread's blackhole, or the no-thread one.
+  (define (current-blackhole) the-blackhole)
+
+  ;; For sched's switch: t's blackhole, or the no-thread one when t is
+  ;; #f.
+  (define (switch-blackhole! t)
+    (set! the-blackhole (if t (thread-blackhole t) no-thread-blackhole)))
+
+  ;; code of a thunk that other threads wait for (GHC's
+  ;; BLOCKING_QUEUE). blackhole is the owner's. head is the newest
+  ;; waiter, or #f.
+  (define-record-type blackhole-waiters
+    (fields blackhole (mutable head))
+    (nongenerative vhc:blackhole-waiters)
     (sealed #t))
 
-  ;; The blackhole of the one thread of M2.
-  (define the-blackhole (make-blackhole 'main))
+  ;; One blocked forcer (GHC's MSG_BLACKHOLE). thread is #f once
+  ;; removed by the S02 hook. next is the next older waiter, or #f.
+  (define-record-type blackhole-waiter
+    (fields (mutable thread) waiters (mutable next))
+    (nongenerative vhc:blackhole-waiter)
+    (sealed #t))
+
+  ;; Brings the disable count to 0. For the errors only.
+  (define (all-interrupts-on!)
+    (unless (= 0 (enable-interrupts)) (all-interrupts-on!)))
+
+  ;; The hooks: (block-hook w owner) blocks the current thread on
+  ;; waiter w, count exactly 1, and returns with interrupts on.
+  ;; (wake-hook t v) makes t runnable. sched sets them at load. Until
+  ;; then, a Chez error.
+  (define (block-hook w owner)
+    (all-interrupts-on!)
+    (error 'force-thunk "no scheduler"))
+
+  (define (wake-hook t v)
+    (all-interrupts-on!)
+    (error 'force-thunk "no scheduler"))
+
+  ;; For sched, at load.
+  (define (set-blackhole-hooks! block wake)
+    (set! block-hook block)
+    (set! wake-hook wake))
 
   ;;; The update list
 
@@ -274,34 +402,120 @@
                (when window-debug? (set! in-window? #f))
                (if (eq? state the-blackhole) v (update-slow t state v)))))]
         [(not code) (thunk-s1 t)]
-        [else (force-slow t code)])))
+        [else (force-slow t)])))
 
-  ;; code is neither a procedure nor #f.
-  (define (force-slow t code)
-    (if (blackhole? code)
-        (raise-non-termination)
-        (error 'force-thunk "unsupported thunk state (frozen/resumed: M4)"
-               code)))
+  ;; t's code was neither a procedure nor #f. It is read again in a
+  ;; window: see Note [Blackholes and waiters].
+  (define (force-slow t)
+    (let ([n (disable-interrupts)])
+      (let ([code (thunk-code t)])
+        (cond
+          [(procedure? code) (enable-interrupts) (force-thunk t)]
+          [(not code) (enable-interrupts) (thunk-s1 t)]
+          [(and (blackhole? code) (or (eq? code the-blackhole) (orphan? code)))
+           (enable-interrupts)
+           (raise-non-termination)]
+          [(blackhole? code)
+           (let ([q (make-blackhole-waiters code #f)])
+             (thunk-code-set! t q)
+             (wait! t q n))]
+          [(and (blackhole-waiters? code)
+                (let ([bh (blackhole-waiters-blackhole code)])
+                  (or (eq? bh the-blackhole) (orphan? bh))))
+           (enable-interrupts)
+           (raise-non-termination)]
+          [(blackhole-waiters? code) (wait! t code n)]
+          [else
+           (enable-interrupts)
+           (error 'force-thunk "unsupported thunk state (frozen/resumed: S02)"
+                  code)]))))
 
-  ;; Someone changed code while t ran: waiters or resumed, M4.
+  ;; Does nobody own bh any more? Its owner is #f (claimed with no
+  ;; thread current), finished or died.
+  (define (orphan? bh)
+    (let ([o (blackhole-owner bh)])
+      (or (not o)
+          (let ([s (thread-status o)])
+            (or (= s status-finished) (= s status-died))))))
+
+  ;; Queues the current thread on q and blocks it, then forces t again.
+  ;; n is the disable count force-slow's window got: it must be 1.
+  (define (wait! t q n)
+    (let ([me (current-thread)])
+      (unless (and me (= n 1))
+        (all-interrupts-on!)
+        (error 'force-thunk
+               (if me
+                   "can't block on a blackhole inside a window"
+                   "can't block on a blackhole with no current thread")))
+      (let ([w (make-blackhole-waiter me q (blackhole-waiters-head q))])
+        (blackhole-waiters-head-set! q w)
+        (block-hook w (blackhole-owner (blackhole-waiters-blackhole q)))))
+    (force-thunk t))
+
+  ;; Someone changed code while t ran: waiters (wake them), or resumed
+  ;; (S02).
   (define (update-slow t state v)
-    (error 'force-thunk
-           "unsupported thunk state at update (waiters/resumed: M4)"
-           state))
+    (if (blackhole-waiters? state)
+        (begin (wake-thunk-waiters! state) v)
+        (error 'force-thunk "unsupported thunk state at update (resumed: S02)"
+               state)))
+
+  ;; Wakes the live waiters of q, newest first, and empties it. The
+  ;; walk is one window. For the update, control's re-raise update and
+  ;; S02's freeze.
+  (define (wake-thunk-waiters! q)
+    (disable-interrupts)
+    (let loop ([w (blackhole-waiters-head q)])
+      (when w
+        (let ([thread (blackhole-waiter-thread w)]
+              [next (blackhole-waiter-next w)])
+          (blackhole-waiter-next-set! w #f)
+          (when (and thread (eq? (thread-blocked-on thread) w))
+            (wake-hook thread 0))
+          (loop next))))
+    (blackhole-waiters-head-set! q #f)
+    (enable-interrupts))
+
+  ;; GHC's removeFromQueues for BlockedOnBlackHole, for throwTo. If t
+  ;; waits on a thunk (a live waiter), unlinks it and gives #t: t
+  ;; stays blocked, and the caller wakes it. Else #f. Call it with
+  ;; interrupts off.
+  (define (remove-from-blackhole-queue! t)
+    (let ([w (thread-blocked-on t)])
+      (if (and (blackhole-waiter? w) (eq? (blackhole-waiter-thread w) t))
+          (let ([q (blackhole-waiter-waiters w)])
+            (let loop ([prev #f] [p (blackhole-waiters-head q)])
+              (cond
+                [(not p) (void)]
+                [(eq? p w)
+                 (if prev
+                     (blackhole-waiter-next-set! prev (blackhole-waiter-next w))
+                     (blackhole-waiters-head-set! q (blackhole-waiter-next w)))]
+                [else (loop p (blackhole-waiter-next p))]))
+            (blackhole-waiter-next-set! w #f)
+            (blackhole-waiter-thread-set! w #f)
+            #t)
+          #f)))
+
+  ;; The number of waiters in q, stale ones too. For the tests.
+  (define (blackhole-waiters-length q)
+    (let loop ([w (blackhole-waiters-head q)] [n 0])
+      (if w (loop (blackhole-waiter-next w) (+ n 1)) n)))
 
   ;; v in WHNF. Named whnf, not force: Chez's force would clash in
   ;; every library that imports (chezscheme).
   (define (whnf v) (if (thunk? v) (force-thunk v) v))
 
   ;; 'unevaluated, 'evaluating or 'evaluated. Raises on frozen or
-  ;; resumed (M4). Symbols, not a type: it is a helper for debugging
+  ;; resumed (not there yet: S02). Symbols, not a type: it is a helper for debugging
   ;; and tests.
   (define (thunk-state t)
     (let ([code (thunk-code t)])
       (cond
         [(procedure? code) 'unevaluated]
-        [(blackhole? code) 'evaluating]
+        [(or (blackhole? code) (blackhole-waiters? code)) 'evaluating]
         [(not code) 'evaluated]
         [else
-         (error 'thunk-state "unsupported thunk state (frozen/resumed: M4)"
+         (error 'thunk-state "unsupported thunk state (frozen/resumed: S02)"
                 code)]))))

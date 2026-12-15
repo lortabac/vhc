@@ -31,8 +31,11 @@
 ;;; The runtime is checked --no-types. So this library can break some
 ;;; STYLE rules, and does:
 ;;; - top-level variables that are set! (the queue, the counts);
-;;; - work at load: main-cell holds the current thread then;
-;;; - set-cdr! on the queue's last pair;
+;;; - work at load: main-cell holds the current thread then, and the
+;;;   blackhole hooks are set in thunk (Note [Blackholes and waiters]
+;;;   in (vhc runtime thunk));
+;;; - set-cdr! on the queue's pairs: the last one (enqueue!), and a
+;;;   middle one and the moved one (promote!);
 ;;; - names with `:` and `^` (Note [Primop names] in (vhc backend
 ;;;   names)).
 ;;; The source is the same in both variants.
@@ -71,8 +74,10 @@
   it sets the wake value and queues the thread. Only switch-in!
   calls a continuation.
 
-  The live state that moves: the update-list head (thunk), errno
-  (ffi's errno-cell) and the allocation counter. The rest (mask,
+  The live state that moves: the update-list head and the-blackhole
+  (thunk), errno (ffi's errno-cell) and the allocation counter.
+  switch-out! sets the-blackhole to the no-thread one, so it never
+  pins a thread that is not running (D103). The rest (mask,
   handlers, trec, pending, metacont) is read through
   (current-thread), so nothing to move.
 
@@ -169,6 +174,7 @@
   (define (switch-out! t)
     (thread-saved-head-set! t (update-list-head))
     (set-update-list-head! #f)
+    (switch-blackhole! #f)
     (thread-errno-set! t (current-errno))
     (save-alloc-counter! t)
     (set-current-thread! #f))
@@ -186,6 +192,7 @@
       (set-current-thread! t)
       (set-update-list-head! (thread-saved-head t))
       (thread-saved-head-set! t #f)
+      (switch-blackhole! t)
       (set-current-errno! (thread-errno t))
       (load-alloc-counter! t)
       (thread-cont-set! t #f)
@@ -246,6 +253,33 @@
     (thread-status-set! t status-running)
     (thread-wake-value-set! t v)
     (enqueue! t)
+    (enable-interrupts))
+
+  ;; Blocks the current thread on a thunk that owner evaluates. w is
+  ;; its waiter (thunk's force-slow queued it). The disable count must
+  ;; be exactly 1. The owner runs next (GHC's messageBlackHole). thunk
+  ;; calls it through its hook.
+  (define (block-on-blackhole! w owner)
+    (promote! owner)
+    (block! w status-blocked-on-black-hole))
+
+  ;; Moves t to the front of the run queue, if it is runnable and
+  ;; queued (GHC's promoteInRunQueue). Else nothing.
+  (define (promote! t)
+    (disable-interrupts)
+    (when (and (= (thread-status t) status-running)
+               (pair? run-head)
+               (not (eq? (car run-head) t)))
+      (let loop ([prev run-head])
+        (let ([cell (cdr prev)])
+          (cond
+            [(null? cell) (void)]
+            [(eq? (car cell) t)
+             (set-cdr! prev (cdr cell))
+             (when (eq? cell run-tail) (set! run-tail prev))
+             (set-cdr! cell run-head)
+             (set! run-head cell)]
+            [else (loop cell)]))))
     (enable-interrupts))
 
   ;; Brings the disable count to 0, whatever windows are open. For the
@@ -351,7 +385,8 @@
   ;; A main that is not current is taken as switched out: its fields
   ;; hold its head, errno and counter. A caller that made another
   ;; thread current with set-current-thread!, with no switch, gets
-  ;; main's counter re-based twice and a stale errno.
+  ;; main's counter re-based twice and a stale errno. set-current-thread!
+  ;; alone doesn't swap the-blackhole either: this always sets main's.
   (define (reset-scheduler!)
     (disable-interrupts)
     (unless (haskell-thread? (main))
@@ -363,6 +398,7 @@
         (thread-saved-head-set! m #f)
         (set-current-errno! (thread-errno m))
         (load-alloc-counter! m))
+      (switch-blackhole! m)
       (set! run-head '())
       (set! run-tail '())
       (set! live-threads 1)
@@ -385,4 +421,8 @@
   (define (live-thread-count) live-threads)
 
   ;; Is t the main thread?
-  (define (main-thread? t) (eq? t (main))))
+  (define (main-thread? t) (eq? t (main)))
+
+  ;;; At load
+
+  (set-blackhole-hooks! block-on-blackhole! wake!))

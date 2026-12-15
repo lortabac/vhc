@@ -52,12 +52,11 @@
 ;;; and a tool's that forks. It lives here, not in sched, because it
 ;;; needs re-raise-update! (sched can't import control).
 ;;;
-;;; The landing writes the handler stack and thunks outside any
-;;; interrupt window. Threads switch only at yield# for now: no
-;;; preemption, no blocking primop, no async delivery, so nothing can
-;;; hurt it yet. D109's tier 2 needs a window there. But
+;;; The landing writes the handler stack outside any interrupt
+;;; window. Each thunk's re-raise update is a window of its own (Note
+;;; [The re-raise update]). The rest is S02's: no async delivery yet.
 ;;; with-interrupts-disabled is a dynamic-wind, so use
-;;; disable-interrupts and enable-interrupts, or decide then.
+;;; disable-interrupts and enable-interrupts.
 ;;;
 ;;; The runtime is checked --no-types. So this library can break some
 ;;; STYLE rules, and does:
@@ -154,8 +153,15 @@
   - A #f before stop means the list and the frame disagree: an
     invariant break, a Chez error. With proper nesting it can't
     happen: every thunk linked after the push sits above stop.
-  - A code that is not the blackhole (frozen or resumed, M4) is a
-    Chez error for now, like force-slow.
+  - code is the thread's own blackhole, or a waiters record when
+    other threads wait for the thunk (Note [Blackholes and waiters] in
+    (vhc runtime thunk)). Then the waiters are woken after the write:
+    they re-force and raise the same exception. Anything else (frozen
+    or resumed, S02) is a Chez error, raised before the write.
+  - Each thunk's read and write is one window (D109 tier 2). There
+    is no preemption yet, but with it a switch between them could let
+    another thread install waiters that the write then drops: they
+    would hang.
   - The message rides along: a re-raised divZero that ends uncaught
     still prints "divide by zero".
   |#
@@ -171,12 +177,17 @@
             (unless (eq? x stop)
               (unless x
                 (error 'prim:catch^ "update list does not reach the frame's head" stop))
-              (let ([state (thunk-code x)])
-                (unless (blackhole? state)
-                  (error 'prim:catch^ "unsupported thunk state at re-raise (M4)" state)))
-              (let ([link (thunk-s1 x)])
+              (disable-interrupts)
+              (let ([state (thunk-code x)]
+                    [link (thunk-s1 x)])
+                (unless (or (eq? state (current-blackhole))
+                            (blackhole-waiters? state))
+                  (enable-interrupts)
+                  (error 'prim:catch^ "unsupported thunk state at re-raise (S02)" state))
                 (thunk-code-set! x code)
                 (thunk-s1-set! x 0)
+                (enable-interrupts)
+                (when (blackhole-waiters? state) (wake-thunk-waiters! state))
                 (loop link))))))))
 
   ;;; The mask primops

@@ -7,8 +7,11 @@
 ;;; The record has every field M4 needs (the continuation, blocked-on,
 ;;; the wake value, the async exception queue, the thread's blackhole,
 ;;; the metacontinuation, the wake time and fd, the locked flag).
-;;; pending, blackhole, metacont, wake-at and fd are not used yet: the
-;;; rest of M4 uses them (docs/spec.md §8.6). M12 adds a bound? flag.
+;;; pending, metacont, wake-at and fd are not used yet: the rest of M4
+;;; uses them (docs/spec.md §8.6). M12 adds a bound? flag.
+;;;
+;;; The blackhole record is here too: new-thread! makes one per thread,
+;;; and thunk (which imports this) writes it into a thunk's code.
 ;;;
 ;;; There is no spark pool: par# and spark# drop the spark. Sparks
 ;;; are optional work, so this is allowed. There is no allocation
@@ -35,12 +38,12 @@
 ;;; - work at load: running is made by new-thread!, which set!s
 ;;;   next-id, and its alloc-counter is seeded at the end;
 ;;; - fields that hold #f or a value (label, saved-head, trec, cont,
-;;;   blocked-on, blackhole, wake-at, fd), and a handler-frame whose
-;;;   handler is #f (atomically#'s);
+;;;   blocked-on, wake-at, fd, a blackhole's owner), and a
+;;;   handler-frame whose handler is #f (atomically#'s);
 ;;; - symbol tags in blocked-on ('delay, 'read, 'write, 'foreign) next
-;;;   to MVar waiters, thunks and threads: it is GHC's block_info and
-;;;   why_blocked in one field, and a sealed record per tag would cost
-;;;   an allocation at each block;
+;;;   to MVar and blackhole waiters and threads: it is GHC's
+;;;   block_info and why_blocked in one field, and a sealed record per
+;;;   tag would cost an allocation at each block;
 ;;; - wake-value is 0 when no value was handed over: it is passed to
 ;;;   cont as it is, and 0 is what State#-only primops return;
 ;;; - the long define-record-type form, to name the predicate
@@ -71,14 +74,16 @@
           thread-fd thread-fd-set!
           thread-locked? thread-locked?-set!
           new-thread! save-alloc-counter! load-alloc-counter!
+          ;; Blackholes
+          make-blackhole blackhole? blackhole-owner
           ;; The handler stack
           make-handler-frame handler-frame? handler-frame-handler
           handler-frame-head handler-frame-mask handler-frame-escape
           handler-frame-depth
           make-thrown thrown? thrown-frame thrown-payload thrown-message
           ;; Status codes
-          status-running status-blocked-on-mvar status-blocked-on-mvar-read
-          status-finished status-died
+          status-running status-blocked-on-mvar status-blocked-on-black-hole
+          status-blocked-on-mvar-read status-finished status-died
           ;; The current thread
           current-thread set-current-thread!
           ;; Primops
@@ -126,14 +131,15 @@
   ;;   suspended thread, or the start procedure of one that never ran;
   ;; - blocked-on: #f, or what the thread waits on (GHC's block_info
   ;;   and why_blocked): the thread's waiter record in an MVar's queue
-  ;;   (it points to the MVar: GHC's block_info and _link), a thunk, a
-  ;;   TVar list, a thread (throwTo), 'delay, 'read, 'write or
-  ;;   'foreign;
+  ;;   (it points to the MVar: GHC's block_info and _link) or in a
+  ;;   thunk's blackhole-waiters (thunk.sls), a TVar list, a thread
+  ;;   (throwTo), 'delay, 'read, 'write or 'foreign;
   ;; - wake-value: what the waker hands over, 0 when none. sched's
   ;;   switch passes it to cont and clears it;
   ;; - pending: the async exceptions thrown at the thread, '() for none
   ;;   (GHC's blocked_exceptions);
-  ;; - blackhole: #f, or the thread's own blackhole record;
+  ;; - blackhole: the thread's own blackhole record, owned by it. Set
+  ;;   by new-thread!, so always there (#f only inside new-thread!);
   ;; - metacont: the metacontinuation (D57), '() for none;
   ;; - wake-at: #f, or the time a delay# ends;
   ;; - fd: #f, or the fd of waitRead# or waitWrite#;
@@ -167,13 +173,25 @@
 
   ;; A fresh thread: the next id, no label, running, unmasked, no
   ;; handlers, errno 0, counter 0, no transaction, no limit flag. The
-  ;; M4 fields are empty: no cont, not blocked, wake value 0. For
-  ;; sched's fork! and the tests.
+  ;; M4 fields are empty: no cont, not blocked, wake value 0. It gets
+  ;; its own blackhole. For sched's fork! and the tests.
   (define (new-thread!)
     (let ([id next-id])
       (set! next-id (+ id 1))
-      (make-thread id #f status-running 0 '() #f 0 0 #f #f
-                   #f #f 0 '() #f '() #f #f #f)))
+      (let ([t (make-thread id #f status-running 0 '() #f 0 0 #f #f
+                            #f #f 0 '() #f '() #f #f #f)])
+        (thread-blackhole-set! t (make-blackhole t))
+        t)))
+
+  ;;; Blackholes
+
+  ;; What a thunk's code holds while a thread evaluates it (thunk.sls).
+  ;; owner is that thread, or #f for thunk's no-thread blackhole.
+  ;; It kept its uid when it moved here from thunk.sls.
+  (define-record-type blackhole
+    (fields owner)
+    (nongenerative vhc:blackhole)
+    (sealed #t))
 
   ;;; The handler stack
 
@@ -205,6 +223,10 @@
 
   ;; Blocked in takeMVar# or putMVar# (BlockedOnMVar).
   (define status-blocked-on-mvar 1)
+
+  ;; Blocked on a thunk another thread evaluates (BlockedOnBlackHole:
+  ;; the name follows GHC's spelling, elsewhere we write blackhole).
+  (define status-blocked-on-black-hole 2)
 
   ;; Blocked in readMVar# (BlockedOnMVarRead).
   (define status-blocked-on-mvar-read 14)

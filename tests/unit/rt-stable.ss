@@ -260,7 +260,7 @@
 (let* ([t (make-thunk1 (lambda (self fv1) (box 7)) 0)]
        [code (thunk-code t)]
        [n1 (prim:makeStableName^ t)])
-  (thunk-code-set! t the-blackhole)
+  (thunk-code-set! t (current-blackhole))
   (check! "blackholed thunk: named as itself" (eq? n1 (prim:makeStableName^ t)))
   (thunk-code-set! t code)
   (check! "restored thunk: named as itself" (eq? n1 (prim:makeStableName^ t))))

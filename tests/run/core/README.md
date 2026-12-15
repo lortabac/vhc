@@ -101,6 +101,7 @@ and is not forced.
 | mask with MVar# and STM: a masked take, a raise, put back and re-raised, caught outside; a retry under a mask | control maskTake, maskRetry |
 | myThreadId#, threadStatus#, a four-part unboxed tuple result | control thread |
 | fork#, forkOn#, yield# (a spin in Lib.wait), threadStatus# of a finished thread, cmp_thread | sched forked, finished, ids, onCap |
+| a thunk shared by threads: waiters wake newest first, the owner moves to the front of the run queue (GHC; logs newest first, checked with GHC 9.14.1) | blackhole order, promote |
 | mkWeak#, deRefWeak#, finalizeWeak#, keepAlive# (at an unboxed tuple) | control weak, keepAlive; key in Lib is the weak's key |
 | makeStablePtr#, deRefStablePtr# | control stable |
 | static forms and the static pointer table: hs_spt_key_count, hs_spt_lookup (by a key read from a StaticPtr and by a literal key, before anything forced the entry), addrToAny#, a missing key, hs_spt_keys; a StaticPtr printed | static count, byLiteral, found, missing, sameIndex, keys; ptr, inc, val |

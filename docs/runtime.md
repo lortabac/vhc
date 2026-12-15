@@ -191,9 +191,17 @@ other free variables. `code` is the state:
 | `code` | State | `s1` |
 |---|---|---|
 | a procedure | unevaluated | fv1 |
-| `the-blackhole` | evaluating | the update-list link |
+| a blackhole | evaluating | the update-list link |
+| a `blackhole-waiters` record | evaluating, other threads wait | the update-list link |
 | `#f` | evaluated | the value |
 | anything else | frozen or resumed (M4): an error for now | |
+
+The blackhole is the owner thread's own (`thread.sls`, one per
+thread). `force-thunk` claims with `the-blackhole`, a top-level
+variable that sched's switch sets to the running thread's blackhole
+(a blackhole with owner `#f` while no thread runs). Chez can't export
+a variable that is `set!`, so `current-blackhole` reads it. See Note
+[Blackholes and waiters] in `thunk.sls`.
 
 Exports:
 
@@ -204,7 +212,12 @@ Exports:
 | `(make-thunk1 code fv1)`, `thunk1?` | one free variable (or none: fv1 is `0`) |
 | `(make-thunkK code fv1 … fvK)`, `thunkK?`, `thunkK-sJ`, `thunkK-sJ-set!` | K = 2…8 free variables, slot J = 2…K |
 | `(make-thunkv code fv1 fvs)`, `thunkv?`, `thunkv-fvs`, `thunkv-fvs-set!` | more than 8: `fvs` is a vector of fv2…fvK |
-| `blackhole?`, `the-blackhole` | what `code` holds while the thunk runs. M2 has one thread, so one blackhole (owner `main`) |
+| `(current-blackhole)` | the running thread's blackhole: what a claim writes |
+| `(switch-blackhole! t)` | for sched's switch: `t`'s blackhole, or the no-thread one when `t` is `#f` |
+| `(set-blackhole-hooks! block wake)` | sched sets the block and wake procedures at load (sched imports thunk, not the other way) |
+| `(wake-thunk-waiters! q)` | wakes the waiters of `q`, newest first. For control's re-raise update and S02's freeze |
+| `(remove-from-blackhole-queue! t)` | GHC's `removeFromQueues` for `BlockedOnBlackHole`, for throwTo (S02). Interrupts off |
+| `blackhole-waiters?`, `blackhole-waiters-blackhole`, `(blackhole-waiters-length q)` | the waiters record: the owner's blackhole, the number of waiters (tests) |
 | `(force-thunk t)` | the value of thunk `t`. Runs the code once |
 | `(whnf v)` | `(if (thunk? v) (force-thunk v) v)`. Not named `force`: that would clash with Chez's `force` in every importer |
 | `(thunk-state t)` | `'unevaluated`, `'evaluating` or `'evaluated`. Raises on any other `code` |
@@ -262,11 +275,24 @@ after its code procedures. Forcing is always `whnf`.
 2. read fv1, link: `s1 := head`, `head := t`;
 3. call `(code t fv1)`;
 4. update: `head := s1` (the pop is by link), `s1 := v`,
-   `code := #f`, then test the old `code` (still the blackhole, else
-   an M4 error).
+   `code := #f`, then test the old `code`: still our blackhole, or a
+   waiters record (wake its waiters, after the window). Anything else
+   is an error until S02.
 
-On a blackhole it raises `&haskell-exception` `NonTermination` with
-message `<<loop>>`.
+On a blackhole (`force-slow`, which reads `code` again in a window):
+
+- our own, or a waiters record that holds it: `&haskell-exception`
+  `NonTermination` with message `<<loop>>`;
+- one whose owner is `#f`, finished or died (an orphan: nobody will
+  update it): `<<loop>>` too;
+- another thread's: the first forcer puts a new `blackhole-waiters`
+  record in `code` (D89). Each forcer pushes a waiter on it and blocks
+  with status 2 (`BlockedOnBlackHole`); sched moves the owner to the
+  front of the run queue (GHC's `promoteInRunQueue`). A woken forcer
+  forces again: the value, the re-raise code, or a new block.
+
+The waiters wake newest first, as GHC. Blocking with a caller's window
+open, or with no current thread, is a Chez error.
 
 Steps 1-2 and the writes of step 4 are the windows: no interrupt (and
 so no GC) can fire there. Only the write barrier's slow path may
@@ -1876,7 +1902,8 @@ The source is the same in both variants.
 The main thread is made at load. `(vhc runtime sched)` forks, blocks
 and switches threads (M4/S01.T02, D271): it reads and writes the
 fields here. `fork#`, `forkOn#` and `yield#` are its primops. Threads
-switch only at `yield#` for now: no preemption, no blocking primop.
+switch at `yield#` and at a block (an MVar#, a thunk another thread
+evaluates); no preemption yet.
 
 ### The record
 
@@ -1895,10 +1922,10 @@ switch only at `yield#` for now: no preemption, no blocking primop.
 | `trec` | `#f` outside a transaction; stm's `trec` record while `atomically#` runs | `atomically#`, `reset-haskell-state!` | `trec` |
 | `alloc-limit?` | `#t` if the allocation limit is on; `#f` at start. Nothing reads it | `rts_enableThreadAllocationLimit`, `rts_disableThreadAllocationLimit` | `flags` (TSO_ALLOC_LIMIT) |
 | `cont` | `#f` while the thread runs or is done. Else what sched calls with the wake value to resume it: the `call/1cc` continuation of a suspended thread, or the start procedure of one that never ran | sched (`fork!`, `suspend!`, `switch-in!` clears it, `thread-exit!`, `run-main-thread!`) | the stack |
-| `blocked-on` | `#f`, or what the thread waits on: its waiter in an MVar's queue (the waiter points to the MVar), a thunk, a TVar list, a thread (`throwTo`), `'delay`, `'read`, `'write`, `'foreign` | sched's `block!` and `wake!` | `block_info`, `_link` |
+| `blocked-on` | `#f`, or what the thread waits on: its waiter in an MVar's queue (the waiter points to the MVar) or in a thunk's `blackhole-waiters` record, a TVar list, a thread (`throwTo`), `'delay`, `'read`, `'write`, `'foreign` | sched's `block!` and `wake!` | `block_info`, `_link` |
 | `wake-value` | what the waker hands over; 0 for none | sched's `wake!`; `switch-in!` passes it to `cont` and clears it | the value on the stack |
 | `pending` | async exceptions thrown at the thread; `'()` | nobody yet (M4/S02) | `blocked_exceptions` |
-| `blackhole` | `#f`, or the thread's own blackhole | nobody yet (M4/S01.T05) | - |
+| `blackhole` | the thread's own blackhole (owner: the thread). Always set | `new-thread!` | - (GHC's blackhole points to the TSO) |
 | `metacont` | the metacontinuation (D57); `'()` | nobody yet (M4/S05) | - |
 | `wake-at`, `fd` | `#f`, or the end of a `delay#` / the fd of `waitRead#`, `waitWrite#` | nobody yet (M4/S01.T06) | `block_info` |
 | `locked?` | `#t` for a `forkOn#` thread | sched's `fork-on!` | `TSO_LOCKED` |
@@ -1906,10 +1933,11 @@ switch only at `yield#` for now: no preemption, no blocking primop.
 - `status` holds GHC's number, not a symbol: it is what `base`
   decodes. Constants: `status-running` (0, NotBlocked),
   `status-blocked-on-mvar` (1, BlockedOnMVar),
+  `status-blocked-on-black-hole` (2, BlockedOnBlackHole),
   `status-blocked-on-mvar-read` (14, BlockedOnMVarRead),
   `status-finished` (16, ThreadComplete), `status-died` (17,
   ThreadKilled). sched's `block!` takes the code, `wake!` sets 0. The
-  rest of M4 adds the other block reasons (2-6, 12).
+  rest of M4 adds the other block reasons (3-6, 12).
 - `saved-head`: while a thread runs, thunk's `update-list-head` is
   the live one (the capability's cache, §8.2). sched's switch saves
   the head there when the thread stops, and puts it back when it runs
@@ -1936,8 +1964,11 @@ switch only at `yield#` for now: no preemption, no blocking primop.
   `reset-haskell-state!` (control) can clear it. M4 changes what it
   holds (a redo log), not the field.
 
-The record has every field M4 needs. M12 adds a bound flag. thunk's
-`the-blackhole` keeps the owner `'main` until M4/S01.T05.
+The record has every field M4 needs. M12 adds a bound flag.
+
+The `blackhole` record is here too (uid `vhc:blackhole`, field
+`owner`), so `new-thread!` can make one per thread. thunk writes it in
+a thunk's `code` (Note [Blackholes and waiters] in `thunk.sls`).
 
 The main thread is not exported. The running-thread variable holds
 it while it runs; sched holds it weakly, so M4 can let a blocked,
@@ -1948,9 +1979,10 @@ unreachable main thread be collected (§8.6, D103).
 | Export | What it is |
 |---|---|
 | `haskell-thread?`, `thread-id`, `thread-FIELD`, `thread-FIELD-set!` | the record. The predicate is not `thread?`: `(chezscheme)` has that name. No `make-thread`. `alloc-limit?` has only the reader, `thread-alloc-limit?`: the RTS entries set it |
-| `(new-thread!)` | a fresh thread: next id, no label, running, unmasked, no handlers, errno 0, counter 0, no transaction, no limit, no `cont`, not blocked, wake value 0. For sched's `fork!` and the tests |
+| `(new-thread!)` | a fresh thread: next id, no label, running, unmasked, no handlers, errno 0, counter 0, no transaction, no limit, no `cont`, not blocked, wake value 0, its own blackhole. For sched's `fork!` and the tests |
+| `make-blackhole`, `blackhole?`, `blackhole-owner` | a thread's blackhole: what a thunk's `code` holds while the thread evaluates it. The owner is the thread, or `#f` for thunk's no-thread blackhole. Sealed |
 | `(save-alloc-counter! t)`, `(load-alloc-counter! t)` | the switch's re-base of `alloc-counter`: to the raw bytes left, and back to an offset |
-| `status-running`, `status-blocked-on-mvar`, `status-blocked-on-mvar-read`, `status-finished`, `status-died` | the status codes |
+| `status-running`, `status-blocked-on-mvar`, `status-blocked-on-black-hole`, `status-blocked-on-mvar-read`, `status-finished`, `status-died` | the status codes |
 | `make-handler-frame`, `handler-frame?`, `handler-frame-handler`, `-head`, `-mask`, `-escape`, `-depth` | a `catch#` frame: the handler, the update-list head and the mask at the push, the `call/1cc` escape, the metacontinuation depth (D57; 0 everywhere for now). The handler is `#f` in `atomically#`'s frame, which only passes exceptions on. Sealed, uid `vhc:handler-frame-2` |
 | `make-thrown`, `thrown?`, `thrown-frame`, `-payload`, `-message` | what an escape gets: the frame it aims at, the Haskell exception value, the message. Sealed, uid `vhc:thrown` |
 | `(current-thread)`, `(set-current-thread! t)` | read and write the running thread. A top-level variable, like the update-list head (D38). At load it is the main thread; `#f` while sched itself runs. The setter is for sched and the tests |
@@ -2040,6 +2072,15 @@ tool reset);
 `tests/run/core/main/fork-exit/`, `fork-noyield/` and `fork-raise/`
 (the exit with a live child; a child that runs only in the exit's
 turn; a child that dies of an uncaught exception).
+
+Shared thunks: sched's switch also sets thunk's `the-blackhole`
+(`switch-blackhole!`), and `block-on-blackhole!` (thunk's block hook)
+moves the owner to the front of the run queue before it blocks.
+`tests/unit/rt-thunk-threads.ss` (a thunk forced by two threads, a
+raise in it, its owner dying, `<<loop>>` per thread, 1000 waiters,
+the wake order, the promote, a second block, orphans, the S02 hook,
+the errors, D103); `tests/run/core/blackhole/` (the wake order and
+the promote, checked with GHC 9.14.1).
 
 ## (vhc runtime control)
 

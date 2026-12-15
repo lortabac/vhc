@@ -25,8 +25,11 @@
     raise-haskell-panic raise-nested-atomically raise-non-termination raise-overflow
     raise-underflow runtime-roots some-exception-dict-name
     ;; (vhc runtime thunk)
-    blackhole? force-thunk make-thunk1 make-thunk2 make-thunk3 make-thunk4 make-thunk5
-    make-thunk6 make-thunk7 make-thunk8 make-thunkv set-update-list-head! the-blackhole
+    force-thunk make-thunk1 make-thunk2 make-thunk3 make-thunk4 make-thunk5
+    make-thunk6 make-thunk7 make-thunk8 make-thunkv set-update-list-head!
+    current-blackhole switch-blackhole! set-blackhole-hooks! wake-thunk-waiters!
+    remove-from-blackhole-queue! blackhole-waiters? blackhole-waiters-blackhole
+    blackhole-waiters-length
     thunk-code thunk-code-set! thunk-s1 thunk-s1-set! thunk-state thunk1? thunk2-s2
     thunk2-s2-set! thunk2? thunk3-s2 thunk3-s2-set! thunk3-s3 thunk3-s3-set! thunk3?
     thunk4-s2 thunk4-s2-set! thunk4-s3 thunk4-s3-set! thunk4-s4 thunk4-s4-set! thunk4?
@@ -265,6 +268,7 @@
     thread-cont thread-cont-set! thread-blocked-on thread-blocked-on-set!
     thread-wake-value thread-wake-value-set! thread-pending thread-pending-set!
     thread-blackhole thread-blackhole-set! thread-metacont thread-metacont-set!
+    make-blackhole blackhole? blackhole-owner status-blocked-on-black-hole
     thread-wake-at thread-wake-at-set! thread-fd thread-fd-set!
     thread-locked? thread-locked?-set! save-alloc-counter! load-alloc-counter!
     handler-frame-depth
