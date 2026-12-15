@@ -1584,7 +1584,7 @@ The RTS options (`rts-options!`, GHC's `procRtsOpts`): each message
 of the parse goes out through `error-belch!` (`<prog>: MSG`). Then:
 `--info` writes the info text to fd 1 and exits 0; an error writes
 the usage lines (each `<prog>: LINE`, GHC's `errorUsage`) and exits
-1; `-s` starts the stats. A stats file that can't be opened is
+1; `-C` sets sched's quantum; `-s` starts the stats. A stats file that can't be opened is
 `<prog>: Can't open stats file F` and an empty line (GHC's text ends
 in `\n`), the usage, exit 1. All this is before `main` and before
 any Haskell code, so nothing is buffered yet.
@@ -1596,7 +1596,7 @@ the fallback.
 
 | How main ends | What happens | Status | `-s` report |
 |---|---|---|---|
-| returns | `shutdownHaskellAndExit 0 0`, as the main thread: the other runnable threads get one turn, as GHC's `hs_exit`, then flush, exit. Threads still alive are dropped, not waited for | 0 | yes |
+| returns | `shutdownHaskellAndExit 0 0`, as the main thread: the other runnable threads get one turn, as GHC's `hs_exit`, then flush, the timer off, exit. Threads still alive are dropped, not waited for | 0 | yes |
 | `exitWith`, an uncaught exception | `base`'s `topHandler`, in Haskell | n, 0 or 1 | yes |
 | `ExitFailure` < 0 | `topHandler`, `shutdownHaskellAndSignal` | the signal | yes, before the kill |
 | a Haskell exception escapes (no `runMainIO`) | `<prog>: main thread exited (uncaught exception)`, then `shutdownHaskellAndExit 250 0`. The reset before it empties the run queue, so other threads get no turn (GHC gives them one: a kept difference) | 250 | yes, after the message |
@@ -1641,8 +1641,10 @@ RTS args. GHC's `setupRtsFlags` loop (Note [RTS args]):
 `(parse-rts-options args)` parses the RTS args in order, as
 `procRtsOpts`. The result has `rts-options-messages` (GHC's
 `errorBelch` texts, in order), `rts-options-error?`,
-`rts-options-info?` and `rts-options-stats` (`#f`, `#t` for stderr, or
-the file's name as a bytevector).
+`rts-options-info?`, `rts-options-stats` (`#f`, `#t` for stderr, or
+the file's name as a bytevector) and `rts-options-quantum` (`-C` in
+ns, 20000000 by default). `hs-main` passes the quantum to sched's
+`set-scheduler-quantum!`.
 
 | Arg | What it does |
 |---|---|
@@ -1650,10 +1652,11 @@ the file's name as a bytevector).
 | `-s<file>` | the report in file, opened with `fopen(path, "w+")` at start |
 | `--info` | stop the parse: print the info text, exit 0. Earlier messages print first |
 | `-?` | an error with no message: the usage, exit 1 |
+| `-C<secs>` | the scheduler's quantum. `-C` alone, `-C0` and below 0 are 0 (switch as often as possible). A decimal as `strtod` reads it (ASCII digits), spaces around allowed (GHC's `parseDouble`); ns = secs x 10^9 as a double, truncated, capped at 2^62. Anything else (hex, `inf`, `nan`, junk, a double overflow): `bad value for -C`, an error. The last `-C` wins |
 | an arg not starting with `-` | `unexpected RTS argument: X`, an error |
 | any other option | `unknown RTS option: X`, an error (GHC's default branch) |
 
-So tuning options (`-A1m`, `-K…`, `-N`) are errors in M3, not
+So tuning options (`-A1m`, `-K…`, `-N`) are errors for now, not
 ignored: nothing is silently dropped, and checking each option against
 GHC's user's guide is §14 item 44.
 
@@ -1747,7 +1750,9 @@ Total of 0 is 1 ns, as GHC. The bench reads only INIT elapsed
 `--RTS`, a stray `-RTS`, `--` outside and inside a block, argv[0] not
 looked at, an empty block, no args); the parse (`-s`, `-sstderr`,
 `-s<file>`, the last wins, `--info` stops and keeps earlier messages,
-`-A1m`, a non-option, an empty arg, `-?`, messages in order); the
+`-A1m`, a non-option, an empty arg, `-?`, messages in order); `-C`
+(the default, alone, the decimal forms, spaces, below 0, truncation,
+the cap, the last wins, the bad forms, `--info` after it); the
 exact info text and that the bench's `rts_way` sed (also checked to be
 in `tools/bench-suite.sh`) reads `vhc` from it; the usage lines; the
 stats header with a `'` and raw bytes.

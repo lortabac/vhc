@@ -23,17 +23,21 @@
 ;;; (D103). It holds the main thread weakly. (current-thread) is #f
 ;;; while the scheduler itself runs.
 ;;;
-;;; Later tasks (docs/spec.md §8.6, M4): the timer handler (the timer
-;;; stays off: quantum-ticks is 0), the sleeping queue and the IO
+;;; The timer preempts the running thread at the end of each slice
+;;; (Note [The timer]).
+;;;
+;;; Later tasks (docs/spec.md §8.6, M4): the sleeping queue and the IO
 ;;; list, deadlock detection (an empty run queue is a Chez error
 ;;; here), async exceptions.
 ;;;
 ;;; The runtime is checked --no-types. So this library can break some
 ;;; STYLE rules, and does:
-;;; - top-level variables that are set! (the queue, the counts);
-;;; - work at load: main-cell holds the current thread then, and the
+;;; - top-level variables that are set! (the queue, the counts, the
+;;;   timer's state);
+;;; - work at load: main-cell holds the current thread then, the
 ;;;   blackhole hooks are set in thunk (Note [Blackholes and waiters]
-;;;   in (vhc runtime thunk));
+;;;   in (vhc runtime thunk)), and timer-interrupt-handler is set to
+;;;   timer-expired!;
 ;;; - set-cdr! on the queue's pairs: the last one (enqueue!), and a
 ;;;   middle one and the moved one (promote!);
 ;;; - names with `:` and `^` (Note [Primop names] in (vhc backend
@@ -50,8 +54,11 @@
           fork! fork-on! thread-exit! run-main-thread!
           ;; The tool rule
           reset-scheduler!
-          ;; For the tests and the timer handler
-          run-queue-length live-thread-count main-thread?)
+          ;; The timer
+          timer-expired! set-scheduler-quantum! scheduler-quantum
+          ;; For the tests
+          run-queue-length live-thread-count main-thread? timer-counts
+          scheduler-tick-rate next-tick-rate)
   (import (chezscheme)
           (vhc runtime thread)
           (vhc runtime thunk)
@@ -83,6 +90,9 @@
 
   Only call/1cc. A call/cc above a thread's continuation would promote
   it to a multi-shot one (csug, call/1cc).
+
+  The timer handler is a capture point too, through suspend!: it
+  queues the thread first, as yield# (Note [The timer]).
   |#
 
   #| Note [Windows in sched]
@@ -106,6 +116,71 @@
   The errors (an empty queue, a thread with no continuation) turn
   interrupts on first. wake!'s error ("not blocked") turns them fully
   on: it may come from inside a caller's window (MVar#).
+
+  With preemption, a window is the only thing that keeps another
+  thread out. The timer handler runs at an interrupt check with the
+  count at 0, so never inside a window. Code between two windows can
+  be switched out at any call: don't keep a read of shared state
+  from one window to the next.
+  |#
+
+  #| Note [The timer]
+
+  A slice is one timer expiry: switch-in! arms (set-timer n), and the
+  handler, timer-expired!, runs when the n ticks are used. A tick is
+  one interrupt check: a non-leaf call or a loop head. So a loop that
+  never allocates is preempted too (GHC needs -fno-omit-yields for
+  that).
+
+  n comes from the quantum (-C, 20 ms by default) and tick-rate, the
+  ticks per ms of mutator time. At each expiry the handler takes a
+  sample: the slice's ticks over its monotonic time minus the
+  collector's time in it. A sample is held within x2 of the rate and
+  counts half (next-tick-rate). Every slice gives one, however short,
+  so a rate that went too low always comes back, by x1.5 a slice. C
+  calls count as mutator time: a slice with a long C wait pulls the
+  rate down by x0.75. Such samples are kept: a slow program looks
+  the same, and its rate must go down. The rate starts at 200000
+  ticks/ms (spike S4). Tick rates differ a lot
+  between programs (a tight loop 1.2M/ms, an interpreter 200k/ms, a
+  C call 0), so a fixed n would not do. Collections and C calls make
+  a slice longer: they don't tick.
+
+  Why not an OS interval timer: its signal makes poll, sleep and C
+  code in general fail with EINTR every slice (GHC's #10840, why its
+  ticker is a thread), setitimer timers survive execve, and macOS has
+  no timer_create.
+
+  The handler:
+  - Chez calls it from its event check, with the disable count at 0
+    and the timer off. So it never runs inside a window (D109: the
+    thunk windows have no check either). Its own work is one window.
+  - No current thread (the scheduler itself): nothing. The next
+    switch-in! arms.
+  - Another thread runnable: queue the current one and suspend! it
+    (count exactly 1), as yield#. The next thread's switch-in! arms.
+  - Else, or inside atomically#: arm again and return, no capture.
+    STM writes TVars in place, so a switch inside a transaction would
+    break isolation. Until S03 a looping transaction keeps the CPU.
+  S02 (the -K walk, the allocation limit, async exceptions) and S04
+  (pending signals) add their checks at the marked spot, before the
+  switch.
+
+  -C0 (quantum 0): slices of quick-switch-ticks while another thread
+  is runnable, else the default 20 ms (GHC's rule, Schedule.c). Only
+  fork# trims a running slice: a wake! does not.
+
+  fork# is GHC's context_switch: the parent goes on for at most
+  quick-switch-ticks (GHC: the rest of its nursery block), then the
+  expiry puts it at the back of the queue. That slice gives no rate
+  sample (context-switch?). forkOn# keeps the slice (GHC's
+  stg_forkOnzh sets no context_switch), but arms the timer if it was
+  off. A child never runs at once: main/fork-noyield (checked with
+  GHC) prints main first.
+
+  reset-scheduler! and the exit (rts) turn the timer off. An idle
+  loop of the scheduler should turn it off too; the handler does
+  nothing there anyway (no current thread).
   |#
 
   ;;; State
@@ -118,8 +193,8 @@
   ;; Threads that have not exited, main included.
   (define live-threads 1)
 
-  ;; Set by fork#: switch soon (GHC's context_switch). Nothing reads it
-  ;; yet: the timer handler will.
+  ;; Set by fork#: the slice was cut short, so its expiry takes no
+  ;; rate sample (GHC's context_switch, Note [The timer]).
   (define context-switch? #f)
 
   ;; The main thread, held weakly: a blocked main that nothing else
@@ -132,17 +207,134 @@
   (define (main) (car main-cell))
 
   ;;; The timer
+  ;; See Note [The timer].
 
-  ;; The timer ticks for one quantum. 0 keeps the timer off.
-  (define quantum-ticks 0)
+  ;; The default quantum, in ns: 20 ms, as GHC. The same as
+  ;; default-quantum-ns in (vhc runtime rtsflags).
+  (define default-quantum-ns 20000000)
+
+  ;; What fork# leaves the parent, and a -C0 slice. Chez's own event
+  ;; granularity.
+  (define quick-switch-ticks 1000)
+
+  ;; Ticks per ms: the first guess (spike S4) and the bounds.
+  (define initial-tick-rate 200000)
+  (define min-tick-rate 1000)
+  (define max-tick-rate 100000000)
+
+  ;; The quantum in ns (-C). 0: switch at every expiry.
+  (define quantum-ns default-quantum-ns)
+
+  ;; Ticks per ms of mutator time, learned at each expiry.
+  (define tick-rate initial-tick-rate)
+
+  ;; The current slice: its ticks, and the monotonic and collector
+  ;; clocks when it was armed, in ns.
+  (define slice-ticks 0)
+  (define slice-start-ns 0)
+  (define slice-gc-ns 0)
+
+  ;; Expiries with a current thread, and the switches they made.
+  (define expiries 0)
+  (define timer-switches 0)
 
   ;; Should the timer run? The one place D267's choice goes: always,
   ;; or only with more than one live thread.
   (define (timer-wanted?) #t)
 
-  ;; Arms the timer for one quantum when it is wanted.
+  (define (time->ns t)
+    (+ (* (time-second t) 1000000000) (time-nanosecond t)))
+
+  (define (monotonic-ns) (time->ns (current-time 'time-monotonic)))
+
+  ;; The real time spent in the collector so far.
+  (define (collector-ns) (time->ns (current-time 'time-collector-real)))
+
+  ;; The ticks for ns of mutator time at the current rate. At least
+  ;; quick-switch-ticks, at most a fixnum.
+  (define (ticks-for ns)
+    (max quick-switch-ticks
+         (min (most-positive-fixnum) (quotient (* ns tick-rate) 1000000))))
+
+  ;; The ticks of the next slice.
+  (define (slice-length)
+    (cond
+      [(> quantum-ns 0) (ticks-for quantum-ns)]
+      [(null? run-head) (ticks-for default-quantum-ns)]
+      [else quick-switch-ticks]))
+
+  ;; Starts a slice when the timer is wanted: notes its ticks and the
+  ;; clocks, and sets the timer. Interrupts off: the timer starts
+  ;; when they come back on.
   (define (arm-timer!)
-    (when (timer-wanted?) (set-timer quantum-ticks)))
+    (when (timer-wanted?)
+      (let ([n (slice-length)])
+        (set! slice-ticks n)
+        (set! slice-start-ns (monotonic-ns))
+        (set! slice-gc-ns (collector-ns))
+        (set! context-switch? #f)
+        (set-timer n))))
+
+  ;; The tick rate after a slice of ticks that took ns of mutator
+  ;; time. The sample, held within x2 of rate, counts half, and the
+  ;; result stays in the bounds. ns <= 0 (the clock did not move)
+  ;; changes nothing.
+  (define (next-tick-rate rate ticks ns)
+    (if (<= ns 0)
+        rate
+        (let ([sample (max (quotient rate 2)
+                           (min (* 2 rate) (quotient (* ticks 1000000) ns)))])
+          (max min-tick-rate (min max-tick-rate (quotient (+ rate sample) 2))))))
+
+  ;; The timer handler, set at load. Switches to the next thread when
+  ;; one is runnable, else arms a new slice. Returns when the current
+  ;; thread runs again.
+  (define (timer-expired!)
+    (disable-interrupts)
+    (let ([t (current-thread)])
+      (when t
+        (let ([now (monotonic-ns)]
+              [gc (collector-ns)])
+          (set! expiries (+ expiries 1))
+          (unless context-switch?
+            (set! tick-rate
+                  (next-tick-rate tick-rate slice-ticks
+                                  (- (- now slice-start-ns) (- gc slice-gc-ns)))))))
+      ;; S02 and S04 add their checks here, for a current t (Note [The
+      ;; timer]).
+      (cond
+        [(not t) (enable-interrupts)]
+        [(or (null? run-head) (thread-trec t))
+         (arm-timer!)
+         (enable-interrupts)]
+        [else
+         (set! timer-switches (+ timer-switches 1))
+         (enqueue! t)
+         (suspend!)])))
+
+  ;; fork#: the parent keeps at most quick-switch-ticks of its slice.
+  ;; Interrupts off.
+  (define (quick-switch!)
+    (let ([left (set-timer quick-switch-ticks)])
+      (when (< 0 left quick-switch-ticks) (set-timer left)))
+    (set! context-switch? #t))
+
+  ;; forkOn#: the slice goes on, but the timer runs. Interrupts off.
+  (define (ensure-armed!)
+    (let ([left (set-timer 0)])
+      (cond
+        [(= left 0) (arm-timer!)]
+        [else (set-timer left) (void)])))
+
+  ;; Sets the quantum: ns, an exact integer >= 0 (-C). The next slice
+  ;; uses it.
+  (define (set-scheduler-quantum! ns)
+    (unless (and (integer? ns) (exact? ns) (>= ns 0))
+      (error 'set-scheduler-quantum! "not an exact integer >= 0" ns))
+    (set! quantum-ns ns))
+
+  ;; The quantum in ns.
+  (define (scheduler-quantum) quantum-ns)
 
   ;;; The run queue
 
@@ -291,15 +483,26 @@
 
   ;; A new thread that runs (action s), then exits. It inherits the
   ;; current thread's mask (GHC), or 0 with no current thread. It is
-  ;; queued: it runs at a later switch.
+  ;; queued: it runs at a later switch, at the latest after
+  ;; quick-switch-ticks (Note [The timer]).
   (define (fork! action)
-    (launch! (new-child action)))
+    (let ([t (new-child action)])
+      (disable-interrupts)
+      (launch! t)
+      (quick-switch!)
+      (enable-interrupts)
+      t))
 
-  ;; fork! for forkOn#: the thread is locked (GHC's TSO_LOCKED).
+  ;; fork! for forkOn#: the thread is locked (GHC's TSO_LOCKED). The
+  ;; current slice goes on.
   (define (fork-on! action)
     (let ([t (new-child action)])
       (thread-locked?-set! t #t)
-      (launch! t)))
+      (disable-interrupts)
+      (launch! t)
+      (ensure-armed!)
+      (enable-interrupts)
+      t))
 
   ;; A thread for fork!, not queued yet: nobody else sees it.
   (define (new-child action)
@@ -314,15 +517,10 @@
                                (lambda () (start-thread! action)))))
         t)))
 
-  ;; Counts t as live and queues it. Returns t.
+  ;; Counts t as live and queues it. Interrupts off.
   (define (launch! t)
-    (disable-interrupts)
     (set! live-threads (+ live-threads 1))
-    (enqueue! t)
-    (set! context-switch? #t)
-    (arm-timer!)
-    (enable-interrupts)
-    t)
+    (enqueue! t))
 
   ;; The body of a forked thread, in its empty continuation. action
   ;; may be a thunk.
@@ -412,10 +610,16 @@
       (set-timer 0)
       (enable-interrupts)))
 
-  ;;; For the tests and the timer handler
+  ;;; For the tests
 
   ;; The number of threads in the run queue.
   (define (run-queue-length) (length run-head))
+
+  ;; Two values: the expiries and the switches they made, so far.
+  (define (timer-counts) (values expiries timer-switches))
+
+  ;; The tick rate now, in ticks per ms.
+  (define (scheduler-tick-rate) tick-rate)
 
   ;; The number of threads that have not exited, main included.
   (define (live-thread-count) live-threads)
@@ -425,4 +629,7 @@
 
   ;;; At load
 
-  (set-blackhole-hooks! block-on-blackhole! wake!))
+  (set-blackhole-hooks! block-on-blackhole! wake!)
+  ;; A thread parameter, not bound in a continuation: the empty
+  ;; continuation keeps it.
+  (timer-interrupt-handler timer-expired!))

@@ -42,6 +42,10 @@
 
 (base-exception-handler (lambda (c) (handle-uncaught! c report)))
 
+;; This file tests the switch, not the timer (rt-preempt.ss does).
+(define old-quantum (scheduler-quantum))
+(set-scheduler-quantum! long-quantum)
+
 ;; A thunk whose code counts its runs in (car runs), takes gate, then
 ;; gives (body).
 (define (gated runs gate body)
@@ -396,4 +400,5 @@
 ;;; The end
 
 (base-exception-handler old-handler)
+(set-scheduler-quantum! old-quantum)
 (check-equal! "no Chez error in a forked thread" '() child-errors)

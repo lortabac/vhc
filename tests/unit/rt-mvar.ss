@@ -58,6 +58,10 @@
 
 (base-exception-handler (lambda (c) (handle-uncaught! c report)))
 
+;; This file tests the switch, not the timer (rt-preempt.ss does).
+(define old-quantum (scheduler-quantum))
+(set-scheduler-quantum! long-quantum)
+
 ;; A new MVar# holding v.
 (define (full v)
   (let ([m (prim:newMVar^)])
@@ -542,4 +546,5 @@
 ;;; The end
 
 (base-exception-handler old-handler)
+(set-scheduler-quantum! old-quantum)
 (check-equal! "no Chez error in a forked thread" '() child-errors)

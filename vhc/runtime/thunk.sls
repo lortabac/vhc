@@ -222,9 +222,9 @@
   the wake go through two hooks that sched sets at load
   (set-blackhole-hooks!). They are on slow paths only.
 
-  The read of code in force-slow is redone in a window. There is no
-  preemption yet, but with it the entry check may switch threads, and
-  the owner may update the thunk meanwhile. Blocking needs the disable
+  The read of code in force-slow is redone in a window: the timer
+  may switch threads at force-slow's entry check, and the owner may
+  update the thunk meanwhile. Blocking needs the disable
   count at exactly 1 (Note [Windows in sched]): a caller's open
   window, or no current thread, is a Chez error, raised with
   interrupts fully on.

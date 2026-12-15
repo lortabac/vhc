@@ -515,6 +515,9 @@
                 "  -?        Prints this message and exits; the program is not executed"
                 "  --info    Print information about the RTS used by this program"
                 "  -s[<file>] Summary  GC statistics (if <file> omitted, uses stderr)"
+                "  -C<secs>  Context-switch interval in seconds."
+                "            0 or no argument means switch as often as possible."
+                "            Default: 0.02 sec."
                 ""))))
 
 (let-values ([(st o e) (run-case "args" " +RTS -? -RTS")])

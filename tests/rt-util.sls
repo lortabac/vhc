@@ -5,7 +5,7 @@
 ;;; main thread's.
 (library (tests rt-util)
   (export sort-symbols raised catch vals gc! me base-head check-clean! reset!
-          chez-error? through-catch? interrupts-on? join! act)
+          chez-error? through-catch? interrupts-on? join! act long-quantum)
   (import (chezscheme) (tests harness)
           (vhc runtime control)
           (vhc runtime exception)
@@ -88,4 +88,10 @@
         [else (prim:yield^) (loop (+ n 1))])))
 
   ;; An action that runs f, as a forked thread's action.
-  (define (act f) (lambda (s) (f) 0)))
+  (define (act f) (lambda (s) (f) 0))
+
+  ;; A quantum, in ns, long enough that no slice ends during a test's
+  ;; checks, even at the lowest tick rate: 10 s. The files that test
+  ;; the switch, not the timer, set it with set-scheduler-quantum!.
+  ;; fork#'s quick switch still runs a child after a few ticks.
+  (define long-quantum 10000000000))

@@ -36,7 +36,9 @@
                  suspend! block! wake!
                  fork! fork-on! thread-exit! run-main-thread!
                  reset-scheduler!
-                 run-queue-length live-thread-count main-thread?))
+                 timer-expired! set-scheduler-quantum! scheduler-quantum
+                 run-queue-length live-thread-count main-thread? timer-counts
+                 scheduler-tick-rate next-tick-rate))
               (sort-symbols exports))
 
 (check-equal! "no export is a (chezscheme) name" '()
@@ -67,6 +69,10 @@
 
 (base-exception-handler (lambda (c) (handle-uncaught! c report)))
 
+;; This file tests the switch, not the timer (rt-preempt.ss does).
+(define old-quantum (scheduler-quantum))
+(set-scheduler-quantum! long-quantum)
+
 ;;; yield# alone
 
 (check-equal! "yield#: one value" 1 (length (vals prim:yield^)))
@@ -77,14 +83,21 @@
 
 ;;; Fork and join
 
+;; The child runs after a few ticks (Note [The timer]), so the state
+;; right after fork# is read at once.
 (let* ([ran? #f]
-       [t (prim:fork^ (act (lambda () (set! ran? #t))))])
+       [t (prim:fork^ (act (lambda () (set! ran? #t))))]
+       [ran-at-once? ran?]
+       [queued (run-queue-length)]
+       [live (live-thread-count)]
+       [status (thread-status t)]
+       [current (current-thread)])
   (check! "fork#: a thread" (haskell-thread? t))
-  (check! "fork#: not run yet" (not ran?))
-  (check-equal! "fork#: queued" 1 (run-queue-length))
-  (check-equal! "fork#: live" 2 (live-thread-count))
-  (check-equal! "fork#: running status" status-running (thread-status t))
-  (check! "fork#: main still runs" (eq? (current-thread) me))
+  (check! "fork#: not run yet" (not ran-at-once?))
+  (check-equal! "fork#: queued" 1 queued)
+  (check-equal! "fork#: live" 2 live)
+  (check-equal! "fork#: running status" status-running status)
+  (check! "fork#: main still runs" (eq? current me))
   (check! "join" (join!))
   (check! "the child ran" ran?)
   (check-equal! "joined: finished" status-finished (thread-status t))
@@ -198,7 +211,14 @@
     (when (< i 10000)
       (prim:fork^ (act (lambda () (prim:yield^) (set! count (+ count 1)))))
       (loop (+ i 1))))
-  (check-equal! "10^4 threads: live" 10001 (live-thread-count))
+  ;; Some children may have ended already (the quick switch). A
+  ;; child preempted between its count and its exit would be counted
+  ;; twice (10002). The long quantum prevents it in practice: only
+  ;; the quick switch cuts a slice here, and only main's, at a fork.
+  (disable-interrupts)
+  (let ([n (+ (live-thread-count) count)])
+    (enable-interrupts)
+    (check-equal! "10^4 threads: live or ended" 10001 n))
   (check! "10^4 threads: join" (join!))
   (collect)
   (check-equal! "10^4 threads: all ran" 10000 count)
@@ -404,9 +424,10 @@
 ;;; The tool reset
 
 (let* ([ran? #f]
-       [t (prim:fork^ (act (lambda () (set! ran? #t))))])
-  (check-equal! "reset: queued" 1 (run-queue-length))
+       [t (prim:fork^ (act (lambda () (set! ran? #t))))]
+       [queued (run-queue-length)])
   (reset!)
+  (check-equal! "reset: queued" 1 queued)
   (check-equal! "reset: queue empty" 0 (run-queue-length))
   (check-equal! "reset: live 1" 1 (live-thread-count))
   (prim:yield^)
@@ -437,4 +458,5 @@
 ;;; The end
 
 (base-exception-handler old-handler)
+(set-scheduler-quantum! old-quantum)
 (check-equal! "no Chez error in a forked thread" '() child-errors)

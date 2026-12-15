@@ -158,10 +158,10 @@
     (vhc runtime thunk)). Then the waiters are woken after the write:
     they re-force and raise the same exception. Anything else (frozen
     or resumed, S02) is a Chez error, raised before the write.
-  - Each thunk's read and write is one window (D109 tier 2). There
-    is no preemption yet, but with it a switch between them could let
-    another thread install waiters that the write then drops: they
-    would hang.
+  - Each thunk's read and write is one window (D109 tier 2). The
+    timer could switch threads between them, and another thread
+    could install waiters that the write then drops: they would
+    hang.
   - The message rides along: a re-raised divZero that ends uncaught
     still prints "divide by zero".
   |#

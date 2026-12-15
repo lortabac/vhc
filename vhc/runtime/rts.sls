@@ -502,8 +502,10 @@
   ;;; unless fast is set. Before the flush the other threads get one
   ;;; turn (exit-turn!). Around both, the +RTS -s report: a snapshot
   ;;; before, the report after (GHC's stat_startExit and
-  ;;; stat_exitReport). Threads still alive after the flush are
-  ;;; dropped by the exit (GHC's exitScheduler).
+  ;;; stat_exitReport). The timer goes off right after the flush (and
+  ;;; before the exit when fast is set), so no other thread runs after
+  ;;; it, as in GHC: threads still alive are dropped (GHC's exitTimer
+  ;;; and exitScheduler).
 
   ;; Runs base's flushStdHandles, found by name (D234 (7)), if it is
   ;; bound. A Haskell exception from it is dropped, as GHC drops
@@ -521,6 +523,7 @@
       (stats-exit-start!)
       (exit-turn!)
       (flush-std-handles!)
+      (set-timer 0)
       (stats-report!)))
 
   ;; GHC's hs_exit runs the flush in a new thread at the back of the
@@ -534,6 +537,7 @@
   ;; shutdownHaskellAndExit: flush unless fast, then exit with code.
   (define (rts:shutdownHaskellAndExit code fast)
     (exit-flush! fast)
+    (set-timer 0)
     (exit code))
 
   ;; The signals we can't die by, as they stop or continue the
@@ -548,6 +552,7 @@
   ;; closed before the kill.
   (define (rts:shutdownHaskellAndSignal sig fast)
     (exit-flush! fast)
+    (set-timer 0)
     (unless (memv sig no-die-signals)
       (let ([sigset (make-bytevector sizeof-sigset 0)]
             [c-signal (foreign-procedure-for "signal" '(int32 addr) 'addr)]

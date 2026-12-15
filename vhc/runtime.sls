@@ -280,6 +280,8 @@
     prim:fork^ prim:forkOn^ prim:yield^ enqueue! switch-out! switch-in! run-next!
     suspend! block! wake! fork! fork-on! thread-exit! run-main-thread!
     reset-scheduler! run-queue-length live-thread-count main-thread?
+    timer-expired! set-scheduler-quantum! scheduler-quantum timer-counts
+    scheduler-tick-rate next-tick-rate
     ;; (vhc runtime control)
     display-exception-text prim:catch^ prim:getMaskingState^ prim:maskAsyncExceptions^
     prim:maskUninterruptible^ prim:raiseIO^ prim:raise^ prim:unmaskAsyncExceptions^
@@ -329,7 +331,8 @@
     rts:RtsFlags rts:enabled_capabilities
     ;; (vhc runtime rtsflags)
     split-rts-args parse-rts-options rts-options-messages rts-options-error?
-    rts-options-info? rts-options-stats rts-info-text rts-usage-lines stats-header-line
+    rts-options-info? rts-options-stats rts-options-quantum rts-info-text
+    rts-usage-lines stats-header-line
     ;; (vhc runtime stats)
     stats-start! stats-init-done! stats-exit-start! stats-report! stats-collect!
     make-stats-snapshot snapshots->summary make-stats-summary stats-text
