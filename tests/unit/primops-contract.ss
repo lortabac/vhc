@@ -19,6 +19,7 @@
         (only (vhc runtime stable) prim:makeStablePtr^ prim:makeStableName^)
         (only (vhc runtime thread) current-thread thread-label-set!
               thread-alloc-counter-set!)
+        (only (vhc runtime sched) reset-scheduler!)
         (only (tests unit-util) starts-with?)
         (prefix (ychr ground-types core) core:)
         (prefix (ychr ground-types ir) ir:)
@@ -29,7 +30,7 @@
   '((vhc runtime primops-int) (vhc runtime primops-narrow) (vhc runtime primops-float)
     (vhc runtime primops-addr) (vhc runtime primops-bytearray)
     (vhc runtime primops-array) (vhc runtime primops-misc) (vhc runtime thread)
-    (vhc runtime control)
+    (vhc runtime sched) (vhc runtime control)
     (vhc runtime mvar) (vhc runtime mutvar) (vhc runtime stm)
     (vhc runtime weak) (vhc runtime stable)))
 
@@ -111,6 +112,12 @@
   (list (cons "threadStatus#" (list (current-thread)))
         (cons "labelThread#" (list (current-thread) (make-bytevector 0)))
         (cons "threadLabel#" (list (current-thread)))
+        ;; The action returns 1. The new thread is queued. If yield#
+        ;; comes after, it runs then and ends, with no
+        ;; base-exception-handler set: fine, it can't raise. The end
+        ;; of the file drops the ones that never ran.
+        (cons "fork#" (list (lambda (s) 1)))
+        (cons "forkOn#" (list 0 (lambda (s) 1)))
         ;; io returns 1, the handler is never run.
         (cons "catch#" (list (lambda (s) 1) (lambda (e s) 0)))
         ;; The action returns 1.
@@ -273,6 +280,8 @@
 (thread-label-set! (current-thread) #f)
 ;; The two set primops changed the main thread's counter.
 (thread-alloc-counter-set! (current-thread) 0)
+;; fork# and forkOn# queued threads: drop them.
+(reset-scheduler!)
 
 ;;; The exports
 
@@ -446,8 +455,10 @@
 
 (define thread-occs
   '("myThreadId#" "threadStatus#" "labelThread#" "threadLabel#" "listThreads#"
-    "isCurrentThreadBound#" "yield#" "noDuplicate#" "par#" "spark#" "getSpark#"
+    "isCurrentThreadBound#" "noDuplicate#" "par#" "spark#" "getSpark#"
     "numSparks#" "setThreadAllocationCounter#" "setOtherThreadAllocationCounter#"))
+
+(define sched-occs '("fork#" "forkOn#" "yield#"))
 
 (define control-occs
   '("catch#" "raise#" "raiseIO#" "maskAsyncExceptions#" "maskUninterruptible#"
@@ -480,10 +491,10 @@
 (define expected
   (append int-occs word-occs char-occs narrow-occs int64-occs word64-occs bit-occs
           sized-occs double-occs float-occs conversion-occs fma-occs addr-occs
-          bytearray-occs array-occs misc-occs thread-occs control-occs mvar-occs
-          mutvar-occs stm-occs weak-occs stable-occs))
+          bytearray-occs array-occs misc-occs thread-occs sched-occs control-occs
+          mvar-occs mutvar-occs stm-occs weak-occs stable-occs))
 
-(check-equal! "711 expected primops" 711 (length expected))
+(check-equal! "713 expected primops" 713 (length expected))
 
 (check-equal! "exports are the expected primops" (sort-strings expected)
               (sort-strings
@@ -495,7 +506,7 @@
 
 (define not-exported
   '(;; M4
-    "fork#" "forkOn#" "killThread#" "newPromptTag#" "prompt#" "control0#"
+    "killThread#" "newPromptTag#" "prompt#" "control0#"
     ;; M5: Chez can't shorten a vector
     "shrinkSmallMutableArray#"
     ;; Left out on purpose

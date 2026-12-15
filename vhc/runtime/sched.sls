@@ -1,0 +1,359 @@
+;;; The scheduler (spec §8.2, §8.6, D236): the run queue, the switch,
+;;; fork#, forkOn#, yield#, thread exit, and the block and wake API
+;;; that MVar#, blackholes, delay# and throwTo build on.
+;;;
+;;; Every thread runs in an empty continuation
+;;; (run-in-empty-continuation, Note [The empty continuation] in (vhc
+;;; runtime prims)). So a thread never returns: it ends in
+;;; thread-exit!, which jumps to the next thread. See Note [The
+;;; switch] and Note [Windows in sched].
+;;;
+;;; The main thread is the current thread when this library loads. In
+;;; a tool (vhc-run, the tests) it is the tool's own thread: it never
+;;; starts in an empty continuation, so its continuation holds the
+;;; tool's frames and winders. A Chez error or an uncaught Haskell
+;;; exception in a forked thread goes to base-exception-handler, not
+;;; to the tool's guard: a tool that forks sets base-exception-handler
+;;; to one that calls sched-exception-handler. Set it, don't
+;;; parameterize it: a parameterize is undone in the empty
+;;; continuation.
+;;;
+;;; The scheduler holds strongly only the threads in the run queue
+;;; (D103). It holds the main thread weakly. (current-thread) is #f
+;;; while the scheduler itself runs.
+;;;
+;;; Later tasks (docs/spec.md §8.6, M4): the timer handler (the timer
+;;; stays off: quantum-ticks is 0), the sleeping queue and the IO
+;;; list, deadlock detection (an empty run queue is a Chez error
+;;; here), async exceptions.
+;;;
+;;; The runtime is checked --no-types. So this library can break some
+;;; STYLE rules, and does:
+;;; - top-level variables that are set! (the queue, the counts);
+;;; - work at load: main-cell holds the current thread then;
+;;; - set-cdr! on the queue's last pair;
+;;; - names with `:` and `^` (Note [Primop names] in (vhc backend
+;;;   names)).
+;;; The source is the same in both variants.
+(library (vhc runtime sched)
+  (export ;; Primops
+          prim:fork^ prim:forkOn^ prim:yield^
+          ;; The run queue and the switch
+          enqueue! switch-out! switch-in! run-next!
+          ;; Blocking and waking
+          suspend! block! wake!
+          ;; Threads
+          fork! fork-on! thread-exit! sched-exception-handler
+          ;; The tool rule
+          reset-scheduler!
+          ;; For the tests and the timer handler
+          run-queue-length live-thread-count main-thread?)
+  (import (chezscheme)
+          (vhc runtime thread)
+          (vhc runtime thunk)
+          (vhc runtime apply)
+          (vhc runtime exception)
+          (only (vhc runtime ffi) current-errno set-current-errno!)
+          (only (vhc runtime prims) run-in-empty-continuation))
+
+  #| Note [The switch]
+
+  A thread that is not running keeps in its cont field what resumes
+  it: the call/1cc continuation taken by suspend!, or, for a thread
+  that never ran, its start procedure. Both take the wake value.
+
+  suspend! is the one capture point. It stores k, switch-out!s the
+  thread and runs run-next!. yield# queues the thread first, block!
+  does not. run-next! pops the next thread and switch-in!s it: the
+  live state comes back from its fields, cont is cleared (a second
+  resume is then a named error, and the stack can go), and cont is
+  called with the wake value. A blocked thread is resumed by wake!:
+  it sets the wake value and queues the thread. Only switch-in!
+  calls a continuation.
+
+  The live state that moves: the update-list head (thunk), errno
+  (ffi's errno-cell) and the allocation counter. The rest (mask,
+  handlers, trec, pending, metacont) is read through
+  (current-thread), so nothing to move.
+
+  Only call/1cc. A call/cc above a thread's continuation would promote
+  it to a multi-shot one (csug, call/1cc).
+  |#
+
+  #| Note [Windows in sched]
+
+  Every read-then-write of the queue, the counts and the moved state
+  is between disable-interrupts and enable-interrupts (D236 (2)).
+  Never with-interrupts-disabled: it is a dynamic-wind, which would
+  also run at every switch. Nothing in a window raises. The count
+  nests, so enqueue! has its own window inside the others.
+
+  suspend! and block! need the disable count to be exactly 1 at
+  entry: one window, open. switch-in! jumps with interrupts still
+  off, and every landing turns them on once: suspend!'s return and
+  start-thread!'s first line. So the next thread runs with them on,
+  and the count stays balanced across threads. A caller with two
+  windows open would leave the next thread with interrupts off.
+
+  The errors (an empty queue, a thread with no continuation) turn
+  interrupts on first.
+  |#
+
+  ;;; State
+
+  ;; The run queue: a list, first to run first. run-tail is its last
+  ;; pair. Both '() when empty.
+  (define run-head '())
+  (define run-tail '())
+
+  ;; Threads that have not exited, main included.
+  (define live-threads 1)
+
+  ;; Set by fork#: switch soon (GHC's context_switch). Nothing reads it
+  ;; yet: the timer handler will.
+  (define context-switch? #f)
+
+  ;; The main thread, held weakly: a blocked main that nothing else
+  ;; holds must be collectable (D103, §8.6). The car is the thread, or
+  ;; #!bwp once it is gone.
+  (define main-cell (weak-cons (current-thread) '()))
+
+  ;; The main thread, or #!bwp if it was collected. #!bwp is never
+  ;; eq? to a thread.
+  (define (main) (car main-cell))
+
+  ;;; The timer
+
+  ;; The timer ticks for one quantum. 0 keeps the timer off.
+  (define quantum-ticks 0)
+
+  ;; Should the timer run? The one place D267's choice goes: always,
+  ;; or only with more than one live thread.
+  (define (timer-wanted?) #t)
+
+  ;; Arms the timer for one quantum when it is wanted.
+  (define (arm-timer!)
+    (when (timer-wanted?) (set-timer quantum-ticks)))
+
+  ;;; The run queue
+
+  ;; Puts t at the back of the run queue.
+  (define (enqueue! t)
+    (disable-interrupts)
+    (let ([cell (list t)])
+      (if (null? run-head)
+          (set! run-head cell)
+          (set-cdr! run-tail cell))
+      (set! run-tail cell))
+    (enable-interrupts))
+
+  ;; Takes the first thread off the queue, or #f if it is empty.
+  ;; Interrupts off.
+  (define (dequeue!)
+    (if (null? run-head)
+        #f
+        (let ([t (car run-head)])
+          (set! run-head (cdr run-head))
+          (when (null? run-head) (set! run-tail '()))
+          t)))
+
+  ;;; The switch
+  ;;; See Note [The switch].
+
+  ;; t stops running: the live state goes into its fields, and no
+  ;; thread is current. Interrupts off.
+  (define (switch-out! t)
+    (thread-saved-head-set! t (update-list-head))
+    (set-update-list-head! #f)
+    (thread-errno-set! t (current-errno))
+    (save-alloc-counter! t)
+    (set-current-thread! #f))
+
+  ;; t starts running: the live state comes from its fields, then its
+  ;; cont is called with its wake value. Interrupts off: the landing
+  ;; turns them on. Never returns. A Chez error if t has no cont (it
+  ;; runs, or ended, or was queued twice).
+  (define (switch-in! t)
+    (let ([k (thread-cont t)]
+          [v (thread-wake-value t)])
+      (unless k
+        (enable-interrupts)
+        (error 'switch-in! "the thread has no continuation" (thread-id t)))
+      (set-current-thread! t)
+      (set-update-list-head! (thread-saved-head t))
+      (thread-saved-head-set! t #f)
+      (set-current-errno! (thread-errno t))
+      (load-alloc-counter! t)
+      (thread-cont-set! t #f)
+      (thread-wake-value-set! t 0)
+      (arm-timer!)
+      (k v)))
+
+  ;; Runs the next thread of the queue. Interrupts off. Never
+  ;; returns. With no thread to run, a Chez error.
+  (define (run-next!)
+    (let ([t (dequeue!)])
+      (if t
+          (switch-in! t)
+          (no-runnable!))))
+
+  ;; Nothing to run: a Chez error, interrupts on.
+  (define (no-runnable!)
+    (enable-interrupts)
+    (error 'no-runnable! "no threads to run: infinite loop or deadlock?"))
+
+  ;;; Blocking and waking
+
+  ;; Stops the current thread and runs the next one. Disable count
+  ;; exactly 1 at entry (Note [Windows in sched]). Returns the wake
+  ;; value when the thread runs again, with interrupts on.
+  (define (suspend!)
+    (let* ([t (current-thread)]
+           [v (call/1cc
+               (lambda (k)
+                 (thread-cont-set! t k)
+                 (switch-out! t)
+                 (run-next!)))])
+      (enable-interrupts)
+      v))
+
+  ;; Blocks the current thread on reason (thread-blocked-on says what
+  ;; it can be) until wake!. Disable count exactly 1 at entry (Note
+  ;; [Windows in sched]), and the thread already on the object's
+  ;; queue, so no waker can miss it. Returns the wake value, with
+  ;; interrupts on.
+  (define (block! reason)
+    (thread-blocked-on-set! (current-thread) reason)
+    (suspend!))
+
+  ;; Makes the blocked thread t runnable. block! returns v in t. A
+  ;; Chez error if t is not blocked.
+  (define (wake! t v)
+    (unless (thread-blocked-on t)
+      (error 'wake! "the thread is not blocked" (thread-id t)))
+    (disable-interrupts)
+    (thread-blocked-on-set! t #f)
+    (thread-wake-value-set! t v)
+    (enqueue! t)
+    (enable-interrupts))
+
+  ;;; Threads
+
+  ;; A new thread that runs (action s), then exits. It inherits the
+  ;; current thread's mask (GHC), or 0 with no current thread. It is
+  ;; queued: it runs at a later switch.
+  (define (fork! action)
+    (launch! (new-child action)))
+
+  ;; fork! for forkOn#: the thread is locked (GHC's TSO_LOCKED).
+  (define (fork-on! action)
+    (let ([t (new-child action)])
+      (thread-locked?-set! t #t)
+      (launch! t)))
+
+  ;; A thread for fork!, not queued yet: nobody else sees it.
+  (define (new-child action)
+    (let* ([parent (current-thread)]
+           [mask (if parent (thread-mask parent) 0)])
+      (disable-interrupts)
+      (let ([t (new-thread!)])
+        (enable-interrupts)
+        (thread-mask-set! t mask)
+        (thread-cont-set! t (lambda (v)
+                              (run-in-empty-continuation
+                               (lambda () (start-thread! action)))))
+        t)))
+
+  ;; Counts t as live and queues it. Returns t.
+  (define (launch! t)
+    (disable-interrupts)
+    (set! live-threads (+ live-threads 1))
+    (enqueue! t)
+    (set! context-switch? #t)
+    (arm-timer!)
+    (enable-interrupts)
+    t)
+
+  ;; The body of a forked thread, in its empty continuation. action
+  ;; may be a thunk.
+  (define (start-thread! action)
+    (enable-interrupts)
+    (apply1 (whnf action) 0)
+    (thread-exit! status-finished))
+
+  ;; Ends the current thread with status, and runs the next one. Never
+  ;; returns.
+  (define (thread-exit! status)
+    (disable-interrupts)
+    (let ([t (current-thread)])
+      (thread-status-set! t status)
+      (thread-cont-set! t #f)
+      (set! live-threads (- live-threads 1))
+      (switch-out! t)
+      (run-next!)))
+
+  ;; For a base-exception-handler: a Haskell exception that no catch#
+  ;; caught ends a forked thread with status died (base's childHandler
+  ;; has already reported it). Anything else goes to (fallback c).
+  (define (sched-exception-handler c fallback)
+    (let ([t (current-thread)])
+      (if (and t (not (eq? t (main))) (haskell-exception? c))
+          (thread-exit! status-died)
+          (fallback c))))
+
+  ;;; Primops
+
+  ;; fork# action s: the new thread.
+  (define (prim:fork^ action) (fork! action))
+
+  ;; forkOn# cap action s: cap is ignored (one capability).
+  (define (prim:forkOn^ cap action) (fork-on! action))
+
+  ;; yield# s: to the back of the run queue. Queued before suspend!
+  ;; stores its cont: nothing runs in between, interrupts are off.
+  (define (prim:yield^)
+    (disable-interrupts)
+    (enqueue! (current-thread))
+    (suspend!))
+
+  ;;; The tool rule
+
+  ;; Back to one thread: the main thread is current again (its live
+  ;; state from its fields, if it was not running), the queue is
+  ;; empty (the threads in it are dropped), the timer is off. If main
+  ;; was collected, a new thread takes its place. reset-haskell-state!
+  ;; in (vhc runtime control) calls it first.
+  (define (reset-scheduler!)
+    (disable-interrupts)
+    (unless (haskell-thread? (main))
+      (set! main-cell (weak-cons (new-thread!) '())))
+    (let ([m (main)])
+      (unless (eq? (current-thread) m)
+        (set-current-thread! m)
+        (set-update-list-head! (thread-saved-head m))
+        (thread-saved-head-set! m #f)
+        (set-current-errno! (thread-errno m))
+        (load-alloc-counter! m))
+      (set! run-head '())
+      (set! run-tail '())
+      (set! live-threads 1)
+      (set! context-switch? #f)
+      (thread-cont-set! m #f)
+      (thread-blocked-on-set! m #f)
+      (thread-wake-value-set! m 0)
+      (thread-pending-set! m '())
+      (thread-metacont-set! m '())
+      (thread-status-set! m status-running)
+      (set-timer 0)
+      (enable-interrupts)))
+
+  ;;; For the tests and the timer handler
+
+  ;; The number of threads in the run queue.
+  (define (run-queue-length) (length run-head))
+
+  ;; The number of threads that have not exited, main included.
+  (define (live-thread-count) live-threads)
+
+  ;; Is t the main thread?
+  (define (main-thread? t) (eq? t (main))))

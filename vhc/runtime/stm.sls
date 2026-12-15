@@ -192,9 +192,10 @@
                  (lambda (k)
                    (thread-trec-set! t tr)
                    (trec-retry-set! tr (list k))
+                   ;; Depth 0: no metacontinuation (D57).
                    (thread-handlers-set!
                     t
-                    (cons (make-handler-frame #f head mask k) outer))
+                    (cons (make-handler-frame #f head mask k 0) outer))
                    (apply1 (whnf stm) 0)))])
         ;; The landing: a normal return, an exception or a retry.
         (thread-handlers-set! t outer)
@@ -247,9 +248,11 @@
            [mark (trec-log tr)]
            [r (call/1cc
                (lambda (k)
+                 ;; Depth 0: no metacontinuation (D57).
                  (thread-handlers-set!
                   t
-                  (cons (make-handler-frame handler (update-list-head) (thread-mask t) k)
+                  (cons (make-handler-frame handler (update-list-head) (thread-mask t)
+                                            k 0)
                         outer))
                  (apply1 (whnf code) 0)))])
       (thread-handlers-set! t outer)

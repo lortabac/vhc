@@ -30,16 +30,20 @@
 ;;;   remembers them: with one thread only (M12 adds a lock).
 ;;; - bytevector-shrink! to 0 writes the bytevector's header (Note
 ;;;   [Shrink to 0]): Chez layout knowledge, checked at load.
+;;; - run-in-empty-continuation never returns. See Note [The empty
+;;;   continuation].
 ;;;
 ;;; Breaks of STYLE.md: the portable variant keeps a top-level weak
 ;;; hashtable of pinned bytevectors (pinned-table). Chez has no
 ;;; documented way to ask if a bytevector is immobile. M12 needs a
-;;; lock on it.
+;;; lock on it. It also keeps the base continuation in a top-level
+;;; variable that is set! once (base).
 (library (vhc runtime prims)
   (export prims-variant arity-mask
           record-ref/unchecked record-set!/unchecked record-cas!/unchecked
           make-pinned-bytevector pinned-bytevector-address
-          pinned-bytevector? bytevector-shrink!)
+          pinned-bytevector? bytevector-shrink!
+          run-in-empty-continuation)
   (import (chezscheme) (vhc runtime config))
 
   ;; Which variant this is: internal or portable.
@@ -94,7 +98,13 @@
 
      ;; Sets the header word of bv to h.
      (define (header-set! bv h)
-       (($primitive 3 $object-set!) 'uptr bv 1 h))]
+       (($primitive 3 $object-set!) 'uptr bv 1 h))
+
+     ;; Calls thunk in the empty continuation. Never returns. See Note
+     ;; [The empty continuation].
+     (define (run-in-empty-continuation thunk)
+       (call-in-continuation ($primitive 3 $null-continuation)
+                             (lambda () (thunk) (returned))))]
 
     [else
 
@@ -170,7 +180,53 @@
      (define (header-set! bv h)
        (disable-interrupts)
        (foreign-set! 'uptr (- (object->reference-address bv) 8) 0 h)
-       (enable-interrupts))])
+       (enable-interrupts))
+
+     ;; The base continuation: #f until the first call. See Note [The
+     ;; empty continuation].
+     (define base #f)
+
+     ;; Calls thunk in the base continuation. Never returns. The first
+     ;; call captures the base. A raise thunk doesn't catch goes to
+     ;; base-exception-handler, as in the internal variant.
+     (define (run-in-empty-continuation thunk)
+       (let ([body (lambda ()
+                     (with-exception-handler
+                      (lambda (c) ((base-exception-handler) c))
+                      (lambda () (thunk) (returned))))])
+         (if base
+             (base body)
+             ((call/cc (lambda (k) (set! base k) body))))))])
+
+  ;; thunk returned: an error in both variants.
+  (define (returned)
+    (error 'run-in-empty-continuation "the thunk returned"))
+
+  #| Note [The empty continuation]
+
+  sched runs each thread in a continuation of its own, with no
+  scheduler or C frames under it (spec §8.8, D126). A thread never
+  returns: it ends by jumping to the scheduler. If thunk returns, it
+  is a Chez error, raised where an uncaught raise goes.
+
+  Internal: call-in-continuation of $null-continuation. The thread
+  sees no winders and no exception handler of the caller: an uncaught
+  raise goes to base-exception-handler.
+
+  Portable: a multi-shot continuation captured with call/cc at the
+  first call. Later calls invoke it. thunk runs under a
+  with-exception-handler that passes every raise to
+  base-exception-handler, so raises go where the internal variant
+  sends them. What is left:
+  - the base holds the frames and winders of the first caller. In a
+    program that is hs-main. In a tool it is the tool thread's first
+    suspension: that stack is held for the life of the process, and
+    the call/cc promotes the one-shot continuations in it. So no
+    exact D103 reachability there, and no stack limit (D126);
+  - in a test process the base is captured under whichever rt-*.ss
+    file forks first, inside that file's run (tests/run.ss's guard
+    and parameterize). Every later thread starts there.
+  |#
 
   ;;; Shrinking (both variants)
 

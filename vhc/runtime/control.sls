@@ -34,10 +34,12 @@
 ;;; only frames above the outermost Scheme catcher stay stale.
 ;;;
 ;;; The tool rule: code that catches at the Scheme level must call
-;;; (reset-haskell-state!) before it runs more Haskell code. It clears
-;;; the handlers, the head, the mask and the transaction (thread-trec).
-;;; It drops the transaction without a rollback: its writes stay in
-;;; the TVars.
+;;; (reset-haskell-state!) before it runs more Haskell code. It resets
+;;; the scheduler first (reset-scheduler!: the main thread is current
+;;; again, the run queue is emptied, its threads are dropped, the
+;;; timer is off). Then it clears the handlers, the head, the mask and
+;;; the transaction (thread-trec). It drops the transaction without a
+;;; rollback: its writes stay in the TVars.
 ;;;
 ;;; stm.sls uses re-raise-update! and restore-mask! for its own
 ;;; landings, so they are exported. They are not primops. vhc-run uses
@@ -46,9 +48,10 @@
 ;;; display-exception-text is for tools: the text of an uncaught
 ;;; exception, through base's displayException.
 ;;;
-;;; M4: the landing writes the handler stack and thunks outside any
-;;; interrupt guard. M3 has one thread and no delivery, so nothing can
-;;; hurt it. M4's tier 2 (D109) needs a guard there. But
+;;; The landing writes the handler stack and thunks outside any
+;;; interrupt window. Threads switch only at yield# for now: no
+;;; preemption, no blocking primop, no async delivery, so nothing can
+;;; hurt it yet. D109's tier 2 needs a window there. But
 ;;; with-interrupts-disabled is a dynamic-wind, so use
 ;;; disable-interrupts and enable-interrupts, or decide then.
 ;;;
@@ -70,7 +73,8 @@
           (vhc runtime thunk)
           (vhc runtime thread)
           (vhc runtime apply)
-          (only (vhc runtime data) data->tag force-car! force-cdr!))
+          (only (vhc runtime data) data->tag force-car! force-cdr!)
+          (only (vhc runtime sched) reset-scheduler!))
 
   ;;; catch#
 
@@ -85,9 +89,11 @@
            [outer (thread-handlers t)]
            [r (call/1cc
                (lambda (k)
+                 ;; Depth 0: no metacontinuation (D57).
                  (thread-handlers-set!
                   t
-                  (cons (make-handler-frame handler (update-list-head) (thread-mask t) k)
+                  (cons (make-handler-frame handler (update-list-head) (thread-mask t)
+                                            k 0)
                         outer))
                  (apply1 (whnf io) 0)))])
       ;; The landing. Pop first: in M4 an async exception during the
@@ -247,10 +253,11 @@
 
   ;;; The tool rule
 
-  ;; No frame, the head #f, unmasked, no transaction: the state after
-  ;; a Scheme-level catch. A tool must call it before it runs more
-  ;; Haskell code (see the header).
+  ;; One thread, no frame, the head #f, unmasked, no transaction: the
+  ;; state after a Scheme-level catch. A tool must call it before it
+  ;; runs more Haskell code (see the header).
   (define (reset-haskell-state!)
+    (reset-scheduler!)
     (let ([t (current-thread)])
       (thread-handlers-set! t '())
       (set-update-list-head! #f)

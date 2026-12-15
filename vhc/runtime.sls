@@ -255,16 +255,26 @@
     new-thread! prim:getSpark^ prim:isCurrentThreadBound^ prim:labelThread^
     prim:listThreads^ prim:myThreadId^ prim:noDuplicate^ prim:numSparks^ prim:par^
     prim:setOtherThreadAllocationCounter^ prim:setThreadAllocationCounter^ prim:spark^
-    prim:threadLabel^ prim:threadStatus^ prim:yield^ rts:cmp_thread rts:eq_thread
+    prim:threadLabel^ prim:threadStatus^ rts:cmp_thread rts:eq_thread
     rts:rts_disableThreadAllocationLimit rts:rts_enableThreadAllocationLimit
     rts:rts_getThreadId rts:stg_getOtherThreadAllocationCounterzh
     rts:stg_getThreadAllocationCounterzh set-current-thread! status-died
     status-finished status-running thread-alloc-counter thread-alloc-counter-set!
     thread-alloc-limit?
+    thread-cont thread-cont-set! thread-blocked-on thread-blocked-on-set!
+    thread-wake-value thread-wake-value-set! thread-pending thread-pending-set!
+    thread-blackhole thread-blackhole-set! thread-metacont thread-metacont-set!
+    thread-wake-at thread-wake-at-set! thread-fd thread-fd-set!
+    thread-locked? thread-locked?-set! save-alloc-counter! load-alloc-counter!
+    handler-frame-depth
     thread-errno thread-errno-set! thread-handlers thread-handlers-set! thread-id
     thread-label thread-label-set! thread-mask thread-mask-set! thread-saved-head
     thread-saved-head-set! thread-status thread-status-set! thread-trec thread-trec-set!
     thrown-frame thrown-message thrown-payload thrown?
+    ;; (vhc runtime sched)
+    prim:fork^ prim:forkOn^ prim:yield^ enqueue! switch-out! switch-in! run-next!
+    suspend! block! wake! fork! fork-on! thread-exit! sched-exception-handler
+    reset-scheduler! run-queue-length live-thread-count main-thread?
     ;; (vhc runtime control)
     display-exception-text prim:catch^ prim:getMaskingState^ prim:maskAsyncExceptions^
     prim:maskUninterruptible^ prim:raiseIO^ prim:raise^ prim:unmaskAsyncExceptions^
@@ -332,6 +342,7 @@
           (vhc runtime primops-array)
           (vhc runtime primops-misc)
           (vhc runtime thread)
+          (vhc runtime sched)
           (vhc runtime control)
           (vhc runtime mvar)
           (vhc runtime mutvar)

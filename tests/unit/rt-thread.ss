@@ -20,15 +20,25 @@
                  thread-alloc-counter thread-alloc-counter-set!
                  thread-trec thread-trec-set!
                  thread-alloc-limit?
-                 new-thread!
+                 thread-cont thread-cont-set!
+                 thread-blocked-on thread-blocked-on-set!
+                 thread-wake-value thread-wake-value-set!
+                 thread-pending thread-pending-set!
+                 thread-blackhole thread-blackhole-set!
+                 thread-metacont thread-metacont-set!
+                 thread-wake-at thread-wake-at-set!
+                 thread-fd thread-fd-set!
+                 thread-locked? thread-locked?-set!
+                 new-thread! save-alloc-counter! load-alloc-counter!
                  make-handler-frame handler-frame? handler-frame-handler
                  handler-frame-head handler-frame-mask handler-frame-escape
+                 handler-frame-depth
                  make-thrown thrown? thrown-frame thrown-payload thrown-message
                  status-running status-finished status-died
                  current-thread set-current-thread!
                  prim:myThreadId^ prim:threadStatus^ prim:labelThread^
                  prim:threadLabel^ prim:listThreads^ prim:isCurrentThreadBound^
-                 prim:yield^ prim:noDuplicate^
+                 prim:noDuplicate^
                  prim:par^ prim:spark^ prim:getSpark^ prim:numSparks^
                  prim:setThreadAllocationCounter^
                  prim:setOtherThreadAllocationCounter^
@@ -43,10 +53,11 @@
               (filter (lambda (x) (memq x (library-exports '(chezscheme))))
                       exports))
 
-;; fork#, forkOn#, killThread# are M4's: no procedure (D215's stub).
-(check-equal! "no fork#, forkOn#, killThread#" '()
+;; fork#, forkOn#, yield# are sched's. killThread# has no procedure
+;; yet (D215's stub).
+(check-equal! "no fork#, forkOn#, yield#, killThread#" '()
               (filter (lambda (x) (memq x exports))
-                      '(prim:fork^ prim:forkOn^ prim:killThread^)))
+                      '(prim:fork^ prim:forkOn^ prim:yield^ prim:killThread^)))
 
 ;;; Helpers
 
@@ -76,6 +87,7 @@
 (check! "main alloc counter: get is not positive"
         (<= (rts:stg_getThreadAllocationCounterzh) 0))
 (check-equal! "main trec" #f (thread-trec main-thread))
+(check-equal! "thread: uid" 'vhc:thread-2 (record-type-uid (record-rtd main-thread)))
 
 ;;; new-thread!
 
@@ -92,6 +104,11 @@
               (list (thread-label t2) (thread-status t2) (thread-mask t2)
                     (thread-handlers t2) (thread-saved-head t2) (thread-errno t2)
                     (thread-alloc-counter t2) (thread-trec t2)))
+(check-equal! "a new thread: the M4 fields are empty"
+              (list #f #f 0 '() #f '() #f #f #f)
+              (list (thread-cont t2) (thread-blocked-on t2) (thread-wake-value t2)
+                    (thread-pending t2) (thread-blackhole t2) (thread-metacont t2)
+                    (thread-wake-at t2) (thread-fd t2) (thread-locked? t2)))
 
 ;;; myThreadId# and set-current-thread!
 
@@ -148,9 +165,8 @@
 ;;; The small ones
 
 (check-equal! "isCurrentThreadBound#" '(0) (results prim:isCurrentThreadBound^))
-(check-equal! "yield# gives one value" 1 (length (results prim:yield^)))
 (check-equal! "noDuplicate# gives one value" 1 (length (results prim:noDuplicate^)))
-(check-equal! "yield# and noDuplicate# change nothing"
+(check-equal! "noDuplicate# changes nothing"
               (list main-thread 0 0 '())
               (list (current-thread) (thread-status main-thread)
                     (thread-mask main-thread) (thread-handlers main-thread)))
@@ -253,6 +269,16 @@
                                  (prim:setOtherThreadAllocationCounter^ 0 main-thread)))))
 (thread-alloc-counter-set! main-thread 0)
 
+;; save and load: raw bytes left, then an offset again.
+(let ([t (new-thread!)])
+  (prim:setOtherThreadAllocationCounter^ 1000000000 t)
+  (load-alloc-counter! t)
+  (let ([bv (make-bytevector 1000000)])
+    (save-alloc-counter! t)
+    (check! "save after load: the bytes allocated are counted"
+            (<= (- 1000000000 1500000) (thread-alloc-counter t) (- 1000000000 1000000)))
+    (check! "keep bv" (bytevector? bv))))
+
 ;;; The mutable slots
 
 (thread-mask-set! main-thread 2)
@@ -266,6 +292,22 @@
 (check-equal! "handlers" '(a b) (thread-handlers main-thread))
 (thread-saved-head-set! main-thread 'head)
 (check-equal! "saved head" 'head (thread-saved-head main-thread))
+
+;; The M4 fields, on a fresh thread.
+(let ([t (new-thread!)])
+  (thread-cont-set! t 'k)
+  (thread-blocked-on-set! t 'delay)
+  (thread-wake-value-set! t 42)
+  (thread-pending-set! t '(e))
+  (thread-blackhole-set! t 'bh)
+  (thread-metacont-set! t '(m))
+  (thread-wake-at-set! t 7)
+  (thread-fd-set! t 3)
+  (thread-locked?-set! t #t)
+  (check-equal! "the M4 fields are mutable" '(k delay 42 (e) bh (m) 7 3 #t)
+                (list (thread-cont t) (thread-blocked-on t) (thread-wake-value t)
+                      (thread-pending t) (thread-blackhole t) (thread-metacont t)
+                      (thread-wake-at t) (thread-fd t) (thread-locked? t))))
 
 (thread-mask-set! main-thread 0)
 (thread-errno-set! main-thread 0)
@@ -281,13 +323,14 @@
 ;;; The handler stack's records
 
 (let* ([k (lambda (x) x)]
-       [f (make-handler-frame 'h 'head 2 k)]
+       [f (make-handler-frame 'h 'head 2 k 0)]
        [th (make-thrown f 'payload "msg")])
   (check! "handler-frame?" (handler-frame? f))
   (check-equal! "handler-frame-handler" 'h (handler-frame-handler f))
   (check-equal! "handler-frame-head" 'head (handler-frame-head f))
   (check-equal! "handler-frame-mask" 2 (handler-frame-mask f))
   (check! "handler-frame-escape" (eq? k (handler-frame-escape f)))
+  (check-equal! "handler-frame-depth" 0 (handler-frame-depth f))
   (check! "thrown?" (thrown? th))
   (check! "thrown-frame" (eq? f (thrown-frame th)))
   (check-equal! "thrown-payload" 'payload (thrown-payload th))
@@ -298,5 +341,6 @@
   (check! "a procedure is not thrown?" (not (thrown? k)))
   (check! "handler-frame: sealed" (record-type-sealed? (record-rtd f)))
   (check! "thrown: sealed" (record-type-sealed? (record-rtd th)))
-  (check-equal! "handler-frame: uid" 'vhc:handler-frame (record-type-uid (record-rtd f)))
+  (check-equal! "handler-frame: uid" 'vhc:handler-frame-2
+                (record-type-uid (record-rtd f)))
   (check-equal! "thrown: uid" 'vhc:thrown (record-type-uid (record-rtd th))))
