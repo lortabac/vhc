@@ -99,7 +99,8 @@
   windows open would leave the next thread with interrupts off.
 
   The errors (an empty queue, a thread with no continuation) turn
-  interrupts on first.
+  interrupts on first. wake!'s error ("not blocked") turns them fully
+  on: it may come from inside a caller's window (MVar#).
   |#
 
   ;;; State
@@ -221,24 +222,36 @@
       v))
 
   ;; Blocks the current thread on reason (thread-blocked-on says what
-  ;; it can be) until wake!. Disable count exactly 1 at entry (Note
-  ;; [Windows in sched]), and the thread already on the object's
-  ;; queue, so no waker can miss it. Returns the wake value, with
-  ;; interrupts on.
-  (define (block! reason)
-    (thread-blocked-on-set! (current-thread) reason)
+  ;; it can be) until wake!. status is the code threadStatus# gives
+  ;; meanwhile (GHC's why_blocked, e.g. status-blocked-on-mvar).
+  ;; Disable count exactly 1 at entry (Note [Windows in sched]), and
+  ;; the thread already on the object's queue, so no waker can miss
+  ;; it. Returns the wake value, with interrupts on.
+  (define (block! reason status)
+    (let ([t (current-thread)])
+      (thread-blocked-on-set! t reason)
+      (thread-status-set! t status))
     (suspend!))
 
-  ;; Makes the blocked thread t runnable. block! returns v in t. A
-  ;; Chez error if t is not blocked.
+  ;; Makes the blocked thread t runnable: status running again, at the
+  ;; back of the run queue. The caller keeps running (GHC's
+  ;; tryWakeupThread). block! returns v in t. A Chez error if t is
+  ;; not blocked; interrupts on first, even inside a caller's window.
   (define (wake! t v)
     (unless (thread-blocked-on t)
+      (all-interrupts-on!)
       (error 'wake! "the thread is not blocked" (thread-id t)))
     (disable-interrupts)
     (thread-blocked-on-set! t #f)
+    (thread-status-set! t status-running)
     (thread-wake-value-set! t v)
     (enqueue! t)
     (enable-interrupts))
+
+  ;; Brings the disable count to 0, whatever windows are open. For the
+  ;; errors only.
+  (define (all-interrupts-on!)
+    (unless (= 0 (enable-interrupts)) (all-interrupts-on!)))
 
   ;;; Threads
 

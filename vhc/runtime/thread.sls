@@ -38,7 +38,7 @@
 ;;;   blocked-on, blackhole, wake-at, fd), and a handler-frame whose
 ;;;   handler is #f (atomically#'s);
 ;;; - symbol tags in blocked-on ('delay, 'read, 'write, 'foreign) next
-;;;   to MVars, thunks and threads: it is GHC's block_info and
+;;;   to MVar waiters, thunks and threads: it is GHC's block_info and
 ;;;   why_blocked in one field, and a sealed record per tag would cost
 ;;;   an allocation at each block;
 ;;; - wake-value is 0 when no value was handed over: it is passed to
@@ -77,7 +77,8 @@
           handler-frame-depth
           make-thrown thrown? thrown-frame thrown-payload thrown-message
           ;; Status codes
-          status-running status-finished status-died
+          status-running status-blocked-on-mvar status-blocked-on-mvar-read
+          status-finished status-died
           ;; The current thread
           current-thread set-current-thread!
           ;; Primops
@@ -124,8 +125,10 @@
   ;;   with the wake value to resume it: the call/1cc continuation of a
   ;;   suspended thread, or the start procedure of one that never ran;
   ;; - blocked-on: #f, or what the thread waits on (GHC's block_info
-  ;;   and why_blocked): an MVar, a thunk, a TVar list, a thread
-  ;;   (throwTo), 'delay, 'read, 'write or 'foreign;
+  ;;   and why_blocked): the thread's waiter record in an MVar's queue
+  ;;   (it points to the MVar: GHC's block_info and _link), a thunk, a
+  ;;   TVar list, a thread (throwTo), 'delay, 'read, 'write or
+  ;;   'foreign;
   ;; - wake-value: what the waker hands over, 0 when none. sched's
   ;;   switch passes it to cont and clears it;
   ;; - pending: the async exceptions thrown at the thread, '() for none
@@ -195,10 +198,16 @@
 
   ;;; Status codes
   ;;; GHC's (rts/include/rts/Constants.h and stg_threadStatuszh). M4
-  ;;; adds the block reasons.
+  ;;; adds the other block reasons (sched's block! takes the code).
 
   ;; Running or runnable (GHC's NotBlocked).
   (define status-running 0)
+
+  ;; Blocked in takeMVar# or putMVar# (BlockedOnMVar).
+  (define status-blocked-on-mvar 1)
+
+  ;; Blocked in readMVar# (BlockedOnMVarRead).
+  (define status-blocked-on-mvar-read 14)
 
   ;; Finished (ThreadComplete).
   (define status-finished 16)

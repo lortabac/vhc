@@ -34,7 +34,8 @@
                  handler-frame-head handler-frame-mask handler-frame-escape
                  handler-frame-depth
                  make-thrown thrown? thrown-frame thrown-payload thrown-message
-                 status-running status-finished status-died
+                 status-running status-blocked-on-mvar status-blocked-on-mvar-read
+                 status-finished status-died
                  current-thread set-current-thread!
                  prim:myThreadId^ prim:threadStatus^ prim:labelThread^
                  prim:threadLabel^ prim:listThreads^ prim:isCurrentThreadBound^
@@ -75,8 +76,9 @@
 (check! "current is main" (eq? (current-thread) main-thread))
 (check-equal! "main label" #f (thread-label main-thread))
 (check-equal! "main status" status-running (thread-status main-thread))
-(check-equal! "status codes" '(0 16 17)
-              (list status-running status-finished status-died))
+(check-equal! "status codes" '(0 1 14 16 17)
+              (list status-running status-blocked-on-mvar status-blocked-on-mvar-read
+                    status-finished status-died))
 (check-equal! "main mask" 0 (thread-mask main-thread))
 (check-equal! "main handlers" '() (thread-handlers main-thread))
 (check-equal! "main saved head" #f (thread-saved-head main-thread))

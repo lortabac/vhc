@@ -3,18 +3,19 @@
 ;;; against both variants.
 ;;;
 ;;; This file's thread is the main thread. It joins forked threads by
-;;; spinning on yield# (join!). A Chez error in a forked thread goes
-;;; to base-exception-handler (Note [The empty continuation] in (vhc
-;;; runtime prims)), so the file sets it while it runs: the error is
-;;; recorded and the thread ends. A forked thread can't call check!:
-;;; the test run is a parameter, undone in the empty continuation. It
-;;; records what it sees, and main checks it.
+;;; spinning on yield# (rt-util's join!). A Chez error in a forked
+;;; thread goes to base-exception-handler (Note [The empty
+;;; continuation] in (vhc runtime prims)), so the file sets it while
+;;; it runs: the error is recorded and the thread ends. A forked
+;;; thread can't call check!: the test run is a parameter, undone in
+;;; the empty continuation. It records what it sees, and main checks
+;;; it.
 ;;;
 ;;; For later test writers: in the portable pass, the first file that
 ;;; starts a forked thread captures the base continuation of every
 ;;; thread in the process (Note [The empty continuation]). A file that
-;;; sorts before this one (rt-mvar.ss) and forks takes that role: it
-;;; should set base-exception-handler like this file does. With
+;;; sorts before this one and forks takes that role (rt-mvar.ss does):
+;;; it should set base-exception-handler like this file does. With
 ;;; VHC_PORTABLE_RTS=1 every test file runs portable, so this holds
 ;;; for any file that forks, not only an rt- one.
 (import (chezscheme) (tests harness) (tests rt-util)
@@ -65,18 +66,6 @@
         (old-handler c))))
 
 (base-exception-handler (lambda (c) (handle-uncaught! c report)))
-
-;; Yields until main is the only live thread. #f if that takes too
-;; long (a bug: then the test fails, it does not hang).
-(define (join!)
-  (let loop ([n 0])
-    (cond
-      [(= (live-thread-count) 1) #t]
-      [(= n 1000000) #f]
-      [else (prim:yield^) (loop (+ n 1))])))
-
-;; An action that runs f, as a forked thread's action.
-(define (act f) (lambda (s) (f) 0))
 
 ;;; yield# alone
 
@@ -304,13 +293,17 @@
        [on? #f]
        [t (prim:fork^ (act (lambda ()
                              (disable-interrupts)
-                             (set! got (block! 'test))
+                             (set! got (block! 'test 1))
                              (set! on? (interrupts-on?)))))])
   (prim:yield^)
   (check-equal! "block!: blocked-on" 'test (thread-blocked-on t))
+  (check-equal! "block!: the status" 1 (thread-status t))
+  (check-equal! "block!: threadStatus#" '(1 0 0)
+                (vals (lambda () (prim:threadStatus^ t))))
   (check-equal! "block!: not queued" 0 (run-queue-length))
   (wake! t 42)
   (check-equal! "wake!: not blocked" #f (thread-blocked-on t))
+  (check-equal! "wake!: status running" status-running (thread-status t))
   (check-equal! "wake!: queued" 1 (run-queue-length))
   (check! "wake!: join" (join!))
   (check-equal! "block!: the wake value" 42 got)
@@ -321,7 +314,12 @@
         (chez-error? (lambda () (wake! me 1))))
 (check! "wake! error: interrupts on" (interrupts-on?))
 
-(let ([t (prim:fork^ (act (lambda () (disable-interrupts) (block! 'test))))])
+;; From inside a window too (as from MVar#'s).
+(check! "wake! error in a window: a Chez error"
+        (chez-error? (lambda () (disable-interrupts) (wake! me 1))))
+(check! "wake! error in a window: interrupts on" (interrupts-on?))
+
+(let ([t (prim:fork^ (act (lambda () (disable-interrupts) (block! 'test 1))))])
   (prim:yield^)
   (wake! t 1)
   (check! "a second wake!: a Chez error" (chez-error? (lambda () (wake! t 2))))
@@ -333,7 +331,7 @@
 (let ([got #f])
   (prim:fork^ (act (lambda () (wake! me 7))))
   (disable-interrupts)
-  (set! got (block! 'test))
+  (set! got (block! 'test 1))
   (check-equal! "main woken: the value" 7 got)
   (check! "main woken: main runs" (eq? (current-thread) me))
   (check! "main woken: interrupts on" (interrupts-on?))
@@ -349,7 +347,7 @@
                        (set! inside (list (current-thread) (interrupts-on?)))
                        (condition-message c)])
               (disable-interrupts)
-              (block! 'nothing)
+              (block! 'nothing 1)
               #f)])
   (check-equal! "no threads: the error"
                 "no threads to run: infinite loop or deadlock?" msg)

@@ -95,10 +95,10 @@ and is not forced.
 | catch# at Int# (not caught, caught); the error shape (raise# at a rep variable in a rep-polymorphic function) at Int# and at a lifted type | exceptions catchInt, catchIntRaise, errInt, errLifted; err |
 | mask primops, getMaskingState# | exceptions maskIn, maskOut, unmaskIn, uninterIn; handlerMask (the handler runs masked), maskAfterCatch |
 | MVar# primops, a three-part unboxed tuple result | mvar putTake, readKeeps, tryTakeEmpty, tryTakeFull, tryPutFull, tryPutEmpty, tryRead, isEmpty; newFull in Lib returns an MVar# |
-| BlockedIndefinitelyOnMVar | mvar takeEmptyCaught, putFullCaught; takeEmpty (uncaught) |
+| blocking MVar#: a hand-off to a blocked taker, a blocked putter, a blocked reader woken by a put, tryPutMVar# to a blocked taker (fork#, yield#) | mvar handOff, putWaits, readWaits, tryPutHandOff |
 | TVar#, atomically#, catchRetry#, catchSTM#, the undo log | stm tvar, orElseAlt, orElseRollback, catchSTMRollback, escapeRollback; newT in Lib returns a TVar# |
 | BlockedIndefinitelyOnSTM, NestedAtomically | stm retryCaught, nestedCaught; retry, nested (uncaught) |
-| mask with MVar# and STM: a masked take that raises, put back and re-raised, caught outside; a retry under a mask | control maskTake, maskRetry |
+| mask with MVar# and STM: a masked take, a raise, put back and re-raised, caught outside; a retry under a mask | control maskTake, maskRetry |
 | myThreadId#, threadStatus#, a four-part unboxed tuple result | control thread |
 | fork#, forkOn#, yield# (a spin in Lib.wait), threadStatus# of a finished thread, cmp_thread | sched forked, finished, ids, onCap |
 | mkWeak#, deRefWeak#, finalizeWeak#, keepAlive# (at an unboxed tuple) | control weak, keepAlive; key in Lib is the weak's key |

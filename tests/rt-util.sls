@@ -1,16 +1,17 @@
 ;;; Helpers shared by the rt- tests (tests/unit/rt-*.ss): the export
-;;; check's sort, raises, the handler stack's clean state, resets, and
-;;; the interrupt check.
+;;; check's sort, raises, the handler stack's clean state, resets, the
+;;; interrupt check, and joining forked threads.
 ;;; All tests/unit files share one process: the state here is the
 ;;; main thread's.
 (library (tests rt-util)
   (export sort-symbols raised catch vals gc! me base-head check-clean! reset!
-          chez-error? through-catch? interrupts-on?)
+          chez-error? through-catch? interrupts-on? join! act)
   (import (chezscheme) (tests harness)
           (vhc runtime control)
           (vhc runtime exception)
           (vhc runtime thunk)
-          (vhc runtime thread))
+          (vhc runtime thread)
+          (only (vhc runtime sched) prim:yield^ live-thread-count))
 
   (define (sort-symbols xs)
     (list-sort (lambda (a b) (string<? (symbol->string a) (symbol->string b)))
@@ -75,4 +76,16 @@
   (define (through-catch? f)
     (let ([r (chez-error? (lambda () (catch (lambda (s) (f)) (lambda (e s) 'caught))))])
       (reset!)
-      r)))
+      r))
+
+  ;; Yields until main is the only live thread. #f if that takes too
+  ;; long (a bug: then the test fails, it does not hang).
+  (define (join!)
+    (let loop ([n 0])
+      (cond
+        [(= (live-thread-count) 1) #t]
+        [(= n 1000000) #f]
+        [else (prim:yield^) (loop (+ n 1))])))
+
+  ;; An action that runs f, as a forked thread's action.
+  (define (act f) (lambda (s) (f) 0)))

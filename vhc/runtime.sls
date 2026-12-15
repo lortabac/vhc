@@ -259,7 +259,8 @@
     rts:rts_disableThreadAllocationLimit rts:rts_enableThreadAllocationLimit
     rts:rts_getThreadId rts:stg_getOtherThreadAllocationCounterzh
     rts:stg_getThreadAllocationCounterzh set-current-thread! status-died
-    status-finished status-running thread-alloc-counter thread-alloc-counter-set!
+    status-finished status-running status-blocked-on-mvar status-blocked-on-mvar-read
+    thread-alloc-counter thread-alloc-counter-set!
     thread-alloc-limit?
     thread-cont thread-cont-set! thread-blocked-on thread-blocked-on-set!
     thread-wake-value thread-wake-value-set! thread-pending thread-pending-set!
@@ -282,6 +283,7 @@
     ;; (vhc runtime mvar)
     prim:isEmptyMVar^ prim:newMVar^ prim:putMVar^ prim:readMVar^ prim:takeMVar^
     prim:tryPutMVar^ prim:tryReadMVar^ prim:tryTakeMVar^
+    remove-from-mvar-queue! mvar-queue-length
     ;; (vhc runtime mutvar)
     prim:atomicModifyMutVar2^ prim:atomicModifyMutVar_^ prim:atomicSwapMutVar^
     prim:casMutVar^ prim:newMutVar^ prim:readMutVar^ prim:writeMutVar^
