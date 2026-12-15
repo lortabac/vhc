@@ -9,14 +9,15 @@
 ;;; switch] and Note [Windows in sched].
 ;;;
 ;;; The main thread is the current thread when this library loads. In
-;;; a tool (vhc-run, the tests) it is the tool's own thread: it never
-;;; starts in an empty continuation, so its continuation holds the
-;;; tool's frames and winders. A Chez error or an uncaught Haskell
-;;; exception in a forked thread goes to base-exception-handler, not
-;;; to the tool's guard: a tool that forks sets base-exception-handler
-;;; to one that calls sched-exception-handler. Set it, don't
-;;; parameterize it: a parameterize is undone in the empty
-;;; continuation.
+;;; a program hs-main runs it in an empty continuation too
+;;; (run-main-thread!). In a tool (vhc-run's NAMEs, the tests) it is
+;;; the tool's own thread: it never starts in an empty continuation,
+;;; so its continuation holds the tool's frames and winders. A Chez
+;;; error or an uncaught Haskell exception in a forked thread goes to
+;;; base-exception-handler, not to the tool's guard: a tool that forks
+;;; sets base-exception-handler to one that calls (vhc runtime
+;;; control)'s handle-uncaught!. Set it, don't parameterize it:
+;;; a parameterize is undone in the empty continuation.
 ;;;
 ;;; The scheduler holds strongly only the threads in the run queue
 ;;; (D103). It holds the main thread weakly. (current-thread) is #f
@@ -43,7 +44,7 @@
           ;; Blocking and waking
           suspend! block! wake!
           ;; Threads
-          fork! fork-on! thread-exit! sched-exception-handler
+          fork! fork-on! thread-exit! run-main-thread!
           ;; The tool rule
           reset-scheduler!
           ;; For the tests and the timer handler
@@ -52,7 +53,6 @@
           (vhc runtime thread)
           (vhc runtime thunk)
           (vhc runtime apply)
-          (vhc runtime exception)
           (only (vhc runtime ffi) current-errno set-current-errno!)
           (only (vhc runtime prims) run-in-empty-continuation))
 
@@ -85,8 +85,11 @@
   Every read-then-write of the queue, the counts and the moved state
   is between disable-interrupts and enable-interrupts (D236 (2)).
   Never with-interrupts-disabled: it is a dynamic-wind, which would
-  also run at every switch. Nothing in a window raises. The count
-  nests, so enqueue! has its own window inside the others.
+  also run at every switch. The one dynamic-wind on purpose is the
+  portable run-in-empty-continuation's with-exception-handler: it
+  runs two small winders at each switch there. Nothing in a window
+  raises. The count nests, so enqueue! has its own window inside the
+  others.
 
   suspend! and block! need the disable count to be exactly 1 at
   entry: one window, open. switch-in! jumps with interrupts still
@@ -292,14 +295,22 @@
       (switch-out! t)
       (run-next!)))
 
-  ;; For a base-exception-handler: a Haskell exception that no catch#
-  ;; caught ends a forked thread with status died (base's childHandler
-  ;; has already reported it). Anything else goes to (fallback c).
-  (define (sched-exception-handler c fallback)
+  ;; Runs body as the main thread and never returns. For hs-main: the
+  ;; current thread must be main. Its live state goes into its fields,
+  ;; it is queued and run-next! starts it in an empty continuation,
+  ;; like a forked thread. So a raise body doesn't catch goes to
+  ;; base-exception-handler. body must not return: it ends in exit.
+  (define (run-main-thread! body)
     (let ([t (current-thread)])
-      (if (and t (not (eq? t (main))) (haskell-exception? c))
-          (thread-exit! status-died)
-          (fallback c))))
+      (unless (and t (eq? t (main)))
+        (error 'run-main-thread! "not the main thread"))
+      (disable-interrupts)
+      (thread-cont-set! t (lambda (v)
+                            (run-in-empty-continuation
+                             (lambda () (enable-interrupts) (body)))))
+      (switch-out! t)
+      (enqueue! t)
+      (run-next!)))
 
   ;;; Primops
 
@@ -323,6 +334,11 @@
   ;; empty (the threads in it are dropped), the timer is off. If main
   ;; was collected, a new thread takes its place. reset-haskell-state!
   ;; in (vhc runtime control) calls it first.
+  ;;
+  ;; A main that is not current is taken as switched out: its fields
+  ;; hold its head, errno and counter. A caller that made another
+  ;; thread current with set-current-thread!, with no switch, gets
+  ;; main's counter re-based twice and a stale errno.
   (define (reset-scheduler!)
     (disable-interrupts)
     (unless (haskell-thread? (main))

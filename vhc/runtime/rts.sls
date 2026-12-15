@@ -84,6 +84,8 @@
           (only (vhc runtime prims) make-pinned-bytevector pinned-bytevector-address)
           (only (vhc runtime exception) flush-std-handles-name raise-haskell-panic)
           (only (vhc runtime control) prim:catch^)
+          (only (vhc runtime thread) current-thread)
+          (only (vhc runtime sched) prim:yield^ run-queue-length)
           (only (vhc runtime ffi) foreign-procedure-for c-string->bytevector write-fd!)
           (only (vhc runtime rtsflags) split-rts-args)
           (only (vhc runtime stats) stats-exit-start! stats-report! stats-collect!)
@@ -497,9 +499,11 @@
   ;;; base's topHandler ends the program with shutdownHaskellAndExit
   ;;; or shutdownHaskellAndSignal (rts/RtsStartup.c). GHC's hs_exit
   ;;; flushes stdout and stderr through base's flushStdHandles first,
-  ;;; unless fast is set. Around the flush, the +RTS -s report: a
-  ;;; snapshot before, the report after (GHC's stat_startExit and
-  ;;; stat_exitReport). M3 has nothing else to shut down.
+  ;;; unless fast is set. Before the flush the other threads get one
+  ;;; turn (exit-turn!). Around both, the +RTS -s report: a snapshot
+  ;;; before, the report after (GHC's stat_startExit and
+  ;;; stat_exitReport). Threads still alive after the flush are
+  ;;; dropped by the exit (GHC's exitScheduler).
 
   ;; Runs base's flushStdHandles, found by name (D234 (7)), if it is
   ;; bound. A Haskell exception from it is dropped, as GHC drops
@@ -510,12 +514,22 @@
       (prim:catch^ (top-level-value flush-std-handles-name) (lambda (e s) (void)))
       (void)))
 
-  ;; Unless fast: the flush, with the -s report around it.
+  ;; Unless fast: the other threads' turn and the flush, with the -s
+  ;; report around them.
   (define (exit-flush! fast)
     (when (= fast 0)
       (stats-exit-start!)
+      (exit-turn!)
       (flush-std-handles!)
       (stats-report!)))
+
+  ;; GHC's hs_exit runs the flush in a new thread at the back of the
+  ;; run queue (rts_evalIO), so each runnable thread runs until it
+  ;; yields, blocks or ends before the flush. Here the current thread
+  ;; yields once, when another thread is runnable.
+  (define (exit-turn!)
+    (when (and (current-thread) (> (run-queue-length) 0))
+      (prim:yield^)))
 
   ;; shutdownHaskellAndExit: flush unless fast, then exit with code.
   (define (rts:shutdownHaskellAndExit code fast)

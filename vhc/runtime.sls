@@ -273,12 +273,12 @@
     thrown-frame thrown-message thrown-payload thrown?
     ;; (vhc runtime sched)
     prim:fork^ prim:forkOn^ prim:yield^ enqueue! switch-out! switch-in! run-next!
-    suspend! block! wake! fork! fork-on! thread-exit! sched-exception-handler
+    suspend! block! wake! fork! fork-on! thread-exit! run-main-thread!
     reset-scheduler! run-queue-length live-thread-count main-thread?
     ;; (vhc runtime control)
     display-exception-text prim:catch^ prim:getMaskingState^ prim:maskAsyncExceptions^
     prim:maskUninterruptible^ prim:raiseIO^ prim:raise^ prim:unmaskAsyncExceptions^
-    re-raise-update! reset-haskell-state! restore-mask!
+    re-raise-update! reset-haskell-state! restore-mask! handle-uncaught!
     ;; (vhc runtime mvar)
     prim:isEmptyMVar^ prim:newMVar^ prim:putMVar^ prim:readMVar^ prim:takeMVar^
     prim:tryPutMVar^ prim:tryReadMVar^ prim:tryTakeMVar^

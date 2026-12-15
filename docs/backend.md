@@ -253,6 +253,14 @@ the raise left under evaluation get the re-raise update: a later NAME
 that shares one raises the same exception again, not `<<loop>>`.
 After a Chez error or a panic it gets `<<loop>>`.
 
+A thread that a NAME forks (M4) runs when the NAME's code yields. Its
+raises don't reach the NAME's catcher: vhc-run sets
+`base-exception-handler` before the first NAME, as `hs-main` does. A
+Haskell exception nothing caught ends that thread, silently; a Chez
+error or a panic there is `vhc-run: internal error: TEXT`, exit 2
+(Note [Running] in `(vhc backend run)`). Threads still queued at the
+end never run.
+
 Limits, for cyclic and infinite values: a list prints 100 elements at
 most, then `,...]` (a string: `"abc"...`); a NAME prints 10000 values
 at most, then `...` ends the line.

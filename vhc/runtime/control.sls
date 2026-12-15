@@ -48,6 +48,10 @@
 ;;; display-exception-text is for tools: the text of an uncaught
 ;;; exception, through base's displayException.
 ;;;
+;;; handle-uncaught! is for a base-exception-handler: hs-main's,
+;;; and a tool's that forks. It lives here, not in sched, because it
+;;; needs re-raise-update! (sched can't import control).
+;;;
 ;;; The landing writes the handler stack and thunks outside any
 ;;; interrupt window. Threads switch only at yield# for now: no
 ;;; preemption, no blocking primop, no async delivery, so nothing can
@@ -60,13 +64,15 @@
 ;;; - a value that is a thrown record or any Haskell value (r in
 ;;;   catch#): the record test tells them apart;
 ;;; - a test on a value that is a thunk or #f (x in re-raise-update!);
+;;; - guard with else, in handle-uncaught!: a base handler must
+;;;   not raise;
 ;;; - names with `:` and `^` (Note [Primop names] in (vhc backend
 ;;;   names)).
 ;;; The source is the same in both variants.
 (library (vhc runtime control)
   (export prim:catch^ prim:raise^ prim:raiseIO^ reset-haskell-state!
           re-raise-update! restore-mask! display-exception-text
-          prim:maskAsyncExceptions^ prim:maskUninterruptible^
+          handle-uncaught! prim:maskAsyncExceptions^ prim:maskUninterruptible^
           prim:unmaskAsyncExceptions^ prim:getMaskingState^)
   (import (chezscheme)
           (vhc runtime exception)
@@ -74,7 +80,7 @@
           (vhc runtime thread)
           (vhc runtime apply)
           (only (vhc runtime data) data->tag force-car! force-cdr!)
-          (only (vhc runtime sched) reset-scheduler!))
+          (only (vhc runtime sched) reset-scheduler! thread-exit! main-thread?))
 
   ;;; catch#
 
@@ -263,6 +269,35 @@
       (set-update-list-head! #f)
       (thread-mask-set! t 0)
       (thread-trec-set! t #f)))
+
+  ;;; An uncaught exception in a thread
+
+  ;; For a base-exception-handler. A Haskell exception that no catch#
+  ;; caught ends a forked thread with status died (base's childHandler
+  ;; has already reported it). Before that, each thunk the thread left
+  ;; under evaluation gets the re-raise update, as GHC's
+  ;; raiseExceptionHelper does before the thread dies: no thunk stays
+  ;; blackholed by a dead thread. Anything else goes to (fallback c):
+  ;; a Chez error, a panic, a raise in the main thread or with no
+  ;; thread current, and a raise in the update. Never raises if
+  ;; fallback doesn't: a raise in a base handler loops (internal) or
+  ;; reaches the first forker's handlers (portable).
+  (define (handle-uncaught! c fallback)
+    (let ([t (current-thread)])
+      (if (and t (not (main-thread? t)) (haskell-exception? c))
+          ;; box: a raised #f still shows up.
+          (let ([bad (guard (e [else (box e)])
+                       (re-raise-update! #f (haskell-exception-payload c)
+                                         (if (message-condition? c)
+                                             (condition-message c)
+                                             raise-message))
+                       #f)])
+            (cond
+              [bad (fallback (unbox bad))]
+              [else
+               (set-update-list-head! #f)
+               (thread-exit! status-died)]))
+          (fallback c))))
 
   ;;; The text of an uncaught exception
 

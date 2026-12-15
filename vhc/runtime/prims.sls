@@ -223,9 +223,11 @@
     suspension: that stack is held for the life of the process, and
     the call/cc promotes the one-shot continuations in it. So no
     exact D103 reachability there, and no stack limit (D126);
-  - in a test process the base is captured under whichever rt-*.ss
-    file forks first, inside that file's run (tests/run.ss's guard
-    and parameterize). Every later thread starts there.
+  - in a test process the base is captured under whichever test file
+    forks first, inside that file's run (tests/run.ss's guard and
+    parameterize). Every later thread starts there. In the portable
+    pass that is an rt-*.ss file; with VHC_PORTABLE_RTS=1 every test
+    file runs portable, so it can be any file that forks.
   |#
 
   ;;; Shrinking (both variants)

@@ -303,6 +303,13 @@
   (exit () -> a                                ; never returns
         (number) -> a)
   (command-line : (parameter (list string)))
+  ;; The handler for a raise that nothing caught. Typed as a getter and a
+  ;; setter, not a parameter: vhc-run sets it, as a parameterize is
+  ;; undone in the runtime's threads (Note [Running] in (vhc backend
+  ;; run)). Chez passes any raised value: condition is what typed code
+  ;; raises.
+  (base-exception-handler () -> (fun (condition) void)
+                          ((fun (condition) void)) -> void)
   (make-parameter (a) -> (parameter a))        ; no filter
 
   ;; Clocks and memory (vhc-check --stats)

@@ -5,8 +5,11 @@
 ;;;
 ;;; The runtime is checked --no-types. So this library can break some
 ;;; STYLE rules, and does:
-;;; - guard with else, at the edge: around the start, main, a native
-;;;   load, the last flush and the --info write;
+;;; - guard with else, at the edge: around the start, a native load,
+;;;   the base handler's 250 path, the internal-error exit (its reset
+;;;   and flush), condition-text, say! and the --info write;
+;;; - base-exception-handler set, not parameterized: the main thread
+;;;   runs in an empty continuation, where a parameterize is undone;
 ;;; - a raised value that may be any value (raise of a non-condition).
 (library (vhc runtime entry)
   (export hs-main)
@@ -15,7 +18,8 @@
                 haskell-panic-message)
           (only (vhc runtime thunk) whnf)
           (only (vhc runtime apply) apply1)
-          (only (vhc runtime control) reset-haskell-state!)
+          (only (vhc runtime control) reset-haskell-state! handle-uncaught!)
+          (only (vhc runtime sched) run-main-thread!)
           (only (vhc runtime ffi) foreign-procedure-for write-fd!)
           (only (vhc runtime rts) set-program-arguments! split-program-arguments!
                 sync-prog-name-to-c! rts:getProgArgv install-default-signal-handlers!
@@ -52,12 +56,17 @@
      images built earlier. So C's errorBelch has GHC's `prog: `
      prefix even when the program never reads argv. Then the end of
      INIT for -s (stats-init-done!): its last step.
-  6. (apply1 (whnf main) 0). main is :Main.main, which is runMainIO
+  6. The base exception handler (Note [Program exit]), then
+     run-main-thread! runs (apply1 (whnf main) 0) as the main thread,
+     in an empty continuation. main is :Main.main, which is runMainIO
      main as GHC writes it. No catch# frame of our own, as GHC's
      rts_evalLazyIO.
 
   Any other raise in steps 1 to 5 is "WHO: internal error: TEXT",
-  exit 2, so a caller needs no guard of its own.
+  exit 2, so a caller needs no guard of its own. Step 6's own check
+  (run-main-thread!'s "not the main thread") is not guarded: it would
+  reach the caller. It can't happen with the two callers, which run
+  on the main thread.
 
   GHC's storage, stable tables, top handler and IO manager setup have
   nothing to do here: Chez's GC, rts_setMainThread, M4.
@@ -68,22 +77,44 @@
   How the program ends. "Flush" is flush-std-handles!: base's
   flushStdHandles by name. A Haskell exception from it is dropped.
 
-  - main returns: (rts:shutdownHaskellAndExit 0 0). That flushes, then
-    exits 0, in hs_exit's order. No C finalizers at exit (D234 (10)).
+  main runs as a scheduled thread, in an empty continuation (Note
+  [The empty continuation] in (vhc runtime prims)). No guard of
+  hs-main is on its stack. So every raise main doesn't catch goes to
+  base-exception-handler, which hs-main sets first. It is
+  handle-uncaught! ((vhc runtime control)) with uncaught! as
+  the fallback.
+
+  - main returns: (rts:shutdownHaskellAndExit 0 0), as the main
+    thread, unmasked. That flushes, then exits 0, in hs_exit's order.
+    Before the flush the other runnable threads get one turn, as
+    GHC's hs_exit (exit-turn! in (vhc runtime rts)); then they are
+    dropped, not waited for (GHC's exitScheduler). No C finalizers
+    at exit (D234 (10)).
   - ExitFailure n, ExitSuccess, any other uncaught Haskell exception:
     base's topHandler handles them, in Haskell, through the rts:
-    entries. It flushes, prints, and exits n, 0 or 1. hs-main never
-    sees them.
+    entries. It flushes (the other threads get their turn first),
+    prints, and exits n, 0 or 1. hs-main never sees them.
   - A Haskell exception escapes main (no runMainIO). This is GHC's
     Killed status: reset-haskell-state!, then "<prog>: main thread
     exited (uncaught exception)" through error-belch!, then
-    shutdownHaskellAndExit 250, which flushes.
-  - A &haskell-panic or a Chez error: reset-haskell-state! (the tool
-    rule), then a flush. A raise in that flush is dropped. Then "WHO:
-    internal error: panic: MSG" or "WHO: internal error: TEXT" (Chez's
-    text), exit 2. GHC's barf aborts with no flush (§11).
+    shutdownHaskellAndExit 250, which flushes. The reset empties the
+    run queue first, so here the other threads get no turn (GHC
+    gives them one: a kept difference).
+  - A Haskell exception escapes a forked thread: the thread ends,
+    status died, silent (GHC: forkIO's childHandler reported it).
+    Its thunks under evaluation get the re-raise update.
+  - A &haskell-panic or a Chez error, in any thread or in the
+    scheduler: reset-haskell-state! (the tool rule), then a flush. A
+    raise in that flush is dropped. Then "WHO: internal error: panic:
+    MSG" or "WHO: internal error: TEXT" (Chez's text), exit 2. GHC's
+    barf aborts with no flush (§11).
   - The exit itself raises (a panic or a Chez error in the flush): the
     path above. Its flush may write part of a buffer a second time.
+
+  The handler must never raise. Internal: Chez's default handler
+  stack is circular, so a raise in it calls it again. Portable: it
+  reaches the handlers of hs-main's caller. So each step that can
+  raise is guarded, and a raise there is an internal error.
 
   With +RTS -s, shutdownHaskellAndExit and shutdownHaskellAndSignal
   write the report after their flush, unless fast is set. So it comes
@@ -110,21 +141,23 @@
                (say! who (string-append "internal error: " (condition-text c)))
                (exit 2)])
       (start! natives argv who))
-    ;; box: a raised #f still shows up.
-    (let ([raised (guard (c [else (box c)])
-                    (apply1 (whnf (top-level-value main-sym)) 0)
-                    #f)])
-      (cond
-        [(and raised (not (haskell-exception? (unbox raised))))
-         (internal-error! (unbox raised) who)]
-        [else
-         (guard (c [else (internal-error! c who)])
-           (cond
-             [raised
-              (reset-haskell-state!)
-              (error-belch! "main thread exited (uncaught exception)")
-              (rts:shutdownHaskellAndExit 250 0)]
-             [else (rts:shutdownHaskellAndExit 0 0)]))])))
+    (base-exception-handler
+     (lambda (c) (handle-uncaught! c (lambda (e) (uncaught! e who)))))
+    (run-main-thread!
+     (lambda ()
+       (apply1 (whnf (top-level-value main-sym)) 0)
+       (rts:shutdownHaskellAndExit 0 0))))
+
+  ;; The base handler's fallback (Note [Program exit]): c reached no
+  ;; catcher in the main thread, or is not a Haskell exception. Never
+  ;; returns, never raises.
+  (define (uncaught! c who)
+    (if (haskell-exception? c)
+        (guard (e [else (internal-error! e who)])
+          (reset-haskell-state!)
+          (error-belch! "main thread exited (uncaught exception)")
+          (rts:shutdownHaskellAndExit 250 0))
+        (internal-error! c who)))
 
   ;; Note [Program start], steps 1 to 5.
   (define (start! natives argv who)
@@ -177,9 +210,11 @@
 
   ;; The internal-error exit of Note [Program exit]: c is a panic or
   ;; anything that is not a Haskell exception. No Haskell code runs
-  ;; after the flush, so one reset is enough.
+  ;; after the flush, so one reset is enough. Never raises: each step
+  ;; is guarded.
   (define (internal-error! c who)
-    (reset-haskell-state!)
+    (guard (e [else (void)])
+      (reset-haskell-state!))
     (guard (e [else (void)])
       (flush-std-handles!))
     (say! who (string-append "internal error: "
@@ -194,6 +229,7 @@
     (guard (e [else (void)])
       (write-stderr-line! (string->utf8 who) msg)))
 
-  ;; What Chez prints for c.
+  ;; What Chez prints for c. If that raises, a fixed text.
   (define (condition-text c)
-    (call-with-string-output-port (lambda (p) (display-condition c p)))))
+    (guard (e [else "an error that can't be displayed"])
+      (call-with-string-output-port (lambda (p) (display-condition c p))))))

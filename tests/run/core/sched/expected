@@ -1,0 +1,4 @@
+forked = Ok (N 5#)
+finished = [Ok (N 16#),Ok (N 0#),Ok (N 0#)]
+ids = P (Ok (N -1#)) (Ok (N 0#))
+onCap = Ok (N 7#)

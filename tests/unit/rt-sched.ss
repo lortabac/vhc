@@ -14,7 +14,9 @@
 ;;; starts a forked thread captures the base continuation of every
 ;;; thread in the process (Note [The empty continuation]). A file that
 ;;; sorts before this one (rt-mvar.ss) and forks takes that role: it
-;;; should set base-exception-handler like this file does.
+;;; should set base-exception-handler like this file does. With
+;;; VHC_PORTABLE_RTS=1 every test file runs portable, so this holds
+;;; for any file that forks, not only an rt- one.
 (import (chezscheme) (tests harness) (tests rt-util)
         (vhc runtime sched)
         (vhc runtime control)
@@ -31,7 +33,7 @@
                '(prim:fork^ prim:forkOn^ prim:yield^
                  enqueue! switch-out! switch-in! run-next!
                  suspend! block! wake!
-                 fork! fork-on! thread-exit! sched-exception-handler
+                 fork! fork-on! thread-exit! run-main-thread!
                  reset-scheduler!
                  run-queue-length live-thread-count main-thread?))
               (sort-symbols exports))
@@ -62,7 +64,7 @@
           (thread-exit! status-died))
         (old-handler c))))
 
-(base-exception-handler (lambda (c) (sched-exception-handler c report)))
+(base-exception-handler (lambda (c) (handle-uncaught! c report)))
 
 ;; Yields until main is the only live thread. #f if that takes too
 ;; long (a bug: then the test fails, it does not hang).
@@ -163,6 +165,17 @@
   (check! "raise in a child: main runs" (eq? (current-thread) me))
   (check! "raise in a child: interrupts on" (interrupts-on?))
   (check-clean! "raise in a child"))
+
+;; Raised inside a thunk: the thunk gets the re-raise update before
+;; the child dies. Forced again, it raises the same payload, not
+;; <<loop>>.
+(let* ([th (make-thunk1 (lambda (self fv1) (prim:raise^ 'boom)) 0)]
+       [t (prim:fork^ (lambda (s) (whnf th) 0))])
+  (check! "raise in a child's thunk: join" (join!))
+  (check-equal! "raise in a child's thunk: died" status-died (thread-status t))
+  (check-equal! "raise in a child's thunk: raises again" 'boom
+                (prim:catch^ (lambda (s) (whnf th)) (lambda (e s) e)))
+  (check-clean! "raise in a child's thunk"))
 
 ;;; No current thread at fork
 
