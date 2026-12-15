@@ -34,10 +34,12 @@
 ;;; only frames above the outermost Scheme catcher stay stale.
 ;;;
 ;;; The tool rule: code that catches at the Scheme level must call
-;;; (reset-haskell-state!) before it runs more Haskell code. It clears
-;;; the handlers, the head, the mask and the transaction (thread-trec).
-;;; It drops the transaction without a rollback: its writes stay in
-;;; the TVars.
+;;; (reset-haskell-state!) before it runs more Haskell code. It resets
+;;; the scheduler first (reset-scheduler!: the main thread is current
+;;; again, the run queue is emptied, its threads are dropped, the
+;;; timer is off). Then it clears the handlers, the head, the mask and
+;;; the transaction (thread-trec). It drops the transaction without a
+;;; rollback: its writes stay in the TVars.
 ;;;
 ;;; stm.sls uses re-raise-update! and restore-mask! for its own
 ;;; landings, so they are exported. They are not primops. vhc-run uses
@@ -46,31 +48,38 @@
 ;;; display-exception-text is for tools: the text of an uncaught
 ;;; exception, through base's displayException.
 ;;;
-;;; M4: the landing writes the handler stack and thunks outside any
-;;; interrupt guard. M3 has one thread and no delivery, so nothing can
-;;; hurt it. M4's tier 2 (D109) needs a guard there. But
+;;; handle-uncaught! is for a base-exception-handler: hs-main's,
+;;; and a tool's that forks. It lives here, not in sched, because it
+;;; needs re-raise-update! (sched can't import control).
+;;;
+;;; The landing writes the handler stack outside any interrupt
+;;; window. Each thunk's re-raise update is a window of its own (Note
+;;; [The re-raise update]). The rest is S02's: no async delivery yet.
 ;;; with-interrupts-disabled is a dynamic-wind, so use
-;;; disable-interrupts and enable-interrupts, or decide then.
+;;; disable-interrupts and enable-interrupts.
 ;;;
 ;;; The runtime is checked --no-types. So this library can break some
 ;;; STYLE rules, and does:
 ;;; - a value that is a thrown record or any Haskell value (r in
 ;;;   catch#): the record test tells them apart;
 ;;; - a test on a value that is a thunk or #f (x in re-raise-update!);
+;;; - guard with else, in handle-uncaught!: a base handler must
+;;;   not raise;
 ;;; - names with `:` and `^` (Note [Primop names] in (vhc backend
 ;;;   names)).
 ;;; The source is the same in both variants.
 (library (vhc runtime control)
   (export prim:catch^ prim:raise^ prim:raiseIO^ reset-haskell-state!
           re-raise-update! restore-mask! display-exception-text
-          prim:maskAsyncExceptions^ prim:maskUninterruptible^
+          handle-uncaught! prim:maskAsyncExceptions^ prim:maskUninterruptible^
           prim:unmaskAsyncExceptions^ prim:getMaskingState^)
   (import (chezscheme)
           (vhc runtime exception)
           (vhc runtime thunk)
           (vhc runtime thread)
           (vhc runtime apply)
-          (only (vhc runtime data) data->tag force-car! force-cdr!))
+          (only (vhc runtime data) data->tag force-car! force-cdr!)
+          (only (vhc runtime sched) reset-scheduler! thread-exit! main-thread?))
 
   ;;; catch#
 
@@ -85,9 +94,11 @@
            [outer (thread-handlers t)]
            [r (call/1cc
                (lambda (k)
+                 ;; Depth 0: no metacontinuation (D57).
                  (thread-handlers-set!
                   t
-                  (cons (make-handler-frame handler (update-list-head) (thread-mask t) k)
+                  (cons (make-handler-frame handler (update-list-head) (thread-mask t)
+                                            k 0)
                         outer))
                  (apply1 (whnf io) 0)))])
       ;; The landing. Pop first: in M4 an async exception during the
@@ -142,8 +153,15 @@
   - A #f before stop means the list and the frame disagree: an
     invariant break, a Chez error. With proper nesting it can't
     happen: every thunk linked after the push sits above stop.
-  - A code that is not the blackhole (frozen or resumed, M4) is a
-    Chez error for now, like force-slow.
+  - code is the thread's own blackhole, or a waiters record when
+    other threads wait for the thunk (Note [Blackholes and waiters] in
+    (vhc runtime thunk)). Then the waiters are woken after the write:
+    they re-force and raise the same exception. Anything else (frozen
+    or resumed, S02) is a Chez error, raised before the write.
+  - Each thunk's read and write is one window (D109 tier 2). The
+    timer could switch threads between them, and another thread
+    could install waiters that the write then drops: they would
+    hang.
   - The message rides along: a re-raised divZero that ends uncaught
     still prints "divide by zero".
   |#
@@ -159,12 +177,17 @@
             (unless (eq? x stop)
               (unless x
                 (error 'prim:catch^ "update list does not reach the frame's head" stop))
-              (let ([state (thunk-code x)])
-                (unless (blackhole? state)
-                  (error 'prim:catch^ "unsupported thunk state at re-raise (M4)" state)))
-              (let ([link (thunk-s1 x)])
+              (disable-interrupts)
+              (let ([state (thunk-code x)]
+                    [link (thunk-s1 x)])
+                (unless (or (eq? state (current-blackhole))
+                            (blackhole-waiters? state))
+                  (enable-interrupts)
+                  (error 'prim:catch^ "unsupported thunk state at re-raise (S02)" state))
                 (thunk-code-set! x code)
                 (thunk-s1-set! x 0)
+                (enable-interrupts)
+                (when (blackhole-waiters? state) (wake-thunk-waiters! state))
                 (loop link))))))))
 
   ;;; The mask primops
@@ -247,15 +270,45 @@
 
   ;;; The tool rule
 
-  ;; No frame, the head #f, unmasked, no transaction: the state after
-  ;; a Scheme-level catch. A tool must call it before it runs more
-  ;; Haskell code (see the header).
+  ;; One thread, no frame, the head #f, unmasked, no transaction: the
+  ;; state after a Scheme-level catch. A tool must call it before it
+  ;; runs more Haskell code (see the header).
   (define (reset-haskell-state!)
+    (reset-scheduler!)
     (let ([t (current-thread)])
       (thread-handlers-set! t '())
       (set-update-list-head! #f)
       (thread-mask-set! t 0)
       (thread-trec-set! t #f)))
+
+  ;;; An uncaught exception in a thread
+
+  ;; For a base-exception-handler. A Haskell exception that no catch#
+  ;; caught ends a forked thread with status died (base's childHandler
+  ;; has already reported it). Before that, each thunk the thread left
+  ;; under evaluation gets the re-raise update, as GHC's
+  ;; raiseExceptionHelper does before the thread dies: no thunk stays
+  ;; blackholed by a dead thread. Anything else goes to (fallback c):
+  ;; a Chez error, a panic, a raise in the main thread or with no
+  ;; thread current, and a raise in the update. Never raises if
+  ;; fallback doesn't: a raise in a base handler loops (internal) or
+  ;; reaches the first forker's handlers (portable).
+  (define (handle-uncaught! c fallback)
+    (let ([t (current-thread)])
+      (if (and t (not (main-thread? t)) (haskell-exception? c))
+          ;; box: a raised #f still shows up.
+          (let ([bad (guard (e [else (box e)])
+                       (re-raise-update! #f (haskell-exception-payload c)
+                                         (if (message-condition? c)
+                                             (condition-message c)
+                                             raise-message))
+                       #f)])
+            (cond
+              [bad (fallback (unbox bad))]
+              [else
+               (set-update-list-head! #f)
+               (thread-exit! status-died)]))
+          (fallback c))))
 
   ;;; The text of an uncaught exception
 

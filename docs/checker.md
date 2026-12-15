@@ -207,10 +207,11 @@ the targets and variables.
   after `make ci`, not before: `ci` makes the stamps stale. See
   `docs/backend.md` ("trunk-build").
 - `make trunk-check`: exports, compiles, links and runs the programs
-  of `tests/run/main` at `-O0` and `-O1` against `TRUNK_OBJ`, and
-  compares their output. Needs `BOOT_DIR` (the store's `core` and
-  `db`). Not in `ci`. It does not run `trunk-build`. `TRUNK_CHECK_TIMEOUT`
-  (21600, the run); `TRUNK_CHECK_KEEP=1` keeps the executables of `ok`
+  of `tests/run/main` and `tests/run/ghc` at `-O0` and `-O1` (or the
+  levels of `P.levels`) against `TRUNK_OBJ`, and compares their
+  output. Needs `BOOT_DIR` (the store's `core` and `db`). Not in `ci`.
+  It does not run `trunk-build`. `TRUNK_CHECK_TIMEOUT` (36000, the
+  run); `TRUNK_CHECK_KEEP=1` keeps the executables of `ok`
   rows (else deleted, about 26 MB each). The last line is
   `trunk-check: status N`. See `docs/backend.md` ("trunk-check").
 - `make boot-prune`: removes from `BOOT_DIR` what no tool reads (the

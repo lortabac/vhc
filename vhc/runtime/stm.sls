@@ -72,14 +72,16 @@
   - atomically# pushes a frame with handler #f, and its call/1cc
     escape is both the frame's escape and the bottom of the retry
     list. Only one of the two, or the normal return, ever lands. The
-    landing pops the frame and clears the trec. Then:
+    landing pops the frame, rolls back on an exception or a retry,
+    and clears the trec (the rollback first: the timer does not
+    switch while the trec is set). Then:
     - normal return: commit. The writes are already in place;
-    - an exception: roll back all writes and raise it again, with the
-      same message, to the next frame out (GHC's stg_raisezh at an
+    - an exception: all writes are rolled back; raise it again, with
+      the same message, to the next frame out (GHC's stg_raisezh at an
       ATOMICALLY_FRAME: abort and go on). The head and the mask are
       left alone: the outer frame's landing does the re-raise update
       from the raise point and sets its own mask;
-    - a retry: roll back, then raise BlockedIndefinitelyOnSTM from
+    - a retry: rolled back too; raise BlockedIndefinitelyOnSTM from
       atomically#'s caller. Only IO-level frames can catch it, as
       GHC's deadlock detection delivers it to the blocked atomically.
   - A nested atomically# raises NestedAtomically by name, as
@@ -192,19 +194,23 @@
                  (lambda (k)
                    (thread-trec-set! t tr)
                    (trec-retry-set! tr (list k))
+                   ;; Depth 0: no metacontinuation (D57).
                    (thread-handlers-set!
                     t
-                    (cons (make-handler-frame #f head mask k) outer))
+                    (cons (make-handler-frame #f head mask k 0) outer))
                    (apply1 (whnf stm) 0)))])
-        ;; The landing: a normal return, an exception or a retry.
+        ;; The landing: a normal return, an exception or a retry. The
+        ;; rollback comes before the trec is cleared: while it is set
+        ;; the timer does not switch, so no other thread sees writes
+        ;; about to be undone.
         (thread-handlers-set! t outer)
+        (when (or (thrown? r) (eq? r retry-mark))
+          (rollback! tr '()))
         (thread-trec-set! t #f)
         (cond
           [(thrown? r)
-           (rollback! tr '())
            (raise-haskell-exception (thrown-payload r) (thrown-message r))]
           [(eq? r retry-mark)
-           (rollback! tr '())
            (back-to! t head mask)
            (raise-blocked-on-stm)]
           [else r]))))
@@ -247,9 +253,11 @@
            [mark (trec-log tr)]
            [r (call/1cc
                (lambda (k)
+                 ;; Depth 0: no metacontinuation (D57).
                  (thread-handlers-set!
                   t
-                  (cons (make-handler-frame handler (update-list-head) (thread-mask t) k)
+                  (cons (make-handler-frame handler (update-list-head) (thread-mask t)
+                                            k 0)
                         outer))
                  (apply1 (whnf code) 0)))])
       (thread-handlers-set! t outer)

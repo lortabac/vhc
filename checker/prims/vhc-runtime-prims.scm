@@ -15,4 +15,6 @@
   (make-pinned-bytevector (number) -> bytevector (number number) -> bytevector)
   (pinned-bytevector-address (bytevector) -> number)
   (pinned-bytevector? (bytevector) -> bool)
-  (bytevector-shrink! (bytevector number) -> void))
+  (bytevector-shrink! (bytevector number) -> void)
+  ;; Never returns, like error.
+  (run-in-empty-continuation ((fun () a)) -> b))

@@ -80,7 +80,9 @@
   ;;; Tags
 
   ;; rtd -> 0-based tag. Strong: nongenerative rtds are never
-  ;; collected anyway. A reload overwrites an entry.
+  ;; collected anyway. A reload overwrites an entry. No interrupt
+  ;; window: codegen registers tables only in module bodies, which all
+  ;; run before main (Note [RTS state windows] in (vhc runtime rts)).
   (define tags (make-eq-hashtable))
 
   ;; Registers the tags of one data type. name is a symbol for errors

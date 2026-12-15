@@ -76,6 +76,40 @@
               '(("unknown RTS option: -K1m" "unexpected RTS argument: x") #t #f #f)
               (parse "-K1m" "x"))
 
+;;; -C
+
+;; The parse of strs: messages, error?, the quantum in ns.
+(define (parse-c . strs)
+  (let ([o (parse-rts-options (map string->utf8 strs))])
+    (list (rts-options-messages o) (rts-options-error? o) (rts-options-quantum o))))
+
+(check-equal! "-C: default 20 ms" '(() #f 20000000) (parse-c))
+(check-equal! "-C: alone is 0" '(() #f 0) (parse-c "-C"))
+(check-equal! "-C0" '(() #f 0) (parse-c "-C0"))
+(check-equal! "-C0.001" '(() #f 1000000) (parse-c "-C0.001"))
+(check-equal! "-C1e-3" '(() #f 1000000) (parse-c "-C1e-3"))
+(check-equal! "-C.5" '(() #f 500000000) (parse-c "-C.5"))
+(check-equal! "-C5." '(() #f 5000000000) (parse-c "-C5."))
+(check-equal! "-C+0.02" '(() #f 20000000) (parse-c "-C+0.02"))
+(check-equal! "-C2E1" '(() #f 20000000000) (parse-c "-C2E1"))
+(check-equal! "-C with spaces around" '(() #f 30000000) (parse-c "-C 0.03 "))
+(check-equal! "-C-1: below 0 is 0" '(() #f 0) (parse-c "-C-1"))
+(check-equal! "-C: truncated to ns" '(() #f 1) (parse-c "-C0.0000000019"))
+(check-equal! "-C: huge is capped" (list '() #f (expt 2 62)) (parse-c "-C1e300"))
+(check-equal! "-C: very negative is 0" '(() #f 0) (parse-c "-C-1e300"))
+(check-equal! "-C: the last wins" '(() #f 1000000) (parse-c "-C" "-C0.001"))
+(for-each
+ (lambda (bad)
+   (check-equal! (string-append "-C: bad " bad) '(("bad value for -C") #t 20000000)
+                 (parse-c bad)))
+ '("-Cx" "-C1x" "-C." "-C0x10" "-C1e" "-C1e+" "-Cinf" "-Cnan" "-C1e999" "-C+" "-C1 2"
+   ;; Digits of other scripts: Arabic-Indic three, a fullwidth one.
+   "-C\x663;" "-C\xFF11;"))
+(check-equal! "-C1e-400: 0 (GHC: bad value)" '(() #f 0) (parse-c "-C1e-400"))
+(check-equal! "-C: a bad one keeps the value before" '(("bad value for -C") #t 0)
+              (parse-c "-C0" "-Cx"))
+(check-equal! "-C then --info" '(() #f #t #f) (parse "-C0.5" "--info"))
+
 ;;; The texts
 
 (check-equal! "info text"
@@ -112,7 +146,10 @@
 (check! "usage: names -s"
         (exists (lambda (l) (contains? l "-s[<file>] Summary  GC statistics"))
                 rts-usage-lines))
-(check-equal! "usage: 14 lines" 14 (length rts-usage-lines))
+(check! "usage: names -C"
+        (exists (lambda (l) (contains? l "-C<secs>  Context-switch interval in seconds."))
+                rts-usage-lines))
+(check-equal! "usage: 17 lines" 17 (length rts-usage-lines))
 
 (check-equal! "stats header: quoted, then +RTS"
               (string->utf8 "'./p' 'a b' +RTS '-sx' \n")

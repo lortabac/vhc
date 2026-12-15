@@ -1,7 +1,9 @@
 ;;; The source of tests/run/core/mvar/main.vcore: make
 ;;; gen-vcore-fixtures builds it with tools/vcore-build.ss. Edit this,
 ;;; not the .vcore. Module Main of the mvar program: the eight MVar#
-;;; primops, and the raise where GHC would block (caught and not).
+;;; primops, and forked threads that block on them: a hand-off to a
+;;; blocked taker, a blocked putter, a blocked reader. The deadlock
+;;; rows come back with S04.T03 (D272).
 ;;;
 ;;; Serials go up in text order in each top: fresh! gives them, and
 ;;; the builders call it in that order (let*).
@@ -15,7 +17,8 @@
 (define lifted-lev `(tprom ,(types-name "Lifted")))
 (define rw-t (prim-t "RealWorld"))
 (define mv-t (mvar-t lifted-lev n-t))
-(define io-res (utup2-t zero-rr lifted-rr state-t r-t))
+;; A forked thread's result: (# State# RealWorld, N #)
+(define n-res (utup2-t zero-rr lifted-rr state-t n-t))
 (define (nn k) (app (gvar (lib "N")) (int k)))
 (define (ok x) (app (gvar (lib "Ok")) x))
 (define dflt (gvar (lib "Dflt")))
@@ -97,45 +100,42 @@
 
 (define (n-of i) (app (gvar (lib "N")) i))
 
-;; (# s, v #)
-(define (ret s v)
-  (app (gvar (types-name "(#,#)"))
-       (tyarg zero-rr) (tyarg lifted-rr) (tyarg state-t) (tyarg r-t)
-       s v))
-
-;; \s -> (body s)
-(define (io-lam body)
+;; A forked thread's action: \s -> body s k, where k s1 ends it with
+;; (# s1, N 0# #).
+(define (child body)
   (let* ([s (fresh!)])
-    (lam (list (id "s" s state-t 'zero)) (body (loc "s" s)))))
+    (lam (list (id "s" s state-t 'zero))
+         (body (loc "s" s)
+               (lambda (s1)
+                 (app (gvar (types-name "(#,#)"))
+                      (tyarg zero-rr) (tyarg lifted-rr) (tyarg state-t) (tyarg n-t)
+                      s1 (nn 0)))))))
 
-;; \e s -> (# s, Dflt #)
-(define (h-dflt)
-  (let* ([e (fresh!)] [s (fresh!)])
-    (lam (list (id "e" e n-t 'lifted) (id "s" s state-t 'zero))
-         (ret (loc "s" s) dflt))))
-
-;; case catch# @LiftedRep @Lifted @R @N io h realWorld# of (# _, r #) -> r
-(define (catch-r io h)
-  (let* ([io-e (io)]
-         [h-e (h)]
-         [t (fresh!)]
-         [s (fresh!)]
-         [r (fresh!)])
-    (case-of (app (gvar (prim-name "catch#"))
-                  (tyarg lifted-rr) (tyarg lifted-lev) (tyarg r-t) (tyarg n-t)
-                  io-e h-e (rw))
-             (id "t" t io-res '(tuple zero lifted)) r-t
+;; case fork# @LiftedRep @N (action) s of t { (# s1, th #) -> k s1 }.
+;; action is a thunk: its serials come first.
+(define (fork action s ty k)
+  (let* ([a (action)] [t (fresh!)] [s1 (fresh!)] [th (fresh!)])
+    (case-of (app (gvar (prim-name "fork#")) (tyarg lifted-rr) (tyarg n-t) a s)
+             (id "t" t (utup2-t zero-rr unlifted-rr state-t thread-t)
+                 '(tuple zero unlifted))
+             ty
       (list (alt-con (types-name "(#,#)")
-                     (list (id "s" s state-t 'zero) (id "r" r r-t 'lifted))
-              (loc "r" r))))))
+                     (list (id "s1" s1 state-t 'zero) (id "th" th thread-t 'unlifted))
+              (k (loc "s1" s1)))))))
+
+;; case yield# s of s1 { DEFAULT -> k s1 }
+(define (yield s ty k)
+  (let* ([s1 (fresh!)])
+    (case-of (app (gvar (prim-name "yield#")) s) (id "s1" s1 state-t 'zero) ty
+      (list (alt-default (k (loc "s1" s1)))))))
 
 `((vhc-core 2)
   (header "main" "Main" (flags 1 () ()) ((dep "main" "Lib")) () #t)
   ,@(sorted-extids
      (append
-      (ghc-extids '("catch#" "realWorld#" "(#,#)" "(#,,#)" "newMVar#" "takeMVar#"
+      (ghc-extids '("realWorld#" "(#,#)" "(#,,#)" "newMVar#" "takeMVar#"
                     "readMVar#" "putMVar#" "tryTakeMVar#" "tryPutMVar#"
-                    "tryReadMVar#" "isEmptyMVar#"))
+                    "tryReadMVar#" "isEmptyMVar#" "fork#" "yield#"))
       (list (worker-extid (lib "N") (arr int-u n-t))
             (worker-extid (lib "Ok") (arr n-t r-t))
             (worker-extid (lib "Caught") (arr n-t r-t))
@@ -224,29 +224,70 @@
                  (lambda (s)
                    (get-int (mv-op "isEmptyMVar#" m s) p-t
                      (lambda (s j) (pp (ok (n-of i)) (ok (n-of j)))))))))))))
-  ;; takeEmptyCaught = catch (\s -> takeMVar# on a new MVar#) (\e s -> Dflt)
-  ,(top "takeEmptyCaught" r-t
-     (lambda ()
-       (catch-r (lambda ()
-                  (io-lam (lambda (s)
-                            (new-mvar s io-res
-                              (lambda (s m)
-                                (get "takeMVar#" m s io-res
-                                  (lambda (s x) (ret s (ok x)))))))))
-                h-dflt)))
-  ;; putFullCaught = catch (\s -> putMVar# on a full MVar#) (\e s -> Dflt)
-  ,(top "putFullCaught" r-t
-     (lambda ()
-       (catch-r (lambda ()
-                  (io-lam (lambda (s)
-                            (new-full (nn 1) s io-res
-                              (lambda (s m)
-                                (put m (nn 2) s io-res
-                                  (lambda (s) (ret s (ok (nn 0))))))))))
-                h-dflt)))
-  ;; takeEmpty: takeMVar# on a new MVar#, not caught
-  ,(top "takeEmpty" r-t
+  ;; handOff: a child puts N 5# into m; main's take blocks and gets it
+  ,(top "handOff" r-t
      (lambda ()
        (new-mvar (rw) r-t
          (lambda (s m)
-           (get "takeMVar#" m s r-t (lambda (s x) (ok x))))))))
+           (fork (lambda () (child (lambda (s k) (put m (nn 5) s n-res k))))
+                 s r-t
+             (lambda (s)
+               (get "takeMVar#" m s r-t (lambda (s x) (ok x)))))))))
+  ;; putWaits: m holds N 1#; a child's put of N 2# blocks; yield#;
+  ;; main's two takes get both
+  ,(top "putWaits" p-t
+     (lambda ()
+       (new-full (nn 1) (rw) p-t
+         (lambda (s m)
+           (fork (lambda () (child (lambda (s k) (put m (nn 2) s n-res k))))
+                 s p-t
+             (lambda (s)
+               (yield s p-t
+                 (lambda (s)
+                   (get "takeMVar#" m s p-t
+                     (lambda (s x)
+                       (get "takeMVar#" m s p-t
+                         (lambda (s y) (pp (ok x) (ok y))))))))))))))
+  ;; readWaits: a child's read of m blocks, then it puts what it read
+  ;; into r; yield#; main puts N 3# into m, takes r; m stays full
+  ,(top "readWaits" p-t
+     (lambda ()
+       (new-mvar (rw) p-t
+         (lambda (s m)
+           (new-mvar s p-t
+             (lambda (s r)
+               (fork (lambda ()
+                       (child (lambda (s k)
+                                (get "readMVar#" m s n-res
+                                  (lambda (s x) (put r x s n-res k))))))
+                     s p-t
+                 (lambda (s)
+                   (yield s p-t
+                     (lambda (s)
+                       (put m (nn 3) s p-t
+                         (lambda (s)
+                           (get "takeMVar#" r s p-t
+                             (lambda (s x)
+                               (get-int (mv-op "isEmptyMVar#" m s) p-t
+                                 (lambda (s i) (pp (ok x) (ok (n-of i)))))))))))))))))))
+  ;; tryPutHandOff: a child's take of m blocks (then it puts into r);
+  ;; yield#; tryPutMVar# hands N 4# to it (flag 1), m stays empty
+  ,(top "tryPutHandOff" p-t
+     (lambda ()
+       (new-mvar (rw) p-t
+         (lambda (s m)
+           (new-mvar s p-t
+             (lambda (s r)
+               (fork (lambda ()
+                       (child (lambda (s k)
+                                (get "takeMVar#" m s n-res
+                                  (lambda (s x) (put r x s n-res k))))))
+                     s p-t
+                 (lambda (s)
+                   (yield s p-t
+                     (lambda (s)
+                       (get-int (mv-op "tryPutMVar#" m (nn 4) s) p-t
+                         (lambda (s i)
+                           (get-int (mv-op "isEmptyMVar#" m s) p-t
+                             (lambda (s j)
+                               (pp (ok (n-of i)) (ok (n-of j))))))))))))))))))

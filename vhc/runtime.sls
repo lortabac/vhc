@@ -25,8 +25,11 @@
     raise-haskell-panic raise-nested-atomically raise-non-termination raise-overflow
     raise-underflow runtime-roots some-exception-dict-name
     ;; (vhc runtime thunk)
-    blackhole? force-thunk make-thunk1 make-thunk2 make-thunk3 make-thunk4 make-thunk5
-    make-thunk6 make-thunk7 make-thunk8 make-thunkv set-update-list-head! the-blackhole
+    force-thunk make-thunk1 make-thunk2 make-thunk3 make-thunk4 make-thunk5
+    make-thunk6 make-thunk7 make-thunk8 make-thunkv set-update-list-head!
+    current-blackhole switch-blackhole! set-blackhole-hooks! wake-thunk-waiters!
+    remove-from-blackhole-queue! blackhole-waiters? blackhole-waiters-blackhole
+    blackhole-waiters-length
     thunk-code thunk-code-set! thunk-s1 thunk-s1-set! thunk-state thunk1? thunk2-s2
     thunk2-s2-set! thunk2? thunk3-s2 thunk3-s2-set! thunk3-s3 thunk3-s3-set! thunk3?
     thunk4-s2 thunk4-s2-set! thunk4-s3 thunk4-s3-set! thunk4-s4 thunk4-s4-set! thunk4?
@@ -247,31 +250,49 @@
     prim:prefetchValue1^ prim:prefetchValue2^ prim:prefetchValue3^ prim:raiseDivZero^
     prim:raiseOverflow^ prim:raiseUnderflow^ prim:reallyUnsafePtrEquality^
     prim:traceBinaryEvent^ prim:traceEvent^ prim:traceMarker^ prim:whereFrom^
-    prim:delay^ prim:waitRead^ prim:waitWrite^
     rts:reallyUnsafePtrEqualityUpToTag
     ;; (vhc runtime thread)
     current-thread handler-frame-escape handler-frame-handler handler-frame-head
     handler-frame-mask handler-frame? haskell-thread? make-handler-frame make-thrown
-    new-thread! prim:getSpark^ prim:isCurrentThreadBound^ prim:labelThread^
-    prim:listThreads^ prim:myThreadId^ prim:noDuplicate^ prim:numSparks^ prim:par^
+    new-thread! reset-thread-registry! prim:getSpark^ prim:isCurrentThreadBound^
+    prim:labelThread^ prim:listThreads^ prim:myThreadId^ prim:noDuplicate^
+    prim:numSparks^ prim:par^
     prim:setOtherThreadAllocationCounter^ prim:setThreadAllocationCounter^ prim:spark^
-    prim:threadLabel^ prim:threadStatus^ prim:yield^ rts:cmp_thread rts:eq_thread
+    prim:threadLabel^ prim:threadStatus^ rts:cmp_thread rts:eq_thread
     rts:rts_disableThreadAllocationLimit rts:rts_enableThreadAllocationLimit
     rts:rts_getThreadId rts:stg_getOtherThreadAllocationCounterzh
     rts:stg_getThreadAllocationCounterzh set-current-thread! status-died
-    status-finished status-running thread-alloc-counter thread-alloc-counter-set!
+    status-finished status-running status-blocked-on-mvar status-blocked-on-mvar-read
+    status-blocked-on-read status-blocked-on-write status-blocked-on-delay
+    thread-alloc-counter thread-alloc-counter-set!
     thread-alloc-limit?
+    thread-cont thread-cont-set! thread-blocked-on thread-blocked-on-set!
+    thread-wake-value thread-wake-value-set! thread-pending thread-pending-set!
+    thread-blackhole thread-blackhole-set! thread-metacont thread-metacont-set!
+    make-blackhole blackhole? blackhole-owner status-blocked-on-black-hole
+    thread-wake-at thread-wake-at-set! thread-fd thread-fd-set!
+    thread-locked? thread-locked?-set! save-alloc-counter! load-alloc-counter!
+    handler-frame-depth all-interrupts-on!
     thread-errno thread-errno-set! thread-handlers thread-handlers-set! thread-id
     thread-label thread-label-set! thread-mask thread-mask-set! thread-saved-head
     thread-saved-head-set! thread-status thread-status-set! thread-trec thread-trec-set!
     thrown-frame thrown-message thrown-payload thrown?
+    ;; (vhc runtime sched)
+    prim:fork^ prim:forkOn^ prim:yield^ enqueue! switch-out! switch-in! run-next!
+    suspend! block! wake! fork! fork-on! thread-exit! run-main-thread!
+    reset-scheduler! run-queue-length live-thread-count main-thread?
+    timer-expired! set-scheduler-quantum! scheduler-quantum timer-counts
+    scheduler-tick-rate next-tick-rate
+    prim:delay^ prim:waitRead^ prim:waitWrite^ remove-from-waiters!
+    sleeper-count io-waiter-count waiter-rounds
     ;; (vhc runtime control)
     display-exception-text prim:catch^ prim:getMaskingState^ prim:maskAsyncExceptions^
     prim:maskUninterruptible^ prim:raiseIO^ prim:raise^ prim:unmaskAsyncExceptions^
-    re-raise-update! reset-haskell-state! restore-mask!
+    re-raise-update! reset-haskell-state! restore-mask! handle-uncaught!
     ;; (vhc runtime mvar)
     prim:isEmptyMVar^ prim:newMVar^ prim:putMVar^ prim:readMVar^ prim:takeMVar^
     prim:tryPutMVar^ prim:tryReadMVar^ prim:tryTakeMVar^
+    remove-from-mvar-queue! mvar-queue-length
     ;; (vhc runtime mutvar)
     prim:atomicModifyMutVar2^ prim:atomicModifyMutVar_^ prim:atomicSwapMutVar^
     prim:casMutVar^ prim:newMutVar^ prim:readMutVar^ prim:writeMutVar^
@@ -313,10 +334,12 @@
     rts:RtsFlags rts:enabled_capabilities
     ;; (vhc runtime rtsflags)
     split-rts-args parse-rts-options rts-options-messages rts-options-error?
-    rts-options-info? rts-options-stats rts-info-text rts-usage-lines stats-header-line
+    rts-options-info? rts-options-stats rts-options-quantum rts-info-text
+    rts-usage-lines stats-header-line default-quantum-ns
     ;; (vhc runtime stats)
     stats-start! stats-init-done! stats-exit-start! stats-report! stats-collect!
     make-stats-snapshot snapshots->summary make-stats-summary stats-text
+    time->ns monotonic-ns
     ;; (vhc runtime entry)
     hs-main)
   (import (vhc runtime exception)
@@ -332,6 +355,7 @@
           (vhc runtime primops-array)
           (vhc runtime primops-misc)
           (vhc runtime thread)
+          (vhc runtime sched)
           (vhc runtime control)
           (vhc runtime mvar)
           (vhc runtime mutvar)

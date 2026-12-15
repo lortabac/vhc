@@ -24,7 +24,8 @@
                '(prims-variant arity-mask
                  record-ref/unchecked record-set!/unchecked record-cas!/unchecked
                  make-pinned-bytevector pinned-bytevector-address
-                 pinned-bytevector? bytevector-shrink!))
+                 pinned-bytevector? bytevector-shrink!
+                 run-in-empty-continuation))
               (sort-symbols exports))
 
 ;; Importing it next to (chezscheme) gives no duplicate import.
@@ -271,3 +272,24 @@
                   (not (holds? code name)))))
       inline-cases))
    '(2 3)))
+
+;;; run-in-empty-continuation
+;;; Internal only: in the portable variant the first call captures the
+;;; base, and that should be a thread start in rt-sched.ss, not here
+;;; (Note [The empty continuation] in (vhc runtime prims)).
+
+(when (eq? prims-variant 'internal)
+  (check-equal! "empty continuation: an escape gets out" 42
+                (call/1cc (lambda (k) (run-in-empty-continuation (lambda () (k 42))))))
+  ;; No handler of the caller: the raise goes to base-exception-handler.
+  ;; Set, not parameterize: a parameterize is undone in the empty
+  ;; continuation.
+  (let* ([old (base-exception-handler)]
+         [r (guard (e [else 'tool-guard])
+              (call/1cc
+               (lambda (k)
+                 (base-exception-handler (lambda (c) (k 'base)))
+                 (run-in-empty-continuation (lambda () (raise 'x))))))])
+    (base-exception-handler old)
+    (check-equal! "empty continuation: no caller's handler" 'base r)
+    (check! "empty continuation: interrupts on" (interrupts-on?))))

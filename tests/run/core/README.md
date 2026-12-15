@@ -57,6 +57,11 @@ exe with `-s<file>` and `--info`.
 | rts-args | returns; prints getProgArgv (no +RTS blocks), `--`, getFullProgArgv (all of them) | 0 |
 | uncaught | ErrorMsg: C errorBelch2 with the prog name (native) | 1 |
 | static-root | returns; prints the static pointer table's size, 1: Lib, which nothing names, loads for its static form | 0 |
+| fork-exit | forks a child that writes and spins on `yield#`, yields, writes, returns: both lines flushed, the child not waited for | 0 |
+| fork-noyield | forks a child that writes, writes and returns with no yield: the child runs in the exit's turn, before the flush (GHC's `hs_exit`) | 0 |
+| fork-raise | forks a child that writes and raises with no `catch#`: the child dies silently, main writes and returns | 0 |
+| delay | forks three children that `delay#` 10, 20, 30 ms then write; main sleeps 100 ms in C (usleep), so one round wakes all three to the front: "30 20 10", then `delay#` 0 and "done" | 0 |
+| hog-waiters | every wait under a hog that never allocates: a sleeper fills an MVar#, a reader blocks in `waitRead#` on a pipe another thread writes after a `delay#`, two threads force one CAF (written once), a late sleeper sleeps 10 s. main takes the four results in a fixed order, writes them and returns with the hog and the late sleeper alive | 0 |
 
 Each NAME.vcore is built from src/NAME.ss by `make
 gen-vcore-fixtures`; edit the .ss. The sources import (tests
@@ -92,11 +97,13 @@ and is not forced.
 | catch# at Int# (not caught, caught); the error shape (raise# at a rep variable in a rep-polymorphic function) at Int# and at a lifted type | exceptions catchInt, catchIntRaise, errInt, errLifted; err |
 | mask primops, getMaskingState# | exceptions maskIn, maskOut, unmaskIn, uninterIn; handlerMask (the handler runs masked), maskAfterCatch |
 | MVar# primops, a three-part unboxed tuple result | mvar putTake, readKeeps, tryTakeEmpty, tryTakeFull, tryPutFull, tryPutEmpty, tryRead, isEmpty; newFull in Lib returns an MVar# |
-| BlockedIndefinitelyOnMVar | mvar takeEmptyCaught, putFullCaught; takeEmpty (uncaught) |
+| blocking MVar#: a hand-off to a blocked taker, a blocked putter, a blocked reader woken by a put, tryPutMVar# to a blocked taker (fork#, yield#) | mvar handOff, putWaits, readWaits, tryPutHandOff |
 | TVar#, atomically#, catchRetry#, catchSTM#, the undo log | stm tvar, orElseAlt, orElseRollback, catchSTMRollback, escapeRollback; newT in Lib returns a TVar# |
 | BlockedIndefinitelyOnSTM, NestedAtomically | stm retryCaught, nestedCaught; retry, nested (uncaught) |
-| mask with MVar# and STM: a masked take that raises, put back and re-raised, caught outside; a retry under a mask | control maskTake, maskRetry |
+| mask with MVar# and STM: a masked take, a raise, put back and re-raised, caught outside; a retry under a mask | control maskTake, maskRetry |
 | myThreadId#, threadStatus#, a four-part unboxed tuple result | control thread |
+| fork#, forkOn#, yield# (a spin in Lib.wait), threadStatus# of a finished thread, cmp_thread | sched forked, finished, ids, onCap |
+| a thunk shared by threads: waiters wake newest first, the owner moves to the front of the run queue (GHC; logs newest first, checked with GHC 9.14.1) | blackhole order, promote |
 | mkWeak#, deRefWeak#, finalizeWeak#, keepAlive# (at an unboxed tuple) | control weak, keepAlive; key in Lib is the weak's key |
 | makeStablePtr#, deRefStablePtr# | control stable |
 | static forms and the static pointer table: hs_spt_key_count, hs_spt_lookup (by a key read from a StaticPtr and by a literal key, before anything forced the entry), addrToAny#, a missing key, hs_spt_keys; a StaticPtr printed | static count, byLiteral, found, missing, sameIndex, keys; ptr, inc, val |

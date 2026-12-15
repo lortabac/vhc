@@ -16,11 +16,15 @@
 ;;; finalizeWeak# runs the C finalizers at once and hands back the
 ;;; Haskell one, as GHC's stg_finalizzeWeakzh.
 ;;;
-;;; M4: finalizeWeak#, addCFinalizerToWeak# and take-dead-weaks! need
-;;; an interrupt guard (GHC's LOCK_CLOSURE). Use disable-interrupts,
-;;; not with-interrupts-disabled (a dynamic-wind). A C finalizer that
-;;; raises leaves the rest of its cell and of the queue: M4's handler
-;;; guards each cell.
+;;; Every primop here that reads and then writes a weak, a cell or
+;;; key-table does it in an interrupt window, where GHC takes
+;;; LOCK_CLOSURE (Note [RTS state windows] in (vhc runtime rts)). The
+;;; poll takes one window per cell. C finalizers run after the
+;;; window, as GHC runs them after unlockClosure: a C call in a window
+;;; would stop preemption, and a raise there would leave interrupts
+;;; off. A C finalizer that raises leaves the rest of its cell and of
+;;; the queue: the collect-request-handler that polls must guard each
+;;; cell.
 ;;;
 ;;; Breaks of STYLE.md:
 ;;; - top-level shared state, made at load: the guardian and the key
@@ -160,38 +164,46 @@
            (let ([c (cell-of w)])
              (or (not c) (not (weak-cell-dead? c)))))))
 
-  ;; Kills cell c: marks it dead, runs its C finalizers (newest
-  ;; first), clears it. Returns its Haskell finalizer or #f. The order
-  ;; is GHC's: dead first, then C.
-  (define (kill-cell! c)
+  ;; Kills cell c: marks it dead and clears it. Returns its Haskell
+  ;; finalizer (or #f) and its C finalizers, for run-c-finalizers!.
+  ;; Call it in a window. The order is GHC's: dead first, then C.
+  (define (detach-cell! c)
     (let ([f (weak-cell-finalizer c)]
           [cs (weak-cell-c-finalizers c)])
       (weak-cell-dead?-set! c #t)
       (weak-cell-weak-set! c #f)
       (weak-cell-finalizer-set! c #f)
       (weak-cell-c-finalizers-set! c '())
-      (for-each (lambda (x)
-                  (call-c-finalizer (c-finalizer-fptr x) (c-finalizer-ptr x)
-                                    (c-finalizer-flag x) (c-finalizer-eptr x)))
-                cs)
-      (weak-cell-keep-set! c #f)
-      f))
+      (values f cs)))
+
+  ;; Runs the C finalizers cs of the dead cell c, newest first, after
+  ;; the window. Then clears keep: the value lives until the last C
+  ;; call is done (GHC #10904).
+  (define (run-c-finalizers! c cs)
+    (for-each (lambda (x)
+                (call-c-finalizer (c-finalizer-fptr x) (c-finalizer-ptr x)
+                                  (c-finalizer-flag x) (c-finalizer-eptr x)))
+              cs)
+    (weak-cell-keep-set! c #f))
 
   ;; The Haskell finalizers of the keys found dead since the last
   ;; call, in the order the guardian gives them. Kills their weaks and
   ;; runs their C finalizers. A cell that finalizeWeak# killed is
-  ;; skipped, so a finalizer is handed out once. GHC's
-  ;; scheduleFinalizers: M4 runs the list in one thread
-  ;; (runFinalizerBatch).
+  ;; skipped, so a finalizer is handed out once. One window per cell,
+  ;; its C finalizers after it. GHC's scheduleFinalizers: M4 runs the
+  ;; list in one thread (runFinalizerBatch).
   (define (take-dead-weaks!)
     (let loop ([acc '()])
+      (disable-interrupts)
       (let ([c (the-guardian)])
         (cond
-          [(not c) (reverse acc)]
-          [(weak-cell-dead? c) (loop acc)]
+          [(not c) (enable-interrupts) (reverse acc)]
+          [(weak-cell-dead? c) (enable-interrupts) (loop acc)]
           [else
            (unlink-weak! (weak-cell-weak c))
-           (let ([f (kill-cell! c)])
+           (let-values ([(f cs) (detach-cell! c)])
+             (enable-interrupts)
+             (run-c-finalizers! c cs)
              (loop (if f (cons f acc) acc)))]))))
 
   ;; A new cell of w with Haskell finalizer f (or #f). Registers k.
@@ -206,39 +218,60 @@
   ;; f is stored as it is, not forced.
   (define (prim:mkWeak^ k v f)
     (let ([w (make-weak (ephemeron-cons k v) #f)])
+      (disable-interrupts)
       (new-cell! k w f)
       (add-weak! k w)
+      (enable-interrupts)
       w))
 
   (define (prim:mkWeakNoFinalizer^ k v)
     (let ([w (make-weak (ephemeron-cons k v) #f)])
+      (disable-interrupts)
       (add-weak! k w)
+      (enable-interrupts)
       w))
 
   ;; A weak with no cell gets one now: the guardian must see the key.
+  ;; One window: a finalizeWeak# in between would kill the cell, and
+  ;; this one would return 1 for a C finalizer that never runs.
   (define (prim:addCFinalizerToWeak^ fptr ptr flag eptr w)
-    (if (not (alive? w))
-        0
-        (let* ([e (weak-entry w)]
-               [c (or (cell-of w) (new-cell! (car e) w #f))])
-          (weak-cell-c-finalizers-set!
-           c (cons (make-c-finalizer fptr ptr flag eptr) (weak-cell-c-finalizers c)))
-          (weak-cell-keep-set! c (cdr e))
-          1)))
+    (disable-interrupts)
+    (let ([r (if (not (alive? w))
+                 0
+                 (let* ([e (weak-entry w)]
+                        [c (or (cell-of w) (new-cell! (car e) w #f))])
+                   (weak-cell-c-finalizers-set!
+                    c (cons (make-c-finalizer fptr ptr flag eptr)
+                            (weak-cell-c-finalizers c)))
+                   (weak-cell-keep-set! c (cdr e))
+                   1))])
+      (enable-interrupts)
+      r))
 
-  ;; GHC gives w as the filler when dead; we give 0.
+  ;; GHC gives w as the filler when dead; we give 0. A window: a
+  ;; finalizeWeak# between alive? and the read clears the entry.
   (define (prim:deRefWeak^ w)
-    (if (alive? w)
-        (values 1 (cdr (weak-entry w)))
-        (values 0 0)))
+    (disable-interrupts)
+    (let* ([live? (alive? w)]
+           [v (if live? (cdr (weak-entry w)) 0)])
+      (enable-interrupts)
+      (if live? (values 1 v) (values 0 0))))
 
+  ;; The check, the unlink and the detach are one window, so the
+  ;; Haskell finalizer is handed out once. The C finalizers run after.
   (define (prim:finalizeWeak^ w)
-    (if (not (alive? w))
-        (values 0 0)
-        (let ([c (cell-of w)])
-          (unlink-weak! w)
-          (let ([f (and c (kill-cell! c))])
-            (if f (values 1 f) (values 0 0))))))
+    (disable-interrupts)
+    (let* ([live? (alive? w)]
+           [c (if live? (cell-of w) #f)])
+      (cond
+        [(not live?) (enable-interrupts) (values 0 0)]
+        [(not c) (unlink-weak! w) (enable-interrupts) (values 0 0)]
+        [else
+         (unlink-weak! w)
+         (let-values ([(f cs) (detach-cell! c)])
+           (enable-interrupts)
+           (run-c-finalizers! c cs)
+           (if f (values 1 f) (values 0 0)))])))
 
   ;;; touch#, keepAlive#
 

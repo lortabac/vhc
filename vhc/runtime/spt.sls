@@ -3,9 +3,12 @@
 ;;; it with, hs_spt_lookup, hs_spt_keys and hs_spt_key_count (GHC's
 ;;; rts/StaticPtrTable.c). See Note [Static pointer table].
 ;;;
-;;; M4: insert and reset must not be interrupted. Use
-;;; disable-interrupts, as weak.sls. M12 needs a mutex: Chez hashtables
-;;; are not thread-safe. Lookup can stay lock-free.
+;;; Insert, reset and lookup touch the table in an interrupt window,
+;;; where GHC takes spt_lock (Note [RTS state windows] in (vhc runtime
+;;; rts)): equal-hash has interrupt checks, so an insert switched out
+;;; there can be lost to another insert's resize, and a lookup can
+;;; miss. hs_spt_keys reads `order` once and needs none. M12 needs a
+;;; mutex: Chez hashtables are not thread-safe.
 ;;;
 ;;; Breaks of STYLE.md:
 ;;; - a top-level variable changed with set! (order), as stable.sls;
@@ -65,31 +68,52 @@
   ;; integers in [0, 2^64). v is not forced. A key already there gets
   ;; the new value (Note [Static pointer table]). One unspecified
   ;; value.
+  ;;
+  ;; The stable pointer is made before the window (the make has its
+  ;; own), and so is the key block, when a first look finds no entry.
+  ;; The window looks again. If the entry went away in between (only
+  ;; reset-spt-for-tests! does that), the block is made inside: an
+  ;; allocation can't raise. Make before free: the free list is LIFO,
+  ;; so the other order would give the old index back. The free runs
+  ;; after the window.
   (define (spt-insert! k1 k2 v)
     (unless (and (word64? k1) (word64? k2))
       (errorf 'spt-insert! "bad key ~s ~s" k1 k2))
-    (let ([e (hashtable-ref table (cons k1 k2) #f)])
-      (if e
-          ;; Make before free: the free list is LIFO, so the other
-          ;; order would give the old index back.
-          (let ([old (entry-index e)])
-            (entry-index-set! e (prim:makeStablePtr^ v))
-            (rts:hs_free_stable_ptr old))
-          (let ([block (make-pinned-bytevector 16)])
-            (bytevector-u64-native-set! block 0 k1)
-            (bytevector-u64-native-set! block 8 k2)
-            (let ([e (make-entry block (prim:makeStablePtr^ v))])
-              (hashtable-set! table (cons k1 k2) e)
-              (set! order (cons e order))))))
+    (let* ([key (cons k1 k2)]
+           [sp (prim:makeStablePtr^ v)]
+           [block (if (spt-entry key) #f (key-block k1 k2))])
+      (disable-interrupts)
+      (let ([e (hashtable-ref table key #f)])
+        (if e
+            (let ([old (entry-index e)])
+              (entry-index-set! e sp)
+              (enable-interrupts)
+              (rts:hs_free_stable_ptr old))
+            (let ([e (make-entry (or block (key-block k1 k2)) sp)])
+              (hashtable-set! table key e)
+              (set! order (cons e order))
+              (enable-interrupts)))))
     (void))
+
+  ;; A pinned 16-byte block with k1 and k2.
+  (define (key-block k1 k2)
+    (let ([block (make-pinned-bytevector 16)])
+      (bytevector-u64-native-set! block 0 k1)
+      (bytevector-u64-native-set! block 8 k2)
+      block))
+
+  ;; The entry of key, or #f. A window: the table is an equal table.
+  (define (spt-entry key)
+    (disable-interrupts)
+    (let ([e (hashtable-ref table key #f)])
+      (enable-interrupts)
+      e))
 
   ;; The stable-pointer index of the value whose key is the 16 bytes
   ;; at addr, or 0.
   (define (rts:hs_spt_lookup addr)
-    (let ([e (hashtable-ref table
-                            (cons (foreign-ref 'unsigned-64 addr 0)
-                                  (foreign-ref 'unsigned-64 addr 8))
-                            #f)])
+    (let ([e (spt-entry (cons (foreign-ref 'unsigned-64 addr 0)
+                              (foreign-ref 'unsigned-64 addr 8)))])
       (if e (entry-index e) 0)))
 
   ;; The size of a C pointer, in bytes.
@@ -97,10 +121,12 @@
 
   ;; Writes the addresses of the first n key blocks, in insertion
   ;; order, as pointers at keys, keys + ptr-size, ... Returns how
-  ;; many: n or the count if smaller, 0 if n < 0.
+  ;; many: n or the count if smaller, 0 if n < 0. One read of order,
+  ;; so a concurrent insert can't make the count and the list differ.
   (define (rts:hs_spt_keys keys n)
-    (let ([m (max 0 (min n (hashtable-size table)))])
-      (let loop ([es (reverse order)] [i 0])
+    (let* ([es (reverse order)]
+           [m (max 0 (min n (length es)))])
+      (let loop ([es es] [i 0])
         (when (< i m)
           (foreign-set! 'uptr keys (* ptr-size i)
                         (pinned-bytevector-address (entry-block (car es))))
@@ -112,6 +138,9 @@
 
   ;; Empties the table and frees its stable pointers. For the tests.
   (define (reset-spt-for-tests!)
-    (for-each (lambda (e) (rts:hs_free_stable_ptr (entry-index e))) order)
-    (hashtable-clear! table)
-    (set! order '())))
+    (disable-interrupts)
+    (let ([es order])
+      (hashtable-clear! table)
+      (set! order '())
+      (enable-interrupts)
+      (for-each (lambda (e) (rts:hs_free_stable_ptr (entry-index e))) es))))

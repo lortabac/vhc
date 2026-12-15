@@ -13,6 +13,7 @@
         (vhc runtime data)
         (vhc runtime ffi)
         (vhc runtime primops-misc)
+        (only (vhc runtime sched) prim:delay^ prim:waitRead^ prim:waitWrite^)
         (only (vhc runtime thread) current-thread new-thread! thread-id)
         (only (vhc runtime rts) rts:RtsFlags)
         (only (vhc runtime platform) sigpipe)
@@ -57,7 +58,6 @@
                  prim:getCCSOf^ prim:getCurrentCCS^ prim:clearCCS^
                  prim:traceEvent^ prim:traceMarker^ prim:traceBinaryEvent^
                  prim:whereFrom^ prim:annotateStack^
-                 prim:delay^ prim:waitRead^ prim:waitWrite^
                  prim:prefetchByteArray0^ prim:prefetchByteArray1^
                  prim:prefetchByteArray2^ prim:prefetchByteArray3^
                  prim:prefetchMutableByteArray0^ prim:prefetchMutableByteArray1^
@@ -411,8 +411,8 @@
                 (length (call-with-values (lambda () (prim:waitRead^ fd)) list)))
   (check-equal! "waitWrite# on a ready fd returns" 1
                 (length (call-with-values (lambda () (prim:waitWrite^ fd)) list)))
-  ;; poll succeeds here, so this doesn't test the restore after EINTR
-  ;; (no cheap way to make poll fail with EINTR).
+  ;; poll succeeds here. rt-timers.ss tests errno across a poll that
+  ;; fails with EINTR.
   (set-errno 77)
   (prim:waitRead^ fd)
   (check-equal! "waitRead# on a ready fd leaves errno as it was" 77 (get-errno))

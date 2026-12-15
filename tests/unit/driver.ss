@@ -438,7 +438,8 @@
                     " (define (e r) (record-cas!/unchecked r 0 1 2))"
                     " (define (f) (make-pinned-bytevector 8))"
                     " (define (g) (make-pinned-bytevector 8 0))"
-                    " (define (h) (+ 1 (pinned-bytevector-address (f))))"))])
+                    " (define (h) (+ 1 (pinned-bytevector-address (f))))"
+                    " (define (i) (+ 1 (run-in-empty-continuation (lambda () 1))))"))])
   (check-equal! "type-units: every runtime prims export" '()
                 (typed-lines (list ok))))
 

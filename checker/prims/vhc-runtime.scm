@@ -26,6 +26,9 @@
   ;; displayException payload when base is loaded, else #f; runs
   ;; Haskell code
   (display-exception-text (a) -> (opt string))
+  ;; For vhc-run's base-exception-handler: c fallback. A forked
+  ;; thread's uncaught Haskell exception ends it; else (fallback c)
+  (handle-uncaught! (a (fun (a) b)) -> b)
   ;; For vhc-run --main: runs the program (natives argv main-sym who),
   ;; never returns (vhc runtime entry)
   (hs-main ((list string) (opt (list string)) symbol string) -> a))

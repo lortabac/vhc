@@ -1,15 +1,18 @@
-;;; The main programs of tests/run/main: ordinary Haskell with a
-;;; main :: IO (), run as executables. Each P.hs has P.stdout and maybe
-;;; P.stdin, P.exit, P.stderr, P.args; a P/ dir holds its other
-;;; modules. Used by tools/trunk-check.ss (the VHC side), by
-;;; tests/unit/run-main.ss (export only, in make test) and by
-;;; tests/unit/run-main-ghc.ss (GHC 9.14.1 natively). See
-;;; tests/run/main/README.md.
+;;; The main programs of tests/run/main and tests/run/ghc: ordinary
+;;; Haskell with a main :: IO (), run as executables. Each P.hs has
+;;; P.stdout (or the marker P.ignore-stdout) and maybe P.stdin, P.exit,
+;;; P.stderr, P.args, P.levels; a P/ dir holds its other modules.
+;;; Program names are unique across the dirs. Used by
+;;; tools/trunk-check.ss (the VHC side), by tests/unit/run-main.ss
+;;; (export only, in make test) and by tests/unit/run-main-ghc.ss (GHC
+;;; 9.14.1 natively). See tests/run/main/README.md and
+;;; tests/run/ghc/README.md.
 (library (tests run-main)
   (export
     ;; Programs and their files
-    main-dir main-programs program-problems parse-exit expected-exit
-    parse-args program-args main-levels
+    main-dir ghc-dir program-dirs dir-programs main-programs program-dir program-file
+    program-name? program-problems parse-exit expected-exit parse-args program-args
+    main-levels parse-levels program-levels ignore-stdout?
     ;; Export
     export-main!
     ;; Run and compare
@@ -30,76 +33,135 @@
                 unit-library-key run-cbits-sources native-script c-compiler seed-key
                 first-line missing-modules))
 
-  ;; The programs, relative to the repo root.
+  ;; The program dirs, relative to the repo root.
   (define main-dir "tests/run/main")
+  (define ghc-dir "tests/run/ghc")
+
+  ;; The dirs the programs come from, in order. A parameter, so tests
+  ;; can use fake dirs.
+  (define program-dirs (make-parameter (list main-dir ghc-dir)))
 
   ;; The extensions of a program's files, besides .hs.
-  (define side-exts '("stdout" "stdin" "exit" "stderr" "args"))
+  (define side-exts '("stdout" "stdin" "exit" "stderr" "args" "ignore-stdout" "levels"))
 
-  ;; The path of p's file with extension ext.
-  (define (program-file p ext)
-    (string-append main-dir "/" p "." ext))
+  ;; Files a dir may have that are not a program's.
+  (define dir-files '("README.md" "LICENSE" "SOURCES.tsv"))
 
-  ;; The program names: the .hs files of main-dir with a module-like
-  ;; name, sorted.
-  (define (main-programs)
+  ;; Is name a program name? An ASCII letter, then letters, digits, _
+  ;; and -. GHC's tests have names like conc001 and threadstatus-9333.
+  (define (program-name? name)
+    (define (letter? c) (or (char<=? #\a c #\z) (char<=? #\A c #\Z)))
+    (and (> (string-length name) 0)
+         (letter? (string-ref name 0))
+         (for-all (lambda (c)
+                    (or (letter? c) (char<=? #\0 c #\9) (memv c '(#\_ #\-))))
+                  (string->list name))))
+
+  ;; The programs of dir: its .hs files with a program name, sorted.
+  (define (dir-programs dir)
     (list-sort string<?
                (map path-root
                     (filter (lambda (f)
                               (and (string=? (path-extension f) "hs")
-                                   (fixture-name? (path-root f))))
-                            (directory-list main-dir)))))
+                                   (program-name? (path-root f))))
+                            (directory-list dir)))))
 
-  ;; What is wrong with the files of main-dir, as lines (none: '()): a
-  ;; file or dir with no program, a file of an unknown kind, a program
-  ;; with no .stdout, a bad .exit or .args, a P/ dir with a file that
-  ;; is not a module or a module named like a program (all programs
-  ;; share the search path tests/run/main).
+  ;; The programs of every dir, dir by dir.
+  (define (main-programs)
+    (apply append (map dir-programs (program-dirs))))
+
+  ;; The first dir with p.hs. Raises if there is none.
+  (define (program-dir p)
+    (or (find (lambda (d) (file-exists? (string-append d "/" p ".hs"))) (program-dirs))
+        (error 'program-dir "no such program" p)))
+
+  ;; The path of p's file with extension ext.
+  (define (program-file p ext)
+    (string-append (program-dir p) "/" p "." ext))
+
+  ;; What is wrong with the files of the program dirs, as lines (none:
+  ;; '()), each starting with the dir.
   (define (program-problems)
-    (let ([ps (main-programs)])
+    (let loop ([dirs (program-dirs)] [before '()] [acc '()])
+      (if (null? dirs)
+          acc
+          (loop (cdr dirs) (append before (list (car dirs)))
+                (append acc (dir-problems (car dirs) before))))))
+
+  ;; What is wrong with the files of dir, as lines:
+  ;; - a file or dir with no program, a file of an unknown kind;
+  ;; - a program named like one of an earlier dir in before (their
+  ;;   work dirs would be the same);
+  ;; - a program with neither or both of .stdout and .ignore-stdout, a
+  ;;   .ignore-stdout that is not empty;
+  ;; - a bad .exit, .args or .levels;
+  ;; - a P/ dir with a file that is not a module, or a module named
+  ;;   like a program (the programs of a dir share its search path).
+  (define (dir-problems dir before)
+    (let ([ps (dir-programs dir)])
+      (define (path f) (string-append dir "/" f))
+      (define (file p ext) (path (string-append p "." ext)))
       (define (stray f)
         (let ([root (path-root f)] [ext (path-extension f)])
           (cond
             [(starts-with? f ".") #f]
-            [(string=? f "README.md") #f]
-            [(file-directory? (string-append main-dir "/" f))
-             (if (member f ps) #f (string-append f "/: no " f ".hs"))]
+            [(member f dir-files) #f]
+            [(file-directory? (path f))
+             (if (member f ps) #f (string-append (path f) "/: no " f ".hs"))]
             [(string=? ext "hs")
-             (if (fixture-name? root) #f (string-append f ": not a module name"))]
+             (if (program-name? root) #f (string-append (path f) ": not a program name"))]
             [(member ext side-exts)
-             (if (member root ps) #f (string-append f ": no " root ".hs"))]
-            [else (string-append f ": unknown file")])))
+             (if (member root ps) #f (string-append (path f) ": no " root ".hs"))]
+            [else (string-append (path f) ": unknown file")])))
       (define (dir-file p f)
-        (let ([path (string-append p "/" f)])
+        (let ([mod (string-append (path p) "/" f)])
           (cond
             [(starts-with? f ".") #f]
             [(not (and (string=? (path-extension f) "hs") (fixture-name? (path-root f))))
-             (string-append path ": not a module of " p)]
+             (string-append mod ": not a module of " p)]
             [(member (path-root f) ps)
-             (string-append path ": named like a program")]
+             (string-append mod ": named like a program")]
             [else #f])))
-      (define (dir-problems p)
-        (let ([own (string-append main-dir "/" p)])
-          (if (file-directory? own)
-              (filter string? (map (lambda (f) (dir-file p f))
-                                   (list-sort string<? (directory-list own))))
-              '())))
+      (define (own-dir-problems p)
+        (if (file-directory? (path p))
+            (filter string? (map (lambda (f) (dir-file p f))
+                                 (list-sort string<? (directory-list (path p)))))
+            '()))
       (define (own p)
-        (append
-         (if (file-exists? (program-file p "stdout"))
-             '()
-             (list (string-append p ": no .stdout")))
-         (if (and (file-exists? (program-file p "exit"))
-                  (not (parse-exit (slurp (program-file p "exit")))))
-             (list (string-append p ".exit: not a status from 0 to 255"))
-             '())
-         (if (and (file-exists? (program-file p "args"))
-                  (not (parse-args (read-bytes (program-file p "args")))))
-             (list (string-append p ".args: not UTF-8 lines, each with a newline"))
-             '())))
-      (append (filter string? (map stray (list-sort string<? (directory-list main-dir))))
+        (let ([stdout? (file-exists? (file p "stdout"))]
+              [ignore? (file-exists? (file p "ignore-stdout"))])
+          (append
+           (cond
+             [(and stdout? ignore?)
+              (list (string-append (path p) ": both .stdout and .ignore-stdout"))]
+             [(not (or stdout? ignore?)) (list (string-append (path p) ": no .stdout"))]
+             [else '()])
+           (if (and ignore?
+                    (> (bytevector-length (read-bytes (file p "ignore-stdout"))) 0))
+               (list (string-append (path p) ".ignore-stdout: not empty"))
+               '())
+           (cond
+             [(find (lambda (d) (file-exists? (string-append d "/" p ".hs"))) before)
+              => (lambda (d)
+                   (list (string-append (path p) ": named like a program of " d)))]
+             [else '()])
+           (if (and (file-exists? (file p "exit"))
+                    (not (parse-exit (slurp (file p "exit")))))
+               (list (string-append (path p) ".exit: not a status from 0 to 255"))
+               '())
+           (if (and (file-exists? (file p "args"))
+                    (not (parse-args (read-bytes (file p "args")))))
+               (list (string-append (path p)
+                                    ".args: not UTF-8 lines, each with a newline"))
+               '())
+           (if (and (file-exists? (file p "levels"))
+                    (not (parse-levels (read-bytes (file p "levels")))))
+               (list (string-append (path p) ".levels: not O0 or O1 lines, each once,"
+                                    " each with a newline"))
+               '()))))
+      (append (filter string? (map stray (list-sort string<? (directory-list dir))))
               (apply append (map own ps))
-              (apply append (map dir-problems ps)))))
+              (apply append (map own-dir-problems ps)))))
 
   ;; The status in a .exit's text: a decimal from 0 to 255 and a
   ;; newline. #f if it is not that.
@@ -143,6 +205,36 @@
   ;; The levels: a tag and GHC's flags. Rules are on at -O1.
   (define main-levels '(("O0" "-O0") ("O1" "-O1")))
 
+  ;; The levels in a .levels's bytes: one or more lines, each O0 or O1
+  ;; with a newline, none twice. Returns their entries of main-levels,
+  ;; in main-levels' order. #f if it is not that.
+  (define (parse-levels bytes)
+    (let* ([text (utf8->string bytes)]
+           [n (string-length text)]
+           [tags (split-lines text)])
+      (and (> n 0)
+           (char=? (string-ref text (- n 1)) #\newline)
+           (for-all (lambda (t) (assoc t main-levels)) tags)
+           (= (length tags) (length (remove-duplicates tags)))
+           (filter (lambda (l) (member (car l) tags)) main-levels))))
+
+  ;; xs without repeats.
+  (define (remove-duplicates xs)
+    (fold-right (lambda (x acc) (if (member x acc) acc (cons x acc))) '() xs))
+
+  ;; The levels p runs at: its .levels, else main-levels. Raises on a
+  ;; bad .levels.
+  (define (program-levels p)
+    (let ([path (program-file p "levels")])
+      (if (file-exists? path)
+          (or (parse-levels (read-bytes path)) (error 'program-levels "bad .levels" path))
+          main-levels)))
+
+  ;; Does p have the marker .ignore-stdout? Then its stdout is not
+  ;; compared.
+  (define (ignore-stdout? p)
+    (file-exists? (program-file p "ignore-stdout")))
+
   ;; Exports program p at level (an entry of main-levels). Returns the
   ;; exit status, stderr, the .vcore paths it wrote and the command.
   ;; The .vcore go in work/<tag>/<P>/out, GHC's files in
@@ -152,14 +244,15 @@
   (define (export-main! p level work db secs plugin)
     (let* ([dir (string-append work "/" (car level) "/" p)]
            [out (string-append dir "/out")]
-           [own (string-append main-dir "/" p)]
+           [src (program-dir p)]
+           [own (string-append src "/" p)]
            [flags (append (cdr level)
                           (if (file-directory? own) (list (string-append "-i" own)) '())
                           (if db (list "-clear-package-db" "-package-db" db) '()))]
            [ghc (if plugin
-                    (ghc-export-command-at plugin main-dir p out (string-append dir "/ghc")
+                    (ghc-export-command-at plugin src p out (string-append dir "/ghc")
                                            flags)
-                    (ghc-export-command main-dir p out (string-append dir "/ghc") flags))]
+                    (ghc-export-command src p out (string-append dir "/ghc") flags))]
            [cmd (string-append (timeout-command) " " (number->string secs) " " ghc)])
       (system (string-append "rm -rf " (sh-quote dir) " && mkdir -p " (sh-quote out)))
       (let-values ([(status o e) (run-capture-in dir cmd)])
@@ -193,8 +286,8 @@
 
   ;; How a run of p differs from what it must give, as lines (none:
   ;; '()). status is the run's, out the dir with its stdout and
-  ;; stderr. No .stderr means stderr must be empty. A missing output
-  ;; file is a problem too.
+  ;; stderr. No .stderr means stderr must be empty. With .ignore-stdout,
+  ;; stdout is not compared. A missing output file is a problem too.
   (define (run-problems p status out)
     (let ([want-err (if (file-exists? (program-file p "stderr"))
                         (read-bytes (program-file p "stderr"))
@@ -203,6 +296,7 @@
           [err-file (string-append out "/stderr")])
       (append
        (cond
+         [(ignore-stdout? p) '()]
          [(not (file-exists? out-file)) (list (string-append "no " out-file))]
          [(bytevector=? (read-bytes out-file) (read-bytes (program-file p "stdout"))) '()]
          [else (list (string-append "stdout differs from " (program-file p "stdout")))])

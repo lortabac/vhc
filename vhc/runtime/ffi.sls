@@ -25,7 +25,8 @@
 ;;; - top-level mutable variables: the literal registry, the foreign
 ;;;   procedure caches, the libc flag, the C finalizer makers, the
 ;;;   (vhc runtime) environment of the rts: lookup (with its flag),
-;;;   the errno cache and the errno address. M12 needs a lock on them,
+;;;   the errno cache and the errno address. The two caches change in
+;;;   interrupt windows (Note [Foreign calls]). M12 needs a lock on them,
 ;;;   one errno address per OS thread and one errno cache per
 ;;;   capability;
 ;;; - guard in rts-value, so a missing (vhc runtime) leaves the C path
@@ -75,6 +76,11 @@
   keep every literal in one strong list, and liveness doesn't depend
   on what codegen emits. The cost: literals are never freed, and a
   reloaded module adds its literals again (live reload leaks them).
+
+  The add has no interrupt window. Codegen calls make-string-literal
+  only in module bodies, and they all run before main, with one
+  thread. If modules are ever loaded at run time, the add needs a
+  window (Note [RTS state windows] in (vhc runtime rts)).
   |#
 
   ;; Every literal made so far. Only make-string-literal adds to it.
@@ -122,8 +128,19 @@
     sites with the same signature share one procedure.
 
   The call site keeps its procedure in a local, so later calls skip
-  the cache. Two threads that race on the first call write the
-  hashtable at once, and hashtable-set! is not thread-safe. M12: lock.
+  the cache. The caches are equal hashtables, and equal-hash has
+  interrupt checks: an insert switched out there can be lost to
+  another's resize. So the lookup runs outside any window, and on a
+  miss the check and the eval do too (they can raise, and eval is
+  slow). Then a window looks again and sets only if the key is still
+  missing. It returns the winner, so one signature always gives one
+  procedure (Note [RTS state windows] in (vhc runtime rts)). M12
+  needs a lock.
+
+  The lazy caches outside the hashtables (libc-loaded?,
+  errno-address, a foreign-call's proc, a foreign-label's addr, and
+  the libc procedures of primops-bytearray) have no window: a race
+  only does the work twice, and both get the same answer.
 
   The compiler is there in M2 (dev packaging, the REPL), and spec
   §9.1's standalone packaging embeds scheme.boot too (D202), so eval
@@ -210,9 +227,18 @@
           (begin
             (unless (ensure-entry! name)
               (errorf 'foreign-call "unresolved foreign symbol ~a" name))
-            (let ([p (eval `(foreign-procedure ,name ,types ,res) (scheme-environment))])
-              (hashtable-set! foreign-procedures key p)
-              p)))))
+            (cache! foreign-procedures key
+                    (eval `(foreign-procedure ,name ,types ,res)
+                          (scheme-environment)))))))
+
+  ;; Puts p in cache under key, unless another thread did first.
+  ;; Returns what is there then (Note [Foreign calls]).
+  (define (cache! cache key p)
+    (disable-interrupts)
+    (let ([q (or (hashtable-ref cache key #f)
+                 (begin (hashtable-set! cache key p) p))])
+      (enable-interrupts)
+      q))
 
   #| Note [errno]
 
@@ -264,7 +290,8 @@
 
   Which calls carry errno: the Haskell ones. That is foreign-call's
   C path: every codegen ccall, the capi stubs, primops-float's libm
-  calls, primops-addr's memmove and memset, wait-fd's poll. The
+  calls, primops-addr's memmove and memset, sched's poll (it runs
+  with no thread current, so the cache is scratch there). The
   runtime's own work leaves the cache alone, as GHC's RTS runs with
   errno saved in the TSO:
   - foreign-procedure-for is raw (one value, no cache). rts.sls and
@@ -353,8 +380,7 @@
                                          r))))
                                 (scheme-environment))]
                    [p (maker errno-cell (get-errno-address))])
-              (hashtable-set! errno-procedures key p)
-              p)))))
+              (cache! errno-procedures key p))))))
 
   #| Note [RTS dispatch]
 
@@ -413,13 +439,18 @@
   ;; The value of rts:name in (vhc runtime), or #f if it has none or
   ;; can't be loaded. The guard catches any error of the load: then C
   ;; is the only target, as it was before the dispatch existed.
+  ;; rts-env is set before the flag: environment has interrupt checks,
+  ;; and a thread switched in there must not see the flag with no env
+  ;; (it would go to C, and keep C for good). A race only makes the
+  ;; env twice.
   (define (rts-value name)
     (unless rts-env-tried?
-      (set! rts-env-tried? #t)
       ;; A missing library is an assertion violation; a broken one
       ;; may raise an error.
-      (set! rts-env (guard (e [(or (assertion-violation? e) (error? e)) #f])
-                      (environment '(vhc runtime)))))
+      (let ([env (guard (e [(or (assertion-violation? e) (error? e)) #f])
+                   (environment '(vhc runtime)))])
+        (set! rts-env env)
+        (set! rts-env-tried? #t)))
     (let ([sym (string->symbol (string-append "rts:" name))])
       (and rts-env
            (top-level-bound? sym rts-env)
@@ -531,14 +562,17 @@
   ;; makers are built by eval, as in Note [Foreign calls]. The call is
   ;; unsafe, like every M3 call. Each call builds a new foreign
   ;; procedure: fine while finalizers are rare. M4 runs them in bulk:
-  ;; cache by fptr then.
+  ;; cache by fptr then. Both makers are built before either set!, and
+  ;; the test is on the second: eval has interrupt checks, so another
+  ;; thread can call in between.
   (define (call-c-finalizer fptr ptr flag eptr)
-    (unless c-finalizer-1
-      (set! c-finalizer-1
-            (eval '(lambda (f) (foreign-procedure f (uptr) void)) (scheme-environment)))
-      (set! c-finalizer-2
-            (eval '(lambda (f) (foreign-procedure f (uptr uptr) void))
-                  (scheme-environment))))
+    (unless c-finalizer-2
+      (let ([m1 (eval '(lambda (f) (foreign-procedure f (uptr) void))
+                      (scheme-environment))]
+            [m2 (eval '(lambda (f) (foreign-procedure f (uptr uptr) void))
+                      (scheme-environment))])
+        (set! c-finalizer-1 m1)
+        (set! c-finalizer-2 m2)))
     (if (= flag 0)
         ((c-finalizer-1 fptr) ptr)
         ((c-finalizer-2 fptr) eptr ptr)))

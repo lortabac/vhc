@@ -2,22 +2,33 @@
 ;;; thread, the thread primops and RTS entries (spec §8.2, §8.6,
 ;;; docs/runtime.md).
 ;;;
-;;; M3 has one thread: the main thread, made at load. Nothing forks,
-;;; blocks or switches. The record is what M4's scheduler extends. M4
-;;; adds fields to the same record: the continuation of a thread that
-;;; is not running, blocked-on (GHC's block_info), the async exception
-;;; queue, the thread's own blackhole, the metacontinuation (D57) and a
-;;; bound? flag (M12). The trec field (the STM transaction) is here
-;;; already: M4 changes what it holds, not the field.
+;;; The main thread is made at load. (vhc runtime sched) forks,
+;;; blocks and switches threads: it reads and writes the fields here.
+;;; The record has every field M4 needs (the continuation, blocked-on,
+;;; the wake value, the async exception queue, the thread's blackhole,
+;;; the metacontinuation, the wake time and fd, the locked flag).
+;;; pending and metacont are not used yet: the rest of M4 uses them
+;;; (docs/spec.md §8.6). sched's delay#, waitRead# and waitWrite# use
+;;; wake-at and fd. M12 adds a bound? flag.
+;;;
+;;; The blackhole record is here too: new-thread! makes one per thread,
+;;; and thunk (which imports this) writes it into a thunk's code.
+;;;
+;;; new-thread! also puts each thread in the registry, a weak eq
+;;; hashtable: listThreads# reads it. It holds no thread strongly
+;;; (D103): a strong list would keep every blocked thread alive, and
+;;; deadlock detection needs them collectable. GHC's list keeps a
+;;; thread until the collector finds it dead too, finished ones
+;;; included.
 ;;;
 ;;; There is no spark pool: par# and spark# drop the spark. Sparks
 ;;; are optional work, so this is allowed. There is no allocation
 ;;; limit either: the alloc-limit? flag is kept, but nothing raises
 ;;; AllocationLimitExceeded.
 ;;;
-;;; fork#, forkOn#, killThread# have no procedure here: codegen's stub
-;;; for a primop with no export raises a Chez error (D215). M4 adds
-;;; them.
+;;; fork#, forkOn#, yield# are in sched. killThread# has no procedure
+;;; yet: codegen's stub for a primop with no export raises a Chez error
+;;; (D215).
 ;;;
 ;;; It also has the handler stack's two records (handler-frame,
 ;;; thrown): exception needs them, and exception must stay small
@@ -31,11 +42,22 @@
 ;;; The runtime is checked --no-types. So this library can break some
 ;;; STYLE rules, and does:
 ;;; - top-level variables that are set! (next-id and running, like the
-;;;   update-list head in thunk, D38);
+;;;   update-list head in thunk, D38), and the registry, a hashtable
+;;;   that changes;
 ;;; - work at load: running is made by new-thread!, which set!s
-;;;   next-id, and its alloc-counter is seeded at the end;
-;;; - fields that hold #f or a value (label, saved-head, trec), and a
+;;;   next-id and fills the registry, and its alloc-counter is seeded
+;;;   at the end;
+;;; - interrupt windows around the reads and writes of next-id and
+;;;   the registry (Note [RTS state windows] in (vhc runtime rts));
+;;; - fields that hold #f or a value (label, saved-head, trec, cont,
+;;;   blocked-on, wake-at, fd, a blackhole's owner), and a
 ;;;   handler-frame whose handler is #f (atomically#'s);
+;;; - symbol tags in blocked-on ('delay, 'read, 'write, 'foreign) next
+;;;   to MVar and blackhole waiters and threads: it is GHC's
+;;;   block_info and why_blocked in one field, and a sealed record per
+;;;   tag would cost an allocation at each block;
+;;; - wake-value is 0 when no value was handed over: it is passed to
+;;;   cont as it is, and 0 is what State#-only primops return;
 ;;; - the long define-record-type form, to name the predicate
 ;;;   haskell-thread? ((chezscheme) has thread?);
 ;;; - the primops have no comment each: the names are GHC's, and
@@ -54,19 +76,37 @@
           thread-alloc-counter thread-alloc-counter-set!
           thread-trec thread-trec-set!
           thread-alloc-limit?
-          new-thread!
+          thread-cont thread-cont-set!
+          thread-blocked-on thread-blocked-on-set!
+          thread-wake-value thread-wake-value-set!
+          thread-pending thread-pending-set!
+          thread-blackhole thread-blackhole-set!
+          thread-metacont thread-metacont-set!
+          thread-wake-at thread-wake-at-set!
+          thread-fd thread-fd-set!
+          thread-locked? thread-locked?-set!
+          new-thread! save-alloc-counter! load-alloc-counter!
+          reset-thread-registry!
+          ;; Windows
+          all-interrupts-on!
+          ;; Blackholes
+          make-blackhole blackhole? blackhole-owner
           ;; The handler stack
           make-handler-frame handler-frame? handler-frame-handler
           handler-frame-head handler-frame-mask handler-frame-escape
+          handler-frame-depth
           make-thrown thrown? thrown-frame thrown-payload thrown-message
           ;; Status codes
-          status-running status-finished status-died
+          status-running status-blocked-on-mvar status-blocked-on-black-hole
+          status-blocked-on-mvar-read status-blocked-on-read
+          status-blocked-on-write status-blocked-on-delay
+          status-finished status-died
           ;; The current thread
           current-thread set-current-thread!
           ;; Primops
           prim:myThreadId^ prim:threadStatus^ prim:labelThread^
           prim:threadLabel^ prim:listThreads^ prim:isCurrentThreadBound^
-          prim:yield^ prim:noDuplicate^
+          prim:noDuplicate^
           prim:par^ prim:spark^ prim:getSpark^ prim:numSparks^
           prim:setThreadAllocationCounter^
           prim:setOtherThreadAllocationCounter^
@@ -88,20 +128,40 @@
   ;;   2 interruptible;
   ;; - handlers: the catch# frames, innermost first; '() for none;
   ;; - saved-head: the update-list head while the thread is not
-  ;;   running. While it runs, thunk's head is the live one (§8.2).
-  ;;   M3 never switches, so it stays #f;
+  ;;   running, else #f. While it runs, thunk's head is the live one
+  ;;   (§8.2). sched's switch moves it;
   ;; - errno: the thread's errno (D115) while it is not running. While
   ;;   it runs, the live value is ffi's errno-cell (Note [errno] in
-  ;;   (vhc runtime ffi)). M3 never switches, so it stays 0;
+  ;;   (vhc runtime ffi)). sched's switch moves it;
   ;; - alloc-counter: GHC's alloc_limit, the bytes left. It counts
   ;;   down. While the thread is not running it holds the raw value
   ;;   left. While it runs it is an offset: setThreadAllocationCounter#
   ;;   stores c plus the bytes allocated so far, and the getter gives
-  ;;   the stored value minus them. M4 re-bases it on each switch;
+  ;;   the stored value minus them. sched's switch re-bases it
+  ;;   (save-alloc-counter!, load-alloc-counter!);
   ;; - trec: #f outside a transaction. While atomically# runs, stm.sls's
   ;;   transaction record. M4 replaces the record, not the field;
   ;; - alloc-limit?: GHC's TSO_ALLOC_LIMIT flag. Set and cleared by the
-  ;;   two rts_*ThreadAllocationLimit entries. Nothing reads it.
+  ;;   two rts_*ThreadAllocationLimit entries. Nothing reads it;
+  ;; - cont: #f while the thread runs or is done. Else what sched calls
+  ;;   with the wake value to resume it: the call/1cc continuation of a
+  ;;   suspended thread, or the start procedure of one that never ran;
+  ;; - blocked-on: #f, or what the thread waits on (GHC's block_info
+  ;;   and why_blocked): the thread's waiter record in an MVar's queue
+  ;;   (it points to the MVar: GHC's block_info and _link) or in a
+  ;;   thunk's blackhole-waiters (thunk.sls), a TVar list, a thread
+  ;;   (throwTo), 'delay, 'read, 'write or 'foreign;
+  ;; - wake-value: what the waker hands over, 0 when none. sched's
+  ;;   switch passes it to cont and clears it;
+  ;; - pending: the async exceptions thrown at the thread, '() for none
+  ;;   (GHC's blocked_exceptions);
+  ;; - blackhole: the thread's own blackhole record, owned by it. Set
+  ;;   by new-thread!, so always there (#f only inside new-thread!);
+  ;; - metacont: the metacontinuation (D57), '() for none;
+  ;; - wake-at: #f, or the time a delay# ends: monotonic ns, an exact
+  ;;   integer (sched);
+  ;; - fd: #f, or the fd of waitRead# or waitWrite#;
+  ;; - locked?: GHC's TSO_LOCKED: #t for a forkOn# thread.
   ;; The predicate is haskell-thread?: (chezscheme) has thread?.
   (define-record-type (thread make-thread haskell-thread?)
     (fields id
@@ -113,20 +173,67 @@
             (mutable errno)
             (mutable alloc-counter)
             (mutable trec)
-            (mutable alloc-limit?))
-    (nongenerative vhc:thread)
+            (mutable alloc-limit?)
+            (mutable cont)
+            (mutable blocked-on)
+            (mutable wake-value)
+            (mutable pending)
+            (mutable blackhole)
+            (mutable metacont)
+            (mutable wake-at)
+            (mutable fd)
+            (mutable locked?))
+    (nongenerative vhc:thread-2)
     (sealed #t))
 
   ;; The id of the next thread.
   (define next-id 1)
 
+  ;; Every thread not collected yet, as keys (the values are #t). Weak:
+  ;; see the header.
+  (define registry (make-weak-eq-hashtable))
+
   ;; A fresh thread: the next id, no label, running, unmasked, no
-  ;; handlers, errno 0, counter 0, no transaction, no limit flag. For
-  ;; M4's fork# and the tests.
+  ;; handlers, errno 0, counter 0, no transaction, no limit flag. The
+  ;; M4 fields are empty: no cont, not blocked, wake value 0. It gets
+  ;; its own blackhole, and goes in the registry. For sched's fork!
+  ;; and the tests.
   (define (new-thread!)
+    (disable-interrupts)
     (let ([id next-id])
       (set! next-id (+ id 1))
-      (make-thread id #f status-running 0 '() #f 0 0 #f #f)))
+      (let ([t (make-thread id #f status-running 0 '() #f 0 0 #f #f
+                            #f #f 0 '() #f '() #f #f #f)])
+        (thread-blackhole-set! t (make-blackhole t))
+        (hashtable-set! registry t #t)
+        (enable-interrupts)
+        t)))
+
+  ;; The tool rule (sched's reset-scheduler!): the registry then
+  ;; holds only t.
+  (define (reset-thread-registry! t)
+    (disable-interrupts)
+    (hashtable-clear! registry)
+    (hashtable-set! registry t #t)
+    (enable-interrupts))
+
+  ;;; Windows
+
+  ;; Brings the disable count to 0, whatever windows are open. For
+  ;; the errors only: sched and thunk turn interrupts fully on before
+  ;; they raise.
+  (define (all-interrupts-on!)
+    (unless (= 0 (enable-interrupts)) (all-interrupts-on!)))
+
+  ;;; Blackholes
+
+  ;; What a thunk's code holds while a thread evaluates it (thunk.sls).
+  ;; owner is that thread, or #f for thunk's no-thread blackhole.
+  ;; It kept its uid when it moved here from thunk.sls.
+  (define-record-type blackhole
+    (fields owner)
+    (nongenerative vhc:blackhole)
+    (sealed #t))
 
   ;;; The handler stack
 
@@ -134,11 +241,11 @@
   ;; Haskell's, or a Scheme lambda of two params from a tool; #f for
   ;; atomically#'s frame, which only passes exceptions on, stm.sls), the
   ;; update-list head and the mask at the push, and the call/1cc
-  ;; escape of the catch# call. M4 adds the metacontinuation depth
-  ;; (D57).
+  ;; escape of the catch# call, and the metacontinuation depth (D57).
+  ;; Every frame has depth 0: there is no metacontinuation yet.
   (define-record-type handler-frame
-    (fields handler head mask escape)
-    (nongenerative vhc:handler-frame)
+    (fields handler head mask escape depth)
+    (nongenerative vhc:handler-frame-2)
     (sealed #t))
 
   ;; What an escape gets: the frame it aims at, the Haskell exception
@@ -151,10 +258,29 @@
 
   ;;; Status codes
   ;;; GHC's (rts/include/rts/Constants.h and stg_threadStatuszh). M4
-  ;;; adds the block reasons.
+  ;;; adds the other block reasons (sched's block! takes the code).
 
   ;; Running or runnable (GHC's NotBlocked).
   (define status-running 0)
+
+  ;; Blocked in takeMVar# or putMVar# (BlockedOnMVar).
+  (define status-blocked-on-mvar 1)
+
+  ;; Blocked on a thunk another thread evaluates (BlockedOnBlackHole:
+  ;; the name follows GHC's spelling, elsewhere we write blackhole).
+  (define status-blocked-on-black-hole 2)
+
+  ;; Blocked in waitRead# (BlockedOnRead).
+  (define status-blocked-on-read 3)
+
+  ;; Blocked in waitWrite# (BlockedOnWrite).
+  (define status-blocked-on-write 4)
+
+  ;; Blocked in delay# (BlockedOnDelay).
+  (define status-blocked-on-delay 5)
+
+  ;; Blocked in readMVar# (BlockedOnMVarRead).
+  (define status-blocked-on-mvar-read 14)
 
   ;; Finished (ThreadComplete).
   (define status-finished 16)
@@ -181,8 +307,10 @@
 
   (define (prim:myThreadId^) running)
 
-  ;; Status, capability 0, not locked: GHC's non-threaded RTS.
-  (define (prim:threadStatus^ t) (values (thread-status t) 0 0))
+  ;; Status, capability 0 (one capability), locked 1 for a forkOn#
+  ;; thread (GHC's TSO_LOCKED).
+  (define (prim:threadStatus^ t)
+    (values (thread-status t) 0 (if (thread-locked? t) 1 0)))
 
   ;; Stores bv itself, not a copy (GHC's labelThread).
   (define (prim:labelThread^ t bv) (thread-label-set! t bv))
@@ -192,13 +320,17 @@
     (let ([label (thread-label t)])
       (if label (values 1 label) (values 0 0))))
 
-  ;; One thread in M3. A fresh vector (Array#) each call. M4 replaces
-  ;; this with its registry (weak, D103).
-  (define (prim:listThreads^) (vector running))
+  ;; The threads of the registry, newest first: a fresh vector
+  ;; (Array#) each call. GHC's order is newest first until a
+  ;; collection, then it depends on the generations.
+  (define (prim:listThreads^)
+    (disable-interrupts)
+    (let ([ts (hashtable-keys registry)])
+      (enable-interrupts)
+      (vector-sort! (lambda (a b) (> (thread-id a) (thread-id b))) ts)
+      ts))
 
   (define (prim:isCurrentThreadBound^) 0)
-
-  (define (prim:yield^) (void))
 
   (define (prim:noDuplicate^) (void))
 
@@ -261,6 +393,15 @@
         (thread-alloc-counter-set! t c)))
 
   (define (rts:stg_getThreadAllocationCounterzh) (own-counter))
+
+  ;; For sched's switch. t stops running: its field becomes the raw
+  ;; bytes left.
+  (define (save-alloc-counter! t)
+    (thread-alloc-counter-set! t (- (thread-alloc-counter t) (allocated))))
+
+  ;; t starts running: its field becomes an offset again.
+  (define (load-alloc-counter! t)
+    (thread-alloc-counter-set! t (+ (thread-alloc-counter t) (allocated))))
 
   (define (rts:stg_getOtherThreadAllocationCounterzh t)
     (if (eq? t running)

@@ -64,6 +64,7 @@ Keep the two in step. Exports are procedures or values, never macros.
 | `(pinned-bytevector-address bv)` | the address of its data |
 | `(pinned-bytevector? bv)` | `#t` if `bv` came from `make-pinned-bytevector` |
 | `(bytevector-shrink! bv n)` | shrinks `bv` to `n` bytes in place, `n = 0` included: the same object, the same address. One unspecified value |
+| `(run-in-empty-continuation thunk)` | calls `thunk` in an empty continuation: no frames of the caller under it. Never returns; a Chez error if `thunk` returns. Every scheduled thread starts here (sched) |
 
 Contracts:
 
@@ -91,8 +92,10 @@ Contracts:
 - `pinned-bytevector?`: internal, the segment's space is Chez's
   immobile space (read at load from a probe bytevector, no magic
   number). Portable, a weak eq hashtable that `make-pinned-bytevector`
-  fills. With one thread only: M12 adds a lock. Every pinned
-  bytevector must come from `make-pinned-bytevector`.
+  fills, in an interrupt window (defensive: `eq-hashtable-set!` makes
+  no interrupt check on 10.4.1, but Chez promises nothing; D275). M12
+  adds a lock. Every pinned bytevector must come from
+  `make-pinned-bytevector`.
 - `bytevector-shrink!`: for `n > 0` it is `bytevector-truncate!`
   (checked at level 2: `n` past the length or negative raises). Chez's
   truncate can't reach length 0 (it returns the shared `#vu8()` and
@@ -105,8 +108,21 @@ Contracts:
   the library checks that 1- and 64-byte bytevectors have headers 9
   and 513, and if not, shrinking to 0 raises. Note [Shrink to 0] in
   prims.sls.
-- Not here yet: `$continuation-link` and `$continuation-stack-length`
-  (M4, D125/D126).
+- `run-in-empty-continuation` (D271, Note [The empty continuation]
+  in prims.sls). Internal: `call-in-continuation` of
+  `$null-continuation`, so the thread sees no winders and no handler
+  of the caller, and a raise it doesn't catch goes to
+  `base-exception-handler`. Portable: a `call/cc` base taken at the
+  first call, and `thunk` runs under a `with-exception-handler` that
+  passes every raise to `base-exception-handler`, so raises go to the
+  same place. The base holds the first caller's frames: `hs-main`'s
+  in a program; in a tool, the tool thread's first suspension, held
+  for the life of the process (no exact D103 reachability, no stack
+  limit, D126). In a test process the first file that forks takes
+  that role, under any `VHC_PORTABLE_RTS=1` test, not only an `rt-`
+  one.
+- Not here yet: `$current-stack-link`, `$continuation-link` and
+  `$continuation-stack-clength` (M4, S02.T05; D125, D270).
 
 ## (vhc runtime exception)
 
@@ -128,7 +144,7 @@ uses nothing from prims, so it is the same in both variants.
 | `(raise-div-zero)` | `divZeroException`, placeholder `divZero`, message "divide by zero". The primops' quot and rem use it |
 | `(raise-overflow)` | `overflowException`, placeholder `overflow`, message "arithmetic overflow". `raiseOverflow#` uses it |
 | `(raise-underflow)` | `underflowException`, placeholder `underflow`, message "arithmetic underflow". `raiseUnderflow#` uses it |
-| `(raise-blocked-on-mvar)` | `blockedIndefinitelyOnMVar`, placeholder `BlockedIndefinitelyOnMVar`, message "thread blocked indefinitely in an MVar operation". The MVar primops use it where GHC would block |
+| `(raise-blocked-on-mvar)` | `blockedIndefinitelyOnMVar`, placeholder `BlockedIndefinitelyOnMVar`, message "thread blocked indefinitely in an MVar operation". Unused until S04.T03's deadlock check: the MVar primops block now (D272) |
 | `(raise-blocked-on-stm)` | `blockedIndefinitelyOnSTM`, placeholder `BlockedIndefinitelyOnSTM`, message "thread blocked indefinitely in an STM transaction". For a `retry#` that reaches `atomically#` |
 | `(raise-nested-atomically)` | `nestedAtomically`, placeholder `NestedAtomically`, message "Control.Concurrent.STM.atomically was nested". For `atomically#` inside a transaction |
 | `display-exception-name`, `some-exception-dict-name` | values: the mangled names of the class op `displayException` (its selector) and of the `Exception SomeException` dictionary. control's `display-exception-text` calls them |
@@ -177,9 +193,17 @@ other free variables. `code` is the state:
 | `code` | State | `s1` |
 |---|---|---|
 | a procedure | unevaluated | fv1 |
-| `the-blackhole` | evaluating | the update-list link |
+| a blackhole | evaluating | the update-list link |
+| a `blackhole-waiters` record | evaluating, other threads wait | the update-list link |
 | `#f` | evaluated | the value |
 | anything else | frozen or resumed (M4): an error for now | |
+
+The blackhole is the owner thread's own (`thread.sls`, one per
+thread). `force-thunk` claims with `the-blackhole`, a top-level
+variable that sched's switch sets to the running thread's blackhole
+(a blackhole with owner `#f` while no thread runs). Chez can't export
+a variable that is `set!`, so `current-blackhole` reads it. See Note
+[Blackholes and waiters] in `thunk.sls`.
 
 Exports:
 
@@ -190,7 +214,12 @@ Exports:
 | `(make-thunk1 code fv1)`, `thunk1?` | one free variable (or none: fv1 is `0`) |
 | `(make-thunkK code fv1 … fvK)`, `thunkK?`, `thunkK-sJ`, `thunkK-sJ-set!` | K = 2…8 free variables, slot J = 2…K |
 | `(make-thunkv code fv1 fvs)`, `thunkv?`, `thunkv-fvs`, `thunkv-fvs-set!` | more than 8: `fvs` is a vector of fv2…fvK |
-| `blackhole?`, `the-blackhole` | what `code` holds while the thunk runs. M2 has one thread, so one blackhole (owner `main`) |
+| `(current-blackhole)` | the running thread's blackhole: what a claim writes |
+| `(switch-blackhole! t)` | for sched's switch: `t`'s blackhole, or the no-thread one when `t` is `#f` |
+| `(set-blackhole-hooks! block wake)` | sched sets the block and wake procedures at load (sched imports thunk, not the other way) |
+| `(wake-thunk-waiters! q)` | wakes the waiters of `q`, newest first. For control's re-raise update and S02's freeze |
+| `(remove-from-blackhole-queue! t)` | GHC's `removeFromQueues` for `BlockedOnBlackHole`, for throwTo (S02). Interrupts off |
+| `blackhole-waiters?`, `blackhole-waiters-blackhole`, `(blackhole-waiters-length q)` | the waiters record: the owner's blackhole, the number of waiters (tests) |
 | `(force-thunk t)` | the value of thunk `t`. Runs the code once |
 | `(whnf v)` | `(if (thunk? v) (force-thunk v) v)`. Not named `force`: that would clash with Chez's `force` in every importer |
 | `(thunk-state t)` | `'unevaluated`, `'evaluating` or `'evaluated`. Raises on any other `code` |
@@ -248,11 +277,24 @@ after its code procedures. Forcing is always `whnf`.
 2. read fv1, link: `s1 := head`, `head := t`;
 3. call `(code t fv1)`;
 4. update: `head := s1` (the pop is by link), `s1 := v`,
-   `code := #f`, then test the old `code` (still the blackhole, else
-   an M4 error).
+   `code := #f`, then test the old `code`: still our blackhole, or a
+   waiters record (wake its waiters, after the window). Anything else
+   is an error until S02.
 
-On a blackhole it raises `&haskell-exception` `NonTermination` with
-message `<<loop>>`.
+On a blackhole (`force-slow`, which reads `code` again in a window):
+
+- our own, or a waiters record that holds it: `&haskell-exception`
+  `NonTermination` with message `<<loop>>`;
+- one whose owner is `#f`, finished or died (an orphan: nobody will
+  update it): `<<loop>>` too;
+- another thread's: the first forcer puts a new `blackhole-waiters`
+  record in `code` (D89). Each forcer pushes a waiter on it and blocks
+  with status 2 (`BlockedOnBlackHole`); sched moves the owner to the
+  front of the run queue (GHC's `promoteInRunQueue`). A woken forcer
+  forces again: the value, the re-raise code, or a new block.
+
+The waiters wake newest first, as GHC. Blocking with a caller's window
+open, or with no current thread, is a Chez error.
 
 Steps 1-2 and the writes of step 4 are the windows: no interrupt (and
 so no GC) can fire there. Only the write barrier's slow path may
@@ -954,7 +996,10 @@ is the same in both variants.
   in M3; M2 reads the bytes through the address), and may compute the
   address once at module load.
 - The cost: literals are never freed, and live reload adds them
-  again. The registry is a top-level mutable: M12 needs a lock.
+  again. The registry is a top-level mutable with no interrupt
+  window: codegen adds to it only in module bodies, which all run
+  before `main` (D275). Loading modules at run time would need a
+  window; M12 needs a lock.
 - A write into a literal changes it silently (GHC would segfault:
   `.rodata`).
 
@@ -997,7 +1042,10 @@ A safe and an unsafe call share one (before M4 all calls run as unsafe).
 - The `rts:` dispatch (Note [RTS dispatch] in ffi.sls, D240). At the
   first call, `foreign-call` looks up `rts:NAME` in `(vhc runtime)`,
   by name: `(environment '(vhc runtime))`, made once, then
-  `top-level-bound?` and `top-level-value`. ffi can't import the
+  `top-level-bound?` and `top-level-value`. The env is stored before
+  the flag that says it was tried: `environment` can switch threads,
+  and a thread that saw the flag with no env would go to C for good
+  (D275). ffi can't import the
   libraries with `rts:` entries (they import ffi), and the umbrella
   already has them all. If the entry is there, the call site keeps
   it and C is never touched: no `foreign-entry?`, no
@@ -1032,9 +1080,13 @@ A safe and an unsafe call share one (before M4 all calls run as unsafe).
   and the rep map lives in one place. The first eval of a signature
   costs about 0.3 ms; calls then run as fast as a compiled one. M3
   measures the cost with `base`'s imports. A cache keyed by name and
-  Chez types (`equal?`) shares one procedure between sites. Two
-  threads on a first call write the cache at once, and
-  `hashtable-set!` is not thread-safe. M12: lock.
+  Chez types (`equal?`) shares one procedure between sites. The
+  lookup, the symbol check and the `eval` run outside any window; on
+  a miss a window looks again and sets only if the key is still
+  missing, and returns the winner. So one signature always gives one
+  procedure (D275). The lazy caches (`libc-loaded?`, the errno
+  address, a call site's procedure, a label's address) have no
+  window: a race only does the work twice. M12: a lock.
 - `eval` needs the compiler. Under petite the first call raises
   "compiler is not loaded". M2 always has it (dev packaging, the
   REPL), but spec §9.1's standalone packaging embeds only
@@ -1051,7 +1103,9 @@ A safe and an unsafe call share one (before M4 all calls run as unsafe).
   address `fptr` as GHC's `runCFinalizers`: flag 0 is `fptr(ptr)`,
   else `fptr(eptr, ptr)`, all args `uptr`, result `void`. Two makers
   `(lambda (f) (foreign-procedure f …))` are built by `eval` at the
-  first call. Used by (vhc runtime weak).
+  first call, both before either is set: `eval` can switch threads,
+  and another caller must not see one set and the other not (D275).
+  Used by (vhc runtime weak).
 
 ## (vhc runtime ffi): errno
 
@@ -1062,8 +1116,8 @@ any allocation, so the real one is only a transport.
 - The live value is a box, `errno-cell`, the per-capability cache,
   0 at start. `current-errno` and `set-current-errno!` read and
   write it. The thread record's `errno` field holds the value while
-  the thread is not running; M3 never switches, so it stays 0. M4's
-  context switch moves the value between the two.
+  the thread is not running. sched's switch moves the value between
+  the two (`switch-out!`, `switch-in!`).
 - A C call of `foreign-call` writes the cache to the real `errno`,
   calls through Chez's `__errno` convention (two values: the result
   and `errno` right after the call), and stores that `errno` back.
@@ -1088,7 +1142,8 @@ any allocation, so the real one is only a transport.
   `errno` right before the call too.
 - Which calls carry `errno`: the Haskell ones. That is `foreign-call`'s
   C path: codegen's ccalls, the capi stubs, primops-float's libm
-  calls, primops-addr's `memmove` and `memset`, `wait-fd`'s `poll`.
+  calls, primops-addr's `memmove` and `memset`, sched's `poll` (it
+  runs with no thread current, so the cache is scratch there).
   The runtime's own C work leaves the cache alone, as GHC's RTS runs
   with `errno` saved in the TSO: `foreign-procedure-for` (rts.sls,
   primops-bytearray) and `call-c-finalizer` are raw. primops-bytearray's
@@ -1211,7 +1266,8 @@ primops-float keep their own). There is no C RTS: each one is a
 Scheme procedure `rts:L`, L the C label, and `foreign-call` finds it
 by name (see (vhc runtime ffi): foreign calls). It imports prims
 (pinned bytevectors), exception (`flush-std-handles-name`), control
-(`prim:catch^`), ffi (`foreign-procedure-for`,
+(`prim:catch^`), thread (`current-thread`), sched (`prim:yield^`,
+`run-queue-length`), ffi (`foreign-procedure-for`,
 `c-string->bytevector`), rtsflags (`split-rts-args`), stats (the `-s`
 hooks) and platform (the C constants); none of them imports it. The values are those of GHC's non-threaded RTS.
 
@@ -1232,7 +1288,7 @@ The RTS entry table:
 | `rts_setMainThread` | `void (StgWeak*)` (TopHandler.h) | TopHandler.hs | keeps the Weak# (an object), as GHC's `topHandlerPtr`. M4's deadlock check reads it |
 | `setAllocLimitKill` | `void (bool, bool)` (rts/storage/GC.h) | AllocationLimitHandler.hs | keeps the two flags. Nothing reads them: no allocation limit |
 | `forkOS_createThread` | `int (HsStablePtr)` (rts/OSThreads.h) | Conc/Bound.hs | -1, as GHC's non-threaded RTS. Unreachable: `forkOS` checks `rtsSupportsBoundThreads` first. So `forkOS_entry` (Conc/Sync.hs, the ccall re-import of a `foreign export`) has no entry: it is unreachable too |
-| `getMonotonicNSec` | `StgWord64 (void)` (rts/GetTime.h) | Clock.hsc | `(current-time 'time-monotonic)` in ns. GHC uses `CLOCK_MONOTONIC`; `delay#` uses the same clock |
+| `getMonotonicNSec` | `StgWord64 (void)` (rts/GetTime.h) | Clock.hsc | stats's `monotonic-ns`: `(current-time 'time-monotonic)` in ns. GHC uses `CLOCK_MONOTONIC`; `delay#` uses the same procedure |
 | `performGC` | `void (void)` (rts/storage/GC.h) | System/Mem.hs (`performMinorGC`) | `(collect 0)` |
 | `performMajorGC`, `performBlockingMajorGC` | `void (void)` (rts/storage/GC.h) | System/Mem.hs | `(collect (collect-maximum-generation))` |
 | `getRTSStats` | `void (RTSStats*)` (RtsAPI.h) | Stats.hsc | writes 376 zero bytes (`sizeof(RTSStats)`). Unreachable while `getRTSStatsEnabled` is 0 |
@@ -1406,6 +1462,13 @@ GHC also ignores it (`hs_exit` drops `rts_evalIO`'s result). A Chez
 error or a panic goes through. `hs-main`'s normal exit calls it
 through `shutdownHaskellAndExit`.
 
+Before the flush (when `fast` is 0) the other threads get one turn:
+if a thread is current and the run queue is not empty, it yields
+once (`exit-turn!`). GHC's `hs_exit` runs the flush in a new thread
+at the back of the run queue (`rts_evalIO`), so every runnable thread
+runs until it yields, blocks or ends first. Threads still alive after
+the flush are dropped by the exit (GHC's `exitScheduler`).
+
 `shutdownHaskellAndExit code fast` flushes when `fast` is 0, then
 calls `(exit code)`. `shutdownHaskellAndSignal sig fast` flushes the
 same way, then does GHC's `exitBySignal`: SIGSTOP, SIGTSTP, SIGTTIN,
@@ -1506,9 +1569,29 @@ can.
 
 The state (the main Weak#, the two flags, the fds, the slots, the
 argv images and their source, the signal actions, the locks, the
-arenas and the last arena id) is in top-level variables and tables, the RTS's own globals.
-M3 has one thread, so nothing interleaves. M4 needs an interrupt
-window around them; M12 a lock.
+arenas and the last arena id) is in top-level variables and tables,
+the RTS's own globals. GHC's non-threaded RTS never switches threads
+inside an RTS function; ours can switch at any interrupt check. So
+each read-then-write runs in an interrupt window, with checks, C
+calls and errors outside it (Note [RTS state windows], D275):
+
+- the stores: the test and the set (GHC's `globalStoreLock`);
+- `stg_sig_install`: the ref and the set, after the checks and the
+  panic (GHC blocks the signals there);
+- `lockFile`, `unlockFile`: the whole body (GHC's
+  `file_lock_mutex`);
+- `newArena`: the id and the insert, after `foreign-alloc`.
+  `arenaAlloc`: the lookup and the bump; a new block is allocated
+  between two windows. `arenaFree`: the lookup and the delete, the
+  frees after. GHC `-threaded` has no lock here; we keep the
+  non-threaded RTS's atomicity;
+- the lazy build of the argv images: built outside, put in only if
+  still missing, so it never overwrites a `setProgArgv`.
+
+No window: a single `set!` with no read before it (the main Weak#,
+the allocation-limit flags, the IO manager fds, `setProgArgv`), the
+`reset-*-for-tests!` entries (tests, one thread), and the exit path
+(only the main thread gets there). M12 needs a lock.
 
 ## (vhc runtime entry)
 
@@ -1526,31 +1609,48 @@ The start, in order (Note [Program start]): `set-program-arguments!`,
 `setlocale(LC_CTYPE, "")` as `hs_init_ghc`, the default signal
 handlers, `load-shared-object` of each native (a failure is `WHO:
 LIB: load failed: TEXT`, exit 2), the argv images built and the prog
-name pushed to the seed, the end of INIT for `-s`, then `(apply1
-(whnf main) 0)` with no `catch#` frame of its own.
+name pushed to the seed, the end of INIT for `-s`. Then it sets
+`base-exception-handler` and runs `(apply1 (whnf main) 0)` as the main
+thread, with no `catch#` frame of its own: sched's
+`run-main-thread!` switches the main thread out, queues it and starts
+it in an empty continuation, like a forked thread (D271).
 
 The RTS options (`rts-options!`, GHC's `procRtsOpts`): each message
 of the parse goes out through `error-belch!` (`<prog>: MSG`). Then:
 `--info` writes the info text to fd 1 and exits 0; an error writes
 the usage lines (each `<prog>: LINE`, GHC's `errorUsage`) and exits
-1; `-s` starts the stats. A stats file that can't be opened is
+1; `-C` sets sched's quantum; `-s` starts the stats. A stats file that can't be opened is
 `<prog>: Can't open stats file F` and an empty line (GHC's text ends
 in `\n`), the usage, exit 1. All this is before `main` and before
 any Haskell code, so nothing is buffered yet.
 
-The exit (Note [Program exit]):
+The exit (Note [Program exit]). No guard of `hs-main` is on the main
+thread's stack, so a raise nothing catches goes to the base handler:
+control's `handle-uncaught!`, with `hs-main`'s `uncaught!` as
+the fallback.
 
 | How main ends | What happens | Status | `-s` report |
 |---|---|---|---|
-| returns | `shutdownHaskellAndExit 0 0`: flush, exit | 0 | yes |
+| returns | `shutdownHaskellAndExit 0 0`, as the main thread: the other runnable threads get one turn, as GHC's `hs_exit`, then flush, the timer off, exit. Threads still alive are dropped, not waited for | 0 | yes |
 | `exitWith`, an uncaught exception | `base`'s `topHandler`, in Haskell | n, 0 or 1 | yes |
 | `ExitFailure` < 0 | `topHandler`, `shutdownHaskellAndSignal` | the signal | yes, before the kill |
-| a Haskell exception escapes (no `runMainIO`) | `<prog>: main thread exited (uncaught exception)`, then `shutdownHaskellAndExit 250 0` | 250 | yes, after the message |
-| a panic or a Chez error | the tool rule, a flush (its raises dropped), `WHO: internal error: [panic: ]MSG` | 2 | no (GHC's `barf`): a `-s<file>` keeps only its first line |
+| a Haskell exception escapes (no `runMainIO`) | `<prog>: main thread exited (uncaught exception)`, then `shutdownHaskellAndExit 250 0`. The reset before it empties the run queue, so other threads get no turn (GHC gives them one: a kept difference) | 250 | yes, after the message |
+| a Haskell exception escapes a forked thread | the re-raise update on its thunks, then the thread ends, status died, silent (GHC: `forkIO`'s `childHandler` printed it). The program goes on | - | - |
+| a panic or a Chez error, in any thread or in the scheduler | the tool rule, a flush (its raises dropped), `WHO: internal error: [panic: ]MSG` | 2 | no (GHC's `barf`): a `-s<file>` keeps only its first line |
 | `fast` set | either shutdown entry | | no |
 | an RTS option error, `--info`, a start failure | before `main` | 1, 0, 2 | no |
 
-A panic or Chez error in the exit's own flush takes the last row.
+A panic or Chez error in the exit's own flush takes the "panic or
+Chez error" row. Until deadlock detection (M4/S04), a program whose
+threads are all blocked stops there too: "internal error: …: no
+threads to run".
+
+The base handler must never raise. In the internal variant Chez's
+default handler stack is circular, so a raise in it would call it
+again; in the portable one it would reach `hs-main`'s caller. So each
+step that can raise (the reset, the flush, the shutdown, the text of
+the condition) is guarded, and a raise there is the internal-error
+row.
 hs-main's own messages go to fd 2 with `write(2)`
 (`write-stderr-line!`); a stderr that can't be written doesn't change
 the exit code. A raise during the
@@ -1576,8 +1676,11 @@ RTS args. GHC's `setupRtsFlags` loop (Note [RTS args]):
 `(parse-rts-options args)` parses the RTS args in order, as
 `procRtsOpts`. The result has `rts-options-messages` (GHC's
 `errorBelch` texts, in order), `rts-options-error?`,
-`rts-options-info?` and `rts-options-stats` (`#f`, `#t` for stderr, or
-the file's name as a bytevector).
+`rts-options-info?`, `rts-options-stats` (`#f`, `#t` for stderr, or
+the file's name as a bytevector) and `rts-options-quantum` (`-C` in
+ns, `default-quantum-ns`: 20000000). `hs-main` passes the quantum to
+sched's `set-scheduler-quantum!`. sched imports `default-quantum-ns`
+too, for its own default and the `-C0` fallback.
 
 | Arg | What it does |
 |---|---|
@@ -1585,10 +1688,11 @@ the file's name as a bytevector).
 | `-s<file>` | the report in file, opened with `fopen(path, "w+")` at start |
 | `--info` | stop the parse: print the info text, exit 0. Earlier messages print first |
 | `-?` | an error with no message: the usage, exit 1 |
+| `-C<secs>` | the scheduler's quantum. `-C` alone, `-C0` and below 0 are 0 (switch as often as possible). A decimal as `strtod` reads it (ASCII digits), spaces around allowed (GHC's `parseDouble`); ns = secs x 10^9 as a double, truncated, capped at 2^62. Anything else (hex, `inf`, `nan`, junk, a double overflow): `bad value for -C`, an error. The last `-C` wins |
 | an arg not starting with `-` | `unexpected RTS argument: X`, an error |
 | any other option | `unknown RTS option: X`, an error (GHC's default branch) |
 
-So tuning options (`-A1m`, `-K…`, `-N`) are errors in M3, not
+So tuning options (`-A1m`, `-K…`, `-N`) are errors for now, not
 ignored: nothing is silently dropped, and checking each option against
 GHC's user's guide is §14 item 44.
 
@@ -1644,10 +1748,22 @@ the struct sizes in (vhc runtime rts).
   the record (exact integers: bytes, counts, ns), and
   `snapshots->summary` builds it from three snapshots
   (`make-stats-snapshot`) and the other numbers, also pure.
+- `(time->ns t)`, `(monotonic-ns)`: a Chez time in ns, and the
+  monotonic clock in ns (exact integers). sched (`delay#`, the timer)
+  and rts (`getMonotonicNSec`) use them, so there is one clock.
 
-M4/M12: the `collect-request-handler` is per thread, and
-`stats-start!` wraps the one it finds. So M4's handler (the poll of
-dead weaks) must be installed before it, or wrap it in turn.
+The `collect-request-handler` is a global parameter: one for all
+threads. `stats-start!` wraps the one installed when it runs (it calls
+it, then takes the sample). So S04's handler (the poll of dead weaks,
+the unreachable threads) must be installed before it, in `hs-main`,
+or wrap it in turn. `tests/unit/rt-rts.ss` checks the wrap in a child
+process.
+
+The samples change in an interrupt window: `performGC` can run from
+any thread, and so can the collect handler. The pause and the
+residency (`bytes-allocated` is a call) are read first, then the
+three `set!`s are one window (D275). The rest of the state changes
+only at start and exit, with one thread.
 
 The report is GHC's `report_summary` (non-threaded) with what Chez
 can tell:
@@ -1682,7 +1798,9 @@ Total of 0 is 1 ns, as GHC. The bench reads only INIT elapsed
 `--RTS`, a stray `-RTS`, `--` outside and inside a block, argv[0] not
 looked at, an empty block, no args); the parse (`-s`, `-sstderr`,
 `-s<file>`, the last wins, `--info` stops and keeps earlier messages,
-`-A1m`, a non-option, an empty arg, `-?`, messages in order); the
+`-A1m`, a non-option, an empty arg, `-?`, messages in order); `-C`
+(the default, alone, the decimal forms, spaces, below 0, truncation,
+the cap, the last wins, the bad forms, `--info` after it); the
 exact info text and that the bench's `rts_way` sed (also checked to be
 in `tools/bench-suite.sh`) reads `vhc` from it; the usage lines; the
 stats header with a `'` and raw bytes.
@@ -1723,14 +1841,14 @@ with the store it runs.
 | Names | Value (x86_64 Linux) | From | Used by |
 |---|---|---|---|
 | `const-sigint` | 2 | HsBaseConfig.h `CONST_SIGINT` | M4's SIGINT handler. Nothing reads it in M3 |
-| `const-eintr` | 4 | HsBaseConfig.h `CONST_EINTR` | primops-misc's waits |
+| `const-eintr` | 4 | HsBaseConfig.h `CONST_EINTR` | sched's poll |
 | `stg-sig-dfl`, `-ign`, `-err`, `-han`, `-rst` | -1 to -5 | GHC's rts/include/rts/Signals.h | `stg_sig_install` |
 | `sigpipe` | 13 | `<signal.h>` | `install-default-signal-handlers!` |
 | `sigkill` | 9 | `<signal.h>` | `stg_sig_install` |
 | `sigstop`, `sigtstp`, `sigttin`, `sigttou`, `sigcont` | 19, 20, 21, 22, 18 | `<signal.h>` | `shutdownHaskellAndSignal`; `sigstop` also `stg_sig_install` |
 | `sig-dfl`, `sig-unblock` | 0, 1 | `<signal.h>` | `shutdownHaskellAndSignal` |
 | `sizeof-sigset` | 128 | `sizeof(sigset_t)` | `shutdownHaskellAndSignal`, `stg_sig_install` |
-| `pollin`, `pollout` | 1, 4 | `<poll.h>` | primops-misc's waits |
+| `pollin`, `pollout` | 1, 4 | `<poll.h>` | sched's poll |
 | `lc-ctype` | 0 | `<locale.h>` (glibc) | `hs-main`'s `setlocale` |
 
 - The `CONST_*` values come from
@@ -1829,43 +1947,62 @@ the message names M4.
 ## (vhc runtime thread)
 
 `vhc/runtime/thread.sls` holds the thread record (the value of
-`ThreadId#`), the main thread, 14 primops, 5 RTS entries and
-the handler stack's two records. It imports only `(chezscheme)`, so
-any runtime library may import it.
+`ThreadId#`), the main thread, the registry of `listThreads#`, 13
+primops, 7 RTS entries and the handler stack's two records. It
+imports only `(chezscheme)`, so any runtime library may import it.
 The source is the same in both variants.
 
-M3 has one thread: the main thread, made at load. Nothing forks,
-blocks or switches.
+The main thread is made at load. `(vhc runtime sched)` forks, blocks,
+preempts and switches threads (D271, D274): it reads and writes the
+fields here. `fork#`, `forkOn#`, `yield#`, `delay#`, `waitRead#` and
+`waitWrite#` are its primops. `new-thread!` also puts each thread in
+the registry that `listThreads#` reads (weak, D103).
 
 ### The record
 
 `thread` is a sealed record (GHC's TSO). The fields:
 
-| Field | Value | Written in M3 by | GHC |
+| Field | Value | Written by | GHC |
 |---|---|---|---|
 | `id` | fixnum from 1, never reused. Main is 1 | `new-thread!` | `id` |
 | `label` | `#f` or a bytevector | `labelThread#` | `label` |
-| `status` | `threadStatus#`'s first result, GHC's code | nobody (M4) | `what_next`, `why_blocked` |
+| `status` | `threadStatus#`'s first result, GHC's code | sched's `block!` (the block reason), `wake!` and a round's `wake-to-front!` (running), `thread-exit!` (finished, died), `reset-scheduler!` | `what_next`, `why_blocked` |
 | `mask` | 0 unmasked, 1 uninterruptible, 2 interruptible (`getMaskingState#`) | the mask primops, `catch#`'s landing, `catchSTM#`'s landing, a retry landing in `catchRetry#` or `atomically#`, `reset-haskell-state!` | `flags` (BLOCKEX, INTERRUPTIBLE) |
 | `handlers` | handler frames (`catch#`, `atomically#`, `catchSTM#`), innermost first; `'()` for none | `catch#`, `atomically#`, `catchSTM#` (push and pop), `catchRetry#` (pops the frames a retry crossed), `reset-haskell-state!` | the stack frames |
-| `saved-head` | the update-list head while the thread is not running; `#f` | nobody (M4) | - |
-| `errno` | the thread's errno (D115) while it is not running; 0 at start | nobody (M4) | `saved_errno` |
+| `saved-head` | the update-list head while the thread is not running; `#f` | sched's switch (`switch-out!`, `switch-in!`), `reset-scheduler!` | - |
+| `errno` | the thread's errno (D115) while it is not running; 0 at start | sched's switch | `saved_errno` |
 | `alloc-counter` | an exact integer, the bytes left. Other threads start at 0. The main thread runs from the start, so its field is seeded with the bytes allocated at load, and its first get gives about 0 | `setThreadAllocationCounter#`, `setOtherThreadAllocationCounter#` | `alloc_limit` |
 | `trec` | `#f` outside a transaction; stm's `trec` record while `atomically#` runs | `atomically#`, `reset-haskell-state!` | `trec` |
 | `alloc-limit?` | `#t` if the allocation limit is on; `#f` at start. Nothing reads it | `rts_enableThreadAllocationLimit`, `rts_disableThreadAllocationLimit` | `flags` (TSO_ALLOC_LIMIT) |
+| `cont` | `#f` while the thread runs or is done. Else what sched calls with the wake value to resume it: the `call/1cc` continuation of a suspended thread, or the start procedure of one that never ran | sched (`fork!`, `suspend!`, `switch-in!` clears it, `thread-exit!`, `run-main-thread!`) | the stack |
+| `blocked-on` | `#f`, or what the thread waits on: its waiter in an MVar's queue (the waiter points to the MVar) or in a thunk's `blackhole-waiters` record, a TVar list, a thread (`throwTo`), `'delay`, `'read`, `'write`, `'foreign` | sched's `block!` and `wake!` | `block_info`, `_link` |
+| `wake-value` | what the waker hands over; 0 for none | sched's `wake!`; `switch-in!` passes it to `cont` and clears it | the value on the stack |
+| `pending` | async exceptions thrown at the thread; `'()`. Not used yet: S02's `throwTo` adds to it | `new-thread!`, `reset-scheduler!` (both `'()`) | `blocked_exceptions` |
+| `blackhole` | the thread's own blackhole (owner: the thread). Always set | `new-thread!` | - (GHC's blackhole points to the TSO) |
+| `metacont` | the metacontinuation (D57); `'()`. Not used yet: S05's `prompt#` pushes on it | `new-thread!`, `reset-scheduler!` (both `'()`) | - |
+| `wake-at`, `fd` | `#f`, or the end of a `delay#` (monotonic ns, an exact integer) / the fd of `waitRead#`, `waitWrite#` | sched's `delay#`, `waitRead#`, `waitWrite#`; cleared at the wake and by `remove-from-waiters!` | `block_info` |
+| `locked?` | `#t` for a `forkOn#` thread; `threadStatus#`'s third result | sched's `fork-on!` | `TSO_LOCKED` |
 
 - `status` holds GHC's number, not a symbol: it is what `base`
   decodes. Constants: `status-running` (0, NotBlocked),
+  `status-blocked-on-mvar` (1, BlockedOnMVar),
+  `status-blocked-on-black-hole` (2, BlockedOnBlackHole),
+  `status-blocked-on-read` (3, BlockedOnRead),
+  `status-blocked-on-write` (4, BlockedOnWrite),
+  `status-blocked-on-delay` (5, BlockedOnDelay),
+  `status-blocked-on-mvar-read` (14, BlockedOnMVarRead),
   `status-finished` (16, ThreadComplete), `status-died` (17,
-  ThreadKilled). M4 adds the block reasons (1-6, 12, 14).
+  ThreadKilled). sched's `block!` takes the code, `wake!` sets 0. The
+  rest of M4 adds the other block reasons (6, 10, 11, 12). The table
+  is in "(vhc runtime sched)", Status codes.
 - `saved-head`: while a thread runs, thunk's `update-list-head` is
-  the live one (the capability's cache, §8.2). M3 never switches, so
-  the field stays `#f`. M4's context switch saves the head there.
+  the live one (the capability's cache, §8.2). sched's switch saves
+  the head there when the thread stops, and puts it back when it runs
+  again.
 - `errno` works the same way: while a thread runs, the live errno is
   ffi's `errno-cell`, the per-capability cache (§8.7, D245), which
   `foreign-call` reads and writes around C calls. The field holds the
-  saved value while the thread is not running. M3 never switches, so
-  it stays 0.
+  saved value while the thread is not running.
 - `alloc-counter` counts down, as GHC's. "Allocated so far" is
   `(+ (bytes-allocated) (bytes-deallocated))`: `(bytes-allocated)`
   alone is the heap size and drops at each GC. While the thread is
@@ -1877,32 +2014,37 @@ blocks or switches.
   field minus them, wrapped to Int64. The "Other" versions on the
   running thread act as the self ones (GHC's ignore the nursery:
   off by up to a block). No limit: nothing raises
-  `AllocationLimitExceeded`. M4 re-bases on each switch.
+  `AllocationLimitExceeded`. sched's switch re-bases it
+  (`save-alloc-counter!`, `load-alloc-counter!`).
 - `handlers` holds `handler-frame` records (below).
 - `trec` is a thread field, not a variable in stm, so that
   `reset-haskell-state!` (control) can clear it. M4 changes what it
   holds (a redo log), not the field.
 
-What M4 adds to the same record: the continuation of a thread that is
-not running, blocked-on (GHC's `block_info`), the async exception
-queue, the thread's own blackhole (§8.2), the metacontinuation (D57),
-and a bound flag (M12). thunk's `the-blackhole` keeps the
-owner `'main` until then.
+The record has every field M4 needs. M12 adds a bound flag.
 
-The main thread is not exported. Only the running-thread variable
-holds it, so M4 can let a blocked, unreachable main thread be
-collected (§8.6, D103).
+The `blackhole` record is here too (uid `vhc:blackhole`, field
+`owner`), so `new-thread!` can make one per thread. thunk writes it in
+a thunk's `code` (Note [Blackholes and waiters] in `thunk.sls`).
+
+The main thread is not exported. The running-thread variable holds
+it while it runs; sched and the registry hold it weakly, so a
+blocked, unreachable main thread can be collected (§8.6, D103).
 
 ### Exports
 
 | Export | What it is |
 |---|---|
 | `haskell-thread?`, `thread-id`, `thread-FIELD`, `thread-FIELD-set!` | the record. The predicate is not `thread?`: `(chezscheme)` has that name. No `make-thread`. `alloc-limit?` has only the reader, `thread-alloc-limit?`: the RTS entries set it |
-| `(new-thread!)` | a fresh thread: next id, no label, running, unmasked, no handlers, errno 0, counter 0, no transaction, no limit. For M4's `fork#` and the tests |
-| `status-running`, `status-finished`, `status-died` | the status codes |
-| `make-handler-frame`, `handler-frame?`, `handler-frame-handler`, `-head`, `-mask`, `-escape` | a `catch#` frame: the handler, the update-list head and the mask at the push, the `call/1cc` escape. The handler is `#f` in `atomically#`'s frame, which only passes exceptions on. Sealed, uid `vhc:handler-frame`. M4 adds the metacontinuation depth (D57) |
+| `(new-thread!)` | a fresh thread: next id, no label, running, unmasked, no handlers, errno 0, counter 0, no transaction, no limit, no `cont`, not blocked, wake value 0, its own blackhole. It goes in the registry. One window (D275). For sched's `fork!` and the tests |
+| `(reset-thread-registry! t)` | the registry then holds only `t`. For sched's `reset-scheduler!` (the tool rule) |
+| `(all-interrupts-on!)` | the disable count to 0, whatever windows are open. sched and thunk call it before a Chez error |
+| `make-blackhole`, `blackhole?`, `blackhole-owner` | a thread's blackhole: what a thunk's `code` holds while the thread evaluates it. The owner is the thread, or `#f` for thunk's no-thread blackhole. Sealed |
+| `(save-alloc-counter! t)`, `(load-alloc-counter! t)` | the switch's re-base of `alloc-counter`: to the raw bytes left, and back to an offset |
+| `status-running`, `status-blocked-on-mvar`, `status-blocked-on-black-hole`, `status-blocked-on-read`, `status-blocked-on-write`, `status-blocked-on-delay`, `status-blocked-on-mvar-read`, `status-finished`, `status-died` | the status codes: 0, 1, 2, 3, 4, 5, 14, 16, 17 |
+| `make-handler-frame`, `handler-frame?`, `handler-frame-handler`, `-head`, `-mask`, `-escape`, `-depth` | a `catch#` frame: the handler, the update-list head and the mask at the push, the `call/1cc` escape, the metacontinuation depth (D57; 0 everywhere for now). The handler is `#f` in `atomically#`'s frame, which only passes exceptions on. Sealed, uid `vhc:handler-frame-2` |
 | `make-thrown`, `thrown?`, `thrown-frame`, `-payload`, `-message` | what an escape gets: the frame it aims at, the Haskell exception value, the message. Sealed, uid `vhc:thrown` |
-| `(current-thread)`, `(set-current-thread! t)` | read and write the running thread. A top-level variable, like the update-list head (D38). At load it is the main thread. The setter is for M4's scheduler and the tests |
+| `(current-thread)`, `(set-current-thread! t)` | read and write the running thread. A top-level variable, like the update-list head (D38). At load it is the main thread; `#f` while sched itself runs. The setter is for sched and the tests |
 
 ### Primops and RTS entries
 
@@ -1913,12 +2055,12 @@ unspecified value.
 | Primop | Procedure | Returns |
 |---|---|---|
 | `myThreadId#` | `(prim:myThreadId^)` | the current thread |
-| `threadStatus#` | `(prim:threadStatus^ t)` | `(values status 0 0)`: status, capability 0, not locked (GHC's non-threaded RTS) |
-| `labelThread#` | `(prim:labelThread^ t bv)` | stores `bv` itself, no copy (GHC's `labelThread`) |
+| `threadStatus#` | `(prim:threadStatus^ t)` | `(values status 0 locked)`: the status code, capability 0 (one capability), locked 1 for a `forkOn#` thread, else 0. Any thread, not only the current one |
+| `labelThread#` | `(prim:labelThread^ t bv)` | stores `bv` itself, no copy (GHC's `labelThread`). Any thread |
 | `threadLabel#` | `(prim:threadLabel^ t)` | `(values 1 bv)`, or `(values 0 0)` with no label (GHC gives a NULL; `base` never reads it) |
-| `listThreads#` | `(prim:listThreads^)` | `(vector (current-thread))`, a fresh vector each call. `Array#` is a vector (§8.3) |
+| `listThreads#` | `(prim:listThreads^)` | the registry's threads, newest first (by id), a fresh vector each call. `Array#` is a vector (§8.3). Finished threads stay until collected. See "(vhc runtime sched)", listThreads# |
 | `isCurrentThreadBound#` | `(prim:isCurrentThreadBound^)` | 0 (GHC's non-threaded RTS) |
-| `yield#`, `noDuplicate#` | `(prim:yield^)`, `(prim:noDuplicate^)` | no-ops: one thread |
+| `noDuplicate#` | `(prim:noDuplicate^)` | a no-op: one capability |
 | `par#` | `(prim:par^ x)` | 1. `x` is not forced |
 | `spark#` | `(prim:spark^ x)` | `x`, unforced |
 | `getSpark#` | `(prim:getSpark^)` | `(values 0 0)`: the pool is empty. The second value is a filler; `base` reads it only when the first is not 0 |
@@ -1943,12 +2085,12 @@ AllocationLimitHandler). Compiled code reaches them through the
 as Scheme objects. The two counter entries are primcalls
 (`GHC.Internal.Prim.Ext`, `AllocationLimitHandler`).
 
-Differences from GHC, all from "one thread":
+Differences from GHC, mostly from "one capability":
 
-- `listThreads#` gives only the current thread. M4 replaces the body with
-  its registry (weak, D103: a strong list would defeat deadlock
-  detection).
-- `threadStatus#`'s capability is always 0, locked always 0.
+- `listThreads#`'s order after a collection: GHC's then goes by
+  generation; here it stays newest first.
+- `threadStatus#`'s capability is always 0, as GHC with one
+  capability (`forkOn 3` too).
 - No allocation limit: `AllocationLimitExceeded` is never raised.
   `rts_enableThreadAllocationLimit` only sets a flag (D236 (9)).
 - `setOtherThreadAllocationCounter#` on the running thread ignores
@@ -1956,32 +2098,49 @@ Differences from GHC, all from "one thread":
 - No spark pool: `par#` and `spark#` drop the spark, `getSpark#` is
   `(values 0 0)`, `numSparks#` is 0. Sparks are optional work.
 
-Not here: `fork#`, `forkOn#`, `killThread#`, and `prompt#`,
-`control0#`, `newPromptTag#`. They have no export, so codegen emits
-its stub for a primop with no runtime procedure (D215): a Chez error
-"unsupported primop", not a `&haskell-exception`, so `catch#` never
-catches it. M4 adds them. See "Not in the runtime".
+Not here: `fork#`, `forkOn#`, `yield#`, `delay#`, `waitRead#` and
+`waitWrite#` are sched's. `killThread#`,
+and `prompt#`, `control0#`, `newPromptTag#` have no export, so
+codegen emits its stub for a primop with no runtime procedure
+(D215): a Chez error "unsupported primop", not a
+`&haskell-exception`, so `catch#` never catches it. M4 adds them. See
+"Not in the runtime".
 
 ### Tests
 
 `tests/unit/rt-thread.ss`: the export list, the main thread's fields,
 `new-thread!` ids, `set-current-thread!` and `myThreadId#`, the two
-handler-stack records, each primop's values, labels kept by
-reference, `listThreads#` fresh each call, the RTS entries, the limit
+handler-stack records, each primop's values (the locked bit too),
+labels kept by reference, `listThreads#` newest first and fresh each
+call, `reset-thread-registry!`, the RTS entries, the limit
 flag, the sparks, the allocation counters (counts down, never up
 across a GC, raw on another thread, Int64 wrap, "Other" on the
 running thread), and the mutable slots round-trip (a bignum alloc
 counter). `tests/unit/primops-contract.ss` checks the
-arity and result count of the 14 primops against the table: its
+arity and result count of the 13 primops against the table: its
 `special-args` gives them a thread where they need one.
 `tests/run/core/control/` runs `myThreadId#` and `threadStatus#` as
 compiled Core.
 
+`tests/unit/rt-thread-status.ss` reads `threadStatus#`,
+`listThreads#` and the labels of other, real threads. The rest of
+sched's tests: "(vhc runtime sched)", Tests.
+
+Shared thunks: sched's switch also sets thunk's `the-blackhole`
+(`switch-blackhole!`), and `block-on-blackhole!` (thunk's block hook)
+moves the owner to the front of the run queue before it blocks.
+`tests/unit/rt-thunk-threads.ss` (a thunk forced by two threads, a
+raise in it, its owner dying, `<<loop>>` per thread, 1000 waiters,
+the wake order, the promote, a second block, orphans, the S02 hook,
+the errors, D103); `tests/run/core/blackhole/` (the wake order and
+the promote, checked with GHC 9.14.1).
+
 ## (vhc runtime control)
 
 `vhc/runtime/control.sls` holds `catch#`, `raise#`, `raiseIO#` and
-the mask primops (spec §8.2, §8.6). It imports exception, thunk, thread, apply
-and data (for `display-exception-text`). The
+the mask primops (spec §8.2, §8.6). It imports exception, thunk, thread, apply,
+data (for `display-exception-text`) and sched (`reset-scheduler!`,
+and two names for `handle-uncaught!`). The
 source is the same in both variants. The checker checks it
 (`--no-types`).
 
@@ -2001,7 +2160,9 @@ for stm's landings, which are not primops: `(re-raise-update! stop
 payload message)` (below) and `(restore-mask! t m)` (M4's one
 delivery point, so every writer that restores the mask uses it).
 `vhc-run` uses `re-raise-update!` too (the tool rule, below). And
-one for tools, `(display-exception-text payload)` (below).
+one for tools, `(display-exception-text payload)` (below). And
+`(handle-uncaught! c fallback)` for a `base-exception-handler`
+(below).
 
 One mechanism for every Haskell exception: the thread's handler stack
 (`thread-handlers`, innermost first) and a `call/1cc` escape per
@@ -2141,6 +2302,38 @@ and without `base` the message is all there is to print. Then it
 calls `(reset-haskell-state!)`. A Chez error or a panic gets the
 reset only. `tests/run.ss` resets after each test file.
 
+`(reset-haskell-state!)` resets the scheduler first
+(`reset-scheduler!`): the main thread is current again, the run queue
+is emptied and its threads are dropped, the timer is off. A main that
+is not current is taken as switched out (its fields hold its head,
+errno and counter).
+
+### Uncaught raises in threads
+
+Every thread sched starts runs in an empty continuation (Note [The
+empty continuation] in prims): no guard of the caller is on its
+stack. So a raise it doesn't catch goes to `base-exception-handler`.
+In a program `hs-main` sets it; a tool that forks sets it too (`vhc-run`
+before its first NAME, `rt-sched.ss`). Set it, don't parameterize
+it: a parameterize is undone in the empty continuation.
+
+`(handle-uncaught! c fallback)` is the part every such
+handler shares. A Haskell exception in a forked thread (not the main
+one) gets the re-raise update with stop `#f` (each thunk the thread
+left under evaluation raises it again, GHC's `raiseExceptionHelper`),
+then the thread ends with status died (17), silently: `forkIO`'s
+`childHandler` has already printed it in Haskell. Anything else goes
+to `(fallback c)`: a Chez error, a panic, a raise in the main thread,
+a raise with no thread current (the scheduler's own errors), and a
+raise in the update. It lives here, not in sched, because it needs
+`re-raise-update!`.
+
+A base handler must never raise: in the internal variant Chez's
+default handler stack is circular, so it would be called again; in
+the portable one the raise reaches the first forker's handlers. So
+`handle-uncaught!` guards the update, and each fallback guards
+its own work (`hs-main`'s, `vhc-run`'s).
+
 ### Printing an uncaught exception
 
 `(display-exception-text payload)` is `displayException payload` as a
@@ -2188,12 +2381,14 @@ raises (a frozen or resumed thunk), nothing catches that, and
   `displayExceptionWithInfo`: the exception's type and its context
   too.
 
-M4: the landing writes the handler stack and the thunks outside any
-interrupt guard. M3 has one thread and no delivery, so nothing can
-hurt it. D109's tier 2 needs a guard; `with-interrupts-disabled` is a
-`dynamic-wind`, so use `disable-interrupts` and `enable-interrupts`.
-Async delivery: freeze down to the frame's head, then call the frame's
-escape with a `thrown`; the landing is the same.
+The landing writes the handler stack and the update-list head with
+no interrupt window. With preemption only, that is fine: the handler
+stack and the mask are the current thread's own (through
+`current-thread`), the head is a per-capability cache that the
+switch moves, and the thunks have their own windows (D273). Async
+delivery (S02) may need more. It would freeze down to the frame's
+head, then call the frame's escape with a `thrown`; the landing is
+the same.
 
 ### Tests
 
@@ -2219,68 +2414,413 @@ old = new (`inspect/object`'s `depth`), 10000 mask/unmask
 alternations (the depth is printed, not checked), and a raise at the
 bottom of a deep tail loop. `tests/run/core/exceptions/` runs
 compiled Core. So does `tests/run/core/control/`: a mask around an
-`MVar#` take that raises, the value put back and the exception
+`MVar#` take and a raise, the value put back and the exception
 raised again, caught outside; and a retry under a mask. The contract test checks the seven primops' arity and
 result shape.
 
+## (vhc runtime sched)
+
+`vhc/runtime/sched.sls` is the scheduler (spec §8.6, D236, D270 to
+D276): the run queue, the switch, `fork#`, `forkOn#`, `yield#`,
+thread exit, the block and wake API that `MVar#`, blackholes and
+`throwTo` build on, the timer, and `delay#`, `waitRead#`,
+`waitWrite#`. It imports thread, thunk, apply, ffi (`foreign-call`
+and the errno cache), platform (the poll constants), prims
+(`run-in-empty-continuation`), rtsflags (`default-quantum-ns`) and
+stats (the clock). The source is the same in both
+variants. The checker checks it (`--no-types`).
+
+One capability, green threads. Every thread runs in an empty Chez
+continuation (D271, Note [The empty continuation] in prims), so it
+never returns: it ends in `thread-exit!`, which jumps to the next
+thread. A raise no `catch#` takes goes to `base-exception-handler`
+(control's `handle-uncaught!`, "Uncaught raises in threads" above).
+`(current-thread)` is `#f` while the scheduler itself runs.
+
+In a program `hs-main` runs `main` as a scheduled thread
+(`run-main-thread!`). In a tool (vhc-run's NAMEs, the tests) the main
+thread is the tool's own thread: it never starts in an empty
+continuation. A tool that forks sets `base-exception-handler` (set it,
+don't parameterize it: the empty continuation undoes a parameterize).
+
+### Exports
+
+| Group | Export | What it does |
+|---|---|---|
+| Primops | `prim:fork^`, `prim:forkOn^`, `prim:yield^` | below |
+| | `prim:delay^`, `prim:waitRead^`, `prim:waitWrite^` | below, "Timers and IO" |
+| The kernel | `(enqueue! t)` | `t` at the back of the run queue |
+| | `(switch-out! t)`, `(switch-in! t)` | the switch, below. `switch-in!` never returns |
+| | `(run-next!)` | a round of the waiters, then the next thread; the idle loop if only waiters are left. Never returns |
+| | `(suspend!)` | the one capture point: stores the `call/1cc` continuation, switches out, runs the next thread. Gives the wake value |
+| | `(block! reason status)` | the current thread waits on `reason` (what `blocked-on` holds) with status code `status`, until `wake!` |
+| | `(wake! t v)` | `t` runnable again, at the back; its `block!` gives `v`. A Chez error if `t` is not blocked |
+| | `(fork! action)`, `(fork-on! action)` | a new queued thread that runs `(action s)`, then exits. `fork-on!`'s is locked |
+| | `(thread-exit! status)` | ends the current thread with status 16 or 17, runs the next. Never returns |
+| | `(run-main-thread! body)` | for `hs-main`: runs `body` as the main thread, in an empty continuation. Never returns |
+| | `(main-thread? t)` | is `t` the main thread? control's `handle-uncaught!` uses it |
+| The timer | `(timer-expired!)` | the `timer-interrupt-handler`, set at load |
+| | `(set-scheduler-quantum! ns)`, `(scheduler-quantum)` | `-C`, in ns; 0 is `-C0` |
+| Hooks for later stages | `(remove-from-waiters! t)` | S02's `throwTo` on a sleeper or IO waiter (below). With mvar's `remove-from-mvar-queue!` and thunk's `remove-from-blackhole-queue!`, the five `blocked-on` cases of Note [Removing a blocked thread]: MVar waiter (status 1, 14) in mvar; blackhole waiter (2) in thunk; `'delay`, `'read`, `'write` (5, 3, 4) here; a thread (12) to come in S02; a TVar list (6) in S03. Protocol: interrupts off, the hook, then `wake!` (or deliver). Never `wake!` a thread before removing it: a sleeper or IO waiter would be queued twice (`switch-in!`'s "no continuation" error). S02's async-exception check goes in `suspend!`'s return and raises there, so it covers every `block!` caller, thunk's `wait!` too (not in tail position) |
+| | `block!`, `wake!` | mvar and thunk (through `set-blackhole-hooks!`) use them now; S02 (`throwTo`) and S03 (STM) will |
+| | the marked spots | `timer-expired!` (S02: `-K`, the allocation limit, async exceptions; S04: pending signals), `poll-waiters!` on `EINTR` (S04: the signal handler threads), `no-runnable!` (S04.T03: deadlock) |
+| The tool rule | `(reset-scheduler!)` | back to one thread, below |
+| Tests only | `run-queue-length`, `live-thread-count`, `timer-counts`, `scheduler-tick-rate`, `next-tick-rate`, `sleeper-count`, `io-waiter-count`, `waiter-rounds` | read the state |
+
+Who uses the kernel exports today: mvar and thunk call `block!` and
+`wake!`; entry calls `run-main-thread!`; control calls `main-thread?`.
+`enqueue!`, `switch-out!`, `switch-in!`, `run-next!` and `suspend!` are
+internal API: no runtime library calls them now, only the tests
+(through the umbrella). Later stages may build on them (S06's nested
+loop wants `run-next!`); generated code never calls them. thread's `thread-blackhole-set!` is for `rt-thread.ss` only, and
+`handler-frame-depth` has no user until S05.
+
+### The primops
+
+| Primop | Procedure | Returns |
+|---|---|---|
+| `fork#` | `(prim:fork^ action)` | the new thread. It inherits the current mask (GHC), runs `(apply1 (whnf action) 0)`, then `thread-exit!` with 16. The parent keeps at most 1000 ticks of its slice (GHC's `context_switch`) |
+| `forkOn#` | `(prim:forkOn^ cap action)` | the same, `cap` ignored (one capability). The thread is locked (`locked?`, GHC's `TSO_LOCKED`); the parent keeps its slice |
+| `yield#` | `(prim:yield^)` | the current thread to the back of the run queue, then the next one runs |
+| `delay#`, `waitRead#`, `waitWrite#` | `(prim:delay^ us)`, `(prim:waitRead^ fd)`, `(prim:waitWrite^ fd)` | block, see "Timers and IO" |
+
+`threadStatus#`, `listThreads#` and the labels are thread's; they read
+what sched writes (below). A child never runs at once:
+`main/fork-noyield` (checked with GHC) prints main's line first.
+
+### The switch
+
+Note [The switch]. A thread that is not running keeps in `cont` what
+resumes it: the `call/1cc` continuation from `suspend!`, or the start
+procedure of a thread that never ran. Both take the wake value.
+`suspend!` is the one capture point; `yield#` and the timer queue the
+thread first, `block!` does not. `run-next!` pops the next thread and
+`switch-in!` restores it: the update-list head and `the-blackhole`
+(thunk), errno (ffi's cache), the allocation counter; then it clears
+`cont` (a second resume is a named error) and the wake value, arms the
+timer and calls `cont`. `switch-out!` is the mirror; it sets
+`the-blackhole` to the no-thread one, so it never pins a thread that
+is not running (D103). The mask, the handlers, the transaction, the
+pending exceptions and the metacontinuation are read through
+`(current-thread)`: nothing to move. Only `call/1cc`: a `call/cc`
+would make a thread's continuation multi-shot.
+
+### Windows
+
+Note [Windows in sched]. Every read-then-write of the queues, the
+counts and the moved state is between `disable-interrupts` and
+`enable-interrupts` (D236 (2)), never `with-interrupts-disabled` (a
+`dynamic-wind`, which would run at every switch). Nothing in a window
+raises; the count nests. `suspend!` and `block!` need the count at
+exactly 1: `switch-in!` jumps with interrupts off and every landing
+turns them on once, so the count stays balanced across threads. A
+caller with two windows open would leave the next thread with
+interrupts off. The error paths (nothing to run, no continuation, a
+`poll` that failed) turn interrupts on first; `wake!`'s turns them
+fully on, as it may come from inside a caller's window. With
+preemption a window is the only thing that keeps another thread out:
+don't keep a read of shared state from one window to the next.
+
+### The timer
+
+Note [The timer] (D270, D274). A slice is one timer expiry:
+`switch-in!` arms `(set-timer n)`, and `timer-expired!` runs when the
+`n` ticks (interrupt checks: non-leaf calls and loop heads) are used.
+So a loop that never allocates is preempted too. `n` is the quantum
+(`-C`, 20 ms) times the tick rate, the ticks per ms of mutator time,
+learned at each expiry from the monotonic clock minus the collector's
+time (a sample held within x2, counting half; it starts at 200000).
+Not an OS interval timer: its signal would make C calls fail with
+`EINTR` every slice (GHC's #10840).
+
+The handler runs at a check with the count at 0, so never in a
+window. With no current thread it does nothing. With another thread
+runnable, or a sleeper or IO waiter, it queues the current thread and
+`suspend!`s it, as `yield#`. Else, or inside `atomically#` (STM
+writes TVars in place until S03), it arms a new slice and returns,
+with no capture. `-C0`: slices of 1000 ticks while another thread is
+runnable or there are waiters, else 20 ms. `fork#` trims the parent's
+slice to 1000 ticks; that slice gives no rate sample. `forkOn#` keeps
+it. `reset-scheduler!`, the exit and the idle loop turn the timer off.
+
+### Timers and IO
+
+It ports GHC's non-threaded select manager (rts/IOManager.c,
+rts/posix/Select.c, `scheduleCheckBlockedThreads` in rts/Schedule.c),
+with `poll` for `select` (D276). Note [Timers and IO] in the source
+has the detail.
+
+- `delay# us` puts the thread in `sleepers`, sorted by `wake-at`
+  (monotonic ns, an exact integer: no overflow). It goes before the
+  first thread whose `wake-at` is not smaller, as GHC. Status 5
+  (BlockedOnDelay). Zero or less is no special case: the thread
+  blocks and the next round wakes it, to the front of the run queue.
+  So it runs again before the other runnable threads (GHC). It is not
+  a yield.
+- `waitRead# fd` and `waitWrite# fd` append the thread to
+  `io-waiters` (FIFO, GHC's `blocked_queue`) with `fd` set. Status 3
+  or 4. They always block, even on a ready fd (GHC). A negative fd is
+  a Chez error (`assertion-violation`) before blocking: `poll`
+  ignores it, so the thread would never wake. So is an fd above
+  2^31-1: it does not fit a `pollfd`.
+- A round runs at every `run-next!` (a block, a yield, an exit, a
+  timer switch) while there are waiters. It wakes the sleepers whose
+  time came; if one woke, it stops there (GHC). Else it polls the IO
+  waiters with timeout 0. Any `revents` wakes the waiter: the event
+  asked, or `POLLERR`, `POLLHUP`, `POLLNVAL`.
+- Woken sleepers and IO waiters go to the front of the run queue, one
+  by one (GHC's `pushOnRunQueue`): several in one round run newest
+  first. MVar and blackhole wakes go to the back (GHC's
+  `tryWakeupThread`).
+- The timer handler switches when there are waiters, even with
+  nothing else runnable, so a round runs once per slice. `-C0` uses
+  quick slices while there are waiters (GHC).
+- The idle loop: nothing runnable, but waiters. The timer goes off
+  and `idle-loop!` runs in an empty continuation (D271), so the last
+  blocked thread's frames are not held. No thread is current; the
+  disable count stays 1. `poll` waits until the first sleeper's
+  `wake-at` (rounded up to a ms, at most 2^31-1 ms), or with no
+  timeout when only IO waiters are left. It loops until a thread is
+  runnable. With nothing runnable and no waiter, `no-runnable!`'s
+  Chez error, as before.
+- `EINTR`: one window (`enable-interrupts`, `disable-interrupts`), so
+  Chez runs the signal handlers it deferred. They see
+  `(current-thread)` `#f`. Then the sleepers are checked again. S04
+  starts the handler threads of pending signals at that spot. Any
+  other `poll` error turns interrupts on and is a Chez error.
+- errno: the scheduler's `poll` is a `foreign-call`, so it writes the
+  errno cache. It runs only with no thread current (`switch-out!`
+  saved the thread's errno, `switch-in!` puts it back), so the cache
+  is scratch there. `ensure-poll!` does `foreign-call`'s lazy lookup
+  once, at the top of each primop and before its window.
+- D103: `sleepers` and `io-waiters` hold their threads strongly, as
+  GHC's `sleeping_queue` and `blocked_queue`. Deadlock detection
+  (S04) runs only when the run queue, the sleepers and the IO waiters
+  are all empty. Threads blocked on an unreachable MVar are still
+  found at every major collection, sleepers or not (GHC's
+  `resurrectThreads`, checked natively).
+- `remove-from-waiters! t` (S02's hook for `throwTo`, GHC's
+  `syncDelayCancel` and `syncIOCancel`): with interrupts off. If `t`
+  sleeps or waits on IO, it unlinks `t`, clears `wake-at` or `fd` and
+  gives `#t`; `t` stays blocked and the caller wakes it. Else `#f`.
+- For the tests: `sleeper-count`, `io-waiter-count`, `waiter-rounds`.
+- Differences from GHC: a bad fd (`POLLNVAL`) wakes the waiter and
+  the wait returns; GHC raises `blockedOnBadFD`. Another `poll` error
+  is a Chez error (exit 2 in a program); GHC prints `select: …` and
+  exits 1. Fds of 1024 or more work (GHC's `select` exits).
+- The constants (`POLLIN` 1, `POLLOUT` 4, `EINTR` 4) come from (vhc
+  runtime platform).
+
+### Status codes
+
+A thread's `status` field holds GHC's code (`rts/include/rts/Constants.h`,
+`stg_threadStatuszh`): `threadStatus#` gives it as its first result,
+and `base`'s `threadStatus` decodes it. thread exports a constant for
+each code that exists.
+
+| Code | GHC | Set by | `base`'s `ThreadStatus` |
+|---|---|---|---|
+| 0 | `NotBlocked` | `new-thread!`, `wake!`, a round's wake (`wake-to-front!`), `reset-scheduler!` | `ThreadRunning` |
+| 1 | `BlockedOnMVar` | `takeMVar#` on empty, `putMVar#` on full | `ThreadBlocked BlockedOnMVar` |
+| 2 | `BlockedOnBlackHole` | forcing another thread's thunk (`block-on-blackhole!`) | `ThreadBlocked BlockedOnBlackHole` |
+| 3 | `BlockedOnRead` | `waitRead#` | `ThreadBlocked BlockedOnOther` |
+| 4 | `BlockedOnWrite` | `waitWrite#` | `ThreadBlocked BlockedOnOther` |
+| 5 | `BlockedOnDelay` | `delay#` | `ThreadBlocked BlockedOnOther` |
+| 6 | `BlockedOnSTM` | not yet (S03) | `ThreadBlocked BlockedOnSTM` |
+| 10, 11 | `BlockedOnCCall`, `BlockedOnCCall_Interruptible` | not yet (S06, safe calls) | `ThreadBlocked BlockedOnForeignCall` |
+| 12 | `BlockedOnMsgThrowTo` | not yet (S02, `throwTo`) | `ThreadBlocked BlockedOnException` |
+| 14 | `BlockedOnMVarRead` | `readMVar#` on empty | `ThreadBlocked BlockedOnMVar` |
+| 16 | `ThreadComplete` | `thread-exit!` after the action returns | `ThreadFinished` |
+| 17 | `ThreadKilled` | `handle-uncaught!`: an exception no `catch#` took | `ThreadDied` |
+
+A `forkIO` thread that raises finishes with 16, not 17: `base`'s
+`childHandler` catches it (checked with GHC 9.14.1). 17 needs a raw
+`fork#`. `threadStatus#`'s other two results: capability 0 (one
+capability), and locked 1 for a `forkOn#` thread, else 0. So
+`threadCapability` gives `(0, True)` for `forkOn` and `(0, False)` for
+`forkIO` (GHC's conc071).
+
+### What the scheduler holds
+
+D103: a thread blocked on an `MVar#` or a thunk must be collectable
+when nothing else reaches it (S04 finds such threads). So:
+
+- strongly: the run queue, the sleepers, the IO waiters (as GHC's
+  run queue, `sleeping_queue` and `blocked_queue`), and the running
+  thread (thread's `running`);
+- weakly: the main thread (`main-cell`, a weak pair) and the
+  registry of `listThreads#` (below);
+- not at all: a thread blocked on an `MVar#` or a thunk. Only the
+  waiter in that object's queue holds it. `the-blackhole` is the
+  no-thread one while sched runs, and a thread's `cont` is cleared
+  when it runs or ends.
+
+The live count (`live-thread-count`) counts threads that have not
+exited, collected ones included, until the reset.
+
+### listThreads#
+
+thread's `new-thread!` puts each thread in a weak eq hashtable, in a
+window with the bump of `next-id` (D275). `listThreads#` copies its
+keys in a window, then sorts them by id, newest first. Collected
+threads drop out; finished ones stay until then, as GHC (its list
+keeps a thread until a collection finds it dead). GHC's order is
+newest first until the first collection, then by generation
+(checked natively): only the first part is the same here. The
+registry's window is defensive on Chez 10.4.1: eq hashtable ops make
+no interrupt check (`rt-tables.ss` says so).
+
+### The tool rule
+
+`reset-scheduler!` (called first by control's `reset-haskell-state!`):
+the main thread is current again (its live state from its fields, if
+it was switched out), the run queue, the sleepers and the IO waiters
+are empty (their threads are dropped), the registry holds main only,
+main's M4 fields are cleared, the timer is off. If main was
+collected, a new thread takes its place. A main that is not current
+is taken as switched out: a caller that made another thread current
+with `set-current-thread!` alone gets main's counter re-based twice
+and a stale errno.
+
+### Differences from GHC
+
+- No deadlock detection until S04.T03: nothing to run and no waiter
+  is the Chez error "no threads to run" (exit 2 in a program; GHC
+  raises `BlockedIndefinitelyOnMVar`). See "(vhc runtime mvar)".
+- The slice is a tick count, not GHC's 10 ms ticks; a loop that never
+  allocates is preempted, also under `-C0` (spec §11, D274).
+- After `fork#` the parent runs at most 1000 more ticks (GHC: to the
+  end of its nursery block).
+- `listThreads#`'s order after a collection (above).
+- A bad fd in `waitRead#`/`waitWrite#` returns (above, §11).
+- Inside `atomically#` no preemption until S03.
+
+### Tests
+
+- `tests/unit/rt-sched.ss`: fork and join, ids, the inherited mask,
+  an uncaught raise in a child, the switch of head, errno and
+  counter, `block!`/`wake!` and the status they set, the errors, the
+  tool reset.
+- `tests/unit/rt-thread-status.ss`: `threadStatus#` of each code that
+  exists (0, 1, 2, 3, 4, 5, 14, 16, 17) read by main, the locked bit,
+  labels of another thread, `listThreads#` (newest first, finished
+  and blocked threads, a collected one drops out, a blocked thread
+  the registry doesn't keep, the tool reset).
+- `tests/unit/rt-preempt.ss`: the timer (interleaving, a
+  non-allocating loop, `-C0`, the rate, `fork#`'s quick switch).
+- `tests/unit/rt-timers.ss`: the order of wakes, a round per timer
+  slice, the accuracy, zero and negative delays, pipes, `POLLHUP`, a
+  full pipe, a bad fd, `EINTR` and errno, the hook, the tool reset,
+  the idle loop's empty continuation, `-C0`. `tests/unit/rt-ffi.ss`
+  has the old one-thread cases.
+- `tests/unit/rt-tables.ss`: the registry's windows, among the other
+  tables.
+- `tests/unit/rt-mvar.ss` and `rt-thunk-threads.ss`: the blocking
+  primops (see their sections).
+- `tests/run/core/sched/` (`fork#`, `forkOn#`, a `yield#` spin,
+  `threadStatus#` 16, `cmp_thread` of two ids, through vhc-run);
+  `tests/run/core/main/fork-exit/`, `fork-noyield/`, `fork-raise/`,
+  `delay/`, `preempt/`, `preempt-c0/` and `hog-waiters/` (checked
+  with GHC 9.14.1). `hog-waiters/` puts every wait in one program, under
+  a hog: a sleeper, `waitRead#` on a pipe, two forcers of one CAF, and
+  an exit with the hog and a sleeper still alive.
+- `tests/unit/primops-contract.ss`: the arity and result count of
+  `fork#`, `forkOn#`, `yield#`, `delay#`, `waitRead#`, `waitWrite#`,
+  `threadStatus#` and `listThreads#`.
+
 ## (vhc runtime mvar)
 
-`vhc/runtime/mvar.sls` holds the eight `MVar#` primops. It imports
-only exception. The source is the same in both variants.
+`vhc/runtime/mvar.sls` holds the eight `MVar#` primops, and S02's
+hook. It imports thread and sched (`block!`, `wake!`). The source is
+the same in both variants.
 
-An `MVar#` is a sealed record with one mutable slot. A private marker
-in the slot means empty (GHC's `END_TSO_QUEUE`). The marker's type is
-private, so no Haskell value is `eq?` to it, and it never leaves the
-library. Payloads are stored as they are: never forced, unlifted ones
-too (`a_levpoly`). The record has identity, so `sameMVar#` works (in
-`base` it is `unsafePtrEquality#`, which wraps
-`reallyUnsafePtrEquality#`), and so will a `Weak#` keyed on an
-`MVar#`.
+An `MVar#` is a sealed record: the slot and a queue of blocked
+threads (uid `vhc:mvar-2`). A private marker in the slot means empty
+(GHC's `END_TSO_QUEUE`). The marker's type is private, so no Haskell
+value is `eq?` to it, and it never leaves the library. Payloads are
+stored as they are: never forced, unlifted ones too (`a_levpoly`).
+The record has identity, so `sameMVar#` works (in `base` it is
+`unsafePtrEquality#`, which wraps `reallyUnsafePtrEquality#`), and so
+will a `Weak#` keyed on an `MVar#`.
 
 | Primop | Procedure | Returns |
 |---|---|---|
 | `newMVar#` | `(prim:newMVar^)` | a new empty MVar |
-| `takeMVar#` | `(prim:takeMVar^ m)` | the value; the MVar is now empty |
-| `readMVar#` | `(prim:readMVar^ m)` | the value; the MVar stays full |
-| `putMVar#` | `(prim:putMVar^ m v)` | one unspecified value; the MVar now holds `v` |
-| `tryTakeMVar#` | `(prim:tryTakeMVar^ m)` | `(values 0 0)` if empty, else `(values 1 v)` and the MVar is now empty |
-| `tryPutMVar#` | `(prim:tryPutMVar^ m v)` | 0 if full (the old value stays), else 1 and stores `v` |
+| `takeMVar#` | `(prim:takeMVar^ m)` | the value. Empty: blocks (status 1) until a put hands it one |
+| `readMVar#` | `(prim:readMVar^ m)` | the value; the MVar stays full. Empty: blocks (status 14) |
+| `putMVar#` | `(prim:putMVar^ m v)` | 0. Full: blocks (status 1) until a take makes room |
+| `tryTakeMVar#` | `(prim:tryTakeMVar^ m)` | `(values 0 0)` if empty, else `(values 1 v)` |
+| `tryPutMVar#` | `(prim:tryPutMVar^ m v)` | 0 if full (the old value stays), else 1 |
 | `tryReadMVar#` | `(prim:tryReadMVar^ m)` | `(values 0 0)` if empty, else `(values 1 v)` |
 | `isEmptyMVar#` | `(prim:isEmptyMVar^ m)` | 1 if empty, else 0 |
 
-- A take clears the slot, as GHC does: the MVar keeps no reference.
+The protocol is GHC 9.14.1's (`rts/PrimOps.cmm`), see Note [MVar
+queue] (D272):
+
+- Each MVar has one FIFO queue of waiters (GHC's `StgMVarTSOQueue`):
+  the thread, the kind (take, read, put) and a put's value. An empty
+  MVar's queue holds readers and takers, a full one's holds putters.
+- `readMVar#` on empty pushes its waiter at the front, as GHC. So
+  one put wakes the readers newest first, then the first taker.
+- A take on a full MVar does the first putter's put: the MVar stays
+  full and the putter is woken. Else the MVar is now empty. A take
+  clears the slot, as GHC does: the MVar keeps no reference.
+- A put on an empty MVar wakes every reader at the head with the
+  value, then hands it to the first taker: the MVar stays empty. No
+  taker: the value is stored.
+- Woken threads go to the back of the run queue; the waker keeps
+  running. A woken thread already has its value, so a later op can't
+  take it first (no barging). The try forms never block, but can
+  wake others the same way.
 - A failed try gives the fixnum 0 as the value (GHC gives a dummy
   closure). A fixnum is a valid lifted value, so a stray `seq` on it
   is fine.
-- **Where GHC would block, M3 raises** (D231): an empty `takeMVar#` or
-  `readMVar#`, or a full `putMVar#`, raises `BlockedIndefinitelyOnMVar`
-  (`raise-blocked-on-mvar`) at once. M3 has one thread, so nothing
-  could ever wake it. The raise comes before any write, so the MVar
-  is unchanged. In practice this is what a re-entrant use of a
-  `Handle` gives (`withHandle'` takes the handle's MVar).
+- Each primop body is one interrupt window (D109, D236 (2)); `block!`
+  is called last, with the count at exactly 1 (Note [Windows in
+  sched]). So a primop must not be called with interrupts off.
+
+A blocked thread's `blocked-on` is its own waiter. A waiter is live
+while that holds; a walk drops the others (stale ones: only the tool
+reset leaves them, as `reset-scheduler!` clears main's `blocked-on`).
+
+`(remove-from-mvar-queue! t)` is GHC's `removeFromMVarBlockedQueue`,
+for S02's `throwTo`. Interrupts off. If `t` waits in a queue, it is
+unlinked (a put's value dropped) and the result is `#t`: `t` stays
+blocked and the caller wakes it. Else `#f`: the op already committed.
+A real unlink, not a tombstone: a tombstone would keep the thread
+reachable through a live MVar (D103). `(mvar-queue-length m)` counts
+the waiters, stale ones too (for the tests).
+
+D103: only the MVar's queue holds a blocked thread. thread, waiter
+and MVar form a cycle the collector can drop whole.
+
+Until S04.T03 a deadlock is not found: with nothing left to run,
+sched's `run-next!` raises a Chez error, "no threads to run" (D271
+(3)). A program stops with exit 2 and "internal error" (GHC:
+`BlockedIndefinitelyOnMVar`, exit 1). In vhc-run, if main blocks
+last the NAME prints `*** exception: ...` and vhc-run resets; if a
+forked thread blocks last it is "vhc-run: internal error", exit 2.
 
 Differences from GHC:
 
-- GHC delivers `BlockedIndefinitely*` asynchronously, and `raiseAsync`
-  freezes the thunks under evaluation: forced again, such a thunk
-  re-runs the take. Ours is a synchronous raise, so the thunks are
-  updated to re-raise. Visible only with `unsafePerformIO (takeMVar
-  m)` in a shared thunk forced again after `m` was filled.
+- The deadlock, above, until S04.T03.
 - GHC's main thread waits when the MVar is reachable from another root
-  (a signal handler, a `StablePtr`, a finalizer: D107, D108). M3
-  raises.
+  (a signal handler, a `StablePtr`, a finalizer: D107, D108). S04
+  does the same.
 
-M4 replaces the raises with a queue of blocked threads under D109's
-interrupt guard, and the collector raises `BlockedIndefinitelyOnMVar`
-(D103). The record's fields change then, so its uid changes too.
-
-Tests: `tests/unit/rt-mvar.ss` (the exports, each primop's result and
-effect, eq? payloads, a thunk payload not forced, an unlifted
-payload, the three raises with and without a frame and the MVar
-unchanged after, and `withHandle'`'s shape: a re-entrant take under
-`mask`, caught outside). `tests/run/core/mvar/` runs compiled Core
-(checked against GHC 9.14.1 at `-O0`). The contract test checks the
-eight primops' arity and result count.
+Tests: `tests/unit/rt-mvar.ss` (the exports; each primop's result
+and effect with one thread; take, read and put that block, with the
+status, the waiter and the queue length; the hand-off and no
+barging; readers woken in GHC's order, readers only, 1000 readers;
+100 producers and 50 consumers in FIFO order; a ping-pong of 1000
+round trips; the try forms with and without waiters; `withHandle'`'s
+re-entrant take blocking (status 1); the hook on a taker, a putter,
+a reader at the head, middle and tail, and after commit; a blocked
+thread collected (D103); the interim deadlock and the stale waiter).
+`tests/run/core/mvar/` runs compiled Core, with forked threads (a
+hand-off, a blocked putter, a blocked reader, `tryPutMVar#` to a
+blocked taker). Its output is checked against GHC 9.14.1 at `-O0`.
+The contract test checks the eight primops' arity and result count.
 
 ## (vhc runtime mutvar)
 
@@ -2305,7 +2845,8 @@ never forced, unlifted ones too. The box has identity, so
 Every read-modify-write is a `box-cas!` loop, as in GHC's threaded
 RTS. So no interrupt window is needed, with M4's threads too (D109's
 tier 2 says `with-interrupts-disabled`; a CAS loop does the same job
-here). With one thread a CAS fails only spuriously, and the loop
+here). A CAS fails when another thread wrote the box in between (the
+timer can switch inside the loop), or spuriously; the loop
 retries. `casMutVar#` retries too when the box still holds `old`
 after a failure.
 
@@ -2461,7 +3002,7 @@ writes. See Note [The undo log].
   `atomically#` raises `BlockedIndefinitelyOnSTM` at once, even when a
   TVar is reachable from another root.
 - The raise is synchronous, so thunks under evaluation are updated to
-  re-raise, not frozen (as for MVars).
+  re-raise, not frozen (GHC freezes them).
 - Writes are in place: `readTVarIO#` inside a transaction (only
   through `unsafeIOToSTM`) sees the writes not yet committed. Effects
   of `unsafeIOToSTM` are not undone (nor are they in GHC).
@@ -2580,9 +3121,20 @@ skipped, so a finalizer is handed out once. This is GHC's
 the guardian queue with what they hold, and nothing runs at exit.
 Only the tests poll, by hand. M4's `collect-request-handler` calls
 `(collect)`, then `take-dead-weaks!`, then forks one thread that runs
-`runFinalizerBatch` over the list (§8.6, D103). M4 also puts an
-interrupt guard around `finalizeWeak#`, `addCFinalizerToWeak#` and the
-poll (GHC's `LOCK_CLOSURE`). Two more M4 points:
+`runFinalizerBatch` over the list (§8.6, D103).
+
+Every weak primop that reads and then writes a weak, a cell or the
+key table does it in an interrupt window (GHC's `LOCK_CLOSURE`,
+D275): `mkWeak#`, `mkWeakNoFinalizer#`, `addCFinalizerToWeak#` (the
+whole body, so a C finalizer added with result 1 always runs),
+`deRefWeak#`, `finalizeWeak#` (the check, the unlink and the detach).
+The poll takes one window per cell. C finalizers run after the
+window, as GHC runs them after `unlockClosure`: a C call in a window
+would stop preemption. The cell's `keep` is cleared after the last C
+call, so the value lives through them (GHC #10904). For S04: the
+collect handler runs with interrupts off, so C finalizers run there
+would run any callback with interrupts off too; better run them in
+the finalizer thread, as GHC 9.x does. Two more M4 points:
 
 - a C finalizer that raises (a bad address, a callback that raises)
   leaves the rest of its cell and of the queue. GHC's C finalizers
@@ -2729,10 +3281,14 @@ object: a reboxed one may get a new name.
 - Equal `Int`s and `Char`s built separately share a name, as above.
 - A name keeps its table entry while the object lives. GHC frees the
   entry when the name dies. Only memory.
-- M4: make, free, growth and the lookup-then-insert of names need
-  `disable-interrupts` (GHC's `stablePtrLock`, `stableNameLock`). M8:
-  the C `hs_free_stable_ptr` forwards to `rts:hs_free_stable_ptr`.
-  M12: a mutex on the free list and on the names table.
+- Make (with growth), free and the lookup-then-insert of names run
+  in interrupt windows, where GHC takes `stable_ptr_mutex` and
+  `stable_name_mutex` (D275). The misuse check of
+  `hs_free_stable_ptr` is in the window, and its error after it.
+  Deref has no window, as GHC's: growth copies into the new vector
+  before the `set!`, and an old vector stays valid. M8: the C
+  `hs_free_stable_ptr` forwards to `rts:hs_free_stable_ptr`. M12: a
+  mutex on the free list and on the names table.
 
 ### Tests
 
@@ -2801,8 +3357,12 @@ can change from run to run.
 - `hs_spt_keys` gives insertion order; GHC's order is unspecified.
 - The value is a thunk behind a stable pointer, not a static con
   (D238 (8)).
-- M4: insert and reset need `disable-interrupts`. M12: a mutex.
-  Lookup can stay lock-free.
+- Insert, reset and lookup touch the table in interrupt windows, as
+  GHC's `spt_lock` (D275). The stable pointer is made before the
+  window, and the key block too when a first look finds no entry;
+  the old pointer is freed after it.
+  `hs_spt_keys` reads the entry list once and needs none. M12: a
+  mutex.
 
 ### Tests
 
@@ -2940,8 +3500,8 @@ pinned procedures; their interface is the same in both variants) and
   - the args are assumed canonical, so the arithmetic in the window
     cannot raise.
 
-  The `Addr#` atomics, `wait-fd` (`poll` and the errno cache read) and
-  `header-ref`/`header-set!` in prims follow it. It is Note
+  The `Addr#` atomics and `header-ref`/`header-set!` in prims follow
+  it. It is Note
   [Interrupt windows] in the source.
 - `newByteArray#` is `make-bytevector`: the contents are garbage, as
   in GHC. `newPinnedByteArray#` is `make-pinned-bytevector`.
@@ -3167,9 +3727,9 @@ arity and result count, with vectors as the array args.
 
 ## (vhc runtime primops-misc)
 
-`vhc/runtime/primops-misc.sls` holds 33 primops and 1 RTS entry with
-no other home. It imports exception, data, ffi (`foreign-call`),
-apply (`apply1`) and thunk (`whnf`). The source is the same in both variants.
+`vhc/runtime/primops-misc.sls` holds 30 primops and 1 RTS entry with
+no other home. It imports exception, data, apply (`apply1`) and thunk
+(`whnf`). The source is the same in both variants.
 
 | Primop | Procedure body |
 |---|---|
@@ -3190,49 +3750,8 @@ apply (`apply1`) and thunk (`whnf`). The source is the same in both variants.
 `raise#`, `raiseIO#` and `catch#` are in (vhc runtime control).
 `tagToEnum#` has no procedure: lowering drops it.
 
-### delay#, waitRead#, waitWrite#
-
-M3 has one thread, so each of these blocks the whole process. They
-are here, not in thread, because thread is at the bottom of the
-imports and cannot import ffi. M4's scheduler replaces them: the
-thread blocks and others run.
-
-- `delay# us` sleeps `us` microseconds with Chez's `sleep`, until a
-  deadline on the monotonic clock (`(current-time 'time-monotonic)`).
-  After an early wake-up (a signal) it sleeps again for the rest.
-  Zero or less returns at once. GHC's non-threaded RTS also keeps a
-  wake-up time (`syncDelay` and `getDelayTarget` in rts/posix/Select.c).
-- `waitRead# fd` and `waitWrite# fd` call libc `poll` on one
-  `struct pollfd` (a bytevector passed as `unlifted`) with events
-  `POLLIN` or `POLLOUT` and no timeout. They return when `poll`
-  returns. Any `poll` result counts: a ready fd, a hang-up, or
-  `POLLNVAL` for a bad fd.
-- A negative fd raises a Chez error (`assertion-violation`), before
-  `poll`.
-- A `poll` result of -1 is retried when errno is `EINTR`. Any other
-  error returns. `poll` is a `foreign-call`, so its errno lands in
-  the cache, and `wait-fd` reads it with `current-errno`. `poll` and
-  the read run in a window (see "Interrupt windows" in the
-  primops-bytearray section): else a handler that makes a foreign
-  call could replace the cache first. The lazy lookups are done
-  before: `poll` is called with no fds and no timeout, which returns
-  at once. The loop is outside the window, so handlers run between
-  two tries.
-- `wait-fd` saves the caller's errno and restores it at the end. In
-  GHC the scheduler's `poll` doesn't touch the thread's errno. A raise
-  from a handler between two tries skips the restore (no handler
-  raises in M3; M4 replaces `wait-fd`).
-- Differences from GHC: the waits return on a bad fd and on any
-  `poll` error. GHC raises `blockedOnBadFD` (EBADF) or exits (other
-  `select` errors, an fd out of range). A negative fd raises a Chez
-  error here, where GHC exits.
-- The constants (`POLLIN` 1, `POLLOUT` 4, `EINTR` 4) come from (vhc
-  runtime platform).
-- Not in the oracle. `tests/unit/rt-ffi.ss` tests them: `delay#` of
-  20 ms takes at least 19 ms; the waits return at once on an fd of
-  `/dev/null` and on an unused fd; `waitRead#` on a ready fd leaves
-  errno as it was. The restore after `EINTR` is not tested: there is
-  no cheap way to make `poll` fail with `EINTR`.
+`delay#`, `waitRead#` and `waitWrite#` are in (vhc runtime sched):
+see "(vhc runtime sched)", Timers and IO.
 
 ### Stubs by policy
 
@@ -3303,13 +3822,13 @@ process, and `rt-ffi.ss` checks the rule there.
 
 ## Not in the runtime
 
-24 primops of the table have no export. Codegen's stub for a primop
+22 primops of the table have no export. Codegen's stub for a primop
 with no runtime procedure covers them (D215). `primops-contract.ss`
 checks that the table minus the exports is exactly this list.
 
 | Primops | Reason |
 |---|---|
-| `fork#` `forkOn#` `killThread#` `newPromptTag#` `prompt#` `control0#` | M4: threads and continuations |
+| `killThread#` `newPromptTag#` `prompt#` `control0#` | M4: async exceptions and continuations |
 | `shrinkSmallMutableArray#` | M5. Chez cannot shorten a vector. Only `resizeSmallMutableArray#` calls it; nothing in `base` uses that |
 | `mkApUpd0#` `newBCO#` `unpackClosure#` `closureSize#` `getApStackVal#` | left out on purpose (§11) |
 | `compactNew#` `compactResize#` `compactContains#` `compactContainsAny#` `compactGetFirstBlock#` `compactGetNextBlock#` `compactAllocateBlock#` `compactFixupPointers#` `compactAdd#` `compactAddWithSharing#` `compactSize#` | left out on purpose (§11) |
@@ -3319,16 +3838,13 @@ checks that the table minus the exports is exactly this list.
 
 Index only. Each line points to the section that has the detail.
 
-- The one-thread raises: "(vhc runtime mvar)", the paragraph that
-  starts "M4 replaces the raises"; "(vhc runtime stm)", "Differences
-  from GHC".
-- `wait-fd` and `poll`, and `delay#`, `waitRead#`, `waitWrite#`:
-  "(vhc runtime primops-misc)", "delay#, waitRead#, waitWrite#".
+- The one-thread raise of STM: "(vhc runtime stm)", "Differences
+  from GHC". The MVar deadlock (S04.T03): "(vhc runtime mvar)".
 - The guardian poll: "(vhc runtime weak)", "The poll".
 - The weak `ThreadId` question (an open decision for M4): "(vhc
   runtime weak)", "Differences from GHC".
-- The thread record fields marked "nobody (M4)": "(vhc runtime
-  thread)", "The record".
+- The thread record fields not used yet (`pending`, `metacont`):
+  "(vhc runtime thread)", "The record".
 - `errno` on a context switch: "(vhc runtime ffi): errno".
 - Signal delivery: "(vhc runtime rts)", "Signals".
 - The `__collect_safe` calls: "(vhc runtime ffi): foreign calls".
@@ -3336,11 +3852,9 @@ Index only. Each line points to the section that has the detail.
   rts)", the entries table and "Wrappers".
 - `-K` is an error until M4: "(vhc runtime rtsflags)", spec §14 item
   44 (D125).
-- The interrupt guards: "(vhc runtime stable)", "Differences from
-  GHC"; "(vhc runtime spt)", "Differences from GHC"; "(vhc runtime
-  weak)", "The poll"; "(vhc runtime control)", "Differences from GHC"
-  (the landing); "(vhc runtime rts)", "State" (the rts state's
-  window).
+- The interrupt windows of the runtime tables are done (D275). Async
+  delivery and the landing: "(vhc runtime control)", "Differences
+  from GHC".
 - Async exception delivery points: "(vhc runtime control)", "The mask
   primops".
 - `re-raise-update!` in `vhc-run`: "(vhc runtime control)",
@@ -3349,7 +3863,11 @@ Index only. Each line points to the section that has the detail.
   table) and "force-thunk and the windows".
 - The `collect-request-handler` order: "(vhc runtime stats)".
 - `$continuation-link`: "(vhc runtime prims)".
-- `fork#` and the five others marked M4: "Not in the runtime" above.
+- `killThread#` and the three others marked M4: "Not in the runtime"
+  above.
+- The rest of sched (deadlock, async exceptions, signals, the status
+  codes 6, 10, 11, 12): "(vhc runtime sched)", the hooks and the
+  Differences from GHC.
 - Others: grep M4 in this file.
 
 ## Variants
@@ -3361,7 +3879,9 @@ One file, two bodies in a `meta-cond` on `rts-variant` from
   so the checker's r6rs reader can read the file. Never `#%$name`, no
   bytevector literals, no datum labels. They inline at the call site.
 - portable: documented Chez only (`procedure-arity-mask`,
-  `record-accessor`/`record-mutator`, `with-interrupts-disabled`).
+  `record-accessor`/`record-mutator`, `with-interrupts-disabled`,
+  and for the empty continuation a `call/cc` base taken once: see
+  "(vhc runtime prims)").
 
 Only the chosen arm is expanded, so a portable build never sees a `$`
 name.

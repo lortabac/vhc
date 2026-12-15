@@ -1,7 +1,7 @@
 ;;; The source of tests/run/core/control/main.vcore: make
 ;;; gen-vcore-fixtures builds it with tools/vcore-build.ss. Edit this,
 ;;; not the .vcore. Module Main of the control program: a mask around
-;;; an MVar# take that raises, a retry under a mask, and one line each
+;;; an MVar# take and a raise, a retry under a mask, and one line each
 ;;; for the thread, weak, keepAlive# and stable pointer primops.
 ;;;
 ;;; Serials go up in text order in each top: fresh! gives them, and
@@ -138,7 +138,7 @@
   ,@(sorted-extids
      (append
       (ghc-extids '("catch#" "raiseIO#" "realWorld#" "(#,#)" "(#,,#)" "(#,,,#)" ":" "[]"
-                    "maskAsyncExceptions#" "getMaskingState#" "newMVar#" "takeMVar#"
+                    "maskAsyncExceptions#" "getMaskingState#" "takeMVar#"
                     "putMVar#" "atomically#" "retry#" "catchRetry#" "readTVar#"
                     "myThreadId#" "threadStatus#" "mkWeak#" "deRefWeak#"
                     "finalizeWeak#" "keepAlive#" "makeStablePtr#" "deRefStablePtr#"))
@@ -164,9 +164,9 @@
                                              (con (lib "Dflt") 3 r-t '()))))
         `(extdecl ,(data (lib "P") '()
                         (list (con (lib "P") 1 p-t `((,r-t lifted) (,r-t lifted)))))))))
-  ;; maskTake: m holds (N 4#). catch (mask (take m; catch (take an
-  ;; empty MVar#) (\e -> put m back; raiseIO# e))) (\e -> take m),
-  ;; then the mask state after the catch
+  ;; maskTake: m holds (N 4#). catch (mask (take m; catch (raiseIO#
+  ;; (N 9#)) (\e -> put m back; raiseIO# e))) (\e -> take m), then
+  ;; the mask state after the catch
   ,(top "maskTake" p-t
      (lambda ()
        (result p-t
@@ -174,42 +174,38 @@
            (bind (lambda () (app (gvar (lib "newFull")) (nn 4) (rw)))
                  `((,mv-t unlifted)) (res-of p-t)
              (lambda (s m)
-               (bind (lambda () (mv-op "newMVar#" s)) `((,mv-t unlifted)) (res-of p-t)
-                 (lambda (s em)
-                   (bind
+               (bind
+                (lambda ()
+                  (catch r-t
                     (lambda ()
-                      (catch r-t
-                        (lambda ()
-                          (io-lam
-                           (lambda (s)
-                             (mask r-t
-                               (lambda ()
-                                 (io-lam
-                                  (lambda (s)
-                                    (take m s (res-of r-t)
-                                      (lambda (s h)
-                                        (catch r-t
-                                          (lambda ()
-                                            (io-lam
-                                             (lambda (s)
-                                               (take em s (res-of r-t)
-                                                 (lambda (s y) (ret r-t s (ok y)))))))
-                                          (lambda ()
-                                            (h-lam
-                                             (lambda (e s)
-                                               (put m h s (res-of r-t)
-                                                 (lambda (s) (raise-io r-t e s))))))
-                                          s))))))
-                               s))))
-                        (lambda ()
-                          (h-lam (lambda (e s)
-                                   (take m s (res-of r-t)
-                                     (lambda (s v) (ret r-t s (caught v)))))))
-                        s))
-                    `((,r-t lifted)) (res-of p-t)
-                    (lambda (s r)
-                      (get-mask s (res-of p-t)
-                        (lambda (s i) (ret p-t s (pp r (ok (n-of i))))))))))))))))
+                      (io-lam
+                       (lambda (s)
+                         (mask r-t
+                           (lambda ()
+                             (io-lam
+                              (lambda (s)
+                                (take m s (res-of r-t)
+                                  (lambda (s h)
+                                    (catch r-t
+                                      (lambda ()
+                                        (io-lam
+                                         (lambda (s) (raise-io r-t (nn 9) s))))
+                                      (lambda ()
+                                        (h-lam
+                                         (lambda (e s)
+                                           (put m h s (res-of r-t)
+                                             (lambda (s) (raise-io r-t e s))))))
+                                      s))))))
+                           s))))
+                    (lambda ()
+                      (h-lam (lambda (e s)
+                               (take m s (res-of r-t)
+                                 (lambda (s v) (ret r-t s (caught v)))))))
+                    s))
+                `((,r-t lifted)) (res-of p-t)
+                (lambda (s r)
+                  (get-mask s (res-of p-t)
+                    (lambda (s i) (ret p-t s (pp r (ok (n-of i))))))))))))))
   ;; maskRetry: t holds (N 8#). mask (atomically (catchRetry# retry#
   ;; (readTVar# t)), then the mask state inside the mask)
   ,(top "maskRetry" p-t

@@ -1,0 +1,18 @@
+main: bad value for -C
+main: 
+main: Usage: <prog> <args> [+RTS <rtsopts> | -RTS <args>] ... --RTS <args>
+main: 
+main:    +RTS     Indicates run time system options follow
+main:    -RTS     Indicates program arguments follow
+main:   --RTS     Indicates that ALL subsequent arguments will be given to the
+main:             program (including any of these RTS flags)
+main: 
+main: The following run time system options are available:
+main: 
+main:   -?        Prints this message and exits; the program is not executed
+main:   --info    Print information about the RTS used by this program
+main:   -s[<file>] Summary  GC statistics (if <file> omitted, uses stderr)
+main:   -C<secs>  Context-switch interval in seconds.
+main:             0 or no argument means switch as often as possible.
+main:             Default: 0.02 sec.
+main: 

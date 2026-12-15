@@ -5,19 +5,24 @@
 ;;; The runtime is checked --no-types. So this library can break some
 ;;; STYLE rules, and does:
 ;;; - top-level variables that are set! (whether -s is on, the FILE*,
-;;;   the snapshots, the samples). They are the RTS's own globals; M3
-;;;   has one thread. M4: change them with interrupts off (the
-;;;   collect handler already runs so);
+;;;   the snapshots, the samples). They are the RTS's own globals.
+;;;   The samples change in a window (timed-collect!); the rest only
+;;;   at start and exit, with one thread;
 ;;; - the FILE* is 0 for stderr, as GHC's NULL;
 ;;; - guard with else around the writes: best effort, at the edge.
 ;;;
-;;; M4/M12: the collect-request-handler is per thread. stats-start!
-;;; wraps the one it finds, so M4's handler (the poll of dead weaks)
-;;; must be installed before it, or wrap it in turn. (bytes-allocated)
-;;; takes Chez's tc mutex, which is recursive: fine in the handler.
+;;; The collect-request-handler is a global parameter: one for every
+;;; Haskell thread (and every OS thread, M12). stats-start! wraps the
+;;; one installed when it runs, so the handler that polls dead weaks
+;;; and finds unreachable threads (S04) must be installed before it,
+;;; in hs-main, or wrap it in turn. Then the -s samples time the
+;;; whole handler. (bytes-allocated) takes Chez's tc mutex, which is
+;;; recursive: fine in the handler.
 (library (vhc runtime stats)
   (export stats-start! stats-init-done! stats-exit-start! stats-report! stats-collect!
-          make-stats-snapshot snapshots->summary make-stats-summary stats-text)
+          make-stats-snapshot snapshots->summary make-stats-summary stats-text
+          ;; Clocks, for sched and rts
+          time->ns monotonic-ns)
   (import (chezscheme)
           (only (vhc runtime ffi) foreign-procedure-for write-fd!))
 
@@ -88,26 +93,34 @@
   (define max-residency 0)
   (define max-pause 0)
 
+  ;; A Chez time in ns, an exact integer.
   (define (time->ns t)
     (+ (* (time-second t) 1000000000) (time-nanosecond t)))
 
-  (define (now-ns) (time->ns (current-time 'time-monotonic)))
+  ;; The monotonic clock in ns: delay#'s clock and getMonotonicNSec.
+  (define (monotonic-ns) (time->ns (current-time 'time-monotonic)))
 
   (define (take-snapshot)
     (let ([s (statistics)])
-      (make-stats-snapshot (time->ns (current-time 'time-process)) (now-ns)
+      (make-stats-snapshot (time->ns (current-time 'time-process)) (monotonic-ns)
                            (sstats-gc-count s)
                            (time->ns (sstats-gc-cpu s)) (time->ns (sstats-gc-real s)))))
 
   ;; Runs (thunk), a collection, and takes a sample after it.
+  ;; performGC runs it from any thread, and the collect handler too.
+  ;; bytes-allocated is a call, where a switch or the handler could
+  ;; land, so it runs first and the three set!s are one window (Note
+  ;; [RTS state windows] in (vhc runtime rts)).
   (define (timed-collect! thunk)
-    (let ([t0 (now-ns)])
+    (let ([t0 (monotonic-ns)])
       (thunk)
-      (let ([pause (- (now-ns) t0)])
+      (let* ([pause (- (monotonic-ns) t0)]
+             [residency (- (bytes-allocated) (bytes-allocated 'static))])
+        (disable-interrupts)
         (set! samples (+ samples 1))
-        (set! max-residency
-              (max max-residency (- (bytes-allocated) (bytes-allocated 'static))))
-        (set! max-pause (max max-pause pause)))))
+        (set! max-residency (max max-residency residency))
+        (set! max-pause (max max-pause pause))
+        (enable-interrupts))))
 
   ;;; The C calls
 

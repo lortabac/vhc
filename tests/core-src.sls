@@ -504,6 +504,14 @@
         (forall "a" 1 (prim-t "TYPE" (tv "r" 0))
           (arr (io-t (tv "r" 0) a) (io-t (tv "r" 0) a))))))
 
+  ;; The type of fork# and forkOn#: forall {r} (a :: TYPE r). f gets
+  ;; the action's type (io-t r a) and the result's.
+  (define (fork-t f)
+    (forall-inf "r" 0 (types-t "RuntimeRep")
+      (forall "a" 1 (prim-t "TYPE" (tv "r" 0))
+        (f (io-t (tv "r" 0) (tv "a" 1))
+           (utup2-t zero-rr unlifted-rr state-t thread-t)))))
+
   ;; The MVar primops' type: forall {l} d (a :: TYPE (BoxedRep l)),
   ;; GHC's binder order. f gets the MVar# type, a and State# d, and
   ;; builds the arrow.
@@ -683,6 +691,21 @@
                    (tvar-op-t (lambda (tvr a sd)
                                 (arrs tvr sd (utup2-t zero-rr boxed-a-rr sd a)))))
            (primop "writeTVar#" (tvar-op-t (lambda (tvr a sd) (arrs tvr a sd sd))))
+           ;; forall {r} (a :: TYPE r). (io-t r a) -> State# RealWorld
+           ;;   -> (# State# RealWorld, ThreadId# #)
+           (primop "fork#" (fork-t (lambda (io res) (arrs io state-t res))))
+           (primop "forkOn#" (fork-t (lambda (io res) (arrs int-u io state-t res))))
+           (primop "yield#" (arr state-t state-t))
+           (primop "delay#"
+                   (forall-d (lambda (d)
+                               (arrs int-u (prim-t "State#" d) (prim-t "State#" d)))))
+           (primop "waitRead#"
+                   (forall-d (lambda (d)
+                               (arrs int-u (prim-t "State#" d) (prim-t "State#" d)))))
+           (primop "readInt32Array#"
+                   (forall-d (lambda (d)
+                               (arrs (prim-t "MutableByteArray#" d) int-u (prim-t "State#" d)
+                                     (utup2-t zero-rr int32-rr (prim-t "State#" d) int32-u)))))
            (primop "myThreadId#" (arr state-t (utup2-t zero-rr unlifted-rr state-t thread-t)))
            (primop "threadStatus#"
                    (arrs thread-t state-t

@@ -26,10 +26,11 @@ RUN_CHECK_TIMEOUT ?= 1800
 # compile.
 TRUNK_BUILD_TIMEOUT ?= 14400
 TRUNK_COMPILE_TIMEOUT ?= 7200
-# trunk-check's cap for the whole run, in seconds: enough for 56 rows
-# that each hit every step's cap (120 + 120 + 60 + 60 s). TRUNK_CHECK_KEEP=1
+# trunk-check's cap for the whole run, in seconds: enough for 94 rows
+# (tests/run/main's 56 and batch 1 of tests/run/ghc's 38) where each
+# step takes up to its cap (120 + 120 + 60 + 60 s). TRUNK_CHECK_KEEP=1
 # keeps the executables of ok rows (else deleted: about 26 MB each).
-TRUNK_CHECK_TIMEOUT ?= 21600
+TRUNK_CHECK_TIMEOUT ?= 36000
 TRUNK_CHECK_KEEP ?=
 # Setup build -j for the boot packages.
 BOOT_JOBS ?= 8
@@ -70,8 +71,9 @@ export VHC_GHC_SRC
 #   make trunk-build  compiles every package of $(BOOT_DIR)/core into
 #                     $(TRUNK_OBJ), in dependency order (see the
 #                     target). Not in ci.
-#   make trunk-check  runs the programs of tests/run/main as executables
-#                     against $(TRUNK_OBJ) (see the target). Not in ci.
+#   make trunk-check  runs the programs of tests/run/main and tests/run/ghc
+#                     as executables against $(TRUNK_OBJ) (see the
+#                     target). Not in ci.
 #   make boot-source  gets the GHC 9.14.1 source into $(BOOT_DIR)/src:
 #                     VHC_GHC_SRC=tarball or tree; else a tree stamp in
 #                     src/.done is used again; a sha stamp with the
@@ -542,9 +544,10 @@ trunk-build: build plugin
 	echo "trunk-build: status $$st"; \
 	exit $$st
 
-# Runs the programs of tests/run/main as executables
-# (tools/trunk-check.ss, D250): each is exported at -O0 and -O1 against
-# $(BOOT_DIR)/db, compiled against $(TRUNK_OBJ), linked with vhc-link
+# Runs the programs of tests/run/main and tests/run/ghc as executables
+# (tools/trunk-check.ss, D250, D269): each is exported at -O0 and -O1
+# (or the levels of its P.levels) against $(BOOT_DIR)/db, compiled
+# against $(TRUNK_OBJ), linked with vhc-link
 # and the packages' C libraries, run under env -i LC_ALL=C.UTF-8 and
 # compared with its files. Work files and executables go in
 # build/trunk-check/<lvl>/<P>; an ok row's executable is deleted unless

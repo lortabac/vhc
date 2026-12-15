@@ -27,7 +27,7 @@
           (only (vhc runtime exception) haskell-exception? haskell-exception-payload
                 haskell-panic? haskell-panic-message)
           (only (vhc runtime) reset-haskell-state! re-raise-update!
-                display-exception-text hs-main)
+                display-exception-text hs-main handle-uncaught!)
           (prefix (ychr ground-types core) core:)
           (prefix (ychr ground-types core_file) cf:))
 
@@ -159,6 +159,16 @@
   the catcher that raise is not caught, so vhc-run would stop with an
   internal error.
 
+  The NAMEs run on the tool's own thread, the main thread. A thread
+  that a NAME forks runs when that thread yields, in an empty
+  continuation: the NAME's guard is not on its stack, so its raises
+  go to base-exception-handler. vhc-run sets it before the first
+  NAME, as hs-main does: a Haskell exception nothing caught ends the
+  forked thread, silently (handle-uncaught!); anything else
+  (a Chez error, a panic, a raise in the scheduler) is "vhc-run:
+  internal error: TEXT", exit 2. Threads still queued when vhc-run
+  ends never run.
+
   With no NAME, vhc-run only loads.
   |#
 
@@ -280,11 +290,15 @@
                  (map (lambda (n) (core:make-e unit mname n)) names))))
 
   ;; Prints each NAME of unit:mname, a binder of v (Note [Running]).
-  ;; Gives 1 if one raised, else 0.
+  ;; Gives 1 if one raised, else 0. Sets base-exception-handler first,
+  ;; for good: for the threads the NAMEs fork.
   (define (print-names! v unit mname names)
     (let ([env (make-show-env (append (cf:vcore-decls v)
                                       (map core:extdecl-decl (cf:vcore-extdecls v))))]
           [raised? (box #f)])
+      ;; Set, not parameterized: a parameterize is undone in a forked
+      ;; thread (Note [The empty continuation] in (vhc runtime prims)).
+      (base-exception-handler (lambda (c) (handle-uncaught! c forked-raise!)))
       (for-each
        (lambda (n)
          (let-values ([(port text) (open-string-output-port)])
@@ -298,6 +312,13 @@
            (print-lines! (list (string-append n " = " (text))))))
        names)
       (if (unbox raised?) 1 0)))
+
+  ;; The base handler's fallback (Note [Running]): a raise that no
+  ;; NAME's guard sees. Exit 2. Never raises.
+  (define (forked-raise! c)
+    (guard (e [else (void)])
+      (say! (string-append "internal error: " (condition->string c))))
+    (exit 2))
 
   ;; The TYPE of the binder occ of unit:mname in v, which must be one.
   (define (binder-type v unit mname occ)

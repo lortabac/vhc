@@ -2,7 +2,8 @@
 ;;; Arguments: files to run instead of all of tests/unit.
 ;;; Exit status is 1 if any check failed or any file crashed.
 (import (chezscheme) (tests harness)
-        (only (vhc runtime control) reset-haskell-state!))
+        (only (vhc runtime control) reset-haskell-state!)
+        (only (vhc runtime sched) scheduler-quantum set-scheduler-quantum!))
 
 (define (ends-with? str suffix)
   (let ([n (string-length str)] [m (string-length suffix)])
@@ -25,7 +26,8 @@
 ;; counts as a crash, so it can't end the whole run. After each file,
 ;; the Haskell state is reset (the tool rule, docs/runtime.md): a
 ;; crash can leave a catch# frame, and the next file's first raise
-;; would resume it.
+;; would resume it. The scheduler's quantum goes back to the default
+;; too: a crash can leave a test's -C0.
 (define (run-file path)
   (printf "-- ~a\n" path)
   (let ([r (guard (e [else
@@ -36,7 +38,11 @@
                (load-program path))
              0)])
     (reset-haskell-state!)
+    (set-scheduler-quantum! default-quantum)
     r))
+
+;; The quantum when the run starts: the default, 20 ms.
+(define default-quantum (scheduler-quantum))
 
 (define (fixture-count)
   (+ (length (files-in "tests/checker/pass" ".sls"))
