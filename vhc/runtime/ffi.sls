@@ -290,7 +290,8 @@
 
   Which calls carry errno: the Haskell ones. That is foreign-call's
   C path: every codegen ccall, the capi stubs, primops-float's libm
-  calls, primops-addr's memmove and memset, wait-fd's poll. The
+  calls, primops-addr's memmove and memset, sched's poll (it runs
+  with no thread current, so the cache is scratch there). The
   runtime's own work leaves the cache alone, as GHC's RTS runs with
   errno saved in the TSO:
   - foreign-procedure-for is raw (one value, no cache). rts.sls and

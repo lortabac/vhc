@@ -4,11 +4,11 @@
 ;;;
 ;;; This file's thread is the main thread. Children record what they
 ;;; see and main checks it: a forked thread can't call check! (see
-;;; rt-sched.ss's header). In the portable pass this file forks first
-;;; in the test process, so it captures the base continuation (Note
-;;; [The empty continuation] in (vhc runtime prims)): it sets
-;;; base-exception-handler like rt-sched.ss, and restores it at the
-;;; end.
+;;; rt-sched.ss's header). In the portable pass rt-ffi.ss captures the
+;;; base continuation (its delay# runs the idle loop: Note [The empty
+;;; continuation] in (vhc runtime prims)), and this is the first file
+;;; that forks. It forks, so it sets base-exception-handler like
+;;; rt-sched.ss, and restores it at the end.
 ;;;
 ;;; Always unblock the children before a reset: reset-scheduler! sets
 ;;; the live count to 1, so a child that exits later breaks join!.

@@ -12,10 +12,11 @@
 ;;; it.
 ;;;
 ;;; For later test writers: in the portable pass, the first file that
-;;; starts a forked thread captures the base continuation of every
-;;; thread in the process (Note [The empty continuation]). A file that
-;;; sorts before this one and forks takes that role (rt-mvar.ss does):
-;;; it should set base-exception-handler like this file does. With
+;;; starts a forked thread, or blocks main in delay# or a wait (the
+;;; idle loop), captures the base continuation of every thread in the
+;;; process (Note [The empty continuation]). rt-ffi.ss's delay# does
+;;; that first. A file that forks should set
+;;; base-exception-handler like this file does. With
 ;;; VHC_PORTABLE_RTS=1 every test file runs portable, so this holds
 ;;; for any file that forks, not only an rt- one.
 (import (chezscheme) (tests harness) (tests rt-util)
@@ -32,13 +33,15 @@
 (check-equal! "exports"
               (sort-symbols
                '(prim:fork^ prim:forkOn^ prim:yield^
+                 prim:delay^ prim:waitRead^ prim:waitWrite^
                  enqueue! switch-out! switch-in! run-next!
-                 suspend! block! wake!
+                 suspend! block! wake! remove-from-waiters!
                  fork! fork-on! thread-exit! run-main-thread!
                  reset-scheduler!
                  timer-expired! set-scheduler-quantum! scheduler-quantum
                  run-queue-length live-thread-count main-thread? timer-counts
-                 scheduler-tick-rate next-tick-rate))
+                 scheduler-tick-rate next-tick-rate
+                 sleeper-count io-waiter-count waiter-rounds))
               (sort-symbols exports))
 
 (check-equal! "no export is a (chezscheme) name" '()

@@ -126,7 +126,8 @@
         ;; A live index: the sample Addr# is the buffer, not an index.
         ;; Leaks a slot.
         (cons "addrToAny#" (list (prim:makeStablePtr^ 0)))
-        ;; The sample fd 1 would be stdout. A ready fd.
+        ;; The sample fd 1 would be stdout. A ready fd: the round wakes
+        ;; main to the front, so no queued thread runs first.
         (cons "waitRead#" (list null-fd))
         (cons "waitWrite#" (list null-fd))
         ;; ThreadId#'s sample would be a bytevector.
@@ -449,8 +450,7 @@
   (append
    '("raiseDivZero#" "raiseOverflow#" "raiseUnderflow#" "reallyUnsafePtrEquality#"
      "dataToTagSmall#" "dataToTagLarge#" "getCCSOf#" "getCurrentCCS#" "clearCCS#"
-     "traceEvent#" "traceMarker#" "traceBinaryEvent#" "whereFrom#" "annotateStack#"
-     "delay#" "waitRead#" "waitWrite#")
+     "traceEvent#" "traceMarker#" "traceBinaryEvent#" "whereFrom#" "annotateStack#")
    prefetch-occs))
 
 (define thread-occs
@@ -458,7 +458,8 @@
     "isCurrentThreadBound#" "noDuplicate#" "par#" "spark#" "getSpark#"
     "numSparks#" "setThreadAllocationCounter#" "setOtherThreadAllocationCounter#"))
 
-(define sched-occs '("fork#" "forkOn#" "yield#"))
+(define sched-occs
+  '("fork#" "forkOn#" "yield#" "delay#" "waitRead#" "waitWrite#"))
 
 (define control-occs
   '("catch#" "raise#" "raiseIO#" "maskAsyncExceptions#" "maskUninterruptible#"

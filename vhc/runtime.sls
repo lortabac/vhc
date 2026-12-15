@@ -250,7 +250,6 @@
     prim:prefetchValue1^ prim:prefetchValue2^ prim:prefetchValue3^ prim:raiseDivZero^
     prim:raiseOverflow^ prim:raiseUnderflow^ prim:reallyUnsafePtrEquality^
     prim:traceBinaryEvent^ prim:traceEvent^ prim:traceMarker^ prim:whereFrom^
-    prim:delay^ prim:waitRead^ prim:waitWrite^
     rts:reallyUnsafePtrEqualityUpToTag
     ;; (vhc runtime thread)
     current-thread handler-frame-escape handler-frame-handler handler-frame-head
@@ -263,6 +262,7 @@
     rts:rts_getThreadId rts:stg_getOtherThreadAllocationCounterzh
     rts:stg_getThreadAllocationCounterzh set-current-thread! status-died
     status-finished status-running status-blocked-on-mvar status-blocked-on-mvar-read
+    status-blocked-on-read status-blocked-on-write status-blocked-on-delay
     thread-alloc-counter thread-alloc-counter-set!
     thread-alloc-limit?
     thread-cont thread-cont-set! thread-blocked-on thread-blocked-on-set!
@@ -282,6 +282,8 @@
     reset-scheduler! run-queue-length live-thread-count main-thread?
     timer-expired! set-scheduler-quantum! scheduler-quantum timer-counts
     scheduler-tick-rate next-tick-rate
+    prim:delay^ prim:waitRead^ prim:waitWrite^ remove-from-waiters!
+    sleeper-count io-waiter-count waiter-rounds
     ;; (vhc runtime control)
     display-exception-text prim:catch^ prim:getMaskingState^ prim:maskAsyncExceptions^
     prim:maskUninterruptible^ prim:raiseIO^ prim:raise^ prim:unmaskAsyncExceptions^

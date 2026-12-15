@@ -696,6 +696,9 @@
            (primop "fork#" (fork-t (lambda (io res) (arrs io state-t res))))
            (primop "forkOn#" (fork-t (lambda (io res) (arrs int-u io state-t res))))
            (primop "yield#" (arr state-t state-t))
+           (primop "delay#"
+                   (forall-d (lambda (d)
+                               (arrs int-u (prim-t "State#" d) (prim-t "State#" d)))))
            (primop "myThreadId#" (arr state-t (utup2-t zero-rr unlifted-rr state-t thread-t)))
            (primop "threadStatus#"
                    (arrs thread-t state-t

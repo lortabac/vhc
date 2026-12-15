@@ -1,6 +1,7 @@
 ;;; The scheduler (spec §8.2, §8.6, D236): the run queue, the switch,
-;;; fork#, forkOn#, yield#, thread exit, and the block and wake API
-;;; that MVar#, blackholes, delay# and throwTo build on.
+;;; fork#, forkOn#, yield#, thread exit, the block and wake API that
+;;; MVar#, blackholes and throwTo build on, and delay#, waitRead# and
+;;; waitWrite# (Note [Timers and IO]).
 ;;;
 ;;; Every thread runs in an empty continuation
 ;;; (run-in-empty-continuation, Note [The empty continuation] in (vhc
@@ -19,37 +20,43 @@
 ;;; control)'s handle-uncaught!. Set it, don't parameterize it:
 ;;; a parameterize is undone in the empty continuation.
 ;;;
-;;; The scheduler holds strongly only the threads in the run queue
-;;; (D103). It holds the main thread weakly. (current-thread) is #f
-;;; while the scheduler itself runs.
+;;; The scheduler holds strongly the threads in the run queue, the
+;;; sleepers and the IO waiters (D103), and nothing else. It holds
+;;; the main thread weakly. (current-thread) is #f while the
+;;; scheduler itself runs.
 ;;;
 ;;; The timer preempts the running thread at the end of each slice
 ;;; (Note [The timer]).
 ;;;
-;;; Later tasks (docs/spec.md §8.6, M4): the sleeping queue and the IO
-;;; list, deadlock detection (an empty run queue is a Chez error
-;;; here), async exceptions.
+;;; Later tasks (docs/spec.md §8.6, M4): deadlock detection (nothing
+;;; to run and no waiter is a Chez error here), async exceptions.
 ;;;
 ;;; The runtime is checked --no-types. So this library can break some
 ;;; STYLE rules, and does:
-;;; - top-level variables that are set! (the queue, the counts, the
+;;; - top-level variables that are set! (the queue, the sleepers, the
+;;;   IO waiters, the poll buffer and its flag, the counts, the
 ;;;   timer's state);
 ;;; - work at load: main-cell holds the current thread then, the
 ;;;   blackhole hooks are set in thunk (Note [Blackholes and waiters]
 ;;;   in (vhc runtime thunk)), and timer-interrupt-handler is set to
 ;;;   timer-expired!;
 ;;; - set-cdr! on the queue's pairs: the last one (enqueue!), and a
-;;;   middle one and the moved one (promote!);
+;;;   middle one and the moved one (promote!); and on the IO waiters'
+;;;   last pair (append-io-waiter!);
+;;; - the symbols 'delay, 'read and 'write in blocked-on, read with
+;;;   case: thread's blocked-on field mixes tags and records (see the
+;;;   header of (vhc runtime thread));
 ;;; - names with `:` and `^` (Note [Primop names] in (vhc backend
 ;;;   names)).
 ;;; The source is the same in both variants.
 (library (vhc runtime sched)
   (export ;; Primops
           prim:fork^ prim:forkOn^ prim:yield^
+          prim:delay^ prim:waitRead^ prim:waitWrite^
           ;; The run queue and the switch
           enqueue! switch-out! switch-in! run-next!
           ;; Blocking and waking
-          suspend! block! wake!
+          suspend! block! wake! remove-from-waiters!
           ;; Threads
           fork! fork-on! thread-exit! run-main-thread!
           ;; The tool rule
@@ -58,12 +65,14 @@
           timer-expired! set-scheduler-quantum! scheduler-quantum
           ;; For the tests
           run-queue-length live-thread-count main-thread? timer-counts
-          scheduler-tick-rate next-tick-rate)
+          scheduler-tick-rate next-tick-rate
+          sleeper-count io-waiter-count waiter-rounds)
   (import (chezscheme)
           (vhc runtime thread)
           (vhc runtime thunk)
           (vhc runtime apply)
-          (only (vhc runtime ffi) current-errno set-current-errno!)
+          (only (vhc runtime ffi) foreign-call current-errno set-current-errno!)
+          (only (vhc runtime platform) pollin pollout const-eintr)
           (only (vhc runtime prims) run-in-empty-continuation))
 
   #| Note [The switch]
@@ -113,9 +122,17 @@
   and the count stays balanced across threads. A caller with two
   windows open would leave the next thread with interrupts off.
 
-  The errors (an empty queue, a thread with no continuation) turn
-  interrupts on first. wake!'s error ("not blocked") turns them fully
-  on: it may come from inside a caller's window (MVar#).
+  A round of the waiters and the idle loop (Note [Timers and IO]) run
+  with the count at 1 and no current thread. A poll that failed with
+  EINTR opens one window, in any round (poll-waiters!):
+  enable-interrupts then disable-interrupts, so Chez runs the signal
+  handlers it deferred. In practice only the idle wait gets EINTR: a
+  poll with timeout 0 does not on Linux.
+
+  The errors (nothing to run, a thread with no continuation, a poll
+  that failed) turn interrupts on first. wake!'s error ("not
+  blocked") turns them fully on: it may come from inside a caller's
+  window (MVar#).
 
   With preemption, a window is the only thing that keeps another
   thread out. The timer handler runs at an interrupt check with the
@@ -157,18 +174,22 @@
     thunk windows have no check either). Its own work is one window.
   - No current thread (the scheduler itself): nothing. The next
     switch-in! arms.
-  - Another thread runnable: queue the current one and suspend! it
-    (count exactly 1), as yield#. The next thread's switch-in! arms.
+  - Another thread runnable, or a sleeper or IO waiter: queue the
+    current one and suspend! it (count exactly 1), as yield#. So
+    run-next! runs a round of the waiters (Note [Timers and IO]). The
+    next thread's switch-in! arms.
   - Else, or inside atomically#: arm again and return, no capture.
     STM writes TVars in place, so a switch inside a transaction would
-    break isolation. Until S03 a looping transaction keeps the CPU.
+    break isolation. Until S03 a looping transaction keeps the CPU,
+    and sleepers wake late.
   S02 (the -K walk, the allocation limit, async exceptions) and S04
   (pending signals) add their checks at the marked spot, before the
   switch.
 
   -C0 (quantum 0): slices of quick-switch-ticks while another thread
-  is runnable, else the default 20 ms (GHC's rule, Schedule.c). Only
-  fork# trims a running slice: a wake! does not.
+  is runnable or a thread sleeps or waits on IO, else the default 20
+  ms (GHC's rule, Schedule.c). Only fork# trims a running slice: a
+  wake! does not.
 
   fork# is GHC's context_switch: the parent goes on for at most
   quick-switch-ticks (GHC: the rest of its nursery block), then the
@@ -178,9 +199,84 @@
   off. A child never runs at once: main/fork-noyield (checked with
   GHC) prints main first.
 
-  reset-scheduler! and the exit (rts) turn the timer off. An idle
-  loop of the scheduler should turn it off too; the handler does
-  nothing there anyway (no current thread).
+  reset-scheduler!, the exit (rts) and the idle loop turn the timer
+  off. The handler does nothing in the idle loop anyway (no current
+  thread).
+  |#
+
+  #| Note [Timers and IO]
+
+  delay#, waitRead# and waitWrite# port GHC's non-threaded select
+  manager (rts/IOManager.c, rts/posix/Select.c,
+  scheduleCheckBlockedThreads in rts/Schedule.c), with poll for
+  select.
+
+  - delay# puts the thread in sleepers, sorted by wake-at: monotonic
+    ns, an exact integer, so it never overflows. It goes before the
+    first thread with a wake-at not smaller (GHC). Status 5. A delay
+    of 0 or less is no special case: the thread blocks and the next
+    round wakes it, to the front. So it runs before the other
+    runnable threads (GHC), it is not a yield.
+  - waitRead# and waitWrite# append the thread to io-waiters (FIFO,
+    GHC's blocked_queue), with fd set. Status 3 or 4. They always
+    block, even on a ready fd (GHC): the next round wakes the thread.
+    A negative fd is a Chez error before blocking: poll ignores it,
+    so the thread would never wake. So is an fd above 2^31-1: it does
+    not fit a pollfd.
+
+  A round (check-waiters!) runs at every run-next! while there are
+  waiters: a block, a yield, an exit, a timer switch. It reads the
+  clock and wakes the sleepers whose time came. If one woke, it stops
+  there (GHC). Else, with IO waiters, it polls them with timeout 0.
+  An fd with any revents wakes its thread: the event asked, or
+  POLLERR, POLLHUP, POLLNVAL. So a bad fd wakes its thread and the
+  wait returns (D236 (10)); GHC raises.
+
+  Woken sleepers and IO waiters go to the front of the run queue, one
+  by one (GHC's pushOnRunQueue). Several in one round run newest
+  first. MVar# and blackhole wakes go to the back (wake!, GHC's
+  tryWakeupThread).
+
+  Cost: with sleepers, one clock read per switch. With IO waiters, a
+  poll syscall (about 150 ns) and the buffer fill per switch. GHC's
+  select costs the same.
+
+  The idle loop: the run queue is empty and there are waiters. The
+  timer goes off, and idle-loop! runs in an empty continuation
+  (D271): so the last blocked thread's frames are not held while
+  idle. No thread is current; the disable count stays 1. Each of its
+  rounds (wait-for-waiters!) waits in poll: until the first
+  sleeper's wake-at, rounded up to a ms and at most 2^31-1 ms, or
+  with no timeout when only IO waiters are left. It loops until a
+  thread is runnable.
+
+  EINTR: one window (Note [Windows in sched]), so the deferred Chez
+  signal handlers run. They see (current-thread) #f. Then the
+  sleepers are checked again. S04 starts the handler threads for
+  pending signals at the marked spot. A signal that comes after the
+  window and before the next poll is only seen at the timeout (GHC's
+  select has the same race). Any other poll error turns interrupts
+  on and is a Chez error.
+
+  errno: the round's poll is a foreign-call, so it writes the errno
+  cache. A round runs only with no current thread: switch-out! saved
+  the cache in the thread, and switch-in! puts it back. So the cache
+  is scratch there. foreign-call finds poll lazily (a lookup and an
+  eval): ensure-poll! does that once, at the top of each primop and
+  before its window. Rounds run only when there are waiters, so
+  after that.
+
+  D103: sleepers and io-waiters hold their threads strongly, as GHC's
+  sleeping_queue and blocked_queue (roots). Such a thread is never
+  BlockedIndefinitely. Deadlock detection (S04: a collection, then a
+  wait for a signal) only runs when the run queue, the sleepers and
+  the IO waiters are all empty. Threads blocked on an unreachable
+  MVar are still found at every major collection, sleepers or not
+  (GHC's resurrectThreads). Nothing collects while idle (GHC's
+  non-threaded RTS neither).
+
+  remove-from-waiters! is S02's hook (throwTo, killThread of a thread
+  in threadDelay): GHC's syncDelayCancel and syncIOCancel.
   |#
 
   ;;; State
@@ -260,7 +356,7 @@
   (define (slice-length)
     (cond
       [(> quantum-ns 0) (ticks-for quantum-ns)]
-      [(null? run-head) (ticks-for default-quantum-ns)]
+      [(and (null? run-head) (not (waiters?))) (ticks-for default-quantum-ns)]
       [else quick-switch-ticks]))
 
   ;; Starts a slice when the timer is wanted: notes its ticks and the
@@ -304,7 +400,7 @@
       ;; timer]).
       (cond
         [(not t) (enable-interrupts)]
-        [(or (null? run-head) (thread-trec t))
+        [(or (thread-trec t) (and (null? run-head) (not (waiters?))))
          (arm-timer!)
          (enable-interrupts)]
         [else
@@ -335,6 +431,54 @@
 
   ;; The quantum in ns.
   (define (scheduler-quantum) quantum-ns)
+
+  ;;; Sleepers and IO waiters
+  ;; See Note [Timers and IO].
+
+  ;; The threads in delay#, sorted by wake-at, first to wake first.
+  (define sleepers '())
+
+  ;; The threads in waitRead# and waitWrite#, first to block first.
+  ;; io-tail is its last pair. Both '() when empty.
+  (define io-waiters '())
+  (define io-tail '())
+
+  ;; The pollfds of a round: 8 bytes per IO waiter (fd, events,
+  ;; revents), grown by doubling. Not pinned: poll is a foreign-call
+  ;; with no collection in it (Note [Foreign calls] in (vhc runtime
+  ;; ffi)).
+  (define poll-buffer (make-bytevector 64 0))
+
+  ;; Did ensure-poll! run?
+  (define poll-ready? #f)
+
+  ;; The rounds so far, for the tests.
+  (define rounds 0)
+
+  ;; The longest poll timeout, in ms (an int32).
+  (define max-poll-ms 2147483647)
+
+  (define c-poll (foreign-call "poll" '(unlifted word int32) 'int32))
+
+  ;; The largest fd poll takes (an int32).
+  (define max-fd 2147483647)
+
+  ;; Are there sleepers or IO waiters?
+  (define (waiters?) (or (pair? sleepers) (pair? io-waiters)))
+
+  ;; Sets the IO waiters to the list ts, and io-tail to its last pair.
+  ;; Interrupts off.
+  (define (set-io-waiters! ts)
+    (set! io-waiters ts)
+    (set! io-tail (if (null? ts) '() (last-pair ts))))
+
+  ;; Puts t at the back of the IO waiters. Interrupts off.
+  (define (append-io-waiter! t)
+    (let ([cell (list t)])
+      (if (null? io-waiters)
+          (set! io-waiters cell)
+          (set-cdr! io-tail cell))
+      (set! io-tail cell)))
 
   ;;; The run queue
 
@@ -392,9 +536,30 @@
       (arm-timer!)
       (k v)))
 
-  ;; Runs the next thread of the queue. Interrupts off. Never
-  ;; returns. With no thread to run, a Chez error.
+  ;; Puts t at the front of the run queue. Interrupts off.
+  (define (push! t)
+    (let ([cell (cons t run-head)])
+      (when (null? run-head) (set! run-tail cell))
+      (set! run-head cell)))
+
+  ;; Runs the next thread of the queue, after a round of the waiters.
+  ;; Interrupts off, no current thread. Never returns. With nothing
+  ;; to run but waiters, the idle loop. With nothing at all, a Chez
+  ;; error.
   (define (run-next!)
+    (when (waiters?) (check-waiters!))
+    (let ([t (dequeue!)])
+      (cond
+        [t (switch-in! t)]
+        [(waiters?)
+         (set-timer 0)
+         (run-in-empty-continuation idle-loop!)]
+        [else (no-runnable!)])))
+
+  ;; Waits for a waiter to wake, then runs it. In an empty
+  ;; continuation, interrupts off. Never returns.
+  (define (idle-loop!)
+    (wait-for-waiters!)
     (let ([t (dequeue!)])
       (if t
           (switch-in! t)
@@ -473,6 +638,146 @@
              (set! run-head cell)]
             [else (loop cell)]))))
     (enable-interrupts))
+
+  ;;; Rounds of the waiters
+  ;;; See Note [Timers and IO].
+
+  ;; One round: wakes the sleepers whose time came, else polls the IO
+  ;; waiters with timeout 0. Interrupts off, no current thread.
+  (define (check-waiters!)
+    (set! rounds (+ rounds 1))
+    (unless (wake-sleepers! (monotonic-ns))
+      (when (pair? io-waiters) (poll-waiters! 0))))
+
+  ;; The idle loop's rounds: each waits in poll until the first
+  ;; sleeper's time or an IO waiter is ready. Returns when a thread
+  ;; is runnable, or no waiter is left. Interrupts off, no current
+  ;; thread.
+  (define (wait-for-waiters!)
+    (set! rounds (+ rounds 1))
+    (let loop ()
+      (unless (wake-sleepers! (monotonic-ns))
+        (poll-waiters! (idle-timeout))
+        (when (and (null? run-head) (waiters?)) (loop)))))
+
+  ;; Polls the IO waiters (maybe none) with timeout ms, and wakes the
+  ;; ready ones. On EINTR, one window, then the sleepers whose time
+  ;; came wake. Any other error is a Chez error, interrupts on.
+  (define (poll-waiters! ms)
+    (let* ([n (fill-poll-buffer!)]
+           [r (c-poll poll-buffer n ms)])
+      (cond
+        [(> r 0) (wake-ready-io!)]
+        [(= r 0) (void)]
+        [(= (current-errno) const-eintr)
+         ;; The deferred Chez signal handlers run here. S04 starts the
+         ;; handler threads of pending signals here.
+         (enable-interrupts)
+         (disable-interrupts)
+         (wake-sleepers! (monotonic-ns))
+         (void)]
+        [else
+         (all-interrupts-on!)
+         (error 'poll-waiters! "poll failed" (current-errno))])))
+
+  ;; Wakes the sleepers with a wake-at up to now, to the front. Says
+  ;; whether any woke.
+  (define (wake-sleepers! now)
+    (let loop ([woke? #f])
+      (if (and (pair? sleepers) (>= now (thread-wake-at (car sleepers))))
+          (let ([t (car sleepers)])
+            (set! sleepers (cdr sleepers))
+            (wake-to-front! t)
+            (loop #t))
+          woke?)))
+
+  ;; The idle poll's timeout in ms: the first sleeper's wake-at
+  ;; rounded up, or -1 (none) with no sleeper. The sleepers whose time
+  ;; came are woken already.
+  (define (idle-timeout)
+    (cond
+      [(pair? sleepers)
+       (let ([ns (- (thread-wake-at (car sleepers)) (monotonic-ns))])
+         (max 0 (min max-poll-ms (quotient (+ ns 999999) 1000000))))]
+      [else -1]))
+
+  ;; Writes the IO waiters' pollfds into poll-buffer, in list order.
+  ;; Gives their number.
+  (define (fill-poll-buffer!)
+    (let ([n (length io-waiters)])
+      (when (> (* 8 n) (bytevector-length poll-buffer))
+        (set! poll-buffer
+              (make-bytevector
+               (let grow ([size (* 2 (bytevector-length poll-buffer))])
+                 (if (>= size (* 8 n)) size (grow (* 2 size))))
+               0)))
+      (let fill ([ts io-waiters] [off 0])
+        (when (pair? ts)
+          (let ([t (car ts)])
+            (bytevector-s32-native-set! poll-buffer off (thread-fd t))
+            (bytevector-u16-native-set! poll-buffer (+ off 4)
+                                        (if (eq? (thread-blocked-on t) 'read)
+                                            pollin
+                                            pollout))
+            (bytevector-u16-native-set! poll-buffer (+ off 6) 0)
+            (fill (cdr ts) (+ off 8)))))
+      n))
+
+  ;; Wakes, to the front, the IO waiters with revents set by the last
+  ;; poll. The others keep their order.
+  (define (wake-ready-io!)
+    (let loop ([ts io-waiters] [off 0] [kept '()])
+      (if (pair? ts)
+          (let ([t (car ts)])
+            (if (= 0 (bytevector-u16-native-ref poll-buffer (+ off 6)))
+                (loop (cdr ts) (+ off 8) (cons t kept))
+                (begin
+                  (wake-to-front! t)
+                  (loop (cdr ts) (+ off 8) kept))))
+          (set-io-waiters! (reverse kept)))))
+
+  ;; Makes the sleeper or IO waiter t runnable, at the front of the
+  ;; run queue (GHC's pushOnRunQueue). Interrupts off.
+  (define (wake-to-front! t)
+    (thread-blocked-on-set! t #f)
+    (thread-status-set! t status-running)
+    (thread-wake-at-set! t #f)
+    (thread-fd-set! t #f)
+    (thread-wake-value-set! t 0)
+    (push! t))
+
+  ;; Puts t in sleepers, before the first thread with a wake-at not
+  ;; smaller than at. Interrupts off.
+  (define (insert-sleeper! t at)
+    (set! sleepers
+          (let loop ([ts sleepers])
+            (if (and (pair? ts) (< (thread-wake-at (car ts)) at))
+                (cons (car ts) (loop (cdr ts)))
+                (cons t ts)))))
+
+  ;; Finds poll for foreign-call, so no lookup runs in a round. Leaves
+  ;; the errno cache as it was. Call it outside any window.
+  (define (ensure-poll!)
+    (unless poll-ready?
+      (let ([saved (current-errno)])
+        (c-poll poll-buffer 0 0)
+        (set-current-errno! saved))
+      (set! poll-ready? #t)))
+
+  ;; GHC's syncDelayCancel and syncIOCancel, for throwTo. If t sleeps
+  ;; or waits on IO, unlinks it and gives #t: t stays blocked, and the
+  ;; caller wakes it. Else #f. Call it with interrupts off.
+  (define (remove-from-waiters! t)
+    (case (thread-blocked-on t)
+      [(delay)
+       (set! sleepers (remq t sleepers))
+       (thread-wake-at-set! t #f)
+       #t]
+      [(read write)
+       (set-io-waiters! (remq t io-waiters))
+       (thread-fd-set! t #f)
+       #t]
+      [else #f]))
 
   ;; Brings the disable count to 0, whatever windows are open. For the
   ;; errors only.
@@ -572,6 +877,36 @@
     (enqueue! (current-thread))
     (suspend!))
 
+  ;; delay# us s: sleeps at least us microseconds (Note [Timers and
+  ;; IO]).
+  (define (prim:delay^ us)
+    (ensure-poll!)
+    (let ([at (+ (monotonic-ns) (* us 1000))])
+      (disable-interrupts)
+      (let ([t (current-thread)])
+        (thread-wake-at-set! t at)
+        (insert-sleeper! t at))
+      (block! 'delay status-blocked-on-delay)))
+
+  ;; waitRead# fd s and waitWrite# fd s: wait until fd is ready.
+  (define (prim:waitRead^ fd)
+    (wait-fd! 'waitRead fd 'read status-blocked-on-read))
+  (define (prim:waitWrite^ fd)
+    (wait-fd! 'waitWrite fd 'write status-blocked-on-write))
+
+  ;; Blocks the current thread until fd is ready: reason is 'read or
+  ;; 'write. An fd below 0 or above max-fd is a Chez error, before
+  ;; blocking: a round could not poll it.
+  (define (wait-fd! who fd reason status)
+    (unless (<= 0 fd max-fd)
+      (assertion-violation who "file descriptor out of range" fd))
+    (ensure-poll!)
+    (disable-interrupts)
+    (let ([t (current-thread)])
+      (thread-fd-set! t fd)
+      (append-io-waiter! t))
+    (block! reason status))
+
   ;;; The tool rule
 
   ;; Back to one thread: the main thread is current again (its live
@@ -599,10 +934,14 @@
       (switch-blackhole! m)
       (set! run-head '())
       (set! run-tail '())
+      (set! sleepers '())
+      (set-io-waiters! '())
       (set! live-threads 1)
       (set! context-switch? #f)
       (thread-cont-set! m #f)
       (thread-blocked-on-set! m #f)
+      (thread-wake-at-set! m #f)
+      (thread-fd-set! m #f)
       (thread-wake-value-set! m 0)
       (thread-pending-set! m '())
       (thread-metacont-set! m '())
@@ -626,6 +965,15 @@
 
   ;; Is t the main thread?
   (define (main-thread? t) (eq? t (main)))
+
+  ;; The number of sleepers.
+  (define (sleeper-count) (length sleepers))
+
+  ;; The number of IO waiters.
+  (define (io-waiter-count) (length io-waiters))
+
+  ;; The rounds of the waiters so far.
+  (define (waiter-rounds) rounds)
 
   ;;; At load
 

@@ -7,8 +7,9 @@
 ;;; The record has every field M4 needs (the continuation, blocked-on,
 ;;; the wake value, the async exception queue, the thread's blackhole,
 ;;; the metacontinuation, the wake time and fd, the locked flag).
-;;; pending, metacont, wake-at and fd are not used yet: the rest of M4
-;;; uses them (docs/spec.md §8.6). M12 adds a bound? flag.
+;;; pending and metacont are not used yet: the rest of M4 uses them
+;;; (docs/spec.md §8.6). sched's delay#, waitRead# and waitWrite# use
+;;; wake-at and fd. M12 adds a bound? flag.
 ;;;
 ;;; The blackhole record is here too: new-thread! makes one per thread,
 ;;; and thunk (which imports this) writes it into a thunk's code.
@@ -83,7 +84,9 @@
           make-thrown thrown? thrown-frame thrown-payload thrown-message
           ;; Status codes
           status-running status-blocked-on-mvar status-blocked-on-black-hole
-          status-blocked-on-mvar-read status-finished status-died
+          status-blocked-on-mvar-read status-blocked-on-read
+          status-blocked-on-write status-blocked-on-delay
+          status-finished status-died
           ;; The current thread
           current-thread set-current-thread!
           ;; Primops
@@ -141,7 +144,8 @@
   ;; - blackhole: the thread's own blackhole record, owned by it. Set
   ;;   by new-thread!, so always there (#f only inside new-thread!);
   ;; - metacont: the metacontinuation (D57), '() for none;
-  ;; - wake-at: #f, or the time a delay# ends;
+  ;; - wake-at: #f, or the time a delay# ends: monotonic ns, an exact
+  ;;   integer (sched);
   ;; - fd: #f, or the fd of waitRead# or waitWrite#;
   ;; - locked?: GHC's TSO_LOCKED: #t for a forkOn# thread.
   ;; The predicate is haskell-thread?: (chezscheme) has thread?.
@@ -227,6 +231,15 @@
   ;; Blocked on a thunk another thread evaluates (BlockedOnBlackHole:
   ;; the name follows GHC's spelling, elsewhere we write blackhole).
   (define status-blocked-on-black-hole 2)
+
+  ;; Blocked in waitRead# (BlockedOnRead).
+  (define status-blocked-on-read 3)
+
+  ;; Blocked in waitWrite# (BlockedOnWrite).
+  (define status-blocked-on-write 4)
+
+  ;; Blocked in delay# (BlockedOnDelay).
+  (define status-blocked-on-delay 5)
 
   ;; Blocked in readMVar# (BlockedOnMVarRead).
   (define status-blocked-on-mvar-read 14)

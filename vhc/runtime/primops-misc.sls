@@ -17,10 +17,7 @@
 ;;; dataToTagSmall# and dataToTagLarge# are data->tag (aliases), so
 ;;; codegen can use the name rule with no special case.
 ;;;
-;;; delay#, waitRead# and waitWrite# are the one-thread versions: they
-;;; block the whole process (M4's scheduler replaces them). The two
-;;; waits call libc poll through foreign-call. POLLIN, POLLOUT and
-;;; EINTR come from (vhc runtime platform).
+;;; delay#, waitRead# and waitWrite# are in (vhc runtime sched).
 ;;;
 ;;; The stubs by policy do what GHC's non-profiling, non-threaded RTS
 ;;; does: no cost centres, no eventlog, no IPE table. See the section
@@ -53,17 +50,13 @@
     prim:prefetchAddr2^ prim:prefetchAddr3^
     prim:prefetchValue0^ prim:prefetchValue1^
     prim:prefetchValue2^ prim:prefetchValue3^
-    ;; Delay and wait
-    prim:delay^ prim:waitRead^ prim:waitWrite^
     ;; RTS entries
     rts:reallyUnsafePtrEqualityUpToTag)
   (import (chezscheme)
           (vhc runtime exception)
           (vhc runtime data)
-          (only (vhc runtime ffi) foreign-call current-errno set-current-errno!)
           (only (vhc runtime apply) apply1)
-          (only (vhc runtime thunk) whnf)
-          (only (vhc runtime platform) pollin pollout const-eintr))
+          (only (vhc runtime thunk) whnf))
 
   ;;; Raises
 
@@ -123,61 +116,6 @@
   (define (prim:prefetchValue1^ x) (void))
   (define (prim:prefetchValue2^ x) (void))
   (define (prim:prefetchValue3^ x) (void))
-
-  ;;; Delay and wait
-  ;;; One thread: each call blocks the process until it is done.
-
-  ;; Sleeps us microseconds. Zero or less returns at once, as GHC's.
-  ;; It sleeps until a deadline on the monotonic clock: after an early
-  ;; wake-up (a signal) it sleeps again for the rest.
-  (define (prim:delay^ us)
-    (when (> us 0)
-      (let ([deadline (add-duration (current-time 'time-monotonic)
-                                    (make-time 'time-duration
-                                               (* 1000 (remainder us 1000000))
-                                               (quotient us 1000000)))])
-        (let loop ()
-          (let ([now (current-time 'time-monotonic)])
-            (when (time<? now deadline)
-              (sleep (time-difference deadline now))
-              (loop)))))))
-
-  (define c-poll (foreign-call "poll" '(unlifted word int32) 'int32))
-
-  ;; Waits until fd is ready for events (POLLIN or POLLOUT). No
-  ;; timeout. A negative fd raises a Chez error (GHC exits). Retries
-  ;; on EINTR only. Any other error returns: poll can't wait on that
-  ;; fd, and the next read or write reports it.
-  ;;
-  ;; poll goes through foreign-call, so its errno lands in the cache
-  ;; (Note [errno] in (vhc runtime ffi)). The cache is read right
-  ;; after poll, in a window (Note [Interrupt windows] in (vhc runtime
-  ;; primops-bytearray)): else a handler that makes a foreign call
-  ;; could replace it first. The lazy lookups are done before, by a
-  ;; poll of no fds that returns at once. The loop is outside the
-  ;; window, so handlers run between two tries. The caller's errno is
-  ;; restored at the end: in GHC the scheduler's poll doesn't touch
-  ;; the thread's errno. A raise from a handler between two tries
-  ;; skips the restore, so the cache keeps poll's EINTR. Fine in M3
-  ;; (no handler raises); M4's scheduler replaces this anyway.
-  (define (wait-fd fd events)
-    (when (< fd 0)
-      (assertion-violation 'wait-fd "negative file descriptor" fd))
-    (let ([pfd (make-bytevector 8 0)]
-          [saved (current-errno)])
-      (bytevector-s32-native-set! pfd 0 fd)
-      (bytevector-u16-native-set! pfd 4 events)
-      (c-poll pfd 0 0)
-      (let loop ()
-        (disable-interrupts)
-        (let ([retry? (and (< (c-poll pfd 1 -1) 0)
-                           (= (current-errno) const-eintr))])
-          (enable-interrupts)
-          (when retry? (loop))))
-      (set-current-errno! saved)))
-
-  (define (prim:waitRead^ fd) (wait-fd fd pollin))
-  (define (prim:waitWrite^ fd) (wait-fd fd pollout))
 
   ;;; RTS entries
 

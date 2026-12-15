@@ -1142,7 +1142,8 @@ any allocation, so the real one is only a transport.
   `errno` right before the call too.
 - Which calls carry `errno`: the Haskell ones. That is `foreign-call`'s
   C path: codegen's ccalls, the capi stubs, primops-float's libm
-  calls, primops-addr's `memmove` and `memset`, `wait-fd`'s `poll`.
+  calls, primops-addr's `memmove` and `memset`, sched's `poll` (it
+  runs with no thread current, so the cache is scratch there).
   The runtime's own C work leaves the cache alone, as GHC's RTS runs
   with `errno` saved in the TSO: `foreign-procedure-for` (rts.sls,
   primops-bytearray) and `call-c-finalizer` are raw. primops-bytearray's
@@ -1833,14 +1834,14 @@ with the store it runs.
 | Names | Value (x86_64 Linux) | From | Used by |
 |---|---|---|---|
 | `const-sigint` | 2 | HsBaseConfig.h `CONST_SIGINT` | M4's SIGINT handler. Nothing reads it in M3 |
-| `const-eintr` | 4 | HsBaseConfig.h `CONST_EINTR` | primops-misc's waits |
+| `const-eintr` | 4 | HsBaseConfig.h `CONST_EINTR` | sched's poll |
 | `stg-sig-dfl`, `-ign`, `-err`, `-han`, `-rst` | -1 to -5 | GHC's rts/include/rts/Signals.h | `stg_sig_install` |
 | `sigpipe` | 13 | `<signal.h>` | `install-default-signal-handlers!` |
 | `sigkill` | 9 | `<signal.h>` | `stg_sig_install` |
 | `sigstop`, `sigtstp`, `sigttin`, `sigttou`, `sigcont` | 19, 20, 21, 22, 18 | `<signal.h>` | `shutdownHaskellAndSignal`; `sigstop` also `stg_sig_install` |
 | `sig-dfl`, `sig-unblock` | 0, 1 | `<signal.h>` | `shutdownHaskellAndSignal` |
 | `sizeof-sigset` | 128 | `sizeof(sigset_t)` | `shutdownHaskellAndSignal`, `stg_sig_install` |
-| `pollin`, `pollout` | 1, 4 | `<poll.h>` | primops-misc's waits |
+| `pollin`, `pollout` | 1, 4 | `<poll.h>` | sched's poll |
 | `lc-ctype` | 0 | `<locale.h>` (glibc) | `hs-main`'s `setlocale` |
 
 - The `CONST_*` values come from
@@ -1972,17 +1973,20 @@ evaluates); no preemption yet.
 | `pending` | async exceptions thrown at the thread; `'()` | nobody yet (M4/S02) | `blocked_exceptions` |
 | `blackhole` | the thread's own blackhole (owner: the thread). Always set | `new-thread!` | - (GHC's blackhole points to the TSO) |
 | `metacont` | the metacontinuation (D57); `'()` | nobody yet (M4/S05) | - |
-| `wake-at`, `fd` | `#f`, or the end of a `delay#` / the fd of `waitRead#`, `waitWrite#` | nobody yet (M4/S01.T06) | `block_info` |
+| `wake-at`, `fd` | `#f`, or the end of a `delay#` (monotonic ns, an exact integer) / the fd of `waitRead#`, `waitWrite#` | sched's `delay#`, `waitRead#`, `waitWrite#`; cleared at the wake and by `remove-from-waiters!` | `block_info` |
 | `locked?` | `#t` for a `forkOn#` thread | sched's `fork-on!` | `TSO_LOCKED` |
 
 - `status` holds GHC's number, not a symbol: it is what `base`
   decodes. Constants: `status-running` (0, NotBlocked),
   `status-blocked-on-mvar` (1, BlockedOnMVar),
   `status-blocked-on-black-hole` (2, BlockedOnBlackHole),
+  `status-blocked-on-read` (3, BlockedOnRead),
+  `status-blocked-on-write` (4, BlockedOnWrite),
+  `status-blocked-on-delay` (5, BlockedOnDelay),
   `status-blocked-on-mvar-read` (14, BlockedOnMVarRead),
   `status-finished` (16, ThreadComplete), `status-died` (17,
   ThreadKilled). sched's `block!` takes the code, `wake!` sets 0. The
-  rest of M4 adds the other block reasons (3-6, 12).
+  rest of M4 adds the other block reasons (6, 12).
 - `saved-head`: while a thread runs, thunk's `update-list-head` is
   the live one (the capability's cache, §8.2). sched's switch saves
   the head there when the thread stops, and puts it back when it runs
@@ -2409,6 +2413,81 @@ compiled Core. So does `tests/run/core/control/`: a mask around an
 `MVar#` take and a raise, the value put back and the exception
 raised again, caught outside; and a retry under a mask. The contract test checks the seven primops' arity and
 result shape.
+
+## (vhc runtime sched): delay#, waitRead#, waitWrite#
+
+The full sched section comes later. This part covers the sleepers
+and the IO waiters. It ports GHC's non-threaded select manager
+(rts/IOManager.c, rts/posix/Select.c, `scheduleCheckBlockedThreads`
+in rts/Schedule.c), with `poll` for `select`. Note [Timers and IO]
+in the source has the detail.
+
+- `delay# us` puts the thread in `sleepers`, sorted by `wake-at`
+  (monotonic ns, an exact integer: no overflow). It goes before the
+  first thread whose `wake-at` is not smaller, as GHC. Status 5
+  (BlockedOnDelay). Zero or less is no special case: the thread
+  blocks and the next round wakes it, to the front of the run queue.
+  So it runs again before the other runnable threads (GHC). It is not
+  a yield.
+- `waitRead# fd` and `waitWrite# fd` append the thread to
+  `io-waiters` (FIFO, GHC's `blocked_queue`) with `fd` set. Status 3
+  or 4. They always block, even on a ready fd (GHC). A negative fd is
+  a Chez error (`assertion-violation`) before blocking: `poll`
+  ignores it, so the thread would never wake. So is an fd above
+  2^31-1: it does not fit a `pollfd`.
+- A round runs at every `run-next!` (a block, a yield, an exit, a
+  timer switch) while there are waiters. It wakes the sleepers whose
+  time came; if one woke, it stops there (GHC). Else it polls the IO
+  waiters with timeout 0. Any `revents` wakes the waiter: the event
+  asked, or `POLLERR`, `POLLHUP`, `POLLNVAL`.
+- Woken sleepers and IO waiters go to the front of the run queue, one
+  by one (GHC's `pushOnRunQueue`): several in one round run newest
+  first. MVar and blackhole wakes go to the back (GHC's
+  `tryWakeupThread`).
+- The timer handler switches when there are waiters, even with
+  nothing else runnable, so a round runs once per slice. `-C0` uses
+  quick slices while there are waiters (GHC).
+- The idle loop: nothing runnable, but waiters. The timer goes off
+  and `idle-loop!` runs in an empty continuation (D271), so the last
+  blocked thread's frames are not held. No thread is current; the
+  disable count stays 1. `poll` waits until the first sleeper's
+  `wake-at` (rounded up to a ms, at most 2^31-1 ms), or with no
+  timeout when only IO waiters are left. It loops until a thread is
+  runnable. With nothing runnable and no waiter, `no-runnable!`'s
+  Chez error, as before.
+- `EINTR`: one window (`enable-interrupts`, `disable-interrupts`), so
+  Chez runs the signal handlers it deferred. They see
+  `(current-thread)` `#f`. Then the sleepers are checked again. S04
+  starts the handler threads of pending signals at that spot. Any
+  other `poll` error turns interrupts on and is a Chez error.
+- errno: the scheduler's `poll` is a `foreign-call`, so it writes the
+  errno cache. It runs only with no thread current (`switch-out!`
+  saved the thread's errno, `switch-in!` puts it back), so the cache
+  is scratch there. `ensure-poll!` does `foreign-call`'s lazy lookup
+  once, at the top of each primop and before its window.
+- D103: `sleepers` and `io-waiters` hold their threads strongly, as
+  GHC's `sleeping_queue` and `blocked_queue`. Deadlock detection
+  (S04) runs only when the run queue, the sleepers and the IO waiters
+  are all empty. Threads blocked on an unreachable MVar are still
+  found at every major collection, sleepers or not (GHC's
+  `resurrectThreads`, checked natively).
+- `remove-from-waiters! t` (S02's hook for `throwTo`, GHC's
+  `syncDelayCancel` and `syncIOCancel`): with interrupts off. If `t`
+  sleeps or waits on IO, it unlinks `t`, clears `wake-at` or `fd` and
+  gives `#t`; `t` stays blocked and the caller wakes it. Else `#f`.
+- For the tests: `sleeper-count`, `io-waiter-count`, `waiter-rounds`.
+- Differences from GHC: a bad fd (`POLLNVAL`) wakes the waiter and
+  the wait returns; GHC raises `blockedOnBadFD`. Another `poll` error
+  is a Chez error (exit 2 in a program); GHC prints `select: …` and
+  exits 1. Fds of 1024 or more work (GHC's `select` exits).
+- The constants (`POLLIN` 1, `POLLOUT` 4, `EINTR` 4) come from (vhc
+  runtime platform).
+- Tests: `tests/unit/rt-timers.ss` (the order of wakes, a round per
+  timer slice, the accuracy, zero and negative delays, pipes,
+  `POLLHUP`, a full pipe, a bad fd, `EINTR` and errno, the hook, the
+  tool reset, the idle loop's empty continuation, `-C0`);
+  `tests/unit/rt-ffi.ss` (the old one-thread cases);
+  `tests/run/core/main/delay` (the front wakes, checked with GHC).
 
 ## (vhc runtime mvar)
 
@@ -3183,8 +3262,8 @@ pinned procedures; their interface is the same in both variants) and
   - the args are assumed canonical, so the arithmetic in the window
     cannot raise.
 
-  The `Addr#` atomics, `wait-fd` (`poll` and the errno cache read) and
-  `header-ref`/`header-set!` in prims follow it. It is Note
+  The `Addr#` atomics and `header-ref`/`header-set!` in prims follow
+  it. It is Note
   [Interrupt windows] in the source.
 - `newByteArray#` is `make-bytevector`: the contents are garbage, as
   in GHC. `newPinnedByteArray#` is `make-pinned-bytevector`.
@@ -3433,49 +3512,8 @@ apply (`apply1`) and thunk (`whnf`). The source is the same in both variants.
 `raise#`, `raiseIO#` and `catch#` are in (vhc runtime control).
 `tagToEnum#` has no procedure: lowering drops it.
 
-### delay#, waitRead#, waitWrite#
-
-M3 has one thread, so each of these blocks the whole process. They
-are here, not in thread, because thread is at the bottom of the
-imports and cannot import ffi. M4's scheduler replaces them: the
-thread blocks and others run.
-
-- `delay# us` sleeps `us` microseconds with Chez's `sleep`, until a
-  deadline on the monotonic clock (`(current-time 'time-monotonic)`).
-  After an early wake-up (a signal) it sleeps again for the rest.
-  Zero or less returns at once. GHC's non-threaded RTS also keeps a
-  wake-up time (`syncDelay` and `getDelayTarget` in rts/posix/Select.c).
-- `waitRead# fd` and `waitWrite# fd` call libc `poll` on one
-  `struct pollfd` (a bytevector passed as `unlifted`) with events
-  `POLLIN` or `POLLOUT` and no timeout. They return when `poll`
-  returns. Any `poll` result counts: a ready fd, a hang-up, or
-  `POLLNVAL` for a bad fd.
-- A negative fd raises a Chez error (`assertion-violation`), before
-  `poll`.
-- A `poll` result of -1 is retried when errno is `EINTR`. Any other
-  error returns. `poll` is a `foreign-call`, so its errno lands in
-  the cache, and `wait-fd` reads it with `current-errno`. `poll` and
-  the read run in a window (see "Interrupt windows" in the
-  primops-bytearray section): else a handler that makes a foreign
-  call could replace the cache first. The lazy lookups are done
-  before: `poll` is called with no fds and no timeout, which returns
-  at once. The loop is outside the window, so handlers run between
-  two tries.
-- `wait-fd` saves the caller's errno and restores it at the end. In
-  GHC the scheduler's `poll` doesn't touch the thread's errno. A raise
-  from a handler between two tries skips the restore (no handler
-  raises in M3; M4 replaces `wait-fd`).
-- Differences from GHC: the waits return on a bad fd and on any
-  `poll` error. GHC raises `blockedOnBadFD` (EBADF) or exits (other
-  `select` errors, an fd out of range). A negative fd raises a Chez
-  error here, where GHC exits.
-- The constants (`POLLIN` 1, `POLLOUT` 4, `EINTR` 4) come from (vhc
-  runtime platform).
-- Not in the oracle. `tests/unit/rt-ffi.ss` tests them: `delay#` of
-  20 ms takes at least 19 ms; the waits return at once on an fd of
-  `/dev/null` and on an unused fd; `waitRead#` on a ready fd leaves
-  errno as it was. The restore after `EINTR` is not tested: there is
-  no cheap way to make `poll` fail with `EINTR`.
+`delay#`, `waitRead#` and `waitWrite#` are in (vhc runtime sched):
+see "(vhc runtime sched): delay#, waitRead#, waitWrite#".
 
 ### Stubs by policy
 
@@ -3564,8 +3602,6 @@ Index only. Each line points to the section that has the detail.
 
 - The one-thread raise of STM: "(vhc runtime stm)", "Differences
   from GHC". The MVar deadlock (S04.T03): "(vhc runtime mvar)".
-- `wait-fd` and `poll`, and `delay#`, `waitRead#`, `waitWrite#`:
-  "(vhc runtime primops-misc)", "delay#, waitRead#, waitWrite#".
 - The guardian poll: "(vhc runtime weak)", "The poll".
 - The weak `ThreadId` question (an open decision for M4): "(vhc
   runtime weak)", "Differences from GHC".

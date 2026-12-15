@@ -47,7 +47,7 @@
 (check-equal! "primops-float: 91 exports" 91 (length float-exports))
 (check-equal! "primops-addr: 120 exports" 120 (length addr-exports))
 (check-equal! "primops-bytearray: 127 exports" 127 (length bytearray-exports))
-(check-equal! "primops-misc: 34 exports" 34 (length misc-exports))
+(check-equal! "primops-misc: 31 exports" 31 (length misc-exports))
 
 (define env
   (environment '(vhc runtime primops-int) '(vhc runtime primops-narrow)

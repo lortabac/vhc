@@ -141,7 +141,8 @@
   Chez collects, and runs timer handlers, only from an interrupt
   check. A window is a stretch of code between disable-interrupts and
   enable-interrupts. This is the one rule for all of them (Addr#
-  atomics, wait-fd in primops-misc and header-ref in prims follow it):
+  atomics, the delay# and waits in sched and header-ref in prims
+  follow it):
   - A single Chez CAS (box-cas!, vector-cas!) is one operation and
     needs no window.
   - A read followed by a write, or taking the address of an unpinned
