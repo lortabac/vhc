@@ -272,7 +272,7 @@
     make-blackhole blackhole? blackhole-owner status-blocked-on-black-hole
     thread-wake-at thread-wake-at-set! thread-fd thread-fd-set!
     thread-locked? thread-locked?-set! save-alloc-counter! load-alloc-counter!
-    handler-frame-depth
+    handler-frame-depth all-interrupts-on!
     thread-errno thread-errno-set! thread-handlers thread-handlers-set! thread-id
     thread-label thread-label-set! thread-mask thread-mask-set! thread-saved-head
     thread-saved-head-set! thread-status thread-status-set! thread-trec thread-trec-set!
@@ -335,10 +335,11 @@
     ;; (vhc runtime rtsflags)
     split-rts-args parse-rts-options rts-options-messages rts-options-error?
     rts-options-info? rts-options-stats rts-options-quantum rts-info-text
-    rts-usage-lines stats-header-line
+    rts-usage-lines stats-header-line default-quantum-ns
     ;; (vhc runtime stats)
     stats-start! stats-init-done! stats-exit-start! stats-report! stats-collect!
     make-stats-snapshot snapshots->summary make-stats-summary stats-text
+    time->ns monotonic-ns
     ;; (vhc runtime entry)
     hs-main)
   (import (vhc runtime exception)

@@ -59,13 +59,13 @@
           ;; Blocking and waking
           suspend! block! wake! remove-from-waiters!
           ;; Threads
-          fork! fork-on! thread-exit! run-main-thread!
+          fork! fork-on! thread-exit! run-main-thread! main-thread?
           ;; The tool rule
           reset-scheduler!
           ;; The timer
           timer-expired! set-scheduler-quantum! scheduler-quantum
           ;; For the tests
-          run-queue-length live-thread-count main-thread? timer-counts
+          run-queue-length live-thread-count timer-counts
           scheduler-tick-rate next-tick-rate
           sleeper-count io-waiter-count waiter-rounds)
   (import (chezscheme)
@@ -74,6 +74,8 @@
           (vhc runtime apply)
           (only (vhc runtime ffi) foreign-call current-errno set-current-errno!)
           (only (vhc runtime platform) pollin pollout const-eintr)
+          (only (vhc runtime rtsflags) default-quantum-ns)
+          (only (vhc runtime stats) time->ns monotonic-ns)
           (only (vhc runtime prims) run-in-empty-continuation))
 
   #| Note [The switch]
@@ -277,7 +279,44 @@
   non-threaded RTS neither).
 
   remove-from-waiters! is S02's hook (throwTo, killThread of a thread
-  in threadDelay): GHC's syncDelayCancel and syncIOCancel.
+  in threadDelay): GHC's syncDelayCancel and syncIOCancel. See Note
+  [Removing a blocked thread].
+  |#
+
+  #| Note [Removing a blocked thread]
+
+  throwTo (S02) must take a blocked thread out of what it waits on
+  before it raises in it (GHC's removeFromQueues). The thread's
+  blocked-on says where it is:
+
+  - an MVar waiter (status 1 or 14): remove-from-mvar-queue!, in mvar;
+  - a blackhole waiter (status 2): remove-from-blackhole-queue!, in
+    thunk;
+  - 'delay, 'read or 'write (status 5, 3, 4): remove-from-waiters!,
+    here;
+  - a thread (status 12, BlockedOnMsgThrowTo): S02 adds the case;
+  - a TVar list (status 6, BlockedOnSTM): S03 adds the case.
+
+  Each hook lives with the queue it unlinks from. All take the
+  thread, run with interrupts off and give #t when they unlinked it.
+  blocked-on stays set then, so the thread is still blocked and
+  wake! takes it. #f: the thread is not there (its op committed, or
+  it waits on something else).
+
+  The protocol, in one window: interrupts off; the hook for the
+  thread's blocked-on; on #t, wake! the thread (or deliver some other
+  way). Never wake! a thread without removing it first. A sleeper or
+  IO waiter would then be woken again by the next round: a thread
+  queued twice is switch-in!'s "no continuation" error. An MVar or
+  blackhole waiter would stay in its queue as a stale waiter.
+
+  The landing: a woken thread goes on in suspend!'s return, so in
+  block!'s too. S02's check for async exceptions goes there, and
+  raises there. That covers every caller of block!: the MVar
+  primops, delay#, waitRead# and waitWrite# (block! in tail
+  position), and thunk's wait!, which calls the block hook not in
+  tail position and then forces the thunk again whatever the wake
+  value is. A check where each caller lands would miss wait!.
   |#
 
   ;;; State
@@ -305,10 +344,6 @@
 
   ;;; The timer
   ;; See Note [The timer].
-
-  ;; The default quantum, in ns: 20 ms, as GHC. The same as
-  ;; default-quantum-ns in (vhc runtime rtsflags).
-  (define default-quantum-ns 20000000)
 
   ;; What fork# leaves the parent, and a -C0 slice. Chez's own event
   ;; granularity.
@@ -338,11 +373,6 @@
   ;; Should the timer run? The one place D267's choice goes: always,
   ;; or only with more than one live thread.
   (define (timer-wanted?) #t)
-
-  (define (time->ns t)
-    (+ (* (time-second t) 1000000000) (time-nanosecond t)))
-
-  (define (monotonic-ns) (time->ns (current-time 'time-monotonic)))
 
   ;; The real time spent in the collector so far.
   (define (collector-ns) (time->ns (current-time 'time-collector-real)))
@@ -575,7 +605,9 @@
 
   ;; Stops the current thread and runs the next one. Disable count
   ;; exactly 1 at entry (Note [Windows in sched]). Returns the wake
-  ;; value when the thread runs again, with interrupts on.
+  ;; value when the thread runs again, with interrupts on. S02's
+  ;; check for async exceptions goes in this return, so it covers
+  ;; block! and all its callers (Note [Removing a blocked thread]).
   (define (suspend!)
     (let* ([t (current-thread)]
            [v (call/1cc
@@ -591,7 +623,9 @@
   ;; meanwhile (GHC's why_blocked, e.g. status-blocked-on-mvar).
   ;; Disable count exactly 1 at entry (Note [Windows in sched]), and
   ;; the thread already on the object's queue, so no waker can miss
-  ;; it. Returns the wake value, with interrupts on.
+  ;; it. Returns the wake value, with interrupts on. It returns
+  ;; through suspend!, where S02 raises async exceptions, so a caller
+  ;; need not check (Note [Removing a blocked thread]).
   (define (block! reason status)
     (let ([t (current-thread)])
       (thread-blocked-on-set! t reason)
@@ -767,7 +801,8 @@
 
   ;; GHC's syncDelayCancel and syncIOCancel, for throwTo. If t sleeps
   ;; or waits on IO, unlinks it and gives #t: t stays blocked, and the
-  ;; caller wakes it. Else #f. Call it with interrupts off.
+  ;; caller wakes it. Else #f. Call it with interrupts off. See Note
+  ;; [Removing a blocked thread].
   (define (remove-from-waiters! t)
     (case (thread-blocked-on t)
       [(delay)
@@ -779,11 +814,6 @@
        (thread-fd-set! t #f)
        #t]
       [else #f]))
-
-  ;; Brings the disable count to 0, whatever windows are open. For the
-  ;; errors only.
-  (define (all-interrupts-on!)
-    (unless (= 0 (enable-interrupts)) (all-interrupts-on!)))
 
   ;;; Threads
 

@@ -31,6 +31,7 @@
                  thread-locked? thread-locked?-set!
                  new-thread! save-alloc-counter! load-alloc-counter!
                  reset-thread-registry!
+                 all-interrupts-on!
                  make-blackhole blackhole? blackhole-owner
                  make-handler-frame handler-frame? handler-frame-handler
                  handler-frame-head handler-frame-mask handler-frame-escape

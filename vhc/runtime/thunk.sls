@@ -105,7 +105,7 @@
           (only (vhc runtime thread)
                 make-blackhole blackhole? blackhole-owner thread-blackhole
                 current-thread thread-status thread-blocked-on
-                status-finished status-died))
+                status-finished status-died all-interrupts-on!))
 
   ;;; Records
 
@@ -232,9 +232,10 @@
   For S02 and S04:
   - remove-from-blackhole-queue! is GHC's removeFromQueues for
     BlockedOnBlackHole: it unlinks a live waiter.
-  - force-slow re-forces whatever the wake value is. So an async
-    exception for a thread blocked here must be raised in or right
-    after block!, not left to the re-force.
+  - wait! calls the block hook not in tail position, then re-forces
+    whatever the wake value is. So an async exception for a thread
+    blocked here is raised in suspend!'s return, inside the hook
+    (Note [Removing a blocked thread] in (vhc runtime sched)).
   - A freeze over a waiters record calls wake-thunk-waiters! after
     its write.
   - Haskell code run from a handler (a collect-request-handler, a
@@ -272,10 +273,6 @@
     (fields (mutable thread) waiters (mutable next))
     (nongenerative vhc:blackhole-waiter)
     (sealed #t))
-
-  ;; Brings the disable count to 0. For the errors only.
-  (define (all-interrupts-on!)
-    (unless (= 0 (enable-interrupts)) (all-interrupts-on!)))
 
   ;; The hooks: (block-hook w owner) blocks the current thread on
   ;; waiter w, count exactly 1, and returns with interrupts on.
@@ -480,7 +477,8 @@
   ;; GHC's removeFromQueues for BlockedOnBlackHole, for throwTo. If t
   ;; waits on a thunk (a live waiter), unlinks it and gives #t: t
   ;; stays blocked, and the caller wakes it. Else #f. Call it with
-  ;; interrupts off.
+  ;; interrupts off. See Note [Removing a blocked thread] in (vhc
+  ;; runtime sched).
   (define (remove-from-blackhole-queue! t)
     (let ([w (thread-blocked-on t)])
       (if (and (blackhole-waiter? w) (eq? (blackhole-waiter-thread w) t))

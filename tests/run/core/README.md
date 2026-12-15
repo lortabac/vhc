@@ -61,6 +61,7 @@ exe with `-s<file>` and `--info`.
 | fork-noyield | forks a child that writes, writes and returns with no yield: the child runs in the exit's turn, before the flush (GHC's `hs_exit`) | 0 |
 | fork-raise | forks a child that writes and raises with no `catch#`: the child dies silently, main writes and returns | 0 |
 | delay | forks three children that `delay#` 10, 20, 30 ms then write; main sleeps 100 ms in C (usleep), so one round wakes all three to the front: "30 20 10", then `delay#` 0 and "done" | 0 |
+| hog-waiters | every wait under a hog that never allocates: a sleeper fills an MVar#, a reader blocks in `waitRead#` on a pipe another thread writes after a `delay#`, two threads force one CAF (written once), a late sleeper sleeps 10 s. main takes the four results in a fixed order, writes them and returns with the hog and the late sleeper alive | 0 |
 
 Each NAME.vcore is built from src/NAME.ss by `make
 gen-vcore-fixtures`; edit the .ss. The sources import (tests

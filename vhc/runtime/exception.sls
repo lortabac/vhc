@@ -118,8 +118,8 @@
   (define (raise-underflow)
     (raise-base-exception underflow-name 'underflow "arithmetic underflow"))
 
-  ;; Raises BlockedIndefinitelyOnMVar: an MVar op that would block.
-  ;; M3 has one thread, so nothing can wake it (D231).
+  ;; Raises BlockedIndefinitelyOnMVar. Unused now: MVar ops block
+  ;; (D272). Deadlock detection will raise it (D272 (7)).
   (define (raise-blocked-on-mvar)
     (raise-base-exception blocked-mvar-name 'BlockedIndefinitelyOnMVar
                           "thread blocked indefinitely in an MVar operation"))

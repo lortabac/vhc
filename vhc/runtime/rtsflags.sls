@@ -15,7 +15,8 @@
   (export split-rts-args
           parse-rts-options rts-options-messages rts-options-error? rts-options-info?
           rts-options-stats rts-options-quantum
-          rts-info-text rts-usage-lines stats-header-line)
+          rts-info-text rts-usage-lines stats-header-line
+          default-quantum-ns)
   (import (chezscheme))
 
   #| Note [RTS args]
@@ -98,8 +99,7 @@
     (fields messages error? info? stats quantum)
     (sealed #t))
 
-  ;; The default quantum: 20 ms, as GHC. The same as
-  ;; default-quantum-ns in (vhc runtime sched).
+  ;; The default quantum: 20 ms, as GHC. sched uses it too.
   (define default-quantum-ns 20000000)
 
   ;; The largest quantum we keep, in ns: about 146 years.

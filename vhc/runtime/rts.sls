@@ -89,7 +89,8 @@
           (only (vhc runtime sched) prim:yield^ run-queue-length)
           (only (vhc runtime ffi) foreign-procedure-for c-string->bytevector write-fd!)
           (only (vhc runtime rtsflags) split-rts-args)
-          (only (vhc runtime stats) stats-exit-start! stats-report! stats-collect!)
+          (only (vhc runtime stats) stats-exit-start! stats-report! stats-collect!
+                monotonic-ns)
           (vhc runtime platform))
 
   #| Note [RTS state windows]
@@ -173,9 +174,7 @@
 
   ;; getMonotonicNSec: the monotonic clock in ns (GHC's
   ;; CLOCK_MONOTONIC). The same clock as delay#.
-  (define (rts:getMonotonicNSec)
-    (let ([t (current-time 'time-monotonic)])
-      (+ (* (time-second t) 1000000000) (time-nanosecond t))))
+  (define (rts:getMonotonicNSec) (monotonic-ns))
 
   ;; The GC entries call collect through stats-collect!: with
   ;; +RTS -s it times the collection and takes a residency sample. M4:

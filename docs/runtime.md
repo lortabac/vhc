@@ -1288,7 +1288,7 @@ The RTS entry table:
 | `rts_setMainThread` | `void (StgWeak*)` (TopHandler.h) | TopHandler.hs | keeps the Weak# (an object), as GHC's `topHandlerPtr`. M4's deadlock check reads it |
 | `setAllocLimitKill` | `void (bool, bool)` (rts/storage/GC.h) | AllocationLimitHandler.hs | keeps the two flags. Nothing reads them: no allocation limit |
 | `forkOS_createThread` | `int (HsStablePtr)` (rts/OSThreads.h) | Conc/Bound.hs | -1, as GHC's non-threaded RTS. Unreachable: `forkOS` checks `rtsSupportsBoundThreads` first. So `forkOS_entry` (Conc/Sync.hs, the ccall re-import of a `foreign export`) has no entry: it is unreachable too |
-| `getMonotonicNSec` | `StgWord64 (void)` (rts/GetTime.h) | Clock.hsc | `(current-time 'time-monotonic)` in ns. GHC uses `CLOCK_MONOTONIC`; `delay#` uses the same clock |
+| `getMonotonicNSec` | `StgWord64 (void)` (rts/GetTime.h) | Clock.hsc | stats's `monotonic-ns`: `(current-time 'time-monotonic)` in ns. GHC uses `CLOCK_MONOTONIC`; `delay#` uses the same procedure |
 | `performGC` | `void (void)` (rts/storage/GC.h) | System/Mem.hs (`performMinorGC`) | `(collect 0)` |
 | `performMajorGC`, `performBlockingMajorGC` | `void (void)` (rts/storage/GC.h) | System/Mem.hs | `(collect (collect-maximum-generation))` |
 | `getRTSStats` | `void (RTSStats*)` (RtsAPI.h) | Stats.hsc | writes 376 zero bytes (`sizeof(RTSStats)`). Unreachable while `getRTSStatsEnabled` is 0 |
@@ -1678,8 +1678,9 @@ RTS args. GHC's `setupRtsFlags` loop (Note [RTS args]):
 `errorBelch` texts, in order), `rts-options-error?`,
 `rts-options-info?`, `rts-options-stats` (`#f`, `#t` for stderr, or
 the file's name as a bytevector) and `rts-options-quantum` (`-C` in
-ns, 20000000 by default). `hs-main` passes the quantum to sched's
-`set-scheduler-quantum!`.
+ns, `default-quantum-ns`: 20000000). `hs-main` passes the quantum to
+sched's `set-scheduler-quantum!`. sched imports `default-quantum-ns`
+too, for its own default and the `-C0` fallback.
 
 | Arg | What it does |
 |---|---|
@@ -1747,6 +1748,9 @@ the struct sizes in (vhc runtime rts).
   the record (exact integers: bytes, counts, ns), and
   `snapshots->summary` builds it from three snapshots
   (`make-stats-snapshot`) and the other numbers, also pure.
+- `(time->ns t)`, `(monotonic-ns)`: a Chez time in ns, and the
+  monotonic clock in ns (exact integers). sched (`delay#`, the timer)
+  and rts (`getMonotonicNSec`) use them, so there is one clock.
 
 The `collect-request-handler` is a global parameter: one for all
 threads. `stats-start!` wraps the one installed when it runs (it calls
@@ -2034,6 +2038,7 @@ blocked, unreachable main thread can be collected (§8.6, D103).
 | `haskell-thread?`, `thread-id`, `thread-FIELD`, `thread-FIELD-set!` | the record. The predicate is not `thread?`: `(chezscheme)` has that name. No `make-thread`. `alloc-limit?` has only the reader, `thread-alloc-limit?`: the RTS entries set it |
 | `(new-thread!)` | a fresh thread: next id, no label, running, unmasked, no handlers, errno 0, counter 0, no transaction, no limit, no `cont`, not blocked, wake value 0, its own blackhole. It goes in the registry. One window (D275). For sched's `fork!` and the tests |
 | `(reset-thread-registry! t)` | the registry then holds only `t`. For sched's `reset-scheduler!` (the tool rule) |
+| `(all-interrupts-on!)` | the disable count to 0, whatever windows are open. sched and thunk call it before a Chez error |
 | `make-blackhole`, `blackhole?`, `blackhole-owner` | a thread's blackhole: what a thunk's `code` holds while the thread evaluates it. The owner is the thread, or `#f` for thunk's no-thread blackhole. Sealed |
 | `(save-alloc-counter! t)`, `(load-alloc-counter! t)` | the switch's re-base of `alloc-counter`: to the raw bytes left, and back to an offset |
 | `status-running`, `status-blocked-on-mvar`, `status-blocked-on-black-hole`, `status-blocked-on-read`, `status-blocked-on-write`, `status-blocked-on-delay`, `status-blocked-on-mvar-read`, `status-finished`, `status-died` | the status codes: 0, 1, 2, 3, 4, 5, 14, 16, 17 |
@@ -2420,8 +2425,9 @@ D276): the run queue, the switch, `fork#`, `forkOn#`, `yield#`,
 thread exit, the block and wake API that `MVar#`, blackholes and
 `throwTo` build on, the timer, and `delay#`, `waitRead#`,
 `waitWrite#`. It imports thread, thunk, apply, ffi (`foreign-call`
-and the errno cache), platform (the poll constants) and prims
-(`run-in-empty-continuation`). The source is the same in both
+and the errno cache), platform (the poll constants), prims
+(`run-in-empty-continuation`), rtsflags (`default-quantum-ns`) and
+stats (the clock). The source is the same in both
 variants. The checker checks it (`--no-types`).
 
 One capability, green threads. Every thread runs in an empty Chez
@@ -2452,13 +2458,22 @@ don't parameterize it: the empty continuation undoes a parameterize).
 | | `(fork! action)`, `(fork-on! action)` | a new queued thread that runs `(action s)`, then exits. `fork-on!`'s is locked |
 | | `(thread-exit! status)` | ends the current thread with status 16 or 17, runs the next. Never returns |
 | | `(run-main-thread! body)` | for `hs-main`: runs `body` as the main thread, in an empty continuation. Never returns |
+| | `(main-thread? t)` | is `t` the main thread? control's `handle-uncaught!` uses it |
 | The timer | `(timer-expired!)` | the `timer-interrupt-handler`, set at load |
 | | `(set-scheduler-quantum! ns)`, `(scheduler-quantum)` | `-C`, in ns; 0 is `-C0` |
-| Hooks for later stages | `(remove-from-waiters! t)` | S02's `throwTo` on a sleeper or IO waiter (below) |
+| Hooks for later stages | `(remove-from-waiters! t)` | S02's `throwTo` on a sleeper or IO waiter (below). With mvar's `remove-from-mvar-queue!` and thunk's `remove-from-blackhole-queue!`, the five `blocked-on` cases of Note [Removing a blocked thread]: MVar waiter (status 1, 14) in mvar; blackhole waiter (2) in thunk; `'delay`, `'read`, `'write` (5, 3, 4) here; a thread (12) to come in S02; a TVar list (6) in S03. Protocol: interrupts off, the hook, then `wake!` (or deliver). Never `wake!` a thread before removing it: a sleeper or IO waiter would be queued twice (`switch-in!`'s "no continuation" error). S02's async-exception check goes in `suspend!`'s return and raises there, so it covers every `block!` caller, thunk's `wait!` too (not in tail position) |
 | | `block!`, `wake!` | mvar and thunk (through `set-blackhole-hooks!`) use them now; S02 (`throwTo`) and S03 (STM) will |
 | | the marked spots | `timer-expired!` (S02: `-K`, the allocation limit, async exceptions; S04: pending signals), `poll-waiters!` on `EINTR` (S04: the signal handler threads), `no-runnable!` (S04.T03: deadlock) |
 | The tool rule | `(reset-scheduler!)` | back to one thread, below |
-| Tests only | `run-queue-length`, `live-thread-count`, `main-thread?`, `timer-counts`, `scheduler-tick-rate`, `next-tick-rate`, `sleeper-count`, `io-waiter-count`, `waiter-rounds` | read the state |
+| Tests only | `run-queue-length`, `live-thread-count`, `timer-counts`, `scheduler-tick-rate`, `next-tick-rate`, `sleeper-count`, `io-waiter-count`, `waiter-rounds` | read the state |
+
+Who uses the kernel exports today: mvar and thunk call `block!` and
+`wake!`; entry calls `run-main-thread!`; control calls `main-thread?`.
+`enqueue!`, `switch-out!`, `switch-in!`, `run-next!` and `suspend!` are
+internal API: no runtime library calls them now, only the tests
+(through the umbrella). Later stages may build on them (S06's nested
+loop wants `run-next!`); generated code never calls them. thread's `thread-blackhole-set!` is for `rt-thread.ss` only, and
+`handler-frame-depth` has no user until S05.
 
 ### The primops
 
@@ -2705,7 +2720,10 @@ and a stale errno.
 - `tests/run/core/sched/` (`fork#`, `forkOn#`, a `yield#` spin,
   `threadStatus#` 16, `cmp_thread` of two ids, through vhc-run);
   `tests/run/core/main/fork-exit/`, `fork-noyield/`, `fork-raise/`,
-  `delay/`, `preempt/` and `preempt-c0/` (checked with GHC 9.14.1).
+  `delay/`, `preempt/`, `preempt-c0/` and `hog-waiters/` (checked
+  with GHC 9.14.1). `hog-waiters/` puts every wait in one program, under
+  a hog: a sleeper, `waitRead#` on a pipe, two forcers of one CAF, and
+  an exit with the hog and a sleeper still alive.
 - `tests/unit/primops-contract.ss`: the arity and result count of
   `fork#`, `forkOn#`, `yield#`, `delay#`, `waitRead#`, `waitWrite#`,
   `threadStatus#` and `listThreads#`.

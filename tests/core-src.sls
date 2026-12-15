@@ -699,6 +699,13 @@
            (primop "delay#"
                    (forall-d (lambda (d)
                                (arrs int-u (prim-t "State#" d) (prim-t "State#" d)))))
+           (primop "waitRead#"
+                   (forall-d (lambda (d)
+                               (arrs int-u (prim-t "State#" d) (prim-t "State#" d)))))
+           (primop "readInt32Array#"
+                   (forall-d (lambda (d)
+                               (arrs (prim-t "MutableByteArray#" d) int-u (prim-t "State#" d)
+                                     (utup2-t zero-rr int32-rr (prim-t "State#" d) int32-u)))))
            (primop "myThreadId#" (arr state-t (utup2-t zero-rr unlifted-rr state-t thread-t)))
            (primop "threadStatus#"
                    (arrs thread-t state-t

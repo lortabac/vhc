@@ -64,7 +64,7 @@
   clears main's blocked-on and leaves its waiter in the queue.
 
   remove-from-mvar-queue! is GHC's removeFromMVarBlockedQueue, for
-  throwTo. It unlinks a live waiter for real, so no tombstone
+  throwTo (Note [Removing a blocked thread] in (vhc runtime sched)). It unlinks a live waiter for real, so no tombstone
   keeps the thread reachable through a live MVar (D103), and a
   timeout loop on a never-filled MVar doesn't grow the queue.
 
@@ -247,7 +247,8 @@
   ;; (a live waiter), unlinks it and gives #t: t stays blocked, and
   ;; the caller wakes it. Else #f: the op already committed (t was
   ;; woken with its value), or t is not blocked on an MVar. For a put,
-  ;; the value is dropped. Call it with interrupts off.
+  ;; the value is dropped. Call it with interrupts off. See Note
+  ;; [Removing a blocked thread] in (vhc runtime sched).
   (define (remove-from-mvar-queue! t)
     (let ([w (thread-blocked-on t)])
       (if (and (waiter? w) (eq? (waiter-thread w) t))

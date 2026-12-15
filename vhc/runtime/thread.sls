@@ -87,6 +87,8 @@
           thread-locked? thread-locked?-set!
           new-thread! save-alloc-counter! load-alloc-counter!
           reset-thread-registry!
+          ;; Windows
+          all-interrupts-on!
           ;; Blackholes
           make-blackhole blackhole? blackhole-owner
           ;; The handler stack
@@ -214,6 +216,14 @@
     (hashtable-clear! registry)
     (hashtable-set! registry t #t)
     (enable-interrupts))
+
+  ;;; Windows
+
+  ;; Brings the disable count to 0, whatever windows are open. For
+  ;; the errors only: sched and thunk turn interrupts fully on before
+  ;; they raise.
+  (define (all-interrupts-on!)
+    (unless (= 0 (enable-interrupts)) (all-interrupts-on!)))
 
   ;;; Blackholes
 

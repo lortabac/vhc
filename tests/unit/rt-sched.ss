@@ -36,10 +36,10 @@
                  prim:delay^ prim:waitRead^ prim:waitWrite^
                  enqueue! switch-out! switch-in! run-next!
                  suspend! block! wake! remove-from-waiters!
-                 fork! fork-on! thread-exit! run-main-thread!
+                 fork! fork-on! thread-exit! run-main-thread! main-thread?
                  reset-scheduler!
                  timer-expired! set-scheduler-quantum! scheduler-quantum
-                 run-queue-length live-thread-count main-thread? timer-counts
+                 run-queue-length live-thread-count timer-counts
                  scheduler-tick-rate next-tick-rate
                  sleeper-count io-waiter-count waiter-rounds))
               (sort-symbols exports))

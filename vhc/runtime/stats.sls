@@ -20,7 +20,9 @@
 ;;; recursive: fine in the handler.
 (library (vhc runtime stats)
   (export stats-start! stats-init-done! stats-exit-start! stats-report! stats-collect!
-          make-stats-snapshot snapshots->summary make-stats-summary stats-text)
+          make-stats-snapshot snapshots->summary make-stats-summary stats-text
+          ;; Clocks, for sched and rts
+          time->ns monotonic-ns)
   (import (chezscheme)
           (only (vhc runtime ffi) foreign-procedure-for write-fd!))
 
@@ -91,14 +93,16 @@
   (define max-residency 0)
   (define max-pause 0)
 
+  ;; A Chez time in ns, an exact integer.
   (define (time->ns t)
     (+ (* (time-second t) 1000000000) (time-nanosecond t)))
 
-  (define (now-ns) (time->ns (current-time 'time-monotonic)))
+  ;; The monotonic clock in ns: delay#'s clock and getMonotonicNSec.
+  (define (monotonic-ns) (time->ns (current-time 'time-monotonic)))
 
   (define (take-snapshot)
     (let ([s (statistics)])
-      (make-stats-snapshot (time->ns (current-time 'time-process)) (now-ns)
+      (make-stats-snapshot (time->ns (current-time 'time-process)) (monotonic-ns)
                            (sstats-gc-count s)
                            (time->ns (sstats-gc-cpu s)) (time->ns (sstats-gc-real s)))))
 
@@ -108,9 +112,9 @@
   ;; land, so it runs first and the three set!s are one window (Note
   ;; [RTS state windows] in (vhc runtime rts)).
   (define (timed-collect! thunk)
-    (let ([t0 (now-ns)])
+    (let ([t0 (monotonic-ns)])
       (thunk)
-      (let* ([pause (- (now-ns) t0)]
+      (let* ([pause (- (monotonic-ns) t0)]
              [residency (- (bytes-allocated) (bytes-allocated 'static))])
         (disable-interrupts)
         (set! samples (+ samples 1))
