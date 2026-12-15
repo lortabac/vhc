@@ -11,13 +11,17 @@
 #   S prog config median min max rss_median cpu_median spread
 #     (run_minus_init in s; spread = (max - min) / median, in %)
 #   E config effect_% noise_% reliable verdict role rss_% gc_% colls_%
+#     range_%   (noise_% is the IQR; range_% = max - min, the old S)
 #   X ticks_ms min max max/min (over the programs, from the C rows)
 # Per round i, G[c,i] = geomean over programs of t[p,c,i] / t[p,base,i]
 # (paired: same round).
 # Effect E[c] = median over rounds of G[c,i], minus 1: the change of
 # the geometric-mean R (GHC's time is the same denominator in R for
 # every config).
-# Noise S[c] = max - min over rounds of G[c,i].
+# Noise S[c] = the interquartile range q3 - q1 of G[c,i] over rounds
+# (linear interpolation between the sorted values). One outlier round
+# does not move it. The old S, max - min (the range), is kept as an
+# extra column ("range") for comparison.
 # reliable = 5 rounds or more and S <= 2% (the coordinator's call,
 # D267). The load does not decide it; it is reported, and the table
 # warns when it is 1 or more, or unknown.
@@ -91,6 +95,14 @@ function hi(k,    i, x) {
   for (i = 2; i <= n[k]; i++) if (t[k, i] > x) x = t[k, i]
   return x
 }
+# quant M ARR P: the P-quantile (0..1) of the sorted ARR[1..M], by
+# linear interpolation.
+function quant(m, s, p,    h, f) {
+  h = (m - 1) * p + 1
+  f = int(h)
+  if (f >= m) return s[m]
+  return s[f] + (h - f) * (s[f + 1] - s[f])
+}
 function pct(x) { return sprintf("%.3f", x * 100) }
 function pctna(x) { return x == "n/a" ? x : pct(x) }
 # sumratio C R ARR: sum over programs of ARR[p, C, R] / the same for
@@ -146,8 +158,9 @@ END {
       if (gmin == "" || g[r] < gmin) gmin = g[r]
       if (gmax == "" || g[r] > gmax) gmax = g[r]
     }
-    eff[c] = sortmed(nr, g) - 1
-    noise[c] = gmax - gmin
+    eff[c] = sortmed(nr, g) - 1   # this sorts g; quant below needs it
+    range[c] = gmax - gmin
+    noise[c] = quant(nr, g, 0.75) - quant(nr, g, 0.25)
     rssd[c] = sortmed(nr, gm) - 1
     gcd[c] = medratio(c, gr)
     colld[c] = medratio(c, cr)
@@ -168,7 +181,7 @@ END {
       c = cfgs[j]
       if (c == "base") continue
       print "E", c, pct(eff[c]), pct(noise[c]), rel[c], verd[c], role[c],
-        pct(rssd[c]), pctna(gcd[c]), pctna(colld[c])
+        pct(rssd[c]), pctna(gcd[c]), pctna(colld[c]), pct(range[c])
     }
     if (nc > 0) {
       xmin = ct[1]; xmax = ct[1]
@@ -192,15 +205,17 @@ END {
     printf "\nEffect E and noise S against base, %d rounds. `link` decides D267;" \
       " the others are for information. RSS, GC time and collections are" \
       " reported, not judged.\n\n", nr
-    printf "| Config | Role | E | S | Reliable | Verdict | RSS | GC time | Collections |\n"
-    printf "|---|---|---|---|---|---|---|---|---|\n"
+    printf "S is the interquartile range of the paired per-round ratios;" \
+      " Range is max - min of them (the old S).\n\n"
+    printf "| Config | Role | E | S | Reliable | Verdict | RSS | GC time | Collections | Range |\n"
+    printf "|---|---|---|---|---|---|---|---|---|---|\n"
     for (j = 1; j <= ncf; j++) {
       c = cfgs[j]
       if (c == "base") continue
-      printf "| %s | %s | %s%% | %s%% | %s | %s | %s%% | %s | %s |\n", c, role[c],
+      printf "| %s | %s | %s%% | %s%% | %s | %s | %s%% | %s | %s | %s%% |\n", c, role[c],
         pct(eff[c]), pct(noise[c]), rel[c], verd[c], pct(rssd[c]),
         (gcd[c] == "n/a" ? "n/a" : pct(gcd[c]) "%"),
-        (colld[c] == "n/a" ? "n/a" : pct(colld[c]) "%")
+        (colld[c] == "n/a" ? "n/a" : pct(colld[c]) "%"), pct(range[c])
     }
     printf "\nLoad before the rounds: %s.%s\n", (haveload ? load : "unknown"),
       (quiet ? "" : " Warning: not a quiet machine (load 1 or more, or unknown).")

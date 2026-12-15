@@ -1,0 +1,16 @@
+date 2026-12-14T18:10:08+01:00
+host fedora2.home 7.2.13-100.fc43.x86_64
+git 99d9182 HEAD
+scheme /home/lorenzo/.local/share/chez/10.4.1/bin/scheme
+boot_dir /home/lorenzo/Development/vhc/build/boot
+nofib_dir /home/lorenzo/Development/vhc/deps/nofib
+trunk_obj /home/lorenzo/Development/vhc-s4ref/build/trunk-obj
+pins BENCH_CPU=0 S2_BUILD_CPUS=0-3 BENCH_JOBS=4
+steps setup micro timer
+step setup start 2026-12-14T18:10:08+01:00 load 0.38
+step setup end 2026-12-14T18:10:12+01:00 ok
+step micro start 2026-12-14T18:10:12+01:00 load 0.43
+step micro end 2026-12-14T18:10:14+01:00 ok
+wait-quiet 2026-12-14T18:10:14+01:00 load 0.43 waited 0 s
+step timer start 2026-12-14T18:10:14+01:00 load 0.43
+step timer end 2026-12-14T20:46:48+01:00 ok

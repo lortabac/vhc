@@ -105,8 +105,8 @@ Contracts:
   the library checks that 1- and 64-byte bytevectors have headers 9
   and 513, and if not, shrinking to 0 raises. Note [Shrink to 0] in
   prims.sls.
-- Not here yet: `$continuation-link` and `$continuation-stack-length`
-  (M4, D125/D126).
+- Not here yet: `$current-stack-link`, `$continuation-link` and
+  `$continuation-stack-clength` (M4, S02.T05; D125, D270).
 
 ## (vhc runtime exception)
 
