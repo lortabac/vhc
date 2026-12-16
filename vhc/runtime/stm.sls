@@ -197,23 +197,25 @@
                    ;; Depth 0: no metacontinuation (D57).
                    (thread-handlers-set!
                     t
-                    (cons (make-handler-frame #f head mask k 0) outer))
+                    (cons (make-handler-frame #f head mask k 0 outer) outer))
                    (apply1 (whnf stm) 0)))])
         ;; The landing: a normal return, an exception or a retry. The
         ;; rollback comes before the trec is cleared: while it is set
         ;; the timer does not switch, so no other thread sees writes
-        ;; about to be undone.
-        (thread-handlers-set! t outer)
-        (when (or (thrown? r) (eq? r retry-mark))
-          (rollback! tr '()))
-        (thread-trec-set! t #f)
-        (cond
-          [(thrown? r)
-           (raise-haskell-exception (thrown-payload r) (thrown-message r))]
-          [(eq? r retry-mark)
-           (back-to! t head mask)
-           (raise-blocked-on-stm)]
-          [else r]))))
+        ;; about to be undone. The thread is read again, as catch#'s
+        ;; landing does (D278 (2)).
+        (let ([t (current-thread)])
+          (thread-handlers-set! t outer)
+          (when (or (thrown? r) (eq? r retry-mark))
+            (rollback! tr '()))
+          (thread-trec-set! t #f)
+          (cond
+            [(thrown? r)
+             (raise-haskell-exception (thrown-payload r) (thrown-message r))]
+            [(eq? r retry-mark)
+             (back-to! t head mask)
+             (raise-blocked-on-stm)]
+            [else r])))))
 
   ;; retry# s.
   (define (prim:retry^)
@@ -237,7 +239,7 @@
                  (apply1 (whnf first) 0)))])
       (trec-retry-set! tr outer-retry)
       (if (eq? r retry-mark)
-          (begin
+          (let ([t (current-thread)])
             (rollback! tr mark)
             (thread-handlers-set! t outer)
             (back-to! t head mask)
@@ -257,21 +259,23 @@
                  (thread-handlers-set!
                   t
                   (cons (make-handler-frame handler (update-list-head) (thread-mask t)
-                                            k 0)
+                                            k 0 outer)
                         outer))
                  (apply1 (whnf code) 0)))])
-      (thread-handlers-set! t outer)
-      (if (thrown? r)
-          (let* ([frame (thrown-frame r)]
-                 [stop (handler-frame-head frame)]
-                 [saved (handler-frame-mask frame)])
-            (re-raise-update! stop (thrown-payload r) (thrown-message r))
-            (set-update-list-head! stop)
-            (rollback! tr mark)
-            (trec-retry-set! tr outer-retry)
-            (unless (= (thread-mask t) saved) (restore-mask! t saved))
-            (apply2 (whnf handler) (thrown-payload r) 0))
-          r)))
+      ;; The thread is read again, as catch#'s landing does.
+      (let ([t (current-thread)])
+        (thread-handlers-set! t outer)
+        (if (thrown? r)
+            (let* ([frame (thrown-frame r)]
+                   [stop (handler-frame-head frame)]
+                   [saved (handler-frame-mask frame)])
+              (re-raise-update! stop (thrown-payload r) (thrown-message r))
+              (set-update-list-head! stop)
+              (rollback! tr mark)
+              (trec-retry-set! tr outer-retry)
+              (unless (= (thread-mask t) saved) (restore-mask! t saved))
+              (apply2 (whnf handler) (thrown-payload r) 0))
+            r))))
 
   ;;; TVars
 

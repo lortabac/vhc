@@ -25,6 +25,10 @@ D109, D122; result D278 (the entry race it found: D277). Plan: `goals/m4/plans/s
 
 ## Usage
 
+The spike patches the runtime as of c03fe83 (T01c). From S02.T02a on
+its patches no longer apply (the `handler-frame` form changed): run it
+on c03fe83 or earlier.
+
 ```
 sh spikes/s10-resume/run.sh --quick SCHEME R              # agents: seconds
 sh spikes/s10-resume/run.sh SCHEME R                      # the coordinator: the full sizes

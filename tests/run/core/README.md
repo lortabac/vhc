@@ -15,9 +15,12 @@ Char, Bool, Int and tuples work end to end), CString (a real
 unpackCString#), StaticPtr and StaticPtr.Internal (for static
 forms), and for main/: Exception.Type, Control.Exception.Base,
 IO.Exception (the names the runtime looks up, with a closed
-SomeException = ErrorMsg Addr# | ExitOk | ExitFail Int#) and
+SomeException = ErrorMsg Addr# | ExitOk | ExitFail Int#),
 TopHandler (runMainIO, topHandler, a block-buffered stdout through
-putBuf and flushStdHandles). It is compiled once, at level 3 only.
+putBuf and flushStdHandles), and Conc.Signal and Weak.Finalize (one
+stub IO () each: runHandlersPtr and runFinalizerBatch are runtime
+roots, so they must be there). Every runtime root needs a binder
+here, or the main/ cases fail to plan. It is compiled once, at level 3 only.
 StaticPtr.Internal (makeStatic) is needed only for its interface at
 compile time: the float replaces every call.
 

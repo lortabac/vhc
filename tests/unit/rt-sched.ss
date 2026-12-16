@@ -345,7 +345,7 @@
        [on? #f]
        [t (prim:fork^ (act (lambda ()
                              (disable-interrupts)
-                             (set! got (block! 'test 1))
+                             (set! got (block! 'test 1 (lambda () 0)))
                              (set! on? (interrupts-on?)))))])
   (prim:yield^)
   (check-equal! "block!: blocked-on" 'test (thread-blocked-on t))
@@ -371,7 +371,9 @@
         (chez-error? (lambda () (disable-interrupts) (wake! me 1))))
 (check! "wake! error in a window: interrupts on" (interrupts-on?))
 
-(let ([t (prim:fork^ (act (lambda () (disable-interrupts) (block! 'test 1))))])
+(let ([t (prim:fork^ (act (lambda ()
+                            (disable-interrupts)
+                            (block! 'test 1 (lambda () 0)))))])
   (prim:yield^)
   (wake! t 1)
   (check! "a second wake!: a Chez error" (chez-error? (lambda () (wake! t 2))))
@@ -383,7 +385,7 @@
 (let ([got #f])
   (prim:fork^ (act (lambda () (wake! me 7))))
   (disable-interrupts)
-  (set! got (block! 'test 1))
+  (set! got (block! 'test 1 (lambda () 0)))
   (check-equal! "main woken: the value" 7 got)
   (check! "main woken: main runs" (eq? (current-thread) me))
   (check! "main woken: interrupts on" (interrupts-on?))
@@ -399,7 +401,7 @@
                        (set! inside (list (current-thread) (interrupts-on?)))
                        (condition-message c)])
               (disable-interrupts)
-              (block! 'nothing 1)
+              (block! 'nothing 1 (lambda () 0))
               #f)])
   (check-equal! "no threads: the error"
                 "no threads to run: infinite loop or deadlock?" msg)

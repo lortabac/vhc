@@ -20,6 +20,11 @@
   (display-exception-name : symbol)
   (some-exception-dict-name : symbol)
   (flush-std-handles-name : symbol)
+  (stack-overflow-name : symbol)
+  (allocation-limit-exceeded-name : symbol)
+  (run-finalizer-batch-name : symbol)
+  (run-handlers-ptr-name : symbol)
+  (no-matching-continuation-prompt-name : symbol)
   (make-haskell-panic (string) -> condition)
   (haskell-panic? (condition) -> bool)
   ;; partial: test haskell-panic? first

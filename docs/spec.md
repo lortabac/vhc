@@ -5267,7 +5267,7 @@ the old state after them, and the waiters are woken after the window.
     holds no active handler frame: an exception escaping `t` reaches
     B's handlers. The landings inside the region (`with-mask`'s and
     `handle`'s tails) act on `(current-thread)`, not on the thread
-    seen at entry (from S02.T02). The region runs at B's mask: nothing
+    seen at entry. The region runs at B's mask: nothing
     is saved at delivery or set at resume, a mask frame inside the
     region writes its saved state onto B, and nothing is restored at
     the update. This is GHC's behaviour (the mask is not part of an
@@ -5778,13 +5778,16 @@ under-applied (fewer: a PAP).
   moves it at each switch:
   - *handler stack:* the thread's `handlers` field is a list of
     `handler-frame` records (handler, update-list head, mask, the
-    `call/1cc` escape), innermost first. `raise-haskell-exception` in
-    `(vhc runtime exception)` is the one funnel; no `guard` or
-    `with-exception-handler`. A landing pops the frame, runs the
+    `call/1cc` escape, the list under it), innermost first.
+    `raise-haskell-exception` in `(vhc runtime exception)` is the one
+    funnel; no `guard` or `with-exception-handler`. A landing pops the frame, runs the
     re-raise walk (§8.2), and restores the head and sets the mask
-    (below). Then it runs the handler. From S02.T02 the raise funnel
-    and the delivery write the frame's mask before the escape, so a
-    switch inside the landing can't lose a second exception (D278);
+    (below). Then it runs the handler. The raise funnel writes the
+    frame's mask before the escape (not for `atomically#`'s frame,
+    which only passes the exception on), and from S02.T02b the
+    delivery does too, so a switch inside the landing can't lose a
+    second exception (D278). The landings read `(current-thread)`
+    again: a resumed computation can land in another thread;
   - *mask:* the handler runs masked, as `stg_raisezh`: 1 stays 1,
     else 2, set before the handler is forced. When the saved mask was
     0 it goes back to 0 after the handler returns, so the handler
@@ -6557,8 +6560,10 @@ keep only live variables.
     starts from the roots and follows these references, as a static
     linker pulls only the archive members it needs. The roots are the
     main module, the names the runtime refers to (`runMainIO`, the
-    exceptions it raises, the names it displays them with and
-    `flushStdHandles`: `runtime-roots` in `(vhc runtime exception)`,
+    exceptions it raises or throws, the names it displays them with,
+    `flushStdHandles`, the code S04 runs (`runFinalizerBatch`,
+    `runHandlersPtr`) and the exception S05 raises
+    (`noMatchingContinuationPrompt`); `runtime-roots` in `(vhc runtime exception)`,
     D234 (7), D241 (4); with `runMainIO`, `program-roots` in `(vhc
     backend roots)`, D247), the
     modules with `foreign export`

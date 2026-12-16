@@ -4,10 +4,10 @@
 ;;; raise-haskell-exception is the one funnel for every Haskell
 ;;; exception (spec §8.6): raise#, raiseIO#, <<loop>> and the
 ;;; arithmetic raises all go through it. With a catch# frame on the
-;;; current thread, it jumps to the frame's escape with a thrown
-;;; record (thread.sls). control.sls does the rest. With no frame (a
-;;; tool forcing a value, a test), it raises a &haskell-exception, with
-;;; a &message.
+;;; current thread, it writes the frame's mask, then jumps to the
+;;; frame's escape with a thrown record (thread.sls). control.sls
+;;; does the rest. With no frame (a tool forcing a value, a test), it
+;;; raises a &haskell-exception, with a &message.
 ;;;
 ;;; The runtime's own raises give base's values by name
 ;;; (raise-base-exception): the value of the mangled top-level symbol
@@ -31,7 +31,9 @@
           raise-div-zero raise-overflow raise-underflow
           raise-blocked-on-mvar raise-blocked-on-stm raise-nested-atomically
           runtime-roots display-exception-name some-exception-dict-name
-          flush-std-handles-name
+          flush-std-handles-name stack-overflow-name allocation-limit-exceeded-name
+          run-finalizer-batch-name run-handlers-ptr-name
+          no-matching-continuation-prompt-name
           make-haskell-panic haskell-panic? haskell-panic-message
           raise-haskell-panic)
   (import (chezscheme) (vhc runtime thread))
@@ -47,13 +49,31 @@
   ;; Scheme-level catcher prints. With a catch# frame, jumps to the
   ;; innermost one. Else raises a &haskell-exception with a &message.
   ;; Never returns.
+  ;;
+  ;; Before the jump it writes the handler's mask (1 stays 1, else 2),
+  ;; in one window with the read of the frame, as GHC's stg_raisezh
+  ;; does at a catch frame. Else an async exception could land
+  ;; between catch#'s pop and handle's own write, at the old mask
+  ;; (D278 (4)). Not for atomically#'s frame (handler #f): it only
+  ;; passes the exception on, as GHC's ATOMICALLY_FRAME, so the mask
+  ;; stays as it is. catchSTM#'s frame gets the write too (it looks
+  ;; like catch#'s here), and its landing undoes it (restore-mask! to
+  ;; the saved mask) inside the transaction, so nothing can switch in
+  ;; between. GHC's CATCH_STM_FRAME leaves the mask alone.
   (define (raise-haskell-exception payload message)
-    (let ([frames (thread-handlers (current-thread))])
-      (if (null? frames)
-          (raise (condition (make-haskell-exception payload)
-                            (make-message-condition message)))
-          (let ([frame (car frames)])
-            ((handler-frame-escape frame) (make-thrown frame payload message))))))
+    (disable-interrupts)
+    (let ([t (current-thread)])
+      (let ([frames (thread-handlers t)])
+        (if (null? frames)
+            (begin
+              (enable-interrupts)
+              (raise (condition (make-haskell-exception payload)
+                                (make-message-condition message))))
+            (let ([frame (car frames)])
+              (when (handler-frame-handler frame)
+                (thread-mask-set! t (if (= (handler-frame-mask frame) 1) 1 2)))
+              (enable-interrupts)
+              ((handler-frame-escape frame) (make-thrown frame payload message)))))))
 
   ;; Raises base's value named name (a mangled symbol, Note [Mangled
   ;; names] in (vhc backend names)) when it is bound, else
@@ -90,14 +110,35 @@
   (define flush-std-handles-name
     'ghc-internal:GHC.Internal.TopHandler.flushStdHandles)
 
+  ;; The payloads of the runtime's own async exceptions (S02): a
+  ;; stack overflow (-K) and an allocation limit. Thrown to the thread
+  ;; itself, so there is no raise helper: the payload is the value by
+  ;; name, or the placeholder StackOverflow or AllocationLimitExceeded.
+  (define stack-overflow-name 'ghc-internal:GHC.Internal.IO.Exception.stackOverflow)
+  (define allocation-limit-exceeded-name
+    'ghc-internal:GHC.Internal.IO.Exception.allocationLimitExceeded)
+
+  ;; base's code the runtime runs: weak pointer finalizers (S04),
+  ;; signal handlers (S04), and the exception of a control0# with no
+  ;; matching prompt (S05). Roots now, so those stages don't touch
+  ;; the list.
+  (define run-finalizer-batch-name
+    'ghc-internal:GHC.Internal.Weak.Finalize.runFinalizerBatch)
+  (define run-handlers-ptr-name 'ghc-internal:GHC.Internal.Conc.Signal.runHandlersPtr)
+  (define no-matching-continuation-prompt-name
+    'ghc-internal:GHC.Internal.Control.Exception.Base.noMatchingContinuationPrompt)
+
   ;; The mangled names the runtime looks up, for the roots (D99,
   ;; S05.T06). In load order: the closure loads their modules in this
-  ;; order (D247 (2)).
+  ;; order (D247 (2)). Sorted (tests/unit/rt-exception.ss checks it).
   (define runtime-roots
-    (list nested-atomically-name non-termination-name
+    (list run-handlers-ptr-name
+          nested-atomically-name no-matching-continuation-prompt-name
+          non-termination-name
           some-exception-dict-name display-exception-name
           div-zero-name overflow-name underflow-name
-          blocked-mvar-name blocked-stm-name flush-std-handles-name))
+          allocation-limit-exceeded-name blocked-mvar-name blocked-stm-name
+          stack-overflow-name flush-std-handles-name run-finalizer-batch-name))
 
   ;; Raises NonTermination: <<loop>>, a thunk forced while it runs.
   (define (raise-non-termination)

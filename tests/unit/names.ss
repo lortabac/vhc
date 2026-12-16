@@ -396,8 +396,11 @@
 
 (check-equal! "runtime-roots are base's names, mangled"
               (map (lambda (x) (top-symbol (e (car x) (cadr x) (caddr x))))
-                   '(("ghc-internal" "GHC.Internal.Control.Exception.Base"
+                   '(("ghc-internal" "GHC.Internal.Conc.Signal" "runHandlersPtr")
+                     ("ghc-internal" "GHC.Internal.Control.Exception.Base"
                       "nestedAtomically")
+                     ("ghc-internal" "GHC.Internal.Control.Exception.Base"
+                      "noMatchingContinuationPrompt")
                      ("ghc-internal" "GHC.Internal.Control.Exception.Base"
                       "nonTermination")
                      ("ghc-internal" "GHC.Internal.Exception.Type"
@@ -407,15 +410,22 @@
                      ("ghc-internal" "GHC.Internal.Exception.Type" "overflowException")
                      ("ghc-internal" "GHC.Internal.Exception.Type" "underflowException")
                      ("ghc-internal" "GHC.Internal.IO.Exception"
+                      "allocationLimitExceeded")
+                     ("ghc-internal" "GHC.Internal.IO.Exception"
                       "blockedIndefinitelyOnMVar")
                      ("ghc-internal" "GHC.Internal.IO.Exception"
                       "blockedIndefinitelyOnSTM")
-                     ("ghc-internal" "GHC.Internal.TopHandler" "flushStdHandles")))
+                     ("ghc-internal" "GHC.Internal.IO.Exception" "stackOverflow")
+                     ("ghc-internal" "GHC.Internal.TopHandler" "flushStdHandles")
+                     ("ghc-internal" "GHC.Internal.Weak.Finalize" "runFinalizerBatch")))
               runtime-roots)
 
 (check-equal! "runtime-roots decode to base's names"
-              '((e "ghc-internal" "GHC.Internal.Control.Exception.Base"
+              '((e "ghc-internal" "GHC.Internal.Conc.Signal" "runHandlersPtr")
+                (e "ghc-internal" "GHC.Internal.Control.Exception.Base"
                    "nestedAtomically")
+                (e "ghc-internal" "GHC.Internal.Control.Exception.Base"
+                   "noMatchingContinuationPrompt")
                 (e "ghc-internal" "GHC.Internal.Control.Exception.Base" "nonTermination")
                 (e "ghc-internal" "GHC.Internal.Exception.Type"
                    "$fExceptionSomeException")
@@ -423,9 +433,12 @@
                 (e "ghc-internal" "GHC.Internal.Exception.Type" "divZeroException")
                 (e "ghc-internal" "GHC.Internal.Exception.Type" "overflowException")
                 (e "ghc-internal" "GHC.Internal.Exception.Type" "underflowException")
+                (e "ghc-internal" "GHC.Internal.IO.Exception" "allocationLimitExceeded")
                 (e "ghc-internal" "GHC.Internal.IO.Exception" "blockedIndefinitelyOnMVar")
                 (e "ghc-internal" "GHC.Internal.IO.Exception" "blockedIndefinitelyOnSTM")
-                (e "ghc-internal" "GHC.Internal.TopHandler" "flushStdHandles"))
+                (e "ghc-internal" "GHC.Internal.IO.Exception" "stackOverflow")
+                (e "ghc-internal" "GHC.Internal.TopHandler" "flushStdHandles")
+                (e "ghc-internal" "GHC.Internal.Weak.Finalize" "runFinalizerBatch"))
               (map (lambda (s) (opt-name->list (decode-top s))) runtime-roots))
 
 ;; program-roots ((vhc backend roots)): runMainIO, then runtime-roots.
@@ -433,7 +446,7 @@
               (top-symbol (e "ghc-internal" "GHC.Internal.TopHandler" "runMainIO"))
               (car program-roots))
 (check-equal! "program-roots: then runtime-roots" runtime-roots (cdr program-roots))
-(check-equal! "program-roots: 11 names" 11 (length program-roots))
+(check-equal! "program-roots: 16 names" 16 (length program-roots))
 (check! "program-roots: all decode"
         (for-all (lambda (s) (some? (decode-top s))) program-roots))
 

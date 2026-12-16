@@ -35,11 +35,15 @@
                  make-blackhole blackhole? blackhole-owner
                  make-handler-frame handler-frame? handler-frame-handler
                  handler-frame-head handler-frame-mask handler-frame-escape
-                 handler-frame-depth
+                 handler-frame-depth handler-frame-outer handler-frame-outer-set!
+                 handler-frame-mask-set!
                  make-thrown thrown? thrown-frame thrown-payload thrown-message
+                 make-throwto-msg throwto-msg? throwto-msg-source throwto-msg-target
+                 throwto-msg-payload throwto-msg-message
                  status-running status-blocked-on-mvar status-blocked-on-black-hole
                  status-blocked-on-mvar-read status-blocked-on-read
                  status-blocked-on-write status-blocked-on-delay
+                 status-blocked-on-msg-throw-to
                  status-finished status-died
                  current-thread set-current-thread!
                  prim:myThreadId^ prim:threadStatus^ prim:labelThread^
@@ -81,11 +85,12 @@
 (check! "current is main" (eq? (current-thread) main-thread))
 (check-equal! "main label" #f (thread-label main-thread))
 (check-equal! "main status" status-running (thread-status main-thread))
-(check-equal! "status codes" '(0 1 2 3 4 5 14 16 17)
+(check-equal! "status codes" '(0 1 2 3 4 5 12 14 16 17)
               (list status-running status-blocked-on-mvar
                     status-blocked-on-black-hole
                     status-blocked-on-read status-blocked-on-write
                     status-blocked-on-delay
+                    status-blocked-on-msg-throw-to
                     status-blocked-on-mvar-read
                     status-finished status-died))
 (check-equal! "main mask" 0 (thread-mask main-thread))
@@ -347,7 +352,7 @@
 ;;; The handler stack's records
 
 (let* ([k (lambda (x) x)]
-       [f (make-handler-frame 'h 'head 2 k 0)]
+       [f (make-handler-frame 'h 'head 2 k 0 '(outer))]
        [th (make-thrown f 'payload "msg")])
   (check! "handler-frame?" (handler-frame? f))
   (check-equal! "handler-frame-handler" 'h (handler-frame-handler f))
@@ -355,6 +360,7 @@
   (check-equal! "handler-frame-mask" 2 (handler-frame-mask f))
   (check! "handler-frame-escape" (eq? k (handler-frame-escape f)))
   (check-equal! "handler-frame-depth" 0 (handler-frame-depth f))
+  (check-equal! "handler-frame-outer" '(outer) (handler-frame-outer f))
   (check! "thrown?" (thrown? th))
   (check! "thrown-frame" (eq? f (thrown-frame th)))
   (check-equal! "thrown-payload" 'payload (thrown-payload th))
@@ -365,6 +371,25 @@
   (check! "a procedure is not thrown?" (not (thrown? k)))
   (check! "handler-frame: sealed" (record-type-sealed? (record-rtd f)))
   (check! "thrown: sealed" (record-type-sealed? (record-rtd th)))
-  (check-equal! "handler-frame: uid" 'vhc:handler-frame-2
+  (check-equal! "handler-frame: uid" 'vhc:handler-frame-3
                 (record-type-uid (record-rtd f)))
-  (check-equal! "thrown: uid" 'vhc:thrown (record-type-uid (record-rtd th))))
+  (check-equal! "thrown: uid" 'vhc:thrown (record-type-uid (record-rtd th)))
+  (handler-frame-outer-set! f '())
+  (check-equal! "handler-frame-outer: mutable" '() (handler-frame-outer f))
+  (handler-frame-mask-set! f 1)
+  (check-equal! "handler-frame-mask: mutable" 1 (handler-frame-mask f)))
+
+;;; The async exception entry
+
+(let ([m (make-throwto-msg 'src main-thread 'payload "msg")])
+  (check! "throwto-msg?" (throwto-msg? m))
+  (check-equal! "throwto-msg-source" 'src (throwto-msg-source m))
+  (check! "throwto-msg-target" (eq? main-thread (throwto-msg-target m)))
+  (check-equal! "throwto-msg-payload" 'payload (throwto-msg-payload m))
+  (check-equal! "throwto-msg-message" "msg" (throwto-msg-message m))
+  (check! "a pair is not throwto-msg?" (not (throwto-msg? (cons 1 2))))
+  (check! "throwto-msg: sealed" (record-type-sealed? (record-rtd m)))
+  (check-equal! "throwto-msg: uid" 'vhc:throwto-msg (record-type-uid (record-rtd m)))
+  (check! "throwto-msg: immutable"
+          (not (exists (lambda (i) (record-field-mutable? (record-rtd m) i))
+                       '(0 1 2 3)))))

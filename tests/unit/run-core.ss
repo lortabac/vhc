@@ -328,8 +328,10 @@
                                            "GHC.Internal.TopHandler"))
                             (list (string-append "load main:Main " normal-out
                                                  "/main/Main.so"))
-                            (map gi-load '("GHC.Internal.Control.Exception.Base"
-                                           "GHC.Internal.IO.Exception"))
+                            (map gi-load '("GHC.Internal.Conc.Signal"
+                                           "GHC.Internal.Control.Exception.Base"
+                                           "GHC.Internal.IO.Exception"
+                                           "GHC.Internal.Weak.Finalize"))
                             (list (string-append "load native " (current-directory) "/"
                                                  lib)))
                     (split-lines e)))))

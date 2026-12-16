@@ -98,13 +98,17 @@
                  (thread-handlers-set!
                   t
                   (cons (make-handler-frame handler (update-list-head) (thread-mask t)
-                                            k 0)
+                                            k 0 outer)
                         outer))
                  (apply1 (whnf io) 0)))])
-      ;; The landing. Pop first: in M4 an async exception during the
-      ;; rest must not aim at this frame again (its escape is shot).
-      (thread-handlers-set! t outer)
-      (if (thrown? r) (handle t r) r)))
+      ;; The landing. Pop first: an async exception during the rest
+      ;; must not aim at this frame again (its escape is shot). The
+      ;; thread is read again: a resumed computation can land in
+      ;; another thread than the one that pushed (D278 (2)). outer is
+      ;; the list closed over here; S05 takes it from the frame.
+      (let ([t (current-thread)])
+        (thread-handlers-set! t outer)
+        (if (thrown? r) (handle r) r))))
 
   ;; An escape landed in catch#: the frame is popped. Order: the
   ;; re-raise update, the head, the mask, the handler (forced masked,
@@ -115,19 +119,22 @@
   ;; 1, else 2). If the saved state was unmasked, it is unmasked again
   ;; after the handler returns: then the handler call is not in tail
   ;; position (GHC pushes a return frame too). A raise out of the
-  ;; handler lands at an outer frame, which sets its own mask.
-  (define (handle t th)
+  ;; handler lands at an outer frame, which sets its own mask. The
+  ;; raise funnel wrote the same mask before the escape
+  ;; (raise-haskell-exception): the write here does nothing new. The
+  ;; mask is the current thread's (D278 (2)).
+  (define (handle th)
     (let* ([frame (thrown-frame th)]
            [payload (thrown-payload th)]
            [stop (handler-frame-head frame)])
       (re-raise-update! stop payload (thrown-message th))
       (set-update-list-head! stop)
       (let ([saved (handler-frame-mask frame)])
-        (thread-mask-set! t (if (= saved 1) 1 2))
+        (thread-mask-set! (current-thread) (if (= saved 1) 1 2))
         (let ([h (whnf (handler-frame-handler frame))])
           (if (= saved 0)
               (let ([v (apply2 h payload 0)])
-                (restore-mask! t 0)
+                (restore-mask! (current-thread) 0)
                 v)
               (apply2 h payload 0))))))
 
@@ -253,7 +260,7 @@
         (if (= old new)
             (apply1 f 0)
             (let ([v (apply1 f 0)])
-              (restore-mask! t old)
+              (restore-mask! (current-thread) old)
               v)))))
 
   ;; maskAsyncExceptions# io s. State# is erased.

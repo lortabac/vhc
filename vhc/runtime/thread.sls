@@ -7,8 +7,10 @@
 ;;; The record has every field M4 needs (the continuation, blocked-on,
 ;;; the wake value, the async exception queue, the thread's blackhole,
 ;;; the metacontinuation, the wake time and fd, the locked flag).
-;;; pending and metacont are not used yet: the rest of M4 uses them
-;;; (docs/spec.md §8.6). sched's delay#, waitRead# and waitWrite# use
+;;; pending holds throwto-msg records (S02 on); metacont is not used
+;;; yet (S05). The thread record and handler-frame are final for S04
+;;; and S05: they add no field. handler-frame's outer and mask are
+;;; mutable for S05's splice (docs/spec.md §8.6). sched's delay#, waitRead# and waitWrite# use
 ;;; wake-at and fd. M12 adds a bound? flag.
 ;;;
 ;;; The blackhole record is here too: new-thread! makes one per thread,
@@ -31,8 +33,9 @@
 ;;; (D215).
 ;;;
 ;;; It also has the handler stack's two records (handler-frame,
-;;; thrown): exception needs them, and exception must stay small
-;;; and trusted. control pushes and pops the frames.
+;;; thrown) and the async exception entry (throwto-msg): exception
+;;; needs them, and exception must stay small and trusted. control
+;;; pushes and pops the frames.
 ;;;
 ;;; It imports only (chezscheme): it sits at the bottom of the
 ;;; runtime's imports, so any library may import it. exception
@@ -50,8 +53,8 @@
 ;;; - interrupt windows around the reads and writes of next-id and
 ;;;   the registry (Note [RTS state windows] in (vhc runtime rts));
 ;;; - fields that hold #f or a value (label, saved-head, trec, cont,
-;;;   blocked-on, wake-at, fd, a blackhole's owner), and a
-;;;   handler-frame whose handler is #f (atomically#'s);
+;;;   blocked-on, wake-at, fd, a blackhole's owner, a throwto-msg's
+;;;   source), and a handler-frame whose handler is #f (atomically#'s);
 ;;; - symbol tags in blocked-on ('delay, 'read, 'write, 'foreign) next
 ;;;   to MVar and blackhole waiters and threads: it is GHC's
 ;;;   block_info and why_blocked in one field, and a sealed record per
@@ -94,12 +97,17 @@
           ;; The handler stack
           make-handler-frame handler-frame? handler-frame-handler
           handler-frame-head handler-frame-mask handler-frame-escape
-          handler-frame-depth
+          handler-frame-depth handler-frame-outer handler-frame-outer-set!
+          handler-frame-mask-set!
           make-thrown thrown? thrown-frame thrown-payload thrown-message
+          ;; Async exceptions
+          make-throwto-msg throwto-msg? throwto-msg-source throwto-msg-target
+          throwto-msg-payload throwto-msg-message
           ;; Status codes
           status-running status-blocked-on-mvar status-blocked-on-black-hole
           status-blocked-on-mvar-read status-blocked-on-read
           status-blocked-on-write status-blocked-on-delay
+          status-blocked-on-msg-throw-to
           status-finished status-died
           ;; The current thread
           current-thread set-current-thread!
@@ -149,11 +157,12 @@
   ;; - blocked-on: #f, or what the thread waits on (GHC's block_info
   ;;   and why_blocked): the thread's waiter record in an MVar's queue
   ;;   (it points to the MVar: GHC's block_info and _link) or in a
-  ;;   thunk's blackhole-waiters (thunk.sls), a TVar list, a thread
-  ;;   (throwTo), 'delay, 'read, 'write or 'foreign;
+  ;;   thunk's blackhole-waiters (thunk.sls), a TVar list, a
+  ;;   throwto-msg (throwTo), 'delay, 'read, 'write or 'foreign;
   ;; - wake-value: what the waker hands over, 0 when none. sched's
   ;;   switch passes it to cont and clears it;
-  ;; - pending: the async exceptions thrown at the thread, '() for none
+  ;; - pending: the async exceptions thrown at the thread, a list of
+  ;;   throwto-msg records, first to deliver first; '() for none
   ;;   (GHC's blocked_exceptions);
   ;; - blackhole: the thread's own blackhole record, owned by it. Set
   ;;   by new-thread!, so always there (#f only inside new-thread!);
@@ -243,9 +252,14 @@
   ;; update-list head and the mask at the push, and the call/1cc
   ;; escape of the catch# call, and the metacontinuation depth (D57).
   ;; Every frame has depth 0: there is no metacontinuation yet.
+  ;; outer: the handler list under this frame (thread-handlers at the
+  ;; push). The landings still restore the list they closed over; S05
+  ;; restores from this field, and a splice rewrites it (D278 (2)).
+  ;; mask is mutable too: S05's splice re-bases the saved masks of the
+  ;; frames it moves. Nothing writes either one yet.
   (define-record-type handler-frame
-    (fields handler head mask escape depth)
-    (nongenerative vhc:handler-frame-2)
+    (fields handler head (mutable mask) escape depth (mutable outer))
+    (nongenerative vhc:handler-frame-3)
     (sealed #t))
 
   ;; What an escape gets: the frame it aims at, the Haskell exception
@@ -254,6 +268,20 @@
   (define-record-type thrown
     (fields frame payload message)
     (nongenerative vhc:thrown)
+    (sealed #t))
+
+  ;;; Async exceptions
+
+  ;; One async exception thrown at a thread (GHC's MessageThrowTo):
+  ;; source is the thrower, or #f for the runtime's own (stack
+  ;; overflow, allocation limit); target is the thread it is thrown
+  ;; at; payload is the Haskell exception, not forced; message is the
+  ;; text a Scheme-level catcher prints. A thread's pending is a list
+  ;; of them. A thrower blocked in throwTo has the entry in
+  ;; blocked-on: target is there so the unlink needs only the entry.
+  (define-record-type throwto-msg
+    (fields source target payload message)
+    (nongenerative vhc:throwto-msg)
     (sealed #t))
 
   ;;; Status codes
@@ -278,6 +306,10 @@
 
   ;; Blocked in delay# (BlockedOnDelay).
   (define status-blocked-on-delay 5)
+
+  ;; Blocked in throwTo, until the target takes the exception
+  ;; (BlockedOnMsgThrowTo). blocked-on is the throwto-msg.
+  (define status-blocked-on-msg-throw-to 12)
 
   ;; Blocked in readMVar# (BlockedOnMVarRead).
   (define status-blocked-on-mvar-read 14)

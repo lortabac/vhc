@@ -437,7 +437,7 @@
         [else
          (set! timer-switches (+ timer-switches 1))
          (enqueue! t)
-         (suspend!)])))
+         (suspend! return-0)])))
 
   ;; fork#: the parent keeps at most quick-switch-ticks of its slice.
   ;; Interrupts off.
@@ -608,7 +608,13 @@
   ;; value when the thread runs again, with interrupts on. S02's
   ;; check for async exceptions goes in this return, so it covers
   ;; block! and all its callers (Note [Removing a blocked thread]).
-  (define (suspend!)
+  ;;
+  ;; resume: a procedure of no arguments, the caller's way to go on
+  ;; when an async exception took the thread off the queue it waited
+  ;; in (GHC's stg_block_* return frames). An MVar op runs again; the
+  ;; others give 0 (return-0). Not called yet: S02.T02b's landing
+  ;; calls it (D278 (1)).
+  (define (suspend! resume)
     (let* ([t (current-thread)]
            [v (call/1cc
                (lambda (k)
@@ -625,12 +631,18 @@
   ;; the thread already on the object's queue, so no waker can miss
   ;; it. Returns the wake value, with interrupts on. It returns
   ;; through suspend!, where S02 raises async exceptions, so a caller
-  ;; need not check (Note [Removing a blocked thread]).
-  (define (block! reason status)
+  ;; need not check (Note [Removing a blocked thread]). resume is
+  ;; suspend!'s.
+  (define (block! reason status resume)
     (let ([t (current-thread)])
       (thread-blocked-on-set! t reason)
       (thread-status-set! t status))
-    (suspend!))
+    (suspend! resume))
+
+  ;; The resume of every wait that just gives 0 when it ends: yield#,
+  ;; the timer, delay#, waitRead#, waitWrite#, a blackhole (thunk's
+  ;; wait! forces the thunk again whatever it gets).
+  (define (return-0) 0)
 
   ;; Makes the blocked thread t runnable: status running again, at the
   ;; back of the run queue. The caller keeps running (GHC's
@@ -653,7 +665,7 @@
   ;; calls it through its hook.
   (define (block-on-blackhole! w owner)
     (promote! owner)
-    (block! w status-blocked-on-black-hole))
+    (block! w status-blocked-on-black-hole return-0))
 
   ;; Moves t to the front of the run queue, if it is runnable and
   ;; queued (GHC's promoteInRunQueue). Else nothing.
@@ -904,7 +916,7 @@
   (define (prim:yield^)
     (disable-interrupts)
     (enqueue! (current-thread))
-    (suspend!))
+    (suspend! return-0))
 
   ;; delay# us s: sleeps at least us microseconds (Note [Timers and
   ;; IO]).
@@ -915,7 +927,7 @@
       (let ([t (current-thread)])
         (thread-wake-at-set! t at)
         (insert-sleeper! t at))
-      (block! 'delay status-blocked-on-delay)))
+      (block! 'delay status-blocked-on-delay return-0)))
 
   ;; waitRead# fd s and waitWrite# fd s: wait until fd is ready.
   (define (prim:waitRead^ fd)
@@ -934,7 +946,7 @@
     (let ([t (current-thread)])
       (thread-fd-set! t fd)
       (append-io-waiter! t))
-    (block! reason status))
+    (block! reason status return-0))
 
   ;;; The tool rule
 

@@ -24,6 +24,8 @@
     raise-blocked-on-mvar raise-blocked-on-stm raise-div-zero raise-haskell-exception
     raise-haskell-panic raise-nested-atomically raise-non-termination raise-overflow
     raise-underflow runtime-roots some-exception-dict-name
+    stack-overflow-name allocation-limit-exceeded-name run-finalizer-batch-name
+    run-handlers-ptr-name no-matching-continuation-prompt-name
     ;; (vhc runtime thunk)
     force-thunk make-thunk1 make-thunk2 make-thunk3 make-thunk4 make-thunk5
     make-thunk6 make-thunk7 make-thunk8 make-thunkv set-update-list-head!
@@ -277,6 +279,10 @@
     thread-label thread-label-set! thread-mask thread-mask-set! thread-saved-head
     thread-saved-head-set! thread-status thread-status-set! thread-trec thread-trec-set!
     thrown-frame thrown-message thrown-payload thrown?
+    handler-frame-outer handler-frame-outer-set! handler-frame-mask-set!
+    status-blocked-on-msg-throw-to
+    make-throwto-msg throwto-msg? throwto-msg-source throwto-msg-target
+    throwto-msg-payload throwto-msg-message
     ;; (vhc runtime sched)
     prim:fork^ prim:forkOn^ prim:yield^ enqueue! switch-out! switch-in! run-next!
     suspend! block! wake! fork! fork-on! thread-exit! run-main-thread!
