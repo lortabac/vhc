@@ -44,6 +44,7 @@
                  timer-expired! set-scheduler-quantum! scheduler-quantum
                  set-stack-limit-words! stack-limit-words check-expiry-count
                  thread-stack-words last-walk-hops
+                 set-alloc-limit-flags! alloc-limit-flags check-alloc-limit!
                  run-queue-length live-thread-count timer-counts
                  scheduler-tick-rate next-tick-rate
                  sleeper-count io-waiter-count waiter-rounds))

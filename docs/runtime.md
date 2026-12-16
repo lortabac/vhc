@@ -1433,7 +1433,7 @@ The RTS entry table:
 | `getNumberOfProcessors` | `uint32_t (void)` (rts/OSThreads.h) | Conc/Sync.hs | 1, as GHC's non-threaded RTS |
 | `getRTSStatsEnabled` | `int (void)` (RtsAPI.h) | Stats.hsc | 0: no `+RTS -T`, also under `-s` (§11) |
 | `rts_setMainThread` | `void (StgWeak*)` (TopHandler.h) | TopHandler.hs | keeps the Weak# (an object), as GHC's `topHandlerPtr`. M4's deadlock check reads it |
-| `setAllocLimitKill` | `void (bool, bool)` (rts/storage/GC.h) | AllocationLimitHandler.hs | keeps the two flags. Nothing reads them: no allocation limit |
+| `setAllocLimitKill` | `void (bool, bool)` (rts/storage/GC.h) | AllocationLimitHandler.hs | sets sched's two flags, GHC's `allocLimitKill` (on by default) and `allocLimitRunHook` (`set-alloc-limit-flags!`). The hook flag is not read |
 | `forkOS_createThread` | `int (HsStablePtr)` (rts/OSThreads.h) | Conc/Bound.hs | -1, as GHC's non-threaded RTS. Unreachable: `forkOS` checks `rtsSupportsBoundThreads` first. So `forkOS_entry` (Conc/Sync.hs, the ccall re-import of a `foreign export`) has no entry: it is unreachable too |
 | `getMonotonicNSec` | `StgWord64 (void)` (rts/GetTime.h) | Clock.hsc | stats's `monotonic-ns`: `(current-time 'time-monotonic)` in ns. GHC uses `CLOCK_MONOTONIC`; `delay#` uses the same procedure |
 | `performGC` | `void (void)` (rts/storage/GC.h) | System/Mem.hs (`performMinorGC`) | `(collect 0)` |
@@ -1747,7 +1747,7 @@ calls and errors outside it (Note [RTS state windows], D275):
   still missing, so it never overwrites a `setProgArgv`.
 
 No window: a single `set!` with no read before it (the main Weak#,
-the allocation-limit flags, the IO manager fds, `setProgArgv`), the
+sched's allocation-limit flags, the IO manager fds, `setProgArgv`), the
 `reset-*-for-tests!` entries (tests, one thread), and the exit path
 (only the main thread gets there). M12 needs a lock.
 
@@ -2142,7 +2142,7 @@ the registry that `listThreads#` reads (weak, D103).
 | `errno` | the thread's errno (D115) while it is not running; 0 at start | sched's switch | `saved_errno` |
 | `alloc-counter` | an exact integer, the bytes left. Other threads start at 0. The main thread runs from the start, so its field is seeded with the bytes allocated at load, and its first get gives about 0 | `setThreadAllocationCounter#`, `setOtherThreadAllocationCounter#` | `alloc_limit` |
 | `trec` | `#f` outside a transaction; stm's `trec` record while `atomically#` runs | `atomically#`, `reset-haskell-state!` | `trec` |
-| `alloc-limit?` | `#t` if the allocation limit is on; `#f` at start. Nothing reads it | `rts_enableThreadAllocationLimit`, `rts_disableThreadAllocationLimit` | `flags` (TSO_ALLOC_LIMIT) |
+| `alloc-limit?` | `#t` if the allocation limit is on; `#f` at start. sched reads it (its "The allocation limit") | `rts_enableThreadAllocationLimit`, `rts_disableThreadAllocationLimit` | `flags` (TSO_ALLOC_LIMIT) |
 | `cont` | `#f` while the thread runs or is done. Else what sched calls with the wake value to resume it: the `call/1cc` continuation of a suspended thread, or the start procedure of one that never ran | sched (`fork!`, `suspend!`, `switch-in!` clears it, `thread-exit!`, `run-main-thread!`) | the stack |
 | `blocked-on` | `#f`, or what the thread waits on: its waiter in an MVar's queue (the waiter points to the MVar) or in a thunk's `blackhole-waiters` record, a TVar list, a `throwto-msg` (`throwTo`), `'delay`, `'read`, `'write`, `'foreign` | sched's `block!` and `wake!` | `block_info`, `_link` |
 | `wake-value` | what the waker hands over; 0 for none | sched's `wake!`; `switch-in!` passes it to `cont` and clears it | the value on the stack |
@@ -2183,8 +2183,8 @@ the registry that `listThreads#` reads (weak, D103).
   allocated so far, and `stg_getThreadAllocationCounterzh` gives the
   field minus them, wrapped to Int64. The "Other" versions on the
   running thread act as the self ones (GHC's ignore the nursery:
-  off by up to a block). No limit: nothing raises
-  `AllocationLimitExceeded`. sched's switch re-bases it
+  off by up to a block). sched checks it against 0 (its "The
+  allocation limit"). sched's switch re-bases it
   (`save-alloc-counter!`, `load-alloc-counter!`).
 - `handlers` holds `handler-frame` records (below).
 - `trec` is a thread field, not a variable in stm, so that
@@ -2263,8 +2263,8 @@ Differences from GHC, mostly from "one capability":
   generation; here it stays newest first.
 - `threadStatus#`'s capability is always 0, as GHC with one
   capability (`forkOn 3` too).
-- No allocation limit: `AllocationLimitExceeded` is never raised.
-  `rts_enableThreadAllocationLimit` only sets a flag (D236 (9)).
+- The allocation limit is checked less often than GHC's (sched's
+  "The allocation limit", spec §11).
 - `setOtherThreadAllocationCounter#` on the running thread ignores
   the nursery, as the self version (GHC's is off by up to a block).
 - No spark pool: `par#` and `spark#` drop the spark, `getSpark#` is
@@ -2461,6 +2461,9 @@ Note [Delivery]) when the mask goes to 0: at
 `unmaskAsyncExceptions#`'s entry, and in `restore-mask!` when it
 restores 0 (after a mask primop called from unmasked code, and after
 a handler whose saved mask was 0). Inside `atomically#` they wait.
+Before it looks, `restore-mask!` to 0 checks the allocation limit
+(sched's `check-alloc-limit!`): a thread over it gets
+`AllocationLimitExceeded` queued, so it is raised there (D283).
 The landing itself delivers nothing: the handler runs masked. The
 write and the look are one window: write 0 first, then look at the
 queue (GHC's `stg_unmaskAsyncExceptionszh`). GHC looks at unmask only
@@ -2668,9 +2671,11 @@ don't parameterize it: the empty continuation undoes a parameterize).
 | The timer | `(timer-expired!)` | the `timer-interrupt-handler`, set at load |
 | | `(set-scheduler-quantum! ns)`, `(scheduler-quantum)` | `-C`, in ns; 0 is `-C0` |
 | The stack limit | `(set-stack-limit-words! n)`, `(stack-limit-words)` | `-K`, in words; 0 is no limit (tools and tests, unless they set it). Below, "The stack limit" |
+| The allocation limit | `(set-alloc-limit-flags! kill hook)`, `(alloc-limit-flags)` | GHC's `allocLimitKill` and `allocLimitRunHook`: `setAllocLimitKill`'s two args (0 is false), and the two as two values. Defaults `#t`, `#f`; `reset-scheduler!` puts them back |
+| | `(check-alloc-limit! t)` | control's `restore-mask!` to 0 calls it, interrupts off, `t` current: queues `AllocationLimitExceeded` if `t` is over its limit. Below, "The allocation limit" |
 | Async exceptions | `(deliver-pending!)` | raises the first pending entry in the current thread: count exactly 1, never returns but in a resumer (below) |
 | | `(throw-to-self! payload message)` | `killThread#` on the current thread: the entry at the front, delivered at once, mask or not. Inside `atomically#` a Chez error naming S03 |
-| | `(raise-async-self! payload message)` | the runtime's own (`-K`, T06's allocation limit), count 1: at mask 0 outside `atomically#` raised at once (the timer armed first), and returns only in a resumer, giving `#t` (raised); else queued as `queue-throwto!` does, with source `#f`, and gives `#f` |
+| | `(raise-async-self! payload message)` | the runtime's own (`-K`, the allocation limit), count 1: at mask 0 outside `atomically#` raised at once (the timer armed first), and returns only in a resumer, giving `#t` (raised); else queued as `queue-throwto!` does, with source `#f`, and gives `#f` |
 | | `(queue-throwto! target source payload message)` | an entry at the front of `target`'s `pending` (LIFO, GHC's `blockedThrowTo`), after a raised first entry; gives it. Delivers nothing, wakes nobody |
 | | `(raise-in! target source payload message)` | `throwTo`'s raise (GHC's `raiseAsync`), count 1, for a target that can take it now: a target with no frame and no saved head dies now (not main); a blocked one is taken off its queue (a Chez error if it is not there), gets the raised entry first and is woken with `async-marker`; a runnable one only gets the raised entry |
 | | `async-marker` | the wake value that says "`throwTo` took you off your queue". A private sealed record (uid `vhc:async-wake`) |
@@ -2679,7 +2684,7 @@ don't parameterize it: the empty continuation undoes a parameterize).
 | | `(set-mvar-remove-hook! p)` | mvar gives `remove-from-mvar-queue!` at load (sched can't import mvar) |
 | Hooks for later stages | `(remove-from-waiters! t)` | `throwTo` and `block!`'s entry on a sleeper or IO waiter (below). With mvar's `remove-from-mvar-queue!` and thunk's `remove-from-blackhole-queue!`, the five `blocked-on` cases of Note [Removing a blocked thread]: MVar waiter (status 1, 14) in mvar; blackhole waiter (2) in thunk; `'delay`, `'read`, `'write` (5, 3, 4) here; the thread's own `throwto-msg` (12) here, unexported (`remove-from-pending-queue!`, GHC's `doneWithMsgThrowTo`: the entry leaves its target's `pending`); a TVar list (6) in S03. Protocol: interrupts off, the hook, then `wake!` (or deliver). Never `wake!` a thread before removing it: a sleeper or IO waiter would be queued twice (`switch-in!`'s "no continuation" error). The async-exception check is in `suspend!`'s return and raises there, so it covers every `block!` caller, thunk's `wait!` too (not in tail position) |
 | | `block!`, `wake!` | mvar, thunk (through `set-blackhole-hooks!`) and async (`throwTo`) use them now; S03 (STM) will |
-| | the marked spots | `timer-expired!` (async exceptions and `-K` now; S02.T06: the allocation limit; S04: pending signals), `poll-waiters!` on `EINTR` (S04: the signal handler threads), `no-runnable!` (S04.T03: deadlock) |
+| | the marked spots | `timer-expired!` (async exceptions, `-K` and the allocation limit now; S04: pending signals), `poll-waiters!` on `EINTR` (S04: the signal handler threads), `no-runnable!` (S04.T03: deadlock) |
 | The tool rule | `(reset-scheduler!)` | back to one thread, below |
 | Tests only | `run-queue-length`, `live-thread-count`, `timer-counts`, `scheduler-tick-rate`, `next-tick-rate`, `sleeper-count`, `io-waiter-count`, `waiter-rounds`, `check-expiry-count` | read the state |
 | | `(thread-stack-words t limit)`, `(last-walk-hops)` | the `-K` walk of the current thread `t`, with its marks (above); the links the last one visited |
@@ -2782,7 +2787,7 @@ too: with a limit, `arm-chunk!` arms the slice in parts of
 max(1000, limit) ticks, and at a part's end with ticks left
 `check-only!` delivers an entry queued earlier (a `StackOverflow`
 queued inside `atomically#` comes at the next part after the
-commit) or runs the checks (`-K`, T06's allocation limit), then arms
+commit) or runs the checks (`-K`, the allocation limit), then arms
 the next part, with no rate sample and no switch. A raise there arms
 the rest of the slice, not a fresh one (`raise-async-self!`'s third
 argument). At the slice's end, a thread over the limit with another
@@ -2826,6 +2831,39 @@ misses the current segment's used part, so a limit below one segment
 (about 64 KB) acts as one segment; each expiry still over the limit
 raises, so after a large overshoot a handler on the way back up can
 get another one (GHC raises only when the stack must grow).
+
+### The allocation limit
+
+Note [The allocation limit] (D265, D283). A port of GHC 9.14.1's
+check in `schedulePostRunThread` (rts/Schedule.c). A thread with its
+`alloc-limit?` on and its counter below 0:
+- kill on (GHC's `allocLimitKill`, the default): it gets
+  `AllocationLimitExceeded` (base's `allocationLimitExceeded` by
+  name, else the placeholder; the message "allocation limit
+  exceeded"), thrown to itself, and its counter goes back to 100 KiB
+  first (GHC's `allocLimitGrace`, fixed). The flag stays on: another
+  one each 100 KiB until the thread turns it off;
+- kill off: the flag is cleared, nothing is thrown.
+The hook flag (GHC's `allocLimitRunHook`) is not read: GHC then runs
+base's handler in a new thread (spec §11). base never calls
+`setAllocLimitKill`.
+
+Where: `timer-expired!`'s marked spot after `-K`, the same way
+(another thread to run: queued and the slice ends; else raised now
+with a fresh slice, or queued if masked); `check-only!` (only with a
+stack limit, in the internal variant), raised with the rest of the
+slice; and control's
+`restore-mask!` to 0 outside `atomically#` (`check-alloc-limit!`),
+queued and raised there. The counter is reset before the raise: the
+raise does not return in the thread, and in a resumer the current
+thread is another one. One queued entry at a time (source `#f`, the
+message `eq?`), as `-K`; the counter is still reset at each hit.
+
+Limits (spec §11): checked once per slice and at unmasks, not each 4
+KiB block, so a thread can go a slice's allocation past its limit
+(D283 has the numbers); a thread blocked over its limit is not woken;
+the bytes are Chez's; one queued copy under a mask, where GHC queues
+one per block.
 
 ### Async exceptions
 
@@ -2880,7 +2918,7 @@ The safe points:
 |---|---|---|
 | (i) | `suspend!`'s return | the wake value is `async-marker` (`throwTo` took the thread off its queue): deliver, and in a resumer call `resume`, so the op runs again. Any other value, at mask 0 outside `atomically#`: deliver, and in a resumer give the value back (the op was done: GHC keeps it too) |
 | (ii) | `block!`'s entry | `interruptible-now?`: take the thread off the queue it was just put on (`remove-blocked!`, a Chez error if it is not there), deliver, in a resumer call `resume` |
-| (iii) | control's `restore-mask!` to 0 | the end of `mask_`, a handler whose saved mask was 0, `unmaskAsyncExceptions#`'s entry: write 0, then look, one window |
+| (iii) | control's `restore-mask!` to 0 | the end of `mask_`, a handler whose saved mask was 0, `unmaskAsyncExceptions#`'s entry: write 0, check the allocation limit, then look, one window |
 | (iv) | `start-thread!`, before the action | mask 0: a thread killed before it ran dies with nothing run |
 | (v) | `timer-expired!`'s marked spot | mask 0 outside `atomically#`, the timer armed first |
 

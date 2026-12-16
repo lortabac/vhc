@@ -86,7 +86,7 @@
           (vhc runtime apply)
           (only (vhc runtime data) data->tag force-car! force-cdr!)
           (only (vhc runtime sched) reset-scheduler! thread-exit! main-thread?
-                deliver-pending!))
+                deliver-pending! check-alloc-limit!))
 
   ;;; catch#
 
@@ -291,17 +291,23 @@
     stg_unmaskAsyncExceptionszh. GHC looks at unmask only when the
     thread was masked; ours looks at mask 0 too, so a pending
     exception there is raised a few steps earlier. Not observable.
+  - The same window checks the allocation limit first (sched's
+    check-alloc-limit!), so a thread over it gets
+    AllocationLimitExceeded there (D283).
   |#
 
   ;; Writes the mask on a return to an older state. t is the current
-  ;; thread. With m 0, outside atomically#, a pending async exception
-  ;; is raised here (Note [Delivery] in (vhc runtime sched)): inside a
-  ;; transaction it waits. stm.sls's landings use it too.
+  ;; thread. With m 0, outside atomically#, the allocation limit is
+  ;; checked (Note [The allocation limit] in (vhc runtime sched)), and
+  ;; a pending async exception is raised here (Note [Delivery]):
+  ;; inside a transaction it waits. stm.sls's landings use it too.
   (define (restore-mask! t m)
     (disable-interrupts)
     (thread-mask-set! t m)
-    (when (and (= m 0) (pair? (thread-pending t)) (not (thread-trec t)))
-      (deliver-pending!))
+    (when (and (= m 0) (not (thread-trec t)))
+      (check-alloc-limit! t)
+      (when (pair? (thread-pending t))
+        (deliver-pending!)))
     (enable-interrupts))
 
   ;; See Note [Mask frames].

@@ -25,9 +25,9 @@
 ;;; included.
 ;;;
 ;;; There is no spark pool: par# and spark# drop the spark. Sparks
-;;; are optional work, so this is allowed. There is no allocation
-;;; limit either: the alloc-limit? flag is kept, but nothing raises
-;;; AllocationLimitExceeded.
+;;; are optional work, so this is allowed. The allocation limit's
+;;; counter and flag are here; sched checks them (Note [The
+;;; allocation limit] in (vhc runtime sched)).
 ;;;
 ;;; fork#, forkOn#, yield# are in sched. killThread# is in (vhc
 ;;; runtime async).
@@ -150,7 +150,8 @@
   ;; - trec: #f outside a transaction. While atomically# runs, stm.sls's
   ;;   transaction record. M4 replaces the record, not the field;
   ;; - alloc-limit?: GHC's TSO_ALLOC_LIMIT flag. Set and cleared by the
-  ;;   two rts_*ThreadAllocationLimit entries. Nothing reads it;
+  ;;   two rts_*ThreadAllocationLimit entries. sched reads it (Note
+  ;;   [The allocation limit] in (vhc runtime sched));
   ;; - cont: #f while the thread runs or is done. Else what sched calls
   ;;   with the wake value to resume it: the call/1cc continuation of a
   ;;   suspended thread, or the start procedure of one that never ran;
@@ -446,7 +447,7 @@
         (thread-alloc-counter t)))
 
   ;; rts_enableThreadAllocationLimit, rts_disableThreadAllocationLimit:
-  ;; set or clear the flag of thread t. No limit is enforced.
+  ;; set or clear the flag of thread t. sched enforces the limit.
   (define (rts:rts_enableThreadAllocationLimit t)
     (thread-alloc-limit?-set! t #t))
 

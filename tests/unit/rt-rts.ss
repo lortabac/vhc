@@ -22,7 +22,8 @@
         (vhc runtime exception)
         (vhc runtime control)
         (vhc runtime ffi)
-        (vhc runtime rts))
+        (vhc runtime rts)
+        (only (vhc runtime sched) alloc-limit-flags))
 
 ;;; Exports
 
@@ -99,6 +100,11 @@
               (length (vals (lambda ()
                               ((foreign-call "setAllocLimitKill" '(word8 word8) 'void)
                                1 0)))))
+(check-equal! "setAllocLimitKill: sets sched's flags" '((#f #t) (#t #f))
+              (let* ([set (foreign-call "setAllocLimitKill" '(word8 word8) 'void)]
+                     [a (begin (set 0 1) (call-with-values alloc-limit-flags list))]
+                     [b (begin (set 1 0) (call-with-values alloc-limit-flags list))])
+                (list a b)))
 (check-equal! "forkOS_createThread: -1" -1
               ((foreign-call "forkOS_createThread" '(addr) 'int32) 0))
 

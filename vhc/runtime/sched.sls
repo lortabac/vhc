@@ -56,8 +56,9 @@
 ;;; - call/cc in deliver-pending! (Note [Delivery]): every other
 ;;;   capture is call/1cc;
 ;;; - mvar-remove-hook, set! by mvar at load (mvar imports sched);
-;;; - a cond test with an effect: the -K arm of timer-expired! raises
-;;;   (Note [The stack limit]);
+;;; - cond tests with an effect: the -K and allocation limit arms of
+;;;   check-only! and slice-expired! raise, or reset the counter
+;;;   (Note [The stack limit], Note [The allocation limit]);
 ;;; - names with `:` and `^` (Note [Primop names] in (vhc backend
 ;;;   names)).
 ;;; The source is the same in both variants.
@@ -81,6 +82,8 @@
           timer-expired! set-scheduler-quantum! scheduler-quantum
           ;; The stack limit
           set-stack-limit-words! stack-limit-words
+          ;; The allocation limit
+          set-alloc-limit-flags! alloc-limit-flags check-alloc-limit!
           ;; For the tests
           check-expiry-count thread-stack-words last-walk-hops
           run-queue-length live-thread-count timer-counts
@@ -94,7 +97,8 @@
           (only (vhc runtime platform) pollin pollout const-eintr)
           (only (vhc runtime rtsflags) default-quantum-ns)
           (only (vhc runtime stats) time->ns monotonic-ns)
-          (only (vhc runtime exception) stack-overflow-name)
+          (only (vhc runtime exception) stack-overflow-name
+                allocation-limit-exceeded-name)
           (only (vhc runtime prims) run-in-empty-continuation stack-walk prims-variant))
 
   #| Note [The switch]
@@ -212,16 +216,19 @@
   - No current thread (the scheduler itself): nothing. The next
     switch-in! arms.
   - A part's end with slice ticks left (a stack limit is set):
-    check-only!, the checks only, then the next part.
+    check-only!, the checks only (-K, the allocation limit), then the
+    next part.
   - The marked spot. A pending async exception at mask 0, outside
     atomically#: arm the timer, deliver (Note [Delivery]), and in a
     resumer enable and return. The arm comes first: the delivery
     escapes, and the timer is off in the handler, so the thread would
     never be preempted again (spike S10, case 10b).
   - Then the -K check (Note [The stack limit]): over the limit, a
-    StackOverflow to the thread itself. Raised now at mask 0 (and in a
-    resumer, enable and return); else queued, and the slice ends as
-    below.
+    StackOverflow to the thread itself. With another thread to run,
+    queued, and the slice ends as below. Else raised now at mask 0
+    (and in a resumer, enable and return), or queued (masked).
+  - Then the allocation limit (Note [The allocation limit]), the
+    same way.
   - Another thread runnable, or a sleeper or IO waiter: queue the
     current one and suspend! it (count exactly 1), as yield#. So
     run-next! runs a round of the waiters (Note [Timers and IO]). The
@@ -230,9 +237,8 @@
     STM writes TVars in place, so a switch inside a transaction would
     break isolation. Until S03 a looping transaction keeps the CPU,
     and sleepers wake late.
-  The allocation limit (S02.T06, through raise-async-self!) and S04
-  (pending signals) add their checks at the marked spot, after -K
-  and before the switch (end-slice!).
+  S04 (pending signals) adds its check at the marked spot, after the
+  allocation limit and before the switch (end-slice!).
 
   -C0 (quantum 0): slices of quick-switch-ticks while another thread
   is runnable or a thread sleeps or waits on IO, else the default 20
@@ -267,7 +273,7 @@
   end with ticks left, check-only! delivers an entry queued earlier
   (as the marked spot does: a StackOverflow queued inside
   atomically# comes at the next part after the commit), or runs the
-  checks (-K, and T06's allocation limit), then arms the next part:
+  checks (-K, and the allocation limit), then arms the next part:
   no rate sample, no switch. A raise there arms the rest of the
   slice, not a fresh one (raise-async-self!'s arm!). At the slice's
   end, a thread over the limit with another thread to run gets the
@@ -327,6 +333,57 @@
   rts:reportStackOverflow (base's handlers call it for an uncaught
   one) prints the reporting thread's stack at report time, after the
   unwind, as GHC does (tot_stack_size then).
+  |#
+
+  #| Note [The allocation limit]
+
+  GHC's per-thread allocation limit (rts/Schedule.c,
+  schedulePostRunThread). The counter and the flag are thread's
+  (alloc-counter, alloc-limit?): setThreadAllocationCounter# and
+  rts_enableThreadAllocationLimit set them. The counter counts Chez's
+  bytes (bytes-allocated plus bytes-deallocated), exact to the byte.
+
+  The check: a thread with its flag on and its counter below 0. With
+  alloc-limit-kill? (GHC's allocLimitKill, on by default) it gets
+  AllocationLimitExceeded, thrown to itself (GHC's throwToSelf), and
+  the counter goes back to the grace, 100 KiB (GHC's allocLimitGrace,
+  fixed: no -xq). The flag stays on, so the thread gets another one
+  each 100 KiB until it turns the limit off or sets the counter.
+  With kill off the flag is cleared and nothing is thrown.
+  alloc-limit-hook? (GHC's allocLimitRunHook) is kept but not read:
+  GHC then runs base's handler in a new thread, we don't (§11).
+  setAllocLimitKill sets both; base never calls it.
+
+  The counter is reset before the raise: the raise does not return in
+  t, and in a resumer the current thread is another one, so a write
+  after it would hit the wrong thread.
+
+  Where it runs:
+  - the timer's marked spot, after -K, the same way (Note [The
+    timer]): with another thread to run, queued and the slice ends;
+    else raised now with a fresh slice, or queued (masked);
+  - check-only! (only with a stack limit in the internal variant:
+    Note [The stack limit]): raised with the rest of the slice, or
+    queued;
+  - control's restore-mask! to 0, outside atomically#
+    (check-alloc-limit!): queued, and restore-mask! delivers it. So
+    allocLimit3's mask_ gets it at its end, whether an expiry landed
+    inside the mask or not (GHC: queued inside, raised at the
+    unmask).
+  GHC checks at each return to the scheduler: each 4 KiB block, each
+  yield, block or switch. So a thread here can go past its limit by
+  a slice's allocation (D283 has the numbers), and a thread that
+  blocks before each expiry is checked only at its unmasks. A blocked
+  thread over its limit stays blocked (GHC's throwToSelf takes it off
+  its queue).
+
+  Masked or in a transaction: queued, delivered at a safe point. One
+  queued AllocationLimitExceeded at a time (self-throw-queued?), but
+  the counter is still reset at each hit. GHC queues one each block
+  past the grace.
+
+  A resumer gets the delivery back as for -K: raise-async-self!
+  gives #t, the arm enables and returns.
   |#
 
   #| Note [Timers and IO]
@@ -704,7 +761,11 @@
             (raise-async-self! (stack-overflow-value) stack-overflow-message
                                (lambda () (arm-chunk! slice-left))))
        (enable-interrupts)]
-      ;; T06: the allocation limit check goes here too.
+      ;; The allocation limit, the same way.
+      [(and (alloc-limit-throw! t)
+            (raise-async-self! (alloc-limit-value) alloc-limit-message
+                               (lambda () (arm-chunk! slice-left))))
+       (enable-interrupts)]
       [else
        (arm-chunk! slice-left)
        (enable-interrupts)]))
@@ -719,27 +780,33 @@
           (set! tick-rate
                 (next-tick-rate tick-rate slice-ticks
                                 (- (- now slice-start-ns) (- gc slice-gc-ns)))))))
-    ;; The marked spot: T06 and S04 add their checks here, for a
-    ;; current t (Note [The timer]).
+    ;; The marked spot: S04 adds its check here, for a current t
+    ;; (Note [The timer]).
     (cond
       [(not t) (enable-interrupts)]
       [(deliverable? t)
        (arm-timer!)
        (deliver-pending!)
        (enable-interrupts)]
-      ;; -K (Note [The stack limit]). With another thread to run: queued,
-      ;; and the switch goes on (suspend!'s return delivers it). Else
-      ;; raised now with a fresh slice: no return, except in a
-      ;; resumer; or queued (masked) and the slice ends.
+      ;; -K (Note [The stack limit]).
       [(stack-over-limit? t)
-       (cond
-         [(switch-due? t)
-          (insert-entry! t (make-throwto-msg #f t (stack-overflow-value)
-                                             stack-overflow-message #f))
-          (end-slice! t)]
-         [(raise-async-self! (stack-overflow-value) stack-overflow-message)
-          (enable-interrupts)]
-         [else (end-slice! t)])]
+       (raise-at-slice-end! t (stack-overflow-value) stack-overflow-message)]
+      ;; The allocation limit (Note [The allocation limit]).
+      [(alloc-limit-throw! t)
+       (raise-at-slice-end! t (alloc-limit-value) alloc-limit-message)]
+      [else (end-slice! t)]))
+
+  ;; A runtime self-throw at the end of t's slice (-K, the allocation
+  ;; limit). With another thread to run: queued, and the switch goes
+  ;; on (suspend!'s return delivers it). Else raised now with a fresh
+  ;; slice: no return, except in a resumer; or queued (masked) and
+  ;; the slice ends. Count 1 at entry.
+  (define (raise-at-slice-end! t payload message)
+    (cond
+      [(switch-due? t)
+       (insert-entry! t (make-throwto-msg #f t payload message #f))
+       (end-slice! t)]
+      [(raise-async-self! payload message) (enable-interrupts)]
       [else (end-slice! t)]))
 
   ;; Does t's slice end switch to another thread? Not inside
@@ -853,6 +920,62 @@
     (exists (lambda (e)
               (and (not (throwto-msg-source e)) (eq? (throwto-msg-message e) message)))
             (thread-pending t)))
+
+  ;;; The allocation limit
+  ;; See Note [The allocation limit].
+
+  ;; GHC's allocLimitKill and allocLimitRunHook (rts/Schedule.c), set
+  ;; by setAllocLimitKill. Nothing reads the hook flag: no hook thread.
+  (define alloc-limit-kill? #t)
+  (define alloc-limit-hook? #f)
+
+  ;; setAllocLimitKill's two bools: 0 is false, anything else true.
+  (define (set-alloc-limit-flags! kill hook)
+    (set! alloc-limit-kill? (not (eqv? kill 0)))
+    (set! alloc-limit-hook? (not (eqv? hook 0))))
+
+  ;; The two flags, kill and hook, for the tests.
+  (define (alloc-limit-flags) (values alloc-limit-kill? alloc-limit-hook?))
+
+  ;; The counter after a throw: GHC's allocLimitGrace (100 KiB,
+  ;; rts/RtsFlags.c), fixed (-xq is not taken).
+  (define alloc-limit-grace (* 100 1024))
+
+  ;; The message of an AllocationLimitExceeded entry. One string, so
+  ;; self-throw-queued? can find the entry with eq?.
+  (define alloc-limit-message "allocation limit exceeded")
+
+  ;; base's allocationLimitExceeded, or the placeholder
+  ;; AllocationLimitExceeded.
+  (define (alloc-limit-value)
+    (if (top-level-bound? allocation-limit-exceeded-name)
+        (top-level-value allocation-limit-exceeded-name)
+        'AllocationLimitExceeded))
+
+  ;; Should t (current) get an AllocationLimitExceeded now? Its flag is
+  ;; on and its counter below 0. Then with kill on, the counter goes
+  ;; back to the grace (hence the !), and #t unless one is queued. The reset comes
+  ;; first: the raise does not return in t. With kill off the flag is
+  ;; cleared, #f. A port of GHC's schedulePostRunThread
+  ;; (rts/Schedule.c). Interrupts off.
+  (define (alloc-limit-throw! t)
+    (and (thread-alloc-limit? t)
+         (< (rts:stg_getThreadAllocationCounterzh) 0)
+         (cond
+           [alloc-limit-kill?
+            (prim:setThreadAllocationCounter^ alloc-limit-grace)
+            (not (self-throw-queued? t alloc-limit-message))]
+           [else
+            (rts:rts_disableThreadAllocationLimit t)
+            #f])))
+
+  ;; The check at control's restore-mask! to 0, outside atomically#:
+  ;; queues the entry, and the caller delivers it. t is current.
+  ;; Interrupts off.
+  (define (check-alloc-limit! t)
+    (when (alloc-limit-throw! t)
+      (insert-entry! t (make-throwto-msg #f t (alloc-limit-value)
+                                         alloc-limit-message #f))))
 
   ;;; Sleepers and IO waiters
   ;; See Note [Timers and IO].
@@ -1599,8 +1722,9 @@
   ;; Back to one thread: the main thread is current again (its live
   ;; state from its fields, if it was not running), the queue is
   ;; empty (the threads in it are dropped), main has no pending async
-  ;; exception, listThreads# gives main only, the timer is off. If
-  ;; main was collected, a new thread takes its place.
+  ;; exception, listThreads# gives main only, the timer is off, the
+  ;; allocation limit flags are GHC's defaults and main's limit is
+  ;; off. If main was collected, a new thread takes its place.
   ;; reset-haskell-state! in (vhc runtime control) calls it first.
   ;;
   ;; A main that is not current is taken as switched out: its fields
@@ -1629,6 +1753,8 @@
       (set! context-switch? #f)
       (set! slice-left 0)
       (hashtable-clear! stack-marks)
+      (set-alloc-limit-flags! 1 0)
+      (rts:rts_disableThreadAllocationLimit m)
       (thread-cont-set! m #f)
       (thread-blocked-on-set! m #f)
       (thread-wake-at-set! m #f)

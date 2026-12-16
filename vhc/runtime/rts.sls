@@ -15,8 +15,8 @@
 ;;; The runtime is checked --no-types. So this library can break some
 ;;; STYLE rules, and does:
 ;;; - top-level variables that are set! (the main thread's Weak#, the
-;;;   allocation-limit flags, the IO manager fds, the argv images and
-;;;   their source, the last arena id), a top-level mutable vector
+;;;   IO manager fds, the argv images and their source, the last
+;;;   arena id), a top-level mutable vector
 ;;;   (the five stores) and top-level hashtables (signal actions,
 ;;;   file locks, arenas). They are the RTS's own globals. They change
 ;;;   in interrupt windows (Note [RTS state windows]); M12 needs a
@@ -89,7 +89,8 @@
           (only (vhc runtime exception) flush-std-handles-name raise-haskell-panic)
           (only (vhc runtime control) prim:catch^)
           (only (vhc runtime thread) current-thread)
-          (only (vhc runtime sched) prim:yield^ run-queue-length)
+          (only (vhc runtime sched) prim:yield^ run-queue-length
+                set-alloc-limit-flags!)
           (only (vhc runtime ffi) foreign-procedure-for c-string->bytevector write-fd!)
           (only (vhc runtime rtsflags) split-rts-args)
           (only (vhc runtime stats) stats-exit-start! stats-report! stats-collect!
@@ -133,7 +134,7 @@
   - lazy caches where a race only does the work twice (ffi's
     libc-loaded? and errno address, a call site's procedure);
   - a single set! with no read before it: the main thread's Weak#,
-    the allocation-limit flags, the IO manager fds, setProgArgv;
+    sched's allocation-limit flags, the IO manager fds, setProgArgv;
   - the exit path: only the main thread gets there.
   |#
 
@@ -159,15 +160,12 @@
   (define (rts:rts_setMainThread w)
     (set! main-thread-weak w))
 
-  ;; GHC's two allocation-limit flags (rts/sm/GC.c). Nothing reads
-  ;; them: there is no allocation limit.
-  (define alloc-limit-kill 0)
-  (define alloc-limit-kill-in-ffi 0)
-
-  ;; setAllocLimitKill: keeps the two bool args (word8 0 or 1).
-  (define (rts:setAllocLimitKill kill kill-in-ffi)
-    (set! alloc-limit-kill kill)
-    (set! alloc-limit-kill-in-ffi kill-in-ffi))
+  ;; setAllocLimitKill(shouldKill, shouldHook) (rts/Schedule.c): sets
+  ;; sched's two flags, GHC's allocLimitKill (true by default) and
+  ;; allocLimitRunHook (Note [The allocation limit] in (vhc runtime
+  ;; sched)). The args are word8 bools.
+  (define (rts:setAllocLimitKill kill hook)
+    (set-alloc-limit-flags! kill hook))
 
   ;; forkOS_createThread: -1, as GHC's non-threaded RTS. base never
   ;; calls it: forkOS checks rtsSupportsBoundThreads first.
