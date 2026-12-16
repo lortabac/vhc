@@ -40,8 +40,8 @@
   A blocked thrower wakes with 0 when the target takes its entry
   (deliver-pending!) or ends (thread-exit!). It can itself be killed
   while blocked (12 is interruptible): the hook takes its entry out of
-  the target's pending. If it is resumed (a frozen thunk, S02.T04),
-  its resume runs killThread# again, as stg_block_throwto's frame does.
+  the target's pending. If it is resumed (a frozen thunk forced
+  again), its resume runs killThread# again, as stg_block_throwto's frame does.
   |#
 
   ;; The text a Scheme-level catcher prints, as control's raise#.

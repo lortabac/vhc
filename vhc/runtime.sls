@@ -33,7 +33,8 @@
     current-blackhole switch-blackhole! set-blackhole-hooks! wake-thunk-waiters!
     remove-from-blackhole-queue! blackhole-waiters? blackhole-waiters-blackhole
     blackhole-waiters-length
-    frozen? frozen-resume frozen-dhead frozen-stop frozen-running freeze-update-list!
+    frozen? frozen-resume frozen-dhead frozen-stop frozen-running frozen-waiters
+    freeze-update-list! resumed? resumed-owner resumed-rec resumed-outer retire-record!
     thunk-code thunk-code-set! thunk-s1 thunk-s1-set! thunk-state thunk1? thunk2-s2
     thunk2-s2-set! thunk2? thunk3-s2 thunk3-s2-set! thunk3-s3 thunk3-s3-set! thunk3?
     thunk4-s2 thunk4-s2-set! thunk4-s3 thunk4-s3-set! thunk4-s4 thunk4-s4-set! thunk4?

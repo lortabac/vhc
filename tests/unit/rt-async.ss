@@ -12,9 +12,9 @@
 ;;;
 ;;; Most tests here queue entries with queue-throwto!, to reach each
 ;;; safe point; killThread# to another thread has its own file,
-;;; rt-throwto.ss. Until S02.T04 nothing resumes a frozen thunk, so the
-;;; retry tests call the record's resume from another thread by hand,
-;;; and escape before the thunk's update.
+;;; rt-throwto.ss. Forcing a frozen thunk again (resuming it) has its
+;;; own file too, rt-resume.ss; the retry tests here (11, 12) resume
+;;; by a plain force.
 ;;;
 ;;; Main must never get an entry while it waits unmasked with no
 ;;; frame: its next yield would deliver it there, a Chez error. So
@@ -215,10 +215,10 @@
   (check! "one thunk: resume is a procedure" (procedure? (frozen-resume rec)))
   (check-equal! "one thunk: the slots stay" '(b c) (list (thunk3-s2 th) (thunk3-s3 th)))
   (check! "one thunk: s1 is the link" (eq? (thunk-s1 th) base-head))
-  (check! "one thunk: force-thunk is a Chez error until S02.T04"
-          (let ([text (error-text (lambda () (force-thunk th)))])
-            (and text (contains? text "S02.T04"))))
-  (check! "one thunk: whnf too" (chez-error? (lambda () (whnf th))))
+  ;; Forcing it resumes it: killThread# returns, and the code goes on.
+  (check-equal! "one thunk: forcing it resumes it" 'never (force-thunk th))
+  (check-equal! "one thunk: then evaluated" (list 'evaluated 'never 'retired)
+                (list (thunk-state th) (whnf th) (frozen-running rec)))
   (clean! "one thunk"))
 
 ;;; 3: three nested thunks, one record
@@ -263,12 +263,14 @@
 
 ;; A claims th, then waits until B blocks on it; then A throws to
 ;; itself inside th. The freeze writes the record over the waiters
-;; record and wakes B. B forces th again and finds it frozen: until
-;; S02.T04 that is a Chez error in B, which report records.
+;; record and wakes B. B forces th again, finds it frozen and resumes
+;; it: th's code goes on in B.
 (let* ([b #f]
        [q #f]
        [claimed? #f]
        [a-saw #f]
+       [b-got #f]
+       [code-thread #f]
        [th (make-thunk1
             (lambda (self fv1)
               (set! claimed? #t)
@@ -276,25 +278,20 @@
                (lambda () (and b (= (thread-status b) status-blocked-on-black-hole))))
               (set! q (thunk-code self))
               (kill-self! 'p)
+              (set! code-thread (current-thread))
               'never)
-            0)]
-       [errors-before (length child-errors)])
+            0)])
   (spawn (lambda () (hcatch (lambda () (whnf th)) (lambda (e) (set! a-saw e)))))
   (check! "freeze over waiters: A claims" (wait-until (lambda () claimed?)))
-  (set! b (spawn (lambda () (whnf th))))
+  (set! b (spawn (lambda () (set! b-got (whnf th)))))
   (check! "freeze over waiters: join" (join!))
   (check-equal! "freeze over waiters: A's handler" 'p a-saw)
   (check! "freeze over waiters: B blocked on a waiters record" (blackhole-waiters? q))
   (check-equal! "freeze over waiters: the waiters are gone" 0
                 (blackhole-waiters-length q))
-  (check! "freeze over waiters: code is the frozen record" (frozen? (thunk-code th)))
-  (check-equal! "freeze over waiters: B died" status-died (thread-status b))
-  (check! "freeze over waiters: B's error names S02.T04"
-          (and (= (length child-errors) (+ errors-before 1))
-               (contains? (car child-errors) "S02.T04")))
-  ;; The error is expected: drop it, so the end's check stays.
-  (set! child-errors (cdr child-errors))
-  (reset!)
+  (check-equal! "freeze over waiters: B resumed it" (list 'never #t status-finished)
+                (list b-got (eq? code-thread b) (thread-status b)))
+  (check-equal! "freeze over waiters: evaluated" 'evaluated (thunk-state th))
   (clean! "freeze over waiters"))
 
 ;;; 6: no frame
@@ -617,11 +614,10 @@
 
 ;; A forces t under catch#: t's code blocks in op on m. A is killed
 ;; there (entry? #f), or at block!'s entry under mask_ (entry? #t). B
-;; then calls the record's resume, as S02.T04's forcer will: the op
-;; runs again in B, and the code escapes to B (esc) before the update.
+;; then forces t: it resumes it, the op runs again in B, and B gets
+;; t's value. The read variant is conc067's shape.
 (define (retry-case label op entry?)
   (let* ([m (prim:newMVar^)]
-         [esc (box #f)]
          [runs 0]
          [body-thread #f]
          [t (mk (lambda ()
@@ -631,7 +627,7 @@
                              [(read) (prim:readMVar^ m)]
                              [else (prim:putMVar^ m 7) 'put-done])])
                     (set! body-thread (current-thread))
-                    ((unbox esc) v))))]
+                    v)))]
          [status (if (eq? op 'read) status-blocked-on-mvar-read status-blocked-on-mvar)]
          [a-saw #f])
     (when (eq? op 'put) (prim:putMVar^ m 1))
@@ -651,15 +647,10 @@
       (check-equal! (string-append label ": A's handler") 'kill a-saw)
       (check-equal! (string-append label ": frozen") 'frozen (thunk-state t))
       (check-equal! (string-append label ": off the queue") 0 (mvar-queue-length m)))
-    (let* ([rec (thunk-code t)]
-           [got #f]
+    (let* ([got #f]
            [on? #f]
            [b (spawn (lambda ()
-                       (set! got (call/cc
-                                  (lambda (k)
-                                    (set-box! esc k)
-                                    (disable-interrupts)
-                                    ((frozen-resume rec)))))
+                       (set! got (whnf t))
                        (set! on? (interrupts-on?))))])
       (check! (string-append label ": the op blocks again, in B")
               (wait-until (status-is? b status)))
@@ -678,7 +669,7 @@
             (when (eq? op 'read) (prim:takeMVar^ m))))
       (check-equal! (string-append label ": the code ran once, went on in B") '(1 #t #t)
                     (list runs (eq? body-thread b) on?))
-      (check-equal! (string-append label ": still frozen") 'frozen (thunk-state t))
+      (check-equal! (string-append label ": evaluated") 'evaluated (thunk-state t))
       (check-equal! (string-append label ": MVar empty") '(0 0)
                     (call-with-values (lambda () (prim:tryTakeMVar^ m)) list)))))
 
@@ -691,14 +682,13 @@
 ;;; 12: woken by its op, then killed: the value is kept (case 14)
 
 (let* ([m (prim:newMVar^)]
-       [esc (box #f)]
        [pre 0]
        [post 0]
        [t (mk (lambda ()
                 (set! pre (+ pre 1))
                 (let ([v (prim:takeMVar^ m)])
                   (set! post (+ post 1))
-                  ((unbox esc) v))))]
+                  v)))]
        [a-saw #f]
        [a (spawn (lambda () (hcatch (lambda () (whnf t)) (lambda (e) (set! a-saw e)))))])
   (check! "keep: A blocks" (wait-until (status-is? a status-blocked-on-mvar)))
@@ -710,14 +700,8 @@
     (check-equal! "keep: A was runnable, then killed" (list status-running 'kill 0)
                   (list st a-saw post))
     (check-equal! "keep: frozen" 'frozen (thunk-state t)))
-  (let* ([rec (thunk-code t)]
-         [got #f]
-         [b (spawn (lambda ()
-                     (set! got (call/cc
-                                (lambda (k)
-                                  (set-box! esc k)
-                                  (disable-interrupts)
-                                  ((frozen-resume rec)))))))])
+  (let* ([got #f]
+         [b (spawn (lambda () (set! got (whnf t))))])
     (check! "keep: B ends" (join!))
     (check-equal! "keep: B got the value, no retry" '(42 1 1 0)
                   (list got pre post (mvar-queue-length m)))

@@ -166,16 +166,31 @@
     value), or #f for a catch# outside every thunk.
   - After an async exception the walk is empty: deliver-pending!
     froze the thunks above the frame and cut the head to stop. A
-    frozen thunk on the walk is a Chez error, as below.
+    frozen thunk on the walk is a Chez error, as below: a landing
+    never cuts across a frozen run.
   - A #f before stop means the list and the frame disagree: an
     invariant break, a Chez error. With proper nesting it can't
     happen: every thunk linked after the push sits above stop.
-  - code is the thread's own blackhole, or a waiters record when
-    other threads wait for the thunk (Note [Blackholes and waiters] in
-    (vhc runtime thunk)). Then the waiters are woken after the write:
-    they re-force and raise the same exception. Anything else (frozen
-    or resumed, S02.T04) is a Chez error, raised before the write.
-  - Each thunk's read and write is one window (D109 tier 2). The
+  - code is the thread's own blackhole, or a waiters record that
+    holds it, when other threads wait for the thunk (Note [Blackholes
+    and waiters] in (vhc runtime thunk)). Then the waiters are woken
+    after the write, in the same window: they re-force and raise the
+    same exception. A wake after the enable could be lost: a delivery
+    at the enable's check would come first (in handle-uncaught! the
+    mask may be 0).
+  - code is a resumed record of ours (Note [Resuming] in (vhc runtime
+    thunk)): the raise came out of a resumed region and is caught
+    below it. The thunk and the outer thunks of its run (the
+    record's outer down to its stop) all get the raise code, and the
+    record retires: its waiters wake and raise too. GHC leaves the
+    outer thunks as AP_STACKs, which raise when entered: no handler
+    can sit between two thunks of one run, so nobody sees the
+    difference. The forcer is the raising thread, so the exception
+    just goes on. Ported from spike S10's re-raise update
+    (spikes/s10-resume/patches.ss).
+  - Anything else (frozen, another thread's blackhole or resumed
+    record) is a Chez error, raised before the write.
+  - Each thunk's read and writes are one window (D109 tier 2). The
     timer could switch threads between them, and another thread
     could install waiters that the write then drops: they would
     hang.
@@ -197,15 +212,33 @@
               (disable-interrupts)
               (let ([state (thunk-code x)]
                     [link (thunk-s1 x)])
-                (unless (or (eq? state (current-blackhole))
-                            (blackhole-waiters? state))
-                  (enable-interrupts)
-                  (error 'prim:catch^ "unsupported thunk state at re-raise (S02.T04)"
-                         state))
-                (thunk-code-set! x code)
-                (thunk-s1-set! x 0)
+                (cond
+                  [(eq? state (current-blackhole))
+                   (thunk-code-set! x code)
+                   (thunk-s1-set! x 0)]
+                  [(and (blackhole-waiters? state)
+                        (eq? (blackhole-waiters-blackhole state) (current-blackhole)))
+                   (thunk-code-set! x code)
+                   (thunk-s1-set! x 0)
+                   (wake-thunk-waiters! state)]
+                  [(and (resumed? state) (eq? (resumed-owner state) (current-thread)))
+                   (let ([rec (resumed-rec state)])
+                     (thunk-code-set! x code)
+                     (thunk-s1-set! x 0)
+                     (let tag ([y (resumed-outer state)])
+                       (unless (eq? y (frozen-stop rec))
+                         (unless y
+                           (enable-interrupts)
+                           (error 'prim:catch^ "a frozen run ends before its stop" rec))
+                         (let ([next (thunk-s1 y)])
+                           (thunk-code-set! y code)
+                           (thunk-s1-set! y 0)
+                           (tag next))))
+                     (retire-record! rec))]
+                  [else
+                   (enable-interrupts)
+                   (error 'prim:catch^ "unsupported thunk state at re-raise" state)])
                 (enable-interrupts)
-                (when (blackhole-waiters? state) (wake-thunk-waiters! state))
                 (loop link))))))))
 
   ;;; The mask primops
@@ -317,7 +350,11 @@
   ;; has already reported it). Before that, each thunk the thread left
   ;; under evaluation gets the re-raise update, as GHC's
   ;; raiseExceptionHelper does before the thread dies: no thunk stays
-  ;; blackholed by a dead thread. Anything else goes to (fallback c):
+  ;; blackholed by a dead thread. The thread is masked (1) first: a
+  ;; pending async exception delivered between two thunks of the walk
+  ;; would freeze from the old head, over thunks that have the raise
+  ;; code already. The throwers wake when it exits. Anything else goes
+  ;; to (fallback c):
   ;; a Chez error, a panic, a raise in the main thread or with no
   ;; thread current, and a raise in the update. Never raises if
   ;; fallback doesn't: a raise in a base handler loops (internal) or
@@ -327,6 +364,7 @@
       (if (and t (not (main-thread? t)) (haskell-exception? c))
           ;; box: a raised #f still shows up.
           (let ([bad (guard (e [else (box e)])
+                       (thread-mask-set! t 1)
                        (re-raise-update! #f (haskell-exception-payload c)
                                          (if (message-condition? c)
                                              (condition-message c)

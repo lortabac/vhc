@@ -678,19 +678,18 @@
 ;;; A blocked thrower killed inside a thunk, then resumed
 
 ;; A forces t, whose code throws to a masked X: A blocks (12) in it.
-;; Main kills A: t is frozen. B calls the record's resume by hand (as
-;; S02.T04's forcer will): killThread# runs again in B, blocks B on a
-;; new entry, and returns 0 when X ends.
+;; Main kills A: t is frozen. B forces t and resumes it: killThread#
+;; runs again in B, blocks B on a new entry, and returns 0 when X
+;; ends. t's value is that 0.
 (let* ([gate (prim:newMVar^)]
        [x (masked-x gate)]
-       [esc (box #f)]
        [runs 0]
        [body-thread #f]
        [t (mk (lambda ()
                 (set! runs (+ runs 1))
                 (let ([v (kill x 'to-x)])
                   (set! body-thread (current-thread))
-                  ((unbox esc) v))))]
+                  v)))]
        [a-saw (new-log)]
        [a (spawn-logging a-saw (lambda () (whnf t)))])
   (check! "resume: A blocks" (wait-until (throwing? a)))
@@ -699,14 +698,8 @@
   (check-equal! "resume: A's handler, t frozen, X's pending empty"
                 (list '(kill) 'frozen '())
                 (list (logged a-saw) (thunk-state t) (thread-pending x)))
-  (let* ([rec (thunk-code t)]
-         [got #f]
-         [b (spawn (lambda ()
-                     (set! got (call/cc
-                                (lambda (k)
-                                  (set-box! esc k)
-                                  (disable-interrupts)
-                                  ((frozen-resume rec)))))))])
+  (let* ([got #f]
+         [b (spawn (lambda () (set! got (whnf t))))])
     (check! "resume: B blocks on a new entry" (wait-until (throwing? b)))
     (check-equal! "resume: X has B's entry" (list '((to-x #f)) #t)
                   (list (pending-of x)
@@ -714,8 +707,8 @@
     (prim:putMVar^ gate 0)
     (check! "resume: join" (join!))
     (check-equal! "resume: killThread# gave 0 in B, the code ran once"
-                  (list 0 1 #t)
-                  (list got runs (eq? body-thread b)))
+                  (list 0 1 #t 'evaluated)
+                  (list got runs (eq? body-thread b) (thunk-state t)))
     (clean! "resume")))
 
 ;;; A status throwTo does not handle yet

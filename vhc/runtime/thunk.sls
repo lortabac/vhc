@@ -7,13 +7,15 @@
 ;;;   a waiters record evaluating, and other threads wait for it
 ;;;   #f               evaluated (s1 is the value)
 ;;;   a frozen record  frozen by an async exception (s1 is still the
-;;;                    link). Forcing it is an error until S02.T04
-;;;                    (resumption). See Note [Freezing].
-;;;   anything else    resumed: not there yet (S02.T04). An error here.
+;;;                    link). Forcing it resumes it. See Note
+;;;                    [Freezing] and Note [Resuming].
+;;;   a resumed record frozen, then resumed by a thread that runs it
+;;;                    now (s1 is the link). See Note [Resuming].
+;;;   anything else    an invariant break: a Chez error.
 ;;; The blackhole is the owner thread's own (thread.sls). The running
 ;;; thread's is in the-blackhole; sched's switch swaps it. See Note
 ;;; [Blackholes and waiters].
-;;; So code holds four kinds of value, and s1 three meanings, on
+;;; So code holds six kinds of value, and s1 three meanings, on
 ;;; purpose: it is the spec layout (§8.2).
 ;;; Slots s2... hold the other free variables. thunkK has K free
 ;;; variables, K = 1...8. thunkv has more: fv2... are in a vector.
@@ -56,13 +58,16 @@
 ;;; - top-level variables that are set! (the update-list head, D38,
 ;;;   the-blackhole, the two hooks, and in-window?, in the window
 ;;;   test's copy);
-;;; - fields that hold several kinds of value (code, s1, above) or #f
-;;;   (the waiter records' thread and next, the waiters' head, a
-;;;   frozen record's stop and running);
+;;; - fields that hold several kinds of value (code, s1, above; a
+;;;   frozen record's running: #f, a thread or 'retired) or #f (the
+;;;   waiter records' thread and next, the waiters' head, a frozen
+;;;   record's stop and waiters);
 ;;; - work at load: the-blackhole starts as the main thread's
 ;;;   blackhole (thread.sls makes main at its own load), and
 ;;;   no-thread-blackhole is made then;
-;;; - procedure?, which has no checker type.
+;;; - procedure?, which has no checker type;
+;;; - call/cc, to resume a frozen thunk and to freeze it again (Note
+;;;   [Resuming]).
 (library (vhc runtime thunk)
   (export ;; The parent
           thunk? thunk-code thunk-code-set! thunk-s1 thunk-s1-set!
@@ -97,9 +102,10 @@
           set-blackhole-hooks! wake-thunk-waiters!
           remove-from-blackhole-queue!
           blackhole-waiters? blackhole-waiters-blackhole blackhole-waiters-length
-          ;; Freezing (async exceptions)
+          ;; Freezing (async exceptions) and resuming
           frozen? frozen-resume frozen-dhead frozen-stop frozen-running
-          freeze-update-list!
+          frozen-waiters freeze-update-list!
+          resumed? resumed-owner resumed-rec resumed-outer retire-record!
           ;; Forcing
           force-thunk whnf
           ;; Inspection and the update list
@@ -223,9 +229,9 @@
   waiters record does the writes and wake-thunk-waiters! there, before
   the enable. A wake after the enable could be lost: a delivery at the
   enable's check freezes the thread first. control's re-raise update
-  wakes them too, after it writes the raise code. Any new code that
-  writes over a waiters record must wake them (S02's freeze, GHC's
-  raiseAsync).
+  and the freeze wake them too, in the same window as their write.
+  Any new code that writes over a waiters record must wake them so
+  (GHC's raiseAsync).
 
   thunk can't import sched (sched imports thunk). So the block and
   the wake go through two hooks that sched sets at load
@@ -483,21 +489,30 @@
            (enable-interrupts)
            (raise-non-termination)]
           [(blackhole-waiters? code) (wait! t code n)]
-          [(frozen? code)
-           (enable-interrupts)
-           (error 'force-thunk "frozen thunk: resumption is S02.T04" t)]
+          [(frozen? code) (force-frozen t code n)]
+          ;; Another thread runs it: wait for its record to retire
+          ;; (D122). Its owner itself, or a dead owner: <<loop>>.
+          [(resumed? code)
+           (let ([o (resumed-owner code)])
+             (if (or (eq? o (current-thread)) (dead-thread? o))
+                 (begin
+                   (enable-interrupts)
+                   (raise-non-termination))
+                 (wait! t (frozen-waiters (resumed-rec code)) n)))]
           [else
            (enable-interrupts)
-           (error 'force-thunk "unsupported thunk state (resumed: S02.T04)"
-                  code)]))))
+           (error 'force-thunk "unsupported thunk state" code)]))))
 
   ;; Does nobody own bh any more? Its owner is #f (claimed with no
   ;; thread current), finished or died.
   (define (orphan? bh)
     (let ([o (blackhole-owner bh)])
-      (or (not o)
-          (let ([s (thread-status o)])
-            (or (= s status-finished) (= s status-died))))))
+      (or (not o) (dead-thread? o))))
+
+  ;; Is thread o finished or died?
+  (define (dead-thread? o)
+    (let ([s (thread-status o)])
+      (or (= s status-finished) (= s status-died))))
 
   ;; Queues the current thread on q and blocks it, then forces t again.
   ;; n is the disable count force-slow's window got: it must be 1.
@@ -523,8 +538,10 @@
   ;;   waiters, in the window. A wake after the enable could be lost:
   ;;   a delivery at the enable's check comes first, and the waiters
   ;;   wait for ever;
-  ;; - anything else (resumed: S02.T04b): a Chez error. Nothing is
-  ;;   written.
+  ;; - a resumed record of ours: the writes (the pop goes to the
+  ;;   resumer's head, which resume! put in s1), then
+  ;;   update-resumed!: it does not return here;
+  ;; - anything else: a Chez error. Nothing is written.
   (define (update-slow t v)
     (disable-interrupts)
     (let ([code (thunk-code t)])
@@ -539,10 +556,12 @@
          (wake-thunk-waiters! code)
          (enable-interrupts)
          v]
+        [(and (resumed? code) (eq? (resumed-owner code) (current-thread)))
+         (write-update! t v)
+         (update-resumed! code v)]
         [else
          (all-interrupts-on!)
-         (error 'update-slow "unsupported thunk state at update (resumed: S02.T04b)"
-                code)])))
+         (error 'update-slow "unsupported thunk state at update" code)])))
 
   ;; The update's writes, as force-thunk does them: pop by link, store
   ;; the value, clear code. x, not t: the window test finds
@@ -603,12 +622,12 @@
   whole run, not one per thunk: K holds all their frames (D278 (3)).
 
   - code := the record. s1 stays: it is the link, and the resumer
-    (S02.T04) walks it. The slots stay too: the code cleared them at
-    entry, and K holds the locals.
+    walks it. The slots stay too: the code cleared them at entry, and
+    K holds the locals.
   - code was the thread's blackhole, or a waiters record that holds
     it: then the waiters are woken, in the same window. They force
-    again and find the record (until S02.T04 that is an error in
-    their own thread).
+    again and find the record.
+  - code is a resumed record of ours: the run rule, below.
   - Anything else on the list is an invariant break: a Chez error,
     with interrupts on. So is a #f before stop.
   - Nothing on the list (head = stop): no record. K is dropped, as
@@ -616,9 +635,91 @@
 
   The fields: resume goes on in K, at disable count 1 (sched's Note
   [Delivery]). dhead is the top thunk, stop the link under the last
-  one. running and waiters are #f until S02.T04 (the thread that
-  runs the record, and the threads that wait for it). metacont is
-  the thread's metacontinuation at delivery ('() until S05).
+  one. running is #f, the thread that resumed the record, or
+  'retired. waiters is #f until the resume, then the queue of the
+  threads that wait for the record to retire (Note [Resuming]).
+  metacont is the thread's metacontinuation at delivery ('() until
+  S05).
+
+  The run rule (D278 (3)). The walk meets a thunk y that this thread
+  resumed (its code is a resumed record rr of ours): the thread was
+  killed inside the resumed region. K holds y's frames and the ones
+  above, but not the frames under y: the resumer's own, from before
+  the resume. Those live only in rr's kf. So:
+  - the run ends at y. y and the old record's outer thunks (rr's
+    outer down to the old stop) join it: code := rec. y's s1 :=
+    outer (it was the resumer's head), and rec's stop := the old
+    stop. The old record retires: its waiters wake and find rec;
+  - the walk goes on at y's old link (the resumer's head) with a new
+    record. Its resume forces y, then gives the value to kf. The
+    enable and disable around the force keep the count rule:
+    force-thunk may block (count 1 at block!), and kf wants count 1.
+  So one delivery can make several records. freeze-update-list!
+  gives the top one. GHC needs no such rule: there each update frame
+  becomes its own AP_STACK.
+  |#
+
+  #| Note [Resuming]
+
+  Forcing a frozen thunk t resumes its record rec, if no thread runs
+  it (resume!). This is GHC's stg_AP_STACK (rts/Apply.cmm): blackhole
+  the AP_STACK, push an update frame, copy the saved frames back and
+  go on. Ours, in force-slow's window (count 1):
+  - kf := the forcer's continuation (call/cc). It takes t's value.
+  - rec's running := me, its waiters := a new queue with my
+    blackhole.
+  - The thunks of the run above t (rec's dhead along s1 down to t)
+    get my blackhole: I evaluate them now (D122). Their links stay.
+  - t's code := a resumed record (kf, me, rec, outer = t's old
+    link). t's s1 := my head, head := rec's dhead.
+  - Call rec's resume: K goes on, in my thread, where the delivery
+    was. Its frames read the current thread, not the one K was taken
+    in (D278 (2)).
+  Nothing is done to the mask or the handlers. The region runs at my
+  mask, and a mask frame inside it writes its saved state on me
+  (D278 (5): GHC replays the mask frames). No handler frame of the
+  old thread is live in the region (D278 (2)).
+
+  t's update (update-slow's resumed arm) does the writes, then
+  update-resumed!:
+  - outer is rec's stop: no thunk of the run is left. rec retires,
+    and kf gets the value.
+  - Else the outer thunks get a fresh record (refreeze!). Its resume
+    is "go on here", taken with call/cc in the update. It keeps rec's
+    stop and metacont. Then rec retires, and kf gets the value. A
+    later forcer of an outer thunk resumes the fresh record: t's
+    update then returns the value into the outer thunk's code, in
+    that forcer's thread. No work is done twice (D57). Without the
+    fresh record a resume would run K again, from the delivery, and
+    redo t's work.
+
+  While a thread runs rec (running is a thread):
+  - Another thread that forces t (resumed) or an outer thunk (frozen
+    with rec) waits on rec's queue, status 2, as on a blackhole. Both
+    wait for the same event, the retire, so one queue serves both.
+    The newest waiter wakes first, as for a blackhole. In GHC the
+    forcer enters the outer AP_STACK, which enters the inner thunk:
+    that is the runner's BLACKHOLE, so it blocks there until the
+    runner updates it. The same result; only the queue differs.
+  - The runner itself forcing them, or anyone once the runner is
+    dead: <<loop>> (NonTermination, the orphan rule of Note
+    [Blackholes and waiters]).
+  - An inner thunk has the runner's blackhole: the usual rules.
+
+  A record retires (retire-record!: running := 'retired) when its
+  run is over: at the update of the resumed thunk, at a delivery
+  inside the region (the run rule, Note [Freezing]), or at a re-raise
+  through the resumed thunk (control's re-raise update). Every thunk
+  of the run gets a new code in the same window. So no code ever
+  holds a retired record: if one does, a Chez error. The waiters
+  wake and force again. They find the value, a fresh record, or the
+  re-raise code.
+
+  The count: resume! calls resume at count 1. kf and k2 are called
+  at count 1 too, and their continuations enable once.
+
+  The forms are ported from spike S10 (spikes/s10-resume/patches.ss:
+  resume!, update-resumed!, refreeze!, s10-retire!, the freeze).
   |#
 
   ;; The frozen state of a run of thunks. See Note [Freezing].
@@ -628,34 +729,152 @@
     (nongenerative vhc:frozen)
     (sealed #t))
 
-  ;; Freezes the update list from head down to stop, with one record
-  ;; whose resume is resume. Gives the record, or #f when head is
-  ;; stop. Count 1 (interrupts off). The caller moves the head.
+  ;; The code of a frozen thunk that a thread resumed. kf is the
+  ;; forcer's continuation (it takes the value), owner the forcer, rec
+  ;; the record it runs, outer the thunk's old link. See Note
+  ;; [Resuming].
+  (define-record-type resumed
+    (fields kf owner rec outer)
+    (nongenerative vhc:resumed)
+    (sealed #t))
+
+  ;; Freezes the update list from head down to stop: one record per
+  ;; run (the run rule, Note [Freezing]). The top run's resume is
+  ;; resume. Gives the top record, or #f when head is stop. Count 1
+  ;; (interrupts off). The caller moves the head.
   (define (freeze-update-list! head stop resume metacont)
-    (if (eq? head stop)
-        #f
-        (let ([rec (make-frozen resume head stop #f #f metacont)])
-          (let walk ([x head])
-            (unless (eq? x stop)
-              (unless x
-                (all-interrupts-on!)
-                (error 'freeze-update-list! "update list does not reach the frame's head"
-                       stop))
-              (let ([code (thunk-code x)]
-                    [next (thunk-s1 x)])
-                (cond
-                  [(eq? code the-blackhole)
-                   (thunk-code-set! x rec)]
-                  [(and (blackhole-waiters? code)
-                        (eq? (blackhole-waiters-blackhole code) the-blackhole))
-                   (thunk-code-set! x rec)
-                   (wake-thunk-waiters! code)]
-                  [else
-                   (all-interrupts-on!)
-                   (error 'freeze-update-list!
-                          "unsupported thunk state at freeze (S02.T04)" code)])
-                (walk next))))
-          rec)))
+    (let run ([x head] [resume resume] [top #f])
+      (if (eq? x stop)
+          top
+          (let ([rec (make-frozen resume x stop #f #f metacont)])
+            (let walk ([y x])
+              (cond
+                [(eq? y stop) (or top rec)]
+                [(not y)
+                 (all-interrupts-on!)
+                 (error 'freeze-update-list!
+                        "update list does not reach the frame's head" stop)]
+                [else
+                 (let ([code (thunk-code y)]
+                       [next (thunk-s1 y)])
+                   (cond
+                     [(eq? code the-blackhole)
+                      (thunk-code-set! y rec)
+                      (walk next)]
+                     [(and (blackhole-waiters? code)
+                           (eq? (blackhole-waiters-blackhole code) the-blackhole))
+                      (thunk-code-set! y rec)
+                      (wake-thunk-waiters! code)
+                      (walk next)]
+                     [(and (resumed? code) (eq? (resumed-owner code) (current-thread)))
+                      ;; The run rule. next is y's old link: the
+                      ;; resumer's head.
+                      (let ([old (resumed-rec code)]
+                            [kf (resumed-kf code)])
+                        (thunk-code-set! y rec)
+                        (recode-run! (resumed-outer code) (frozen-stop old) rec)
+                        (thunk-s1-set! y (resumed-outer code))
+                        (frozen-stop-set! rec (frozen-stop old))
+                        (retire-record! old)
+                        (run next
+                             (lambda ()
+                               (enable-interrupts)
+                               (let ([v (force-thunk y)])
+                                 (disable-interrupts)
+                                 (kf v)))
+                             (or top rec)))]
+                     [else
+                      (all-interrupts-on!)
+                      (error 'freeze-update-list! "unsupported thunk state at freeze"
+                             code)]))]))))))
+
+  ;; Sets code := c on the thunks from x along s1 down to stop. Count
+  ;; 1. A #f before stop is an invariant break.
+  (define (recode-run! x stop c)
+    (let loop ([x x])
+      (unless (eq? x stop)
+        (unless x
+          (all-interrupts-on!)
+          (error 'force-thunk "a frozen run ends before its stop" stop))
+        (let ([next (thunk-s1 x)])
+          (thunk-code-set! x c)
+          (loop next)))))
+
+  ;; Forcing frozen t of record rec, in force-slow's window (count
+  ;; n). See Note [Resuming].
+  (define (force-frozen t rec n)
+    (let ([r (frozen-running rec)])
+      (cond
+        [(not r) (resume! t rec n)]
+        [(eq? r 'retired)
+         (all-interrupts-on!)
+         (error 'force-thunk "frozen with a retired record" t)]
+        [(or (eq? r (current-thread)) (dead-thread? r))
+         (enable-interrupts)
+         (raise-non-termination)]
+        [else (wait! t (frozen-waiters rec) n)])))
+
+  ;; Resumes frozen t of record rec, which no thread runs. n is
+  ;; force-slow's count: it must be 1. Gives t's value, interrupts on.
+  ;; GHC's stg_AP_STACK (rts/Apply.cmm). See Note [Resuming].
+  (define (resume! t rec n)
+    (let ([me (current-thread)])
+      (unless (and me (= n 1))
+        (all-interrupts-on!)
+        (error 'force-thunk
+               (if me
+                   "can't resume a frozen thunk inside a window"
+                   "can't resume a frozen thunk with no current thread")))
+      (let ([v (call/cc
+                (lambda (kf)
+                  (frozen-running-set! rec me)
+                  (frozen-waiters-set! rec (make-blackhole-waiters the-blackhole #f))
+                  ;; The thunks above t are mine now (D122).
+                  (recode-run! (frozen-dhead rec) t the-blackhole)
+                  ;; Read the old link before the relink.
+                  (thunk-code-set! t (make-resumed kf me rec (thunk-s1 t)))
+                  (thunk-s1-set! t head)
+                  (set! head (frozen-dhead rec))
+                  ((frozen-resume rec))))])
+        (enable-interrupts)
+        v)))
+
+  ;; The update of resumed rr, after its writes. Count 1. Does not
+  ;; return here: kf gets v, or, after a re-freeze, a later resumer of
+  ;; the outer thunks goes on with v. See Note [Resuming].
+  (define (update-resumed! rr v)
+    (let ([rec (resumed-rec rr)]
+          [outer (resumed-outer rr)])
+      (if (eq? outer (frozen-stop rec))
+          (begin
+            (retire-record! rec)
+            ((resumed-kf rr) v))
+          (let ([r (call/cc
+                    (lambda (k2)
+                      (refreeze! outer rec (lambda () (k2 'resume)))
+                      'first))])
+            (if (eq? r 'first)
+                (begin
+                  (retire-record! rec)
+                  ((resumed-kf rr) v))
+                (begin
+                  (enable-interrupts)
+                  v))))))
+
+  ;; The thunks from outer down to rec's stop get a fresh record that
+  ;; goes on with resume. It keeps rec's stop and metacont. Count 1.
+  (define (refreeze! outer rec resume)
+    (let ([stop (frozen-stop rec)])
+      (recode-run! outer stop
+                   (make-frozen resume outer stop #f #f (frozen-metacont rec)))))
+
+  ;; rec's run is over: no thunk has it as code any more. Its waiters
+  ;; wake and force again. Interrupts off. For the update, the run
+  ;; rule and control's re-raise update.
+  (define (retire-record! rec)
+    (frozen-running-set! rec 'retired)
+    (let ([q (frozen-waiters rec)])
+      (when q (wake-thunk-waiters! q))))
 
   ;; The number of waiters in q, stale ones too. For the tests.
   (define (blackhole-waiters-length q)
@@ -666,9 +885,9 @@
   ;; every library that imports (chezscheme).
   (define (whnf v) (if (thunk? v) (force-thunk v) v))
 
-  ;; 'unevaluated, 'evaluating, 'evaluated or 'frozen. Raises on
-  ;; resumed (not there yet: S02.T04). Symbols, not a type: it is a
-  ;; helper for debugging and tests.
+  ;; 'unevaluated, 'evaluating, 'evaluated, 'frozen or 'resumed.
+  ;; Raises on anything else. Symbols, not a type: it is a helper for
+  ;; debugging and tests.
   (define (thunk-state t)
     (let ([code (thunk-code t)])
       (cond
@@ -676,6 +895,5 @@
         [(or (blackhole? code) (blackhole-waiters? code)) 'evaluating]
         [(not code) 'evaluated]
         [(frozen? code) 'frozen]
-        [else
-         (error 'thunk-state "unsupported thunk state (resumed: S02.T04)"
-                code)]))))
+        [(resumed? code) 'resumed]
+        [else (error 'thunk-state "unsupported thunk state" code)]))))

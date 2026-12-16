@@ -34,8 +34,7 @@
 ;;; (vhc runtime async) has killThread#.
 ;;;
 ;;; Later tasks (docs/spec.md §8.6, M4): deadlock detection (nothing
-;;; to run and no waiter is a Chez error here), resuming a frozen
-;;; thunk (S02.T04).
+;;; to run and no waiter is a Chez error here).
 ;;;
 ;;; The runtime is checked --no-types. So this library can break some
 ;;; STYLE rules, and does:
@@ -148,9 +147,9 @@
 
   deliver-pending! runs with the count at exactly 1 (it checks). It
   turns interrupts on before it escapes to the handler (count 0 at
-  the landing) or exits the thread. It returns only in a resumer
-  (S02.T04), with the count at 1 again: the caller then enables, as
-  if deliver-pending! had not run.
+  the landing) or exits the thread. It returns only in a resumer (a
+  thread that forced a frozen thunk), with the count at 1 again: the
+  caller then enables, as if deliver-pending! had not run.
 
   A round of the waiters and the idle loop (Note [Timers and IO]) run
   with the count at 1 and no current thread. A poll that failed with
@@ -409,9 +408,12 @@
     landing is catch#'s. With no frame the thread exits with status
     died (GHC: ThreadKilled); in the main thread that is a Chez error
     (a program's main always has runMainIO's frame).
-  A resumer (S02.T04) calls the record's resume at count 1: then
+  A resumer (a thread that forces a frozen thunk, Note [Resuming] in
+  (vhc runtime thunk)) calls the record's resume at count 1: then
   deliver-pending! returns in the resumer, and its caller goes on
-  (Note [Windows in sched]).
+  (Note [Windows in sched]). A delivery to a resumer inside the
+  resumed region may make several records (the run rule, Note
+  [Freezing]): deliver-pending! does not look at them.
 
   The safe points, where a thread looks at its pending list:
   (i) suspend!'s return. The async marker as the wake value means
@@ -1084,8 +1086,9 @@
 
   ;; Raises the first pending exception in the current thread. Count
   ;; exactly 1 (a Chez error else: a wrong count would hang later).
-  ;; Never returns, except in a resumer (S02.T04): then it gives
-  ;; 'resume with the count at 1. See Note [Delivery].
+  ;; Never returns, except in a resumer (a thread that forced a
+  ;; frozen thunk): there it gives 'resume, with the count at 1. See
+  ;; Note [Delivery].
   (define (deliver-pending!)
     (let ([n (disable-interrupts)])
       (enable-interrupts)

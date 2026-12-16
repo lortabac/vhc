@@ -37,7 +37,8 @@
                   blackhole-waiters? blackhole-waiters-blackhole
                   blackhole-waiters-length
                   frozen? frozen-resume frozen-dhead frozen-stop frozen-running
-                  freeze-update-list!
+                  frozen-waiters freeze-update-list!
+                  resumed? resumed-owner resumed-rec resumed-outer retire-record!
                   force-thunk whnf
                   thunk-state update-list-head set-update-list-head!
                   window-open?)

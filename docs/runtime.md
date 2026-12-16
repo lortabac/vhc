@@ -199,8 +199,10 @@ other free variables. `code` is the state:
 | a blackhole | evaluating | the update-list link |
 | a `blackhole-waiters` record | evaluating, other threads wait | the update-list link |
 | `#f` | evaluated | the value |
-| a `frozen` record | frozen by an async exception: forcing it is an error until S02.T04 | the update-list link, kept |
-| anything else | resumed (S02.T04): an error for now | |
+| a `frozen` record | frozen by an async exception: forcing it resumes it | the update-list link, kept |
+| a `resumed` record | frozen, then resumed by a thread that runs it now | the resumer's update-list link |
+
+Anything else is a Chez error (`force-thunk`, `thunk-state`).
 
 The blackhole is the owner thread's own (`thread.sls`, one per
 thread). `force-thunk` claims with `the-blackhole`, a top-level
@@ -223,12 +225,14 @@ Exports:
 | `(set-blackhole-hooks! block wake)` | sched sets the block and wake procedures at load (sched imports thunk, not the other way) |
 | `(wake-thunk-waiters! q)` | wakes the waiters of `q`, newest first. For the update, control's re-raise update and the freeze |
 | `(remove-from-blackhole-queue! t)` | GHC's `removeFromQueues` for `BlockedOnBlackHole`, for throwTo and sched's `block!` entry. Interrupts off |
-| `frozen?`, `frozen-resume`, `frozen-dhead`, `frozen-stop`, `frozen-running` | the `frozen` record (below) |
-| `(freeze-update-list! head stop resume metacont)` | freezes the thunks from `head` down to `stop` with one `frozen` record, and gives it (`#f` when `head` is `stop`). Count 1. sched's `deliver-pending!` calls it |
+| `frozen?`, `frozen-resume`, `frozen-dhead`, `frozen-stop`, `frozen-running`, `frozen-waiters` | the `frozen` record (below) |
+| `(freeze-update-list! head stop resume metacont)` | freezes the thunks from `head` down to `stop`: one `frozen` record per run (the run rule, below). Gives the top one (`#f` when `head` is `stop`). Count 1. sched's `deliver-pending!` calls it |
+| `resumed?`, `resumed-owner`, `resumed-rec`, `resumed-outer` | the `resumed` record (below) |
+| `(retire-record! rec)` | ends `rec`'s run: `running := 'retired`, its waiters woken. Interrupts off. For control's re-raise update |
 | `blackhole-waiters?`, `blackhole-waiters-blackhole`, `(blackhole-waiters-length q)` | the waiters record: the owner's blackhole, the number of waiters (tests) |
 | `(force-thunk t)` | the value of thunk `t`. Runs the code once |
 | `(whnf v)` | `(if (thunk? v) (force-thunk v) v)`. Not named `force`: that would clash with Chez's `force` in every importer |
-| `(thunk-state t)` | `'unevaluated`, `'evaluating`, `'evaluated` or `'frozen`. Raises on any other `code` |
+| `(thunk-state t)` | `'unevaluated`, `'evaluating`, `'evaluated`, `'frozen` or `'resumed`. Raises on any other `code` |
 | `(update-list-head)`, `(set-update-list-head! t)` | read and write the update-list head |
 | `(window-open?)` | is `force-thunk` in a window? For the window test. Always `#f` in production |
 
@@ -243,13 +247,64 @@ gives every thunk from the head down to the handler frame's head one
 shared `frozen` record (sealed, uid `vhc:frozen`). Its fields:
 `resume`, a procedure that goes on in the continuation `K` taken at
 the delivery (count 1); `dhead`, the top thunk; `stop`, the link
-under the last one; `running` and `waiters`, `#f` until S02.T04
-(the resumer, and the threads that wait for it); `metacont`, the
-thread's metacontinuation at delivery (`'()` until S05). `s1` and the
-slots stay as they are. A thunk whose code was a waiters record gets
-the record too, and its waiters are woken in the same window: they
-force again and, until S02.T04, get the "frozen thunk" Chez error in
-their own thread. `force-thunk` on a frozen thunk is that error.
+under the last one; `running`, `#f`, the resumer or `'retired`;
+`waiters`, `#f` until the resume, then the queue of the threads that
+wait for the record to retire; `metacont`, the thread's
+metacontinuation at delivery (`'()` until S05). `s1` and the slots
+stay as they are. A thunk whose code was a waiters record gets the
+record too, and its waiters are woken in the same window: they force
+again and find the record.
+
+The resume (Note [Resuming]; GHC's `stg_AP_STACK` in
+`rts/Apply.cmm`). Forcing a frozen thunk `t` whose record `rec` no
+thread runs, in `force-slow`'s window (count 1):
+
+1. `kf` := the forcer's continuation (`call/cc`);
+2. `rec`'s `running` := me, `waiters` := a new queue holding my
+   blackhole;
+3. the thunks of the run above `t` (`dhead` along `s1` down to `t`)
+   get my blackhole (D122). Their links stay;
+4. `t`'s `code` := a `resumed` record (sealed, uid `vhc:resumed`:
+   `kf`, `owner` me, `rec`, `outer` = `t`'s old link), `t`'s `s1` :=
+   my head, head := `dhead`;
+5. call `rec`'s `resume`: `K` goes on in my thread, where the
+   delivery was (sched's `deliver-pending!` returns `'resume`, and its
+   caller retries or returns: the retry contract, Note [Delivery] in
+   `(vhc runtime sched)`).
+
+Nothing is done to the mask or the handler stack (D278 (2), (5)): the
+region runs at the resumer's mask, and a mask frame inside it writes
+its saved state on the resumer.
+
+`t`'s update (`update-slow`'s resumed arm) does the writes, then:
+with no outer thunk left (`outer` is `rec`'s `stop`), `rec` retires
+and `kf` gets the value. Else the outer thunks get a fresh `frozen`
+record whose `resume` goes on right after this update (`call/cc`; it
+keeps `rec`'s `stop` and `metacont`), then `rec` retires and `kf` gets
+the value. A later forcer of an outer thunk resumes the fresh record:
+`t`'s value goes into the outer thunk's code in that forcer's thread,
+and no work is done twice (D57).
+
+While a thread runs `rec`, a forcer of `t` (resumed) or of an outer
+thunk (frozen, `running` a thread) waits on `rec`'s queue with status
+2, as on a blackhole, until the retire. The runner itself, or anyone
+once the runner is dead, gets `<<loop>>`. An inner thunk has the
+runner's blackhole: the usual rules. A record retires at the update
+of its resumed thunk, at a delivery inside the region, or at a
+re-raise through the resumed thunk. Each time every thunk of the run
+gets a new `code` in the same window; a retired record seen through
+`code` is a Chez error.
+
+The run rule (a delivery to the resumer inside the region whose
+handler frame is below `t`): the freeze's walk meets `t` (resumed by
+me). The run ends there: `t` and the old record's outer thunks join
+it, `t`'s `s1` := `outer`, and the old record retires. The walk goes
+on at `t`'s old link (my head before the resume) with a new record
+whose `resume` forces `t`, then gives the value to `kf`: my frames
+from before the resume live only in `kf`. So one delivery may make
+several records; `freeze-update-list!` gives the top one. A handler
+frame pushed inside the region freezes only the thunks above it; `t`
+stays resumed.
 
 ### The code procedure
 
@@ -303,8 +358,9 @@ after its code procedures. Forcing is always `whnf`.
    with nothing written: it reads `code` again in its own window. A
    waiters record that holds our blackhole: the same writes, and its
    waiters are woken inside that window (a wake after the enable could
-   be lost to a delivery at the enable's check). Anything else
-   (resumed) is a Chez error until S02.T04b, with nothing written.
+   be lost to a delivery at the enable's check). A `resumed` record of
+   ours: the writes, then the resumed update (above). Anything else is
+   a Chez error, with nothing written.
 
 On a blackhole (`force-slow`, which reads `code` again in a window):
 
@@ -2275,9 +2331,19 @@ in `s1`. `thunk-state` then says `unevaluated`. Forced again, it
 raises the same exception (`eq?` payload), never `<<loop>>`. The
 procedure is made only when a thunk needs it. The frame's own head is
 not touched: it is the thunk whose code runs the `catch#`, or `#f`.
-A `#f` before the frame's head, or a thunk on the walk that is not
-blackholed (frozen, or S02.T04's resumed), is a Chez error. See Note [The
-re-raise update] in the source.
+A thunk whose code is a waiters record that holds the thread's
+blackhole gets the same, and its waiters are woken in the same window.
+A thunk this thread resumed (`resumed`, owner the thread): it and the
+outer thunks of its run (`outer` down to the record's `stop`) all get
+the raise code, and the record retires (its waiters wake and raise).
+GHC keeps the outer thunks as `AP_STACK`s, which raise when entered:
+no handler can sit between two thunks of one run, so the result is the
+same. A `#f` before the frame's head, or any other state on the walk
+(frozen, another thread's blackhole or resumed record), is a Chez
+error. `handle-uncaught!` masks the dying thread (1) before its walk:
+a pending exception delivered between two thunks would freeze from the
+old head, over thunks that have the raise code. See Note [The re-raise
+update] in the source.
 
 ### The mask
 
@@ -2684,8 +2750,11 @@ frame's, writes the frame's mask (1 stays 1, else 2) and escapes to
 the frame with a `thrown`: `catch#`'s landing runs the handler. With
 no frame the thread exits with status 17; in the main thread that is
 a Chez error (a program's main has `runMainIO`'s frame). A resumer
-(S02.T04) calls `resume` at count 1: `deliver-pending!` then returns
-in the resumer, and its caller goes on.
+(a thread that forces a frozen thunk, "(vhc runtime thunk)") calls
+`resume` at count 1: `deliver-pending!` then returns in the resumer,
+and its caller goes on. A delivery to a resumer inside the region may
+make several records (the run rule); `deliver-pending!` does not look
+at them.
 
 The safe points:
 
@@ -2912,8 +2981,8 @@ and a stale errno. Main's `pending` is emptied too.
   entries; the landing in another thread (S10's case 5b); the timer
   (delivered at `suspend!`'s return before the next iteration; the
   marked spot arms the timer); the retry of take, read and put when
-  another thread calls the record's `resume`, and at `block!`'s
-  entry; a woken thread keeps its value; `atomically#` (a self-throw
+  another thread forces the frozen thunk (conc067's shape), and at
+  `block!`'s entry; a woken thread keeps its value; `atomically#` (a self-throw
   is a Chez error, entries wait, the landing's re-raise wins);
   `raise-async-self!`; the tool reset.
 - `tests/unit/rt-throwto.ss`: `killThread#` to another thread, GHC's
@@ -2933,7 +3002,26 @@ and a stale errno. Main's `pending` is emptied too.
   `thread-exit!` waking three throwers, finished and died; LIFO;
   `atomically#`; a frameless target with thunks; throwto002's shape
   (the guard for raised entries); a blocked thrower frozen in a thunk
-  and resumed by hand in another thread; an unknown status.
+  and resumed by another thread's force; an unknown status.
+- `tests/unit/rt-resume.ss`: forcing a frozen thunk again (spike S10's
+  cases): two nested thunks, one record; the inner one resumed, the
+  outer one re-frozen with a fresh record and finished by a third
+  thread, every body part run once; a thread forcing the resumed
+  thunk or an outer thunk while the record runs (status 2, one queue,
+  the values); the resumed thunk outermost in its run (the record
+  retires with no re-freeze) and a waiter killed on the record's
+  queue; the outer one resumed (the inner ones are the
+  resumer's); a handler's tail inside the region and a raise after
+  the resume (it lands in the resumer's frame; the old thread's mask
+  untouched); the mask across a resume (four rows) and an unmask
+  inside the region with an entry pending (frozen again, finished
+  without a second take); T3279's steps; a delivery at the timer's
+  marked spot resumed by another thread; a delivery inside a resumed
+  region (the run rule, three orders, nested.hs); async001,
+  conc014 and conc015's shapes; a thunk killed at a yield and forced
+  again by the same thread; a re-raise through a resumed thunk (with
+  a waiter); `<<loop>>` for the runner; a dead runner (the orphan
+  rule); `handle-uncaught!` through a resumed region.
 - `tests/unit/rt-thread-status.ss` has status 12.
 - `tests/run/core/sched/` (`fork#`, `forkOn#`, a `yield#` spin,
   `threadStatus#` 16, `cmp_thread` of two ids, through vhc-run);
@@ -2979,7 +3067,7 @@ A blocked thrower wakes with 0 when the target takes its entry or
 ends. It is held only by its entry (D103). Status 12 is
 interruptible: killed while blocked, its entry leaves the target's
 `pending`. Its `resume` runs `killThread#` again (GHC's
-`stg_block_throwto` frame), in the thread that resumes it (S02.T04).
+`stg_block_throwto` frame), in the thread that resumes it.
 
 ## (vhc runtime mvar)
 
@@ -4121,12 +4209,9 @@ Index only. Each line points to the section that has the detail.
 - The interrupt windows of the runtime tables are done (D275). Async
   delivery and `throwTo` are done (D279, D280): "(vhc runtime
   sched)", "Async exceptions", and "(vhc runtime async)". Resuming a
-  frozen thunk is S02.T04's.
+  frozen thunk is done (D281): "(vhc runtime thunk)".
 - `re-raise-update!` in `vhc-run`: "(vhc runtime control)",
   "Printing an uncaught exception".
-- Forcing a frozen thunk, and the resumed state (S02.T04): "(vhc
-  runtime thunk)" (the state table) and "force-thunk and the
-  windows".
 - The `collect-request-handler` order: "(vhc runtime stats)".
 - `$continuation-link`: "(vhc runtime prims)".
 - The three primops marked M4: "Not in the runtime" above.
