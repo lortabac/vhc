@@ -1,8 +1,10 @@
 ;;; Spike S10: the bench, the costs and the memory (plan §B7, opus §6).
 ;;; Two modes, one process each:
-;;;   scheme --script bench.ss force ROUNDS N ROOT HERE OUT
+;;;   scheme --script bench.ss force ROUNDS N ROOT HERE OUT OLD
 ;;;     ns per force-thunk at level 2, normal path, for renamed copies
-;;;     of thunk: before (HEAD), after (+ the thunk patches), reread
+;;;     of thunk.sls as it was before D277 (OLD, from git: run.sh), so
+;;;     before is the entry the spike measured. Copies: before (HEAD's
+;;;     at the spike's run, OLD), after (+ the thunk patches), reread
 ;;;     (after with the entry read again in the calling arm), fallback
 ;;;     (a disable/enable pair around both hot windows), two of each but
 ;;;     fallback, plus chez-pin's force-on and force-claim verbatim. Two
@@ -48,8 +50,9 @@
   (define root (cadddr args))
   (define here (car (cddddr args)))
   (define out (cadr (cddddr args)))
+  (define old (caddr (cddddr args)))
 
-  (define source (read-library root "vhc/runtime/thunk.sls"))
+  (define source (with-input-from-file old read))
 
   ;; The thunk library as (s10 bench NAME), with patches.
   (define (copy name patches)

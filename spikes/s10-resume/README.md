@@ -1,7 +1,7 @@
 # Spike S10 (part 1): resuming frozen thunks, the new cases, D109 under a switching handler
 
 M4/S02.T01. Not in the build, not in ci. Spec §8.2, §13 S10; D57,
-D109, D122; result D277. Plan: `goals/m4/plans/s02-t01-plan.md`
+D109, D122; result D278 (the entry race it found: D277). Plan: `goals/m4/plans/s02-t01-plan.md`
 (vhc-dev).
 
 ## Question
@@ -37,7 +37,15 @@ generated `config.sls`/`platform.sls` per variant, `noobj/` (an object
 dir that must stay empty: the runtime is compiled in memory, no `.so`
 anywhere), `out/` (each process's rows, stderr, `/usr/bin/time` line,
 and the `force-thunk` forms), `ghc/` (the native builds), `s10.tsv`
-(all rows, also on stdout), `table.md` (the bench table).
+(all rows, also on stdout), `table.md` (the bench table), `old/thunk.sls`
+(thunk.sls before D277: `git show 3143177:vhc/runtime/thunk.sls`, so
+the repo must be a git checkout with that commit).
+
+"HEAD" in this README means the runtime at 3143177 (S01 merged), the
+base the spike was written on. H1 (D277) has changed `force-thunk`
+since, so `entry.ss` and the bench read the old `thunk.sls` from
+`R/old`, not from `vhc/runtime/`. The other steps redefine
+`force-thunk` anyway, and the rest of the file is the same.
 
 | Step | Quick | Full |
 |---|---|---|
@@ -77,12 +85,13 @@ spike while a `make` writes into the worktree.
 | `stress.ss` | D109 under a switching handler (Method, "Stress") |
 | `bench.ss` | `force`: ns per force for the copies; `cost`: delivery, resume, `call/cc`, memory |
 | `rows.awk` | B rows to S and E rows and `table.md` (the S4 rule) |
-| `entry.ss` | Is there a check between `force-thunk`'s read of `code` and the claim? And the race it allows, on the real runtime (Result) |
+| `entry.ss` | Is there a check between `force-thunk`'s read of `code` and the claim? And the race it allows, on the real runtime (Result). On `R/old/thunk.sls` (before D277) |
 | `ghc/*.hs`, `ghc/expected/` | The native checks: `mask.hs`, `retry.hs`, `nested.hs` (the planner's), `unmask.hs`, `woken.hs` (the T01a reviewer's), `T3279.hs` (GHC's testsuite, as is) |
 
 ## Rows (`R/s10.tsv`, tab separated)
 
-- `H key value…`: the run (commit, Chez, load, CPU) and, per process,
+- `H key value…`: the run (commit, Chez, load, CPU, `old-thunk`: the
+  commit of `R/old/thunk.sls`) and, per process,
   the settings (level 2, no inspector information, the variant), each
   patch with its hit count (must be 1), and the object file of every
   `(vhc runtime …)` library (must be `#f`).
@@ -119,6 +128,8 @@ spike while a `make` writes into the worktree.
   `#f`. Level 2, no inspector information, as the build. One runtime
   and one mode per process. The bench's thunk copies are renamed
   (`(s10 bench after-1)`) instead, so several live in one process.
+  `entry.ss`'s race evaluates `R/old/thunk.sls` (race-head) or it
+  with the reread (race-reread) the same way, before the import.
 - **The patch list ↔ T02/T04** (`patches.ss`; the fixed set):
   - thread (T02): `handler-frame` gets `(mutable outer)`, uid
     `vhc:handler-frame-3`.
@@ -251,7 +262,8 @@ spike while a `make` writes into the worktree.
   run-rule-deliveries
   kills-caught resumes deliveries-KIND records-KIND wrong bad-exn errors
   not-done counters-bad running-left interrupts-on elapsed-ms`.
-- **Bench** (`bench.ss force`, plan §B7). Copies of thunk, compiled in
+- **Bench** (`bench.ss force`, plan §B7). Copies of thunk (from
+  `R/old/thunk.sls`, the file before D277), compiled in
   memory at level 2 under new names: `before-1/2` (HEAD),
   `after-1/2` (the fixed thunk patches), `reread-1/2`, `fallback-1`
   (the fixed patches with a disable/enable pair around both hot
@@ -387,113 +399,256 @@ bounded by real time, so small changes move them.
   and 59 µs. kf `call/1cc`: the same within noise. Retained: 66 KB and
   1.2 MB with the frames below the handler, 9 KB and 0.8 MB inside.
 
+On 6b4cb15 (H1 on this branch), before `entry.ss` and the bench read
+`R/old`: rc 2, only the N entry row failed (no patch hit, and the race
+ran on the fixed entry). After (S02.T01c): rc 0, every N row ok,
+race-head 469 of 100000 twice, 1547 wrong values.
+
 ## Result
 
-_To be filled in by the coordinator from the full run._
+Full run 2 (the coordinator, 2026-12-16, commit a59ea68, Chez 10.4.1,
+`BENCH_CPU=0`, 1-minute load 0.9 to 1.1 (5-minute up to 1.5) with
+another agent running; rc 0, every N row ok). Data:
+`goals/m4/plans/s02-t01-data2/` (vhc-dev). Run 1 (2026-12-15, a2f8723
+with T01b before its review fixes, 1-minute load 0.3 to 1.1 (5-minute
+up to 0.8); `plans/s02-t01-data/`) is cited for the bench, and where
+it differs.
 
-- Cases × variants: _todo_
-- Naive copies: _todo_
-- entry.ss (the read before the claim, the race and its wrong
-  values): _todo_
-- Stress, the clean copy at 10⁶ chains: fires, forces, bad-hot,
-  bad-t2, us-fires, gap-deliveries, updates-with-waiters, deliveries
-  per kind, run-rule deliveries, resumes: _todo_; the plan's copy, the
-  broken copies, `stress-wakeafter`: _todo_
-- Bench, both shapes: ns per config; E, S, verdict for after, reread,
-  fallback, after-on: _todo_; the structural diffs: _todo_
-- Costs at 10³ and 10⁵, kf `call/cc` and `call/1cc`: _todo_
-- Memory: alloc per delivery and resume, retained: _todo_
-- GHC: _todo_
+- Cases × variants: every K row ok, both prims variants, fixed and
+  reread (16 cases, 23 with variants).
+- Naive copies: each of the 10 fails its key rows, and only in its
+  allowed cases, in both variants. FAIL rows: norefreeze 11, running
+  25, segment 20, landing 5, mask 4, shape 3; order, raise, start and
+  noarm 1 each.
+- entry.ss: `head` BAD 100000 of 100000 forces, `reread` 0, both
+  200001 fires (the second read adds no check). The race on HEAD's
+  thunk (4 threads, quantum 0, 100000 thunks, 400000 forces): 451
+  thunks ran twice, 1502 wrong values, 0 errors; reread: 0, 0, 0. Run
+  1: 447 ran twice (it did not count wrong values yet). Fixed on
+  master by D277 (H1).
+- Stress, `stress-reread` at 10⁶ chains (60 s): 141,573,381 fires,
+  6,257,150 forces; bad-hot 0, bad-t2 0, us-fires 0, gap-deliveries
+  0; 118,434 updates with waiters (111,802 waiters woken); 499,854
+  deliveries (220,565 at `suspend!`, 279,289 at an unmask, none at
+  `block!`, the timer or a start), 3200 of them under the run rule;
+  145,178 resumes, 21,331 re-freezes; wrong, bad-exn, errors,
+  not-done, counters-bad and running-left 0; interrupts on. Run 1:
+  141.3M fires, 6.24M forces, 509k deliveries (3121 under the run
+  rule), 144k resumes, bad 0 and 0.
+- The other copies (10⁴ chains): `stress` (the plan's entry, no
+  reread) bad-hot 32,603; `stress-claim` 30,000 and `stress-write`
+  27,359, each = polls; `stress-freeze` bad-t2 3089 = polls.
+  `stress-wakeafter` (10⁶ chains, 300 s): not finished, 3 chains left
+  undone, no bad fire.
+- Bench, 15 rounds × 5·10⁶ forces. ns per force, median:
+
+  | Config | A, run 1 | A, run 2 | B, run 1 | B, run 2 |
+  |---|---|---|---|---|
+  | before-1 | 7.99 | 7.81 | 8.79 | 8.68 |
+  | before-2 | 7.99 | 7.75 | 8.89 | 8.64 |
+  | after-1 | 8.09 | 7.89 | 8.96 | 8.93 |
+  | after-2 | 8.05 | **12.53** | 9.05 | 8.90 |
+  | reread-1 | 8.13 | 8.00 | 9.26 | 9.07 |
+  | reread-2 | 8.24 | 8.10 | 9.23 | 9.07 |
+  | fallback-1 | 13.38 | 12.89 | 14.64 | 14.19 |
+  | force-on | 8.07 | 7.86 | 8.92 | 8.88 |
+  | force-claim | 5.59 | 5.35 | 6.12 | 5.98 |
+
+  E (S), verdict, delta. Against `before`; the `-on` rows against
+  chez-pin's `force-on`. "rel.": reliable (S ≤ 2%).
+
+  | What | A, run 1 | A, run 2 | B, run 1 | B, run 2 |
+  |---|---|---|---|---|
+  | ctrl | −0.1% (4.2) | −0.5% (2.1) | +0.8% (1.8) rel. | −0.1% (1.2) rel. |
+  | after | +1.3% (2.4) near, +0.10 ns | void | +2.5% (3.1) near, +0.22 ns | +3.5% (2.7) above, +0.31 ns |
+  | reread | +3.0% (2.9) near, +0.24 ns | +3.3% (2.4) above, +0.27 ns | +5.0% (3.6) above, +0.43 ns | +4.5% (1.8) above rel., +0.39 ns |
+  | fallback | +67.8% (4.1), +5.45 ns | +64.7% (8.2), +5.07 ns | +66.8% (4.7), +5.92 ns | +63.9% (7.7), +5.53 ns |
+  | after-on | +0.4% (2.0) below | void | +1.7% (1.8) near rel. | +1.0% (2.4) near |
+  | reread-on | +2.5% (2.1) near | +2.2% (2.3) near | +4.2% (1.7) above rel. | +2.4% (2.7) above |
+
+  Run 2's shape A `after-2` (12.53 ns, against `after-1`'s 7.89) is
+  the same code as `after-1` (structural diff `same`): a placement or
+  machine artefact. It pulls A's `after` and `after-on` up (+27.9%,
+  +26.0%), so run 2 says nothing on A's `after`. Reading: `after` (the
+  state test first, the frozen and resumed arms) is 0.1 to 0.3 ns
+  over `before`, and within 0.15 ns of chez-pin's `force-on`, the
+  §8.2 bound's model (7.8 ns on the reference machine, 7.9 to 8.9 ns
+  here). The reread (D277) costs +0.24 to +0.43 ns, the fallback +5.1
+  to +5.9 ns (+64 to +68%).
+- Structural diffs, both runs: before-1 = before-2, after-1 = after-2;
+  before ≠ after (472 changed lines), after ≠ reread (323), after ≠
+  fallback (344).
+- Costs (run 2, kf `call/cc`, medians, the clock's 20 ns taken off):
+
+  | What | Shape | 10³ frames | 10⁵ frames |
+  |---|---|---|---|
+  | `call/cc` | - | 51 ns | 131 ns |
+  | unwind, no delivery (baseline) | - | 0.59 µs | 59 µs |
+  | delivery | below | 111 ns | 230 ns |
+  | delivery | inside | 70 ns | 151 ns |
+  | after the landing | below | 2.9 µs | 0.28 ms |
+  | after the landing | inside | 80 ns | 101 ns |
+  | resume | below | 70 ns | 121 ns |
+  | resume | inside | 3.0 µs | 0.29 ms |
+
+  kf `call/1cc`: the same within noise. Run 1: the same (delivery 70
+  to 240 ns, resume below 70 to 140 ns, 0.28 ms inside at 10⁵). A
+  frozen stack below the region costs on the way back: A's frames
+  return over the captured segments (0.28 ms at 10⁵, against 59 µs).
+- Memory (run 2): 480 bytes per delivery below the region, 416
+  inside, at either depth; per resume 320 bytes below, 4.3 KB inside
+  at 10³ and 400 KB at 10⁵ (the region's frames). Retained with one
+  frozen pair held: 46 KB (10³) and 1.2 MB (10⁵) below, 8.8 KB and
+  0.8 MB inside. kf `call/1cc` the same.
+- GHC: 14 of 14 (6 programs, -O0 and -O1, `nested` in both orders),
+  both runs.
 
 ## Decision
 
-_The human's answers (stage question 1 and the plan §B9 batch) and
-the coordinator's calls: todo._
+The human's answers (2026-12-16, on run 1's numbers):
 
-## Draft D entry
+1. The entry race on master is fixed by a hotfix on its own branch
+   (H1, D277: the arm reads `code` again after its check), merged
+   before S02. On this branch it is 6b4cb15.
+2. D57 is amended with the run rule.
+3. §8.2's mask rule is replaced by GHC's: a resumed region runs at
+   the forcer's mask.
+4. The update (D109, §8.2): the state test before the writes, the
+   waiters woken inside the window; the critical section starts at
+   the read (that part is D277).
 
-For the coordinator. Fill in the blanks.
+The stage's question 1 (a frozen thunk whose `K` is live, note 6):
+the shared record, one per run; case 4 shows a third thread waits and
+gets the value.
 
-> | D277 | Spike S10 part 1 (M4/S02.T01; `spikes/s10-resume/`, README
-> "Result"; §8.2, §13 S10; D57, D109, D122). A prototype of S02's
-> delivery and resumption on the real runtime: thread, exception,
-> thunk, sched, mvar and control are loaded from source in memory,
-> under their own names, with the patches of `patches.ss` (the draft
-> of T02 and T04). The cases (16, 23 with variants) pass in both prims
-> variants; each of the 10 naive copies fails its own check. Native
-> GHC 9.14.1 (non-threaded, -O0 and -O1) agrees on the 6 programs of
-> `ghc/`. Settled:
-> 1. A blocking primop frozen at a delivery is retried on resume
->    (`suspend!`/`block!` take `resume`; GHC's `stg_block_*`; `retry.hs`).
->    A thread woken by its op and killed while runnable keeps the
->    value (`woken.hs`). Amends D271 (5) and D272 (2).
-> 2. The landings re-read `(current-thread)`; the frame's `outer` is
->    S05's (no active frame can be in an async frozen region). Amends
->    D234 (1).
-> 3. The frozen state is a record per *run* of the update list (runs
->    are delimited by resumed thunks; a run below a resumed thunk `r`
->    continues as "force `r`, then `r`'s forcer's continuation", GHC's
->    `AP_STACK` chain; `nested.hs`). Forcing a thunk of a running
->    record blocks until the re-freeze. `k-forcer` is `call/cc`. The
->    update tests the state before its writes, so a thunk stays on the
->    list in the resumed state until its re-freeze is done. That is
->    robustness: no check sits there today (stress: … fires in that
->    gap), because cp0 inlines `update-slow` into `force-thunk` and
->    Chez strips the checks dominated by the calling arm's own
->    (`strip-redundant-overflow-and-trap`); the stress's `us-fires`
->    guards it. The waiters of a thunk are woken inside the update's
->    window, not after it: a delivery at the wake's call would escape
->    first and the waiters would wait for ever (`stress-wakeafter`,
->    HEAD's order: … chains left undone). Amends D57, D109 and D122.
-> 4. `deliver-pending!` runs at count 1 and a resumer invokes `K` at
->    count 1; the timer's marked spot arms the timer, delivers, enables
->    and returns (note 9). Both raise funnels write the frame's mask
->    before the escape (GHC's Note [Apply the handler directly in
->    raiseAsync]).
-> 5. The resumed region runs at the forcer's mask; mask frames inside
->    it write onto the forcer; nothing is restored at the update.
->    GHC's behaviour (`mask.hs`, `unmask.hs`); amends §8.2 and D57.
->    [the human's answer]
-> 6. `force-thunk`'s read of `code` is before the calling arm's
->    interrupt check (Chez puts it at the arm's start, as D109 says),
->    so the claim acts on a stale read: a switch there and two threads
->    claim the same thunk. When the first one has finished, the late
->    claimer reads the value as its free variable, runs the body on it
->    and stores a wrong value over the right one: a wrong-value bug,
->    not only duplicated work (on HEAD's runtime: … of … thunks ran
->    twice, … wrong values, 0 errors). The fix reads `code` again
->    inside the calling arm, after its check; it adds no check (the
->    same fire count: the arm's check dominates and
->    `strip-redundant-overflow-and-trap` drops the rest) and costs …
->    ns. `rt-window.ss` must move its marker to the read (it starts at
->    the claim today, which is why it missed this), with HEAD's order
->    as a broken copy that must trip. M12's CAS claim makes the
->    re-read moot. Amends D109 ("from the claim" → "from the read the
->    claim depends on"). [the human's answer / the coordinator's
->    call]
->
-> Numbers: ns per force, shapes A and B: before …, after …, reread …,
-> fallback …, force-on …; E after … ± … (verdict …), reread … ± …,
-> fallback … (+… ns). `call/cc` at a delivery … ns at 10³, … at 10⁵
-> (O(1)); delivery …; resume … (below the region) and … (10⁵ frames
-> inside); kf `call/1cc` …. Memory: … bytes per delivery, … per resume;
-> a frozen record keeps A's whole stack, … at 10⁵ frames below the
-> handler. Stress (10⁶ chains, a switch at every check while two or
-> more threads are runnable): … fires, …
-> forces, 0 bad hot, 0 bad tier 2, … deliveries, … resumes, every part
-> run once; broken copies trip on every poll; HEAD's wake order
-> loses wakeups.
-> Rejected: per-thunk capture at delivery (cannot express one thunk's
-> frames); the window fallback (+… ns, +…%); opus's deferral of the
-> update → re-freeze gap (the reordered update needs no new safe
-> point). |
+The coordinator's calls: the retry contract (a blocking primop frozen
+at a delivery is retried on resume); a self-throw ignores the mask
+(GHC's `stg_killMyself`); the timer's delivery re-arms the timer; the
+mask is written before the escape (both raise funnels); `kf` by
+`call/cc`.
 
-**§13 S10, third column:** append
+The normal path:
 
-> **Part 1 done (M4/S02.T01, D277):** the resumption cases on the
-> runtime (16 cases, both variants, 10 naive copies fail); normal path
-> … → … ns (verdict …; the reread entry …); D109 holds under a handler
-> that switches threads at every check while two or more threads are
-> runnable (0 of … fires in a window),
-> once the entry reads `code` again after its check; fallback +… ns.
-> Part 2 (`prompt#`/`control0#`, the splice through `outer`) is S05.T01.
+- D278's own arms (`after`) are not over the bound's model
+  (`force-on`) by a stable margin (run 1 near in both shapes; run 2's
+  B +0.31 ns, not reliable): no stop-and-ask.
+- The absolute 7.8 ns bound can't be judged on this machine (`before`
+  is already 7.75 to 8.89 ns here): open until the human's reference
+  run (S07), as Limits says.
+- The path that ships is D277 + D278 (`reread`): +0.24 to +0.43 ns
+  over `before`, reliably above `force-on` in shape B (run 1
+  `reread-on` +4.2%, +0.37 ns; run 2 `reread` +4.5%, +0.39 ns). D277
+  accepted that cost.
+
+Logged as D278 (§8.2, §13 S10; amends D57, D109, D122, D234,
+D271, D272).
+
+## D entry
+
+Logged as D278 in `docs/spec.md` (that copy is the reference):
+
+> **D278.** Spike S10 part 1 (M4/S02.T01; `spikes/s10-resume/`,
+> README "Result"; §8.2, §13 S10; amends D57, D109, D122, D234 (1),
+> D271 (5), D272 (2); the human's answers 2026-12-16). A prototype
+> of S02's delivery and resumption on the real runtime: thread,
+> exception, thunk, sched, mvar and control are loaded from source
+> in memory, under their own names, with the patches of `patches.ss`
+> (the draft of T02 and T04). The cases (16, 23 with variants) pass
+> in both prims variants; each of the 10 naive copies fails its own
+> check. Native GHC 9.14.1 (non-threaded, -O0 and -O1) agrees on the
+> 6 programs of `ghc/`. Settled: (1) A blocking primop frozen at a
+> delivery is retried on resume (`suspend!`/`block!` take `resume`;
+> GHC's `stg_block_*`; `retry.hs`). A thread woken by its op and
+> killed while runnable keeps the value (`woken.hs`). Amends D271
+> (5) and D272 (2). (2) The landings re-read `(current-thread)`; the
+> frame's `outer` is S05's (no active frame can be in an async
+> frozen region). Amends D234 (1). (3) The frozen state is a record
+> per *run* of the update list (runs are delimited by resumed
+> thunks; a run below a resumed thunk `r` continues as "force `r`,
+> then `r`'s forcer's continuation", GHC's `AP_STACK` chain;
+> `nested.hs`). Forcing a thunk of a running record blocks until the
+> record is retired, at the re-freeze or at a delivery to the
+> running thread; forcing it from the running thread itself, or when
+> that thread is dead, raises `NonTermination`. A delivery to the
+> running thread inside the region ends the top run at the resumed
+> thunk: it and the old record's outer thunks join the new run,
+> continued by the new `K`; the old record is retired and its
+> waiters woken; the run below goes on as "force the resumed thunk,
+> then `kf`". `kf`, the forcer's continuation, is taken with
+> `call/cc`. The update tests the state before its writes, so a
+> thunk stays on the list in the resumed state until its re-freeze
+> is done. That is robustness: no check sits there today (stress: 0
+> fires in that gap), because cp0 inlines `update-slow` into
+> `force-thunk` and Chez strips the checks dominated by the calling
+> arm's own (`strip-redundant-overflow-and-trap`); the stress's
+> `us-fires` guards it. The waiters of a thunk are woken inside the
+> update's window, not after it: a delivery at the wake's call would
+> escape first and the waiters would wait for ever
+> (`stress-wakeafter`, the order before S02.T04: 3 chains left
+> undone after 300 s). Amends D57, D109 and D122. (4)
+> `deliver-pending!` runs at count 1 and a resumer invokes `K` at
+> count 1; the timer's marked spot arms the timer, delivers, enables
+> and returns (note 9; without the arm the thread is never preempted
+> again, case 10b). Both raise funnels write the frame's mask before
+> the escape (GHC's Note [Apply the handler directly in raiseAsync];
+> cases 13 and 15). Amends D234 (1)'s landing order. (5) The resumed
+> region runs at the forcer's mask; mask frames inside it write onto
+> the forcer; nothing is restored at the update. GHC's behaviour
+> (`mask.hs`, `unmask.hs`); amends §8.2 and D57. (6) The entry race
+> the spike found (`force-thunk`'s read of `code` before the calling
+> arm's check) is D277 (H1). `entry.ss` keeps showing it on
+> `thunk.sls` before D277 (commit 3143177, read from git). (7) A
+> self-throw ignores the mask and freezes, as GHC's `stg_killMyself`
+> (T3279's shape: case 9, `T3279.hs`); the runtime's own self-throws
+> (`StackOverflow`, `AllocationLimitExceeded`) respect it, as
+> `throwToSelf`. Decided by the human: the run rule (3), the update
+> order (3; the read part is D277), the mask rule (5). Coordinator's
+> calls: the retry contract (1), the timer delivery re-arms the
+> timer and the mask is written before the escape (4), self-throw
+> ignores the mask (7), `kf` by `call/cc` (3). Numbers: full run 2
+> on a59ea68 (15 rounds × 5·10⁶ forces), with run 1's bench next to
+> it, since run 2's shape A `after-2` is a placement or machine
+> artefact (12.53 ns against `after-1`'s 7.89, same code). ns per
+> force, shapes A and B, run 1: before 7.99 and 8.79, after 8.09 and
+> 8.96, reread 8.13 and 9.26, fallback 13.38 and 14.64, chez-pin's
+> force-on 8.07 and 8.92; E after +1.3% (S 2.4; A, near) and +2.5%
+> (S 3.1; B, near); run 2's B +3.5% (S 2.7; +0.31 ns, above, not
+> reliable); against force-on (the §8.2 bound's model) +0.4% (A) and
+> +1.7% (B). So D278's own arms are not over the bound's model by a
+> stable margin: no stop-and-ask. The path that ships is D277 + D278
+> (`reread`): +0.24 to +0.43 ns over `before`, reliably above
+> force-on in shape B (+0.37 ns, +4.2%, run 1; run 2's `reread`
+> +0.39 ns, +4.5% over `before`), a cost D277 accepted. The absolute
+> 7.8 ns can't be judged on this machine (`before` is 7.75 to 8.89
+> ns here): open until the human's reference run (S07). Fallback
+> +5.1 to +5.9 ns (+64 to +68%). `call/cc` at a delivery 51 ns at
+> 10³ frames, 131 ns at 10⁵ (O(1)); delivery 70 to 230 ns; resume 70
+> to 121 ns (below the region) and 0.29 ms (10⁵ frames inside); kf
+> `call/1cc` the same within noise. Memory: 416 to 480 bytes per
+> delivery, 320 per resume below the region (inside, the region's
+> frames: 400 KB at 10⁵); a frozen record keeps A's whole stack, 1.2
+> MB at 10⁵ frames below the handler. Stress (10⁶ chains, a switch
+> at every check while two or more threads are runnable):
+> 141,573,381 fires, 6,257,150 forces, 0 bad hot, 0 bad tier 2,
+> 499,854 deliveries (3200 under the run rule), 145,178 resumes,
+> 21,331 re-freezes, every part run once; broken copies trip on
+> every poll; the old wake order loses wakeups. Not needed: the
+> window fallback (+5.1 to +5.9 ns, +64 to +68%; the hot path holds,
+> so it stays only as §8.2's fallback). Rejected: per-thunk capture
+> at delivery (cannot express one thunk's frames); a deferral of the
+> update → re-freeze gap with a sixth safe point (the reordered
+> update needs none).
+
+**§13 S10:** When is "M4: part 1 done (D278); part 2 S05.T01"; appended to Decides
+
+> **Part 1 done (M4/S02.T01, D278):** the resumption cases on the
+> runtime (16 cases, both variants, 10 naive copies fail); normal
+> path 7.99 → 8.09 ns (shape A) and 8.79 → 8.96 ns (shape B), verdict
+> near, within 0.15 ns of chez-pin's `force-on` (the bound's model;
+> the absolute 7.8 ns is open until the human's reference run, S07);
+> the reread entry (D277) +0.24 to +0.43 ns; D109 holds under a
+> handler that switches threads at every check while two or more
+> threads are runnable (0 of 141.6M fires in a window), once the
+> entry reads `code` again after its check (D277); fallback +5.1 to
+> +5.9 ns. Part 2 (`prompt#`/`control0#`, the splice through `outer`)
+> is S05.T01.

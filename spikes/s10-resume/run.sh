@@ -9,6 +9,7 @@
 #              v/VARIANT/build/gen (the generated config and platform),
 #              noobj/ (an object dir that must stay empty), out/ (each
 #              run's rows and stderr), ghc/ (the native builds),
+#              old/thunk.sls (thunk.sls before D277, from git),
 #              s10.tsv (all the rows), table.md (the bench table)
 #   --quick    the agents' mode: the sizes below marked quick. Not a
 #              result.
@@ -17,7 +18,8 @@
 #              with ghc/expected/
 # Steps: the cases (both variants, fixed, reread and every naive copy);
 # entry.ss (the check between force-thunk's read and claim, and the
-# race on the real runtime, HEAD's thunk and reread); the stress
+# race on the real runtime, on thunk.sls before D277 (commit 3143177,
+# from git, into R/old) and reread); the stress
 # (stress.ss: stress-reread, the clean copy, at 10^4 chains quick,
 # 10^6 full; the plan's copy and the three broken copies at 2000
 # quick, 10^4 full; stress-wakeafter like the clean one, bounded at 30
@@ -120,6 +122,15 @@ mkdir -p "$R/noobj" || m2_die "cannot make $R/noobj"
 so=$(find "$M2_ROOT/vhc" -name '*.so')
 [ -z "$so" ] || m2_die "a .so under vhc/: $so"
 
+# thunk.sls before D277 (H1 fixed the entry race on master). entry.ss
+# and the bench start from it: head and race-head show the old entry,
+# and the bench's before is the entry the spike measured.
+OLD_REV=3143177
+OLD_THUNK=$R/old/thunk.sls
+mkdir -p "$R/old" || m2_die "cannot make $R/old"
+git -C "$M2_ROOT" show "$OLD_REV:vhc/runtime/thunk.sls" > "$OLD_THUNK" \
+  || m2_die "cannot read thunk.sls at $OLD_REV"
+
 # Checks one cases run. $1 rows, $2 mode, $3 the fixed run's rows of
 # the same variant (for the row names), $4 the variant. Prints the N
 # row; status 1 if a check failed.
@@ -161,6 +172,7 @@ check_run() {
 rc=0
 : > "$R/s10.tsv"
 m2_h_rows run.sh >> "$R/s10.tsv"
+printf 'H\told-thunk\t%s\n' "$OLD_REV" >> "$R/s10.tsv"
 for v in $VARIANTS; do
   for m in fixed reread $NAIVE; do
     out=$O/cases-$v-$m.tsv
@@ -236,7 +248,8 @@ patch_ok() {
 # race); race-reread must be 0 0 0.
 entry_ok=1
 for m in window race-head race-reread; do
-  if run_scheme "entry-$m" 300 "$O/entry-$m.tsv" "$HERE/entry.ss" "$M2_ROOT" "$HERE" "$m"; then
+  if run_scheme "entry-$m" 300 "$O/entry-$m.tsv" "$HERE/entry.ss" "$M2_ROOT" "$HERE" "$m" \
+       "$OLD_THUNK"; then
     grep '^X' "$O/entry-$m.tsv" >> "$R/s10.tsv"
     patch_ok "$O/entry-$m.tsv" || entry_ok=0
   else
@@ -333,7 +346,7 @@ done
 printf 'H\tload-bench\t%s\twaited %s s\n' "$load" "$waited" >> "$R/s10.tsv"
 mkdir -p "$O/forms" || m2_die "cannot make $O/forms"
 if run_scheme bench "$BENCH_TIMEOUT" "$O/bench.tsv" "$HERE/bench.ss" force "$ROUNDS" "$FORCES" \
-     "$M2_ROOT" "$HERE" "$O/forms"; then
+     "$M2_ROOT" "$HERE" "$O/forms" "$OLD_THUNK"; then
   grep '^[BF]	' "$O/bench.tsv" >> "$R/s10.tsv"
   if awk -v what=rows -f "$HERE/rows.awk" "$O/bench.tsv" > "$O/bench-stats.tsv" &&
      awk -v what=table -f "$HERE/rows.awk" "$O/bench.tsv" > "$R/table.md"; then

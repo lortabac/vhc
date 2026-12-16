@@ -1,10 +1,13 @@
 ;;; Spike S10: is there an interrupt check between force-thunk's read
 ;;; of code and the claim? (T01b's finding; plan §B9.)
-;;; Usage: scheme --script entry.ss ROOT HERE MODE
+;;; Usage: scheme --script entry.ss ROOT HERE MODE OLD
+;;;   OLD: thunk.sls before D277 (run.sh writes it from git, commit
+;;;        3143177). "HEAD's thunk" below means that file: H1 fixed the
+;;;        race on master, so ROOT's thunk.sls has the reread now.
 ;;;   MODE window: the check, on two renamed copies (below). stdout: H
 ;;;        rows, then X COPY FORCES FIRES BAD.
 ;;;   MODE race-head, race-reread: the race on the real runtime (end of
-;;;        the file), with HEAD's thunk or with HEAD's thunk whose
+;;;        the file), with HEAD's thunk (OLD) or with OLD whose
 ;;;        force-thunk reads code again in the calling arm. stdout: H
 ;;;        rows, then X race-COPY THUNKS FORCES RUN-TWICE WRONG ERRORS.
 ;;;
@@ -24,10 +27,11 @@
 (define root (car args))
 (define here (cadr args))
 (define mode (string->symbol (caddr args)))
+(define old (cadddr args))
 (load (string-append here "/patches.ss"))
 (load (string-append here "/load.ss"))
 
-(define source (read-library root "vhc/runtime/thunk.sls"))
+(define source (with-input-from-file old read))
 
 (define flag-off '(define window-debug? #f))
 (define flag-on '(define window-debug? #t))
@@ -146,14 +150,16 @@
  copies)
 (exit 0)))
 
-;;; The race. race-reread: evaluate the patched thunk under its own name
-;;; first, so the runtime binds to it (as load.ss's load-runtime!).
+;;; The race. Evaluate OLD (race-head) or OLD patched (race-reread)
+;;; under thunk's own name first, so the runtime binds to it (as
+;;; load.ss's load-runtime!), not to ROOT's thunk.sls.
 
-(when (eq? mode 'race-reread)
-  (let ([lib (apply-patches source `((replace entry ,head-entry ,head-entry-reread)))])
-    (when bad-patch? (printf "H\terror\tpatch\tnot hit once\n") (exit 2))
-    (parameterize ([optimize-level 2] [generate-inspector-information #f])
-      (eval lib))))
+(let ([lib (if (eq? mode 'race-reread)
+               (apply-patches source `((replace entry ,head-entry ,head-entry-reread)))
+               source)])
+  (when bad-patch? (printf "H\terror\tpatch\tnot hit once\n") (exit 2))
+  (parameterize ([optimize-level 2] [generate-inspector-information #f])
+    (eval lib)))
 
 ;;; 4 threads force the same fresh thunks, with the quantum 0 (sched's
 ;;; slices of quick-switch-ticks while another thread is runnable). A
