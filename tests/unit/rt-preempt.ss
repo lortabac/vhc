@@ -252,6 +252,87 @@
 (check-clean! "thunks")
 (quantum! long-quantum)
 
+;;; The entry race (-C0, D277)
+
+;; 4 children force the same fresh thunks, in the same order. A switch
+;; between force-thunk's read of code and its claim lets two threads
+;; claim one thunk: the late one runs the body again, on the value
+;; (now in s1) instead of the free variable, and stores a wrong value.
+;; Thunk k counts its runs and gives its free variable k, plus 1. A
+;; timing test: the old entry (claim on the first read) failed it
+;; with about 400 double runs per 10^5 thunks. About 1 s.
+(let* ([n 2000]
+       [rounds 3000]
+       [runs (make-fxvector n 0)]
+       [batch (make-vector n #f)]
+       ;; Per racer: forces, wrong values, errors. Each racer writes
+       ;; only its own; main sums them after the join.
+       [counts-of (vector (make-vector 3 0) (make-vector 3 0)
+                          (make-vector 3 0) (make-vector 3 0))]
+       [twice 0]
+       [left-wrong 0])
+  (define (new-batch!)
+    (fxvector-fill! runs 0)
+    (let loop ([k 0])
+      (when (fx< k n)
+        (vector-set! batch k
+                     (make-thunk1 (lambda (self fv1)
+                                    (fxvector-set! runs k (fx+ 1 (fxvector-ref runs k)))
+                                    (+ fv1 1))
+                                  k))
+        (loop (fx+ k 1)))))
+  (define (bump! c j) (vector-set! c j (+ 1 (vector-ref c j))))
+  ;; Racer i. A Chez error (the old entry can run a body on another
+  ;; thunk's link) is counted.
+  (define (racer i)
+    (let ([c (vector-ref counts-of i)])
+      (act (lambda ()
+             (let loop ([k 0])
+               (when (fx< k n)
+                 (bump! c 0)
+                 (guard (e [#t (bump! c 2)])
+                   (unless (eqv? (+ k 1) (whnf (vector-ref batch k)))
+                     (bump! c 1)))
+                 (loop (fx+ k 1))))))))
+  ;; The sum of field j over the racers.
+  (define (total j)
+    (fold-left (lambda (acc c) (+ acc (vector-ref c j))) 0 (vector->list counts-of)))
+  ;; Counts the bodies that ran twice and the thunks left wrong.
+  (define (check-batch!)
+    (let loop ([k 0])
+      (when (fx< k n)
+        (unless (fx= 1 (fxvector-ref runs k)) (set! twice (+ twice 1)))
+        (let ([t (vector-ref batch k)])
+          (unless (and (not (thunk-code t)) (eqv? (+ k 1) (thunk-s1 t)))
+            (set! left-wrong (+ left-wrong 1))))
+        (loop (fx+ k 1)))))
+  (let ([before (counts)])
+    (quantum! 0)
+    (let ([joined
+           (let loop ([r 0])
+             (cond
+               [(= r rounds) #t]
+               [else
+                (new-batch!)
+                (for-each (lambda (i) (prim:fork^ (racer i))) '(0 1 2 3))
+                (and (join!) (begin (check-batch!) (loop (+ r 1))))]))])
+      (quantum! long-quantum)
+      ;; A stuck racer, or a Chez error inside a body, leaves the
+      ;; Haskell state dirty.
+      (unless (and joined (= (total 2) 0)) (reset!))
+      (check! "race: join" joined))
+    ;; At least one switch per round on average, so the racers did
+    ;; interleave.
+    (let ([after (counts)])
+      (check! "race: switched while forcing"
+              (>= (- (cadr after) (cadr before)) rounds))))
+  (check-equal! "race: every force, no error"
+                (list (* 4 n rounds) 0) (list (total 0) (total 2)))
+  (check-equal! "race: every force gave its value" 0 (total 1))
+  (check-equal! "race: every body ran once" 0 twice)
+  (check-equal! "race: every thunk holds its value" 0 left-wrong))
+(check-clean! "race")
+
 ;;; No switch inside atomically#
 
 (let* ([ran? #f]

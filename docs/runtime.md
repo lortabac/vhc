@@ -273,7 +273,9 @@ after its code procedures. Forcing is always `whnf`.
 
 `force-thunk` on an unevaluated thunk:
 
-1. claim: `code := the-blackhole`;
+1. read `code` again (inside the arm, after its interrupt check: see
+   below); still a procedure: claim, `code := the-blackhole`. Not one
+   any more (another thread got there): force again;
 2. read fv1, link: `s1 := head`, `head := t`;
 3. call `(code t fv1)`;
 4. update: `head := s1` (the pop is by link), `s1 := v`,
@@ -300,7 +302,15 @@ Steps 1-2 and the writes of step 4 are the windows: no interrupt (and
 so no GC) can fire there. Only the write barrier's slow path may
 call a C helper there; that is not an interrupt check. Chez puts the interrupt check of the call at
 the start of the arm that claims, before the claim. Keep it so: no
-call, no `if` whose arm calls, no loop in a window. The portable prims
+call, no `if` with an arm that makes no call, no loop in a window.
+
+The entry window starts at the read of `code` the claim acts on, not
+at the claim (D277). The arm's check comes after the first read
+(the one `cond` tests), so a claim on that read can act on a stale
+value: a switch at the check, another thread claims and updates the
+thunk, and we claim it again and run the body on the value. Hence the
+second read, inside the arm. Both inner arms call, so their check
+merges with the arm's own: no new check. The portable prims
 record ops are calls, so the windows use the thunk accessors. See
 Note [No interrupt check in the windows] in `thunk.sls`.
 
@@ -317,9 +327,9 @@ The rule stays "no call in a window": a callee can stop being a leaf.
 ### The window test (D109)
 
 `thunk.sls` has the constant `window-debug?`, `#f`. When it is `#t`,
-bare `set!`s of `in-window?` bracket each window: `#t` before the claim,
-`#f` after the link, `#t` right after the call returns, `#f` after the
-last write. `(window-open?)` reads it. With `#f`, cp0 folds the
+bare `set!`s of `in-window?` bracket each window: `#t` before the
+second read of `code`, `#f` after the link (or before forcing again),
+`#t` right after the call returns, `#f` after the last write. `(window-open?)` reads it. With `#f`, cp0 folds the
 markers away: no cost.
 
 `tests/unit/rt-window.ss` (both variants) reads `thunk.sls`, sets the
@@ -329,10 +339,17 @@ with `(set-timer 1)`: the handler runs at every check, counts the
 fires that see `(window-open?)`, and re-arms. It must count 0. The
 timer is reset in a `dynamic-wind`.
 
-To show the test can fail, it builds three broken copies from the
+To show the test can fail, it builds four broken copies from the
 same source: a call to a non-leaf procedure right after the claim, the
-same call right after the pop, and the CAS-shaped `if` after the
-claim. Each trips on every claim. Some forces go through `whnf`.
+same call right after the pop, the CAS-shaped `if` after the claim,
+and the entry before D277 (one read, before the arm's check, the
+marker from that read). Each trips on every claim. Some forces go
+through `whnf`.
+
+The race itself is tested on the real runtime in `rt-preempt.ss`: at
+`-C0`, 4 threads force the same fresh thunks; every body must run
+once and every value be right. A timing test: the old entry failed
+it, but it is not kept as a broken copy.
 
 The test sees a check only on a path it runs. M12's CAS failure arm
 will need the test to drive it, or a trace. It also
