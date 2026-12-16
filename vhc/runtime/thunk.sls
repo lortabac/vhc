@@ -309,11 +309,12 @@
 
   #| Note [No interrupt check in the windows]
 
-  force-thunk has two windows: from the claim to the link (code :=
-  blackhole, s1 := head, head := t) and from the pop to the last write
-  (head := link, s1 := v, code := #f). An interrupt (timer, GC,
-  keyboard) in a window would see a half-done thunk. Chez checks for
-  interrupts only where np-insert-trap-check puts a check:
+  force-thunk has two windows: from the read of code the claim acts
+  on to the link (read code, code := blackhole, s1 := head, head := t)
+  and from the pop to the last write (head := link, s1 := v, code :=
+  #f). An interrupt (timer, GC, keyboard) in a window would see a
+  half-done thunk. Chez checks for interrupts only where
+  np-insert-trap-check puts a check:
 
   - a call asks for a check; seq and let move the request up, above
     the stores before the call;
@@ -327,15 +328,27 @@
   level 2. GC runs only at a check, so it can't run in a window
   either.
 
+  The check is at the start of the arm, so it is after the first read
+  of code. A thread switch there lets another thread claim, and even
+  update, t before we claim it on the old read: two runs of the body,
+  the second one on the value (s1) instead of the free variable, and
+  a wrong value stored (D277). So the arm reads code
+  again and claims on that read. That second read is inside the
+  window: the inner arms both call ((code t fv1) and force-thunk
+  again), so their check moves up to the outer arm's start, where
+  there is one already. No new check. That inner if is the one if
+  allowed in a window: both its arms call. One arm with no call would
+  put a check at the start of the other, inside the window.
+
   One thing can still run in a window: the write barrier (%remember).
   When its segment is full it calls a C helper (scan-remembered-set).
   That is not an interrupt check and not a collection, so it is fine.
 
   Keep the windows free of anything that asks for a check: no call (a
   non-inlined accessor, the portable prims record ops, a log helper,
-  assert), no if or when whose arm calls, no loop. The thunk types'
-  own accessors are inline. force-slow and update-slow make the calls,
-  out of line, outside the windows.
+  assert), no if or when with an arm that makes no call, no loop. The
+  thunk types' own accessors are inline. force-slow and update-slow
+  make the calls, out of line, outside the windows.
 
   With one capability the claim is a plain write, so there is no if
   in the window. M12's CAS claim adds one: then every arm after the
@@ -355,11 +368,14 @@
   The window test (tests/unit/rt-window.ss) compiles a copy of this
   file in memory with window-debug? set to #t. Then marker writes set
   in-window? around each window, and a timer handler that fires at
-  every check counts the fires that see it set. The markers are bare
-  set!s under the constant, never calls. They sit outside the windows,
-  so the test can only report too much, never miss a check on a path
-  it runs. A path it never runs goes unseen: M12's CAS failure arm
-  will need the test to drive it, or a trace.
+  every check counts the fires that see it set. The first marker is
+  set just before the second read of code. The markers are bare set!s
+  under the constant, never calls. They sit outside the windows, so
+  the test can only report too much, never miss a check on a path it
+  runs. A path it never runs goes unseen: M12's CAS failure arm
+  will need the test to drive it, or a trace. The inner else arm of
+  force-thunk (another thread got it first) is one: the test has one
+  thread. The race test in tests/unit/rt-preempt.ss runs it.
   |#
 
   ;; #t only in the window test's copy. Keep it #f: cp0 folds the
@@ -379,25 +395,35 @@
       (cond
         [(procedure? code)
          (when window-debug? (set! in-window? #t))
-         ;; Claim.
-         (thunk-code-set! t the-blackhole)
-         (let ([fv1 (thunk-s1 t)])
-           ;; Link.
-           (thunk-s1-set! t head)
-           (set! head t)
-           (when window-debug? (set! in-window? #f))
-           (let ([v (code t fv1)])
-             (when window-debug? (set! in-window? #t))
-             ;; Update: pop, store the value, clear code. Test the old
-             ;; state after the writes. The pop is by link (head := s1),
-             ;; not head := head's link: a raise caught inside an
-             ;; outer thunk is healed at the outer thunk's update.
-             (let ([state (thunk-code t)])
-               (set! head (thunk-s1 t))
-               (thunk-s1-set! t v)
-               (thunk-code-set! t #f)
-               (when window-debug? (set! in-window? #f))
-               (if (eq? state the-blackhole) v (update-slow t state v)))))]
+         ;; Read code again: this arm's interrupt check sits above it.
+         ;; See Note [No interrupt check in the windows].
+         (let ([code (thunk-code t)])
+           (cond
+             [(procedure? code)
+              ;; Claim.
+              (thunk-code-set! t the-blackhole)
+              (let ([fv1 (thunk-s1 t)])
+                ;; Link.
+                (thunk-s1-set! t head)
+                (set! head t)
+                (when window-debug? (set! in-window? #f))
+                (let ([v (code t fv1)])
+                  (when window-debug? (set! in-window? #t))
+                  ;; Update: pop, store the value, clear code. Test the
+                  ;; old state after the writes. The pop is by link
+                  ;; (head := s1), not head := head's link: a raise
+                  ;; caught inside an outer thunk is healed at the
+                  ;; outer thunk's update.
+                  (let ([state (thunk-code t)])
+                    (set! head (thunk-s1 t))
+                    (thunk-s1-set! t v)
+                    (thunk-code-set! t #f)
+                    (when window-debug? (set! in-window? #f))
+                    (if (eq? state the-blackhole) v (update-slow t state v)))))]
+             ;; Another thread got it first.
+             [else
+              (when window-debug? (set! in-window? #f))
+              (force-thunk t)]))]
         [(not code) (thunk-s1 t)]
         [else (force-slow t)])))
 

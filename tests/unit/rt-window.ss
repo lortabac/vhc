@@ -6,7 +6,7 @@
 ;;; the library and compile it in memory at the build's level. That
 ;;; copy sets in-window? around each window. Then force 10^6 thunks
 ;;; with the timer firing at every check. The handler counts the fires
-;;; that see (window-open?). Three broken copies of the same source
+;;; that see (window-open?). Four broken copies of the same source
 ;;; show that the test can fail, in either window. Nothing is written
 ;;; to disk.
 ;;; See Note [No interrupt check in the windows] in thunk.sls.
@@ -26,6 +26,9 @@
 
 (define claim '(thunk-code-set! t the-blackhole))
 (define pop '(set! head (thunk-s1 t)))
+(define read-code '([code (thunk-code t)]))
+(define mark-on '(when window-debug? (set! in-window? #t)))
+(define mark-off '(when window-debug? (set! in-window? #f)))
 
 ;; x with (edit rest) in place of the form rest right after the form
 ;; anchor, in any body. Returns (form . hits).
@@ -38,6 +41,25 @@
      (let ([a (after anchor (car x) edit)] [d (after anchor (cdr x) edit)])
        (cons (cons (car a) (car d)) (+ (cdr a) (cdr d))))]
     [else (cons x 0)]))
+
+;; x with each subform for which (pick? form) holds replaced by (edit
+;; form). Returns (form . hits).
+(define (edit-where pick? edit x)
+  (cond
+    [(pick? x) (cons (edit x) 1)]
+    [(pair? x)
+     (let ([a (edit-where pick? edit (car x))]
+           [d (edit-where pick? edit (cdr x))])
+       (cons (cons (car a) (car d)) (+ (cdr a) (cdr d))))]
+    [else (cons x 0)]))
+
+;; Is x (let ([code (thunk-code t)]) (cond clause ...)) with n
+;; clauses?
+(define (code-let? x n)
+  (and (list? x) (= (length x) 3) (eq? (car x) 'let)
+       (equal? (cadr x) read-code)
+       (let ([c (caddr x)])
+         (and (list? c) (= (length c) (+ n 1)) (eq? (car c) 'cond)))))
 
 (define flag-off '(define window-debug? #f))
 (define flag-on '(define window-debug? #t))
@@ -179,6 +201,48 @@
                        (lambda () (set! wrong (forces env n))))])
   (check-equal! "broken if: all results right" 0 wrong)
   (check-equal! "broken if: trips on every claim" (+ n 1) (cdr r)))
+
+;; (D) HEAD's order before D277: one read of code, before the arm's
+;; check, and the claim acts on it. The marker starts at that read.
+;; The check at the start of the (procedure? code) arm is then in the
+;; window, on every claim. Two edits of the debug copy: the second
+;; read goes (its claim arm is spliced in), and the marker moves up
+;; to right after the first read, closed again in the other arms.
+(define (inner-read? x)
+  (and (code-let? x 2)
+       (equal? (caddr (caddr x)) `(else ,mark-off (force-thunk t)))))
+
+(define (drop-inner-read x)
+  (cons 'begin (cdadr (caddr x))))
+
+(define (outer-read? x)
+  (and (code-let? x 3)
+       (let ([first (cadr (caddr x))])
+         (and (= (length first) 3)
+              (equal? (car first) '(procedure? code))
+              (equal? (cadr first) mark-on)))))
+
+(define (mark-at-read x)
+  (let ([clauses (cdr (caddr x))])
+    `(let ,read-code
+       ,mark-on
+       (cond
+         [(procedure? code) ,(caddr (car clauses))]
+         ,@(map (lambda (c) (cons* (car c) mark-off (cdr c)))
+                (cdr clauses))))))
+
+(let* ([copy (debug-copy '(vhc runtime thunk window head) #f #f)]
+       [one (edit-where inner-read? drop-inner-read copy)]
+       [two (edit-where outer-read? mark-at-read (car one))])
+  (check-equal! "rewrite head: the second read" 1 (cdr one))
+  (check-equal! "rewrite head: the marker" 1 (cdr two))
+  (let* ([env (compile-copy (car two))]
+         [n 10000]
+         [wrong #f]
+         [r (under-timer (eval 'window-open? env)
+                         (lambda () (set! wrong (forces env n))))])
+    (check-equal! "broken read: all results right" 0 wrong)
+    (check-equal! "broken read: trips on every claim" (+ n 1) (cdr r))))
 
 ;;; Production: zero cost, and no marker
 
