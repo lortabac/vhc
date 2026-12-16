@@ -291,6 +291,8 @@
     suspend! block! wake! fork! fork-on! thread-exit! run-main-thread!
     reset-scheduler! run-queue-length live-thread-count main-thread?
     timer-expired! set-scheduler-quantum! scheduler-quantum timer-counts
+    set-stack-limit-words! stack-limit-words check-expiry-count thread-stack-words
+    last-walk-hops
     scheduler-tick-rate next-tick-rate
     prim:delay^ prim:waitRead^ prim:waitWrite^ remove-from-waiters!
     sleeper-count io-waiter-count waiter-rounds
@@ -340,15 +342,17 @@
     split-program-arguments!
     cmdline->argv reset-argv-for-tests! sync-prog-name-to-c!
     write-stderr-line! error-belch! rts:reportStackOverflow rts:reportHeapOverflow
-    rts:setNumCapabilities flush-std-handles! rts:shutdownHaskellAndExit
+    rts:setNumCapabilities physical-memory-bytes flush-std-handles!
+    rts:shutdownHaskellAndExit
     rts:shutdownHaskellAndSignal rts:stg_sig_install install-default-signal-handlers!
     reset-signals-for-tests! rts:lockFile rts:unlockFile reset-locks-for-tests!
     rts:newArena rts:arenaAlloc rts:arenaFree rts:freeHaskellFunctionPtr
     rts:RtsFlags rts:enabled_capabilities
     ;; (vhc runtime rtsflags)
     split-rts-args parse-rts-options rts-options-messages rts-options-error?
-    rts-options-info? rts-options-stats rts-options-quantum rts-info-text
-    rts-usage-lines stats-header-line default-quantum-ns
+    rts-options-info? rts-options-stats rts-options-quantum rts-options-stack-limit
+    rts-options-fatal? rts-info-text
+    rts-usage-lines stats-header-line default-quantum-ns default-stack-limit-words
     ;; (vhc runtime stats)
     stats-start! stats-init-done! stats-exit-start! stats-report! stats-collect!
     make-stats-snapshot snapshots->summary make-stats-summary stats-text

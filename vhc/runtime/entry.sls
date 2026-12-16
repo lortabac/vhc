@@ -19,16 +19,18 @@
           (only (vhc runtime thunk) whnf)
           (only (vhc runtime apply) apply1)
           (only (vhc runtime control) reset-haskell-state! handle-uncaught!)
-          (only (vhc runtime sched) run-main-thread! set-scheduler-quantum!)
+          (only (vhc runtime sched) run-main-thread! set-scheduler-quantum!
+                set-stack-limit-words!)
           (only (vhc runtime ffi) foreign-procedure-for write-fd!)
           (only (vhc runtime rts) set-program-arguments! split-program-arguments!
                 sync-prog-name-to-c! rts:getProgArgv install-default-signal-handlers!
                 flush-std-handles! rts:shutdownHaskellAndExit error-belch!
-                write-stderr-line!)
+                write-stderr-line! physical-memory-bytes)
           (only (vhc runtime rtsflags) parse-rts-options rts-options-messages
                 rts-options-error? rts-options-info? rts-options-stats
-                rts-options-quantum rts-info-text
-                rts-usage-lines stats-header-line)
+                rts-options-quantum rts-options-stack-limit rts-options-fatal?
+                rts-info-text rts-usage-lines stats-header-line
+                default-stack-limit-words)
           (only (vhc runtime stats) stats-start! stats-init-done!)
           (only (vhc runtime platform) lc-ctype))
 
@@ -42,9 +44,12 @@
        This comes first, so nothing has built the argv images yet.
      - split-program-arguments! builds the images. The program's has
        no +RTS blocks (Note [RTS args] in (vhc runtime rtsflags)).
-     - rts-options! acts on the RTS args. An error prints the usage
-       and exits 1. --info prints and exits 0. -s starts the stats.
-       -C sets the scheduler's quantum.
+     - rts-options! acts on the RTS args. A bad -K exits 1 with no
+       usage (GHC's decodeSize). Another error prints the usage and
+       exits 1. --info prints and exits 0. -s starts the stats. -C
+       sets the scheduler's quantum. -K sets the stack limit, else
+       GHC's default: 80% of the physical memory
+       (sysconf(_SC_PHYS_PAGES) * sysconf(_SC_PAGESIZE)), capped.
      This is before anything reads argv and before any Haskell code,
      so nothing is buffered yet.
   2. setlocale(LC_CTYPE, ""), as hs_init_ghc. Else C code (base's
@@ -176,13 +181,15 @@
     (stats-init-done!))
 
   ;; Handles the RTS args rts, like GHC's procRtsOpts. Prints the
-  ;; messages, then: --info prints and exits 0, an error prints the
-  ;; usage and exits 1, -C sets the quantum, -s starts the stats.
-  ;; prog is for the -s file's first line.
+  ;; messages, then: a bad -K exits 1, --info prints and exits 0, an
+  ;; error prints the usage and exits 1, -C sets the quantum, -K the
+  ;; stack limit, -s starts the stats. prog is for the -s file's first
+  ;; line.
   (define (rts-options! prog rts)
     (let ([opts (parse-rts-options rts)])
       (for-each error-belch! (rts-options-messages opts))
       (cond
+        [(rts-options-fatal? opts) (exit 1)]
         [(rts-options-info? opts)
          (guard (e [else (void)])
            (write-fd! 1 (string->utf8 rts-info-text)))
@@ -190,6 +197,11 @@
         [(rts-options-error? opts) (usage-exit!)]
         [else
          (set-scheduler-quantum! (rts-options-quantum opts))
+         (set-stack-limit-words!
+          (let ([bytes (rts-options-stack-limit opts)])
+            (if bytes
+                (quotient bytes 8)
+                (default-stack-limit-words (physical-memory-bytes)))))
          (let ([stats (rts-options-stats opts)])
            (when stats
              (let ([path (if (bytevector? stats) stats #f)])

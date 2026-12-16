@@ -25,7 +25,8 @@
                  record-ref/unchecked record-set!/unchecked record-cas!/unchecked
                  make-pinned-bytevector pinned-bytevector-address
                  pinned-bytevector? bytevector-shrink!
-                 run-in-empty-continuation))
+                 run-in-empty-continuation
+                 current-stack-words stack-words-reach? exact-stack-words stack-walk))
               (sort-symbols exports))
 
 ;; Importing it next to (chezscheme) gives no duplicate import.

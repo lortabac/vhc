@@ -28,8 +28,9 @@ out, every `.vcore` reads and is in unit `main`, and the modules are
 derived `Eq` calls `patError` (spec §14 item 29), Lists at `-O1`
 calls `build` (item 30), and in Heads' `render` and `bump` an app
 whose head is a case is an arg of another one (D255). When GHC 9.14.1 is there, it also
-builds each program natively at both levels and runs it as above
-(`run-main-ghc.ss`, about 20 s).
+builds each program natively at both levels, with `-rtsopts` (as
+GHC's testsuite), and runs it as above (`run-main-ghc.ss`, about
+20 s).
 
 The outputs were written by hand, then checked against GHC 9.14.1.
 They are GHC's, byte for byte.
@@ -59,6 +60,7 @@ Rules:
 | `putStrLn` | Hello |
 | `getArgs`, `getProgName`, `.args`, a UTF-8 argument | Args |
 | `+RTS … -RTS` and `--RTS` in the args: `getArgs` without the block, `getFullArgs` with it (D254) | RtsArgs |
+| `+RTS -K1m`: a deep recursion gets `StackOverflow`, caught (D282) | StackOverflow |
 | `getLine`, `isEOF`, `getContents` on a pipe, UTF-8 input, no final newline | Interact |
 | derived `Show`: enum, sum, record, infix con, negative field | Show |
 | derived `Eq` on a sum with fields (`patError`, item 29) | Show |

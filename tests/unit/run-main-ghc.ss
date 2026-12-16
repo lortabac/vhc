@@ -36,8 +36,10 @@
   (let* ([d (string-append dir "/" (car level) "/" p)]
          [src (program-dir p)]
          [own (string-append src "/" p)]
+         ;; -rtsopts, as GHC's testsuite (mk/test.mk): VHC takes every
+         ;; RTS option it knows (-K, -C) with no flag.
          [cmd (string-append
-               (timeout-command) " 300 " (ghc-bin) " -package-env - --make -v0"
+               (timeout-command) " 300 " (ghc-bin) " -package-env - --make -v0 -rtsopts"
                " " (cadr level)
                " -i" src
                (if (file-directory? own) (string-append " -i" own) "")

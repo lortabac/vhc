@@ -53,7 +53,8 @@
                         sigpipe sigkill sigstop sigtstp sigttin sigttou sigcont
                         sig-dfl sig-unblock sizeof-sigset
                         pollin pollout
-                        lc-ctype))
+                        lc-ctype
+                        sc-phys-pages sc-pagesize))
               (let ([lib (call-with-input-file none-file read)])
                 (list (cadr lib) (caddr lib))))
 (check-equal! "no store: every export is defined"
@@ -132,6 +133,7 @@
          "#include <poll.h>"
          "#include <signal.h>"
          "#include <stdio.h>"
+         "#include <unistd.h>"
          "int main(void) {"
          "  printf(\"(const-sigint . %d)\\n\", SIGINT);"
          "  printf(\"(const-eintr . %d)\\n\", EINTR);"
@@ -148,6 +150,8 @@
          "  printf(\"(pollin . %d)\\n\", POLLIN);"
          "  printf(\"(pollout . %d)\\n\", POLLOUT);"
          "  printf(\"(lc-ctype . %d)\\n\", LC_CTYPE);"
+         "  printf(\"(sc-phys-pages . %d)\\n\", _SC_PHYS_PAGES);"
+         "  printf(\"(sc-pagesize . %d)\\n\", _SC_PAGESIZE);"
          "  return 0;"
          "}")))
     'replace)

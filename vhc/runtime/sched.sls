@@ -56,6 +56,8 @@
 ;;; - call/cc in deliver-pending! (Note [Delivery]): every other
 ;;;   capture is call/1cc;
 ;;; - mvar-remove-hook, set! by mvar at load (mvar imports sched);
+;;; - a cond test with an effect: the -K arm of timer-expired! raises
+;;;   (Note [The stack limit]);
 ;;; - names with `:` and `^` (Note [Primop names] in (vhc backend
 ;;;   names)).
 ;;; The source is the same in both variants.
@@ -77,7 +79,10 @@
           reset-scheduler!
           ;; The timer
           timer-expired! set-scheduler-quantum! scheduler-quantum
+          ;; The stack limit
+          set-stack-limit-words! stack-limit-words
           ;; For the tests
+          check-expiry-count thread-stack-words last-walk-hops
           run-queue-length live-thread-count timer-counts
           scheduler-tick-rate next-tick-rate
           sleeper-count io-waiter-count waiter-rounds)
@@ -89,7 +94,8 @@
           (only (vhc runtime platform) pollin pollout const-eintr)
           (only (vhc runtime rtsflags) default-quantum-ns)
           (only (vhc runtime stats) time->ns monotonic-ns)
-          (only (vhc runtime prims) run-in-empty-continuation))
+          (only (vhc runtime exception) stack-overflow-name)
+          (only (vhc runtime prims) run-in-empty-continuation stack-walk prims-variant))
 
   #| Note [The switch]
 
@@ -173,7 +179,9 @@
   #| Note [The timer]
 
   A slice is one timer expiry: switch-in! arms (set-timer n), and the
-  handler, timer-expired!, runs when the n ticks are used. A tick is
+  handler, timer-expired!, runs when the n ticks are used. With a
+  stack limit the slice is armed in parts, and the expiries between
+  them only run the checks (Note [The stack limit]). A tick is
   one interrupt check: a non-leaf call or a loop head. So a loop that
   never allocates is preempted too (GHC needs -fno-omit-yields for
   that).
@@ -203,11 +211,17 @@
     thunk windows have no check either). Its own work is one window.
   - No current thread (the scheduler itself): nothing. The next
     switch-in! arms.
+  - A part's end with slice ticks left (a stack limit is set):
+    check-only!, the checks only, then the next part.
   - The marked spot. A pending async exception at mask 0, outside
     atomically#: arm the timer, deliver (Note [Delivery]), and in a
     resumer enable and return. The arm comes first: the delivery
     escapes, and the timer is off in the handler, so the thread would
     never be preempted again (spike S10, case 10b).
+  - Then the -K check (Note [The stack limit]): over the limit, a
+    StackOverflow to the thread itself. Raised now at mask 0 (and in a
+    resumer, enable and return); else queued, and the slice ends as
+    below.
   - Another thread runnable, or a sleeper or IO waiter: queue the
     current one and suspend! it (count exactly 1), as yield#. So
     run-next! runs a round of the waiters (Note [Timers and IO]). The
@@ -216,9 +230,9 @@
     STM writes TVars in place, so a switch inside a transaction would
     break isolation. Until S03 a looping transaction keeps the CPU,
     and sleepers wake late.
-  The -K walk and the allocation limit (S02.T05, T06: through
-  raise-async-self!) and S04 (pending signals) add their checks at
-  the marked spot, before the switch.
+  The allocation limit (S02.T06, through raise-async-self!) and S04
+  (pending signals) add their checks at the marked spot, after -K
+  and before the switch (end-slice!).
 
   -C0 (quantum 0): slices of quick-switch-ticks while another thread
   is runnable or a thread sleeps or waits on IO, else the default 20
@@ -228,14 +242,91 @@
   fork# is GHC's context_switch: the parent goes on for at most
   quick-switch-ticks (GHC: the rest of its nursery block), then the
   expiry puts it at the back of the queue. That slice gives no rate
-  sample (context-switch?). forkOn# keeps the slice (GHC's
-  stg_forkOnzh sets no context_switch), but arms the timer if it was
-  off. A child never runs at once: main/fork-noyield (checked with
-  GHC) prints main first.
+  sample (context-switch?), and it has no parts left. forkOn# keeps
+  the slice (GHC's stg_forkOnzh sets no context_switch), but arms the
+  timer if it was off. A child never runs at once: main/fork-noyield
+  (checked with GHC) prints main first.
 
   reset-scheduler!, the exit (rts) and the idle loop turn the timer
   off. The handler does nothing in the idle loop anyway (no current
   thread).
+  |#
+
+  #| Note [The stack limit]
+
+  -K (GHC's maxStkSize, rts/Threads.c threadStackOverflow): a thread
+  whose stack has reached stack-limit words gets StackOverflow, thrown
+  to itself (GHC's throwToSelf). 0 is no limit: tools and tests start
+  there; hs-main sets -K or GHC's default (80% of the physical
+  memory, Note [Program start] in (vhc runtime entry)).
+
+  The check runs at the timer's expiries, not at each stack growth as
+  GHC. It runs at a slice's end (the marked spot), and inside a long
+  slice too: with a limit, arm-chunk! arms the slice in parts of
+  max(1000, limit) ticks (a tick pushes a word or two). At a part's
+  end with ticks left, check-only! delivers an entry queued earlier
+  (as the marked spot does: a StackOverflow queued inside
+  atomically# comes at the next part after the commit), or runs the
+  checks (-K, and T06's allocation limit), then arms the next part:
+  no rate sample, no switch. A raise there arms the rest of the
+  slice, not a fresh one (raise-async-self!'s arm!). At the slice's
+  end, a thread over the limit with another thread to run gets the
+  entry queued and switches (suspend!'s return delivers it when it
+  runs again); with none, it is raised with a fresh slice. So a
+  thread that overflows again and again still gives up the CPU at
+  each slice's end: one switch decision per slice (D270 as amended
+  by D282). With no limit, or a limit above the slice's ticks (the
+  default limit, with more than about 130 MB of physical memory),
+  there are no parts. The walk (thread-stack-words: stack-walk with
+  the thread's marks, Note [Stack words] in (vhc runtime prims))
+  goes from $current-stack-link, with no capture, and stops at a
+  mark or the limit. So:
+  - a thread can go past the limit by one part of pushes before the
+    check sees it (about the limit again; D282 has the numbers);
+  - the walk misses the used part of the current segment (at most one
+    segment, about 64 KB), so a limit below that acts as one segment;
+  - each expiry still over the limit raises, so after a large
+    overshoot handlers on the way back up can get another one (GHC
+    raises only when the stack must grow);
+  - a thread runs in an empty continuation, so the walk sees only its
+    own frames. The main thread of a tool sees the tool's too;
+  - Chez's one-shot headroom (about 384 words per catch#,
+    atomically# or switch) is not counted, so a recursion with a
+    catch# at each level holds far more than the limit (§11).
+
+  The marks: stack-marks maps a thread (an ephemeron key) to up to
+  three weak pairs (link . words), the top links of its last whole
+  walk: a stale mark holds nothing alive. Not a thread field: the
+  record is final (S04, S05). A walk stopped at the limit sets no
+  mark.
+
+  The value is base's stackOverflow by name, else the placeholder
+  StackOverflow; the message "stack overflow". At mask 0, outside
+  atomically#, it is raised now: the thunks under evaluation are
+  frozen and the handler lands, at a shallower depth. Masked (or in a
+  transaction) it is queued, and the thread goes on: its stack keeps
+  growing (Chez grows it) and the exception comes at a safe point,
+  restore-mask! to 0 for one. GHC 9.14.1 hangs there instead (its
+  throwToSelf blocks the thread on its own message): §11.
+
+  One queued StackOverflow at a time: while one is in pending (source
+  #f, the message stack-overflow-message, eq?), the check is skipped.
+  Else each masked slice would add one more, and each later safe
+  point would raise another.
+
+  A resumer (Note [Resuming] in (vhc runtime thunk)) can get the
+  delivery back: deliver-pending! returns 'resume, raise-async-self!
+  #t, and the handler enables and returns, as for any delivery
+  at the marked spot. The resumer goes on with the frozen
+  computation; if its stack is still over the limit it gets its own
+  StackOverflow at its next expiry (GHC: the AP_STACK is pushed on the
+  resumer, and it overflows). Its walk does not see its frames from
+  before the force (they are in the force's continuation, not in the
+  chain), so it counts low.
+
+  rts:reportStackOverflow (base's handlers call it for an uncaught
+  one) prints the reporting thread's stack at report time, after the
+  unwind, as GHC does (tot_stack_size then).
   |#
 
   #| Note [Timers and IO]
@@ -448,7 +539,11 @@
   - raise-async-self! (the runtime's own: -K, the allocation limit,
     GHC's throwToSelf): at mask 0 the same, else the entry goes in
     as any other (LIFO), with source #f, and waits for a safe point
-    (Note [Throw to self when masked] in GHC's RaiseAsync.c).
+    (Note [Throw to self when masked] in GHC's RaiseAsync.c). It
+    gives #t when it raised (it returns then only in a resumer, when
+    deliver-pending! returns), and #f when the entry waits. The
+    caller (the marked spot) puts at most one such entry per kind in
+    pending (self-throw-queued?).
 
   Memory: a frozen record holds K, so the whole Chez stack below the
   handler stays alive while a frozen thunk does (GHC keeps AP_STACKs
@@ -513,14 +608,18 @@
   (define tick-rate initial-tick-rate)
 
   ;; The current slice: its ticks, and the monotonic and collector
-  ;; clocks when it was armed, in ns.
+  ;; clocks when it was armed, in ns. slice-left: its ticks not armed
+  ;; yet, for the check-only expiries (Note [The stack limit]).
   (define slice-ticks 0)
+  (define slice-left 0)
   (define slice-start-ns 0)
   (define slice-gc-ns 0)
 
   ;; Expiries with a current thread, and the switches they made.
+  ;; check-expiries: the check-only ones, not in expiries.
   (define expiries 0)
   (define timer-switches 0)
+  (define check-expiries 0)
 
   ;; Should the timer run? The one place D267's choice goes: always,
   ;; or only with more than one live thread.
@@ -552,7 +651,18 @@
         (set! slice-start-ns (monotonic-ns))
         (set! slice-gc-ns (collector-ns))
         (set! context-switch? #f)
-        (set-timer n))))
+        (arm-chunk! n))))
+
+  ;; Sets the timer for the next part of the slice, left ticks: all of
+  ;; it, or with a stack limit at most max(1000, limit) ticks (a tick
+  ;; pushes about a word or two), so the -K check also runs inside a
+  ;; long slice (Note [The stack limit]). Interrupts off.
+  (define (arm-chunk! left)
+    (let ([chunk (if (and (> stack-limit 0) (eq? prims-variant 'internal))
+                     (min left (max quick-switch-ticks stack-limit))
+                     left)])
+      (set! slice-left (- left chunk))
+      (set-timer chunk)))
 
   ;; The tick rate after a slice of ticks that took ns of mutator
   ;; time. The sample, held within x2 of rate, counts half, and the
@@ -571,35 +681,90 @@
   (define (timer-expired!)
     (disable-interrupts)
     (let ([t (current-thread)])
-      (when t
-        (let ([now (monotonic-ns)]
-              [gc (collector-ns)])
-          (set! expiries (+ expiries 1))
-          (unless context-switch?
-            (set! tick-rate
-                  (next-tick-rate tick-rate slice-ticks
-                                  (- (- now slice-start-ns) (- gc slice-gc-ns)))))))
-      ;; The marked spot: S02.T05, T06 and S04 add their checks here,
-      ;; for a current t (Note [The timer]).
-      (cond
-        [(not t) (enable-interrupts)]
-        [(deliverable? t)
-         (arm-timer!)
-         (deliver-pending!)
-         (enable-interrupts)]
-        [(or (thread-trec t) (and (null? run-head) (not (waiters?))))
-         (arm-timer!)
-         (enable-interrupts)]
-        [else
-         (set! timer-switches (+ timer-switches 1))
-         (enqueue! t)
-         (suspend! return-0)])))
+      (if (and t (> slice-left 0))
+          (check-only! t)
+          (slice-expired! t))))
+
+  ;; A check-only expiry: slice ticks are left (arm-chunk!). Only the
+  ;; checks run, and a delivery; no rate sample, no switch. The slice
+  ;; goes on: the next part is armed, also before a raise. Count 1 at
+  ;; entry.
+  (define (check-only! t)
+    (set! check-expiries (+ check-expiries 1))
+    (cond
+      ;; An entry queued earlier (a StackOverflow from inside
+      ;; atomically#, now committed): as at the marked spot.
+      [(deliverable? t)
+       (arm-chunk! slice-left)
+       (deliver-pending!)
+       (enable-interrupts)]
+      ;; -K. Raised: no return, except in a resumer. Queued: the slice
+      ;; goes on.
+      [(and (stack-over-limit? t)
+            (raise-async-self! (stack-overflow-value) stack-overflow-message
+                               (lambda () (arm-chunk! slice-left))))
+       (enable-interrupts)]
+      ;; T06: the allocation limit check goes here too.
+      [else
+       (arm-chunk! slice-left)
+       (enable-interrupts)]))
+
+  ;; The expiry at a slice's end. Count 1 at entry.
+  (define (slice-expired! t)
+    (when t
+      (let ([now (monotonic-ns)]
+            [gc (collector-ns)])
+        (set! expiries (+ expiries 1))
+        (unless context-switch?
+          (set! tick-rate
+                (next-tick-rate tick-rate slice-ticks
+                                (- (- now slice-start-ns) (- gc slice-gc-ns)))))))
+    ;; The marked spot: T06 and S04 add their checks here, for a
+    ;; current t (Note [The timer]).
+    (cond
+      [(not t) (enable-interrupts)]
+      [(deliverable? t)
+       (arm-timer!)
+       (deliver-pending!)
+       (enable-interrupts)]
+      ;; -K (Note [The stack limit]). With another thread to run: queued,
+      ;; and the switch goes on (suspend!'s return delivers it). Else
+      ;; raised now with a fresh slice: no return, except in a
+      ;; resumer; or queued (masked) and the slice ends.
+      [(stack-over-limit? t)
+       (cond
+         [(switch-due? t)
+          (insert-entry! t (make-throwto-msg #f t (stack-overflow-value)
+                                             stack-overflow-message #f))
+          (end-slice! t)]
+         [(raise-async-self! (stack-overflow-value) stack-overflow-message)
+          (enable-interrupts)]
+         [else (end-slice! t)])]
+      [else (end-slice! t)]))
+
+  ;; Does t's slice end switch to another thread? Not inside
+  ;; atomically#, and only with a thread runnable or a waiter.
+  (define (switch-due? t)
+    (not (or (thread-trec t) (and (null? run-head) (not (waiters?))))))
+
+  ;; The end of t's slice, from timer-expired!'s window: switch to the
+  ;; next thread, or arm again (Note [The timer]).
+  (define (end-slice! t)
+    (cond
+      [(not (switch-due? t))
+       (arm-timer!)
+       (enable-interrupts)]
+      [else
+       (set! timer-switches (+ timer-switches 1))
+       (enqueue! t)
+       (suspend! return-0)]))
 
   ;; fork#: the parent keeps at most quick-switch-ticks of its slice.
   ;; Interrupts off.
   (define (quick-switch!)
     (let ([left (set-timer quick-switch-ticks)])
       (when (< 0 left quick-switch-ticks) (set-timer left)))
+    (set! slice-left 0)
     (set! context-switch? #t))
 
   ;; forkOn#: the slice goes on, but the timer runs. Interrupts off.
@@ -618,6 +783,76 @@
 
   ;; The quantum in ns.
   (define (scheduler-quantum) quantum-ns)
+
+  ;;; The stack limit
+  ;; See Note [The stack limit].
+
+  ;; -K in words. 0: no limit.
+  (define stack-limit 0)
+
+  ;; Sets the stack limit: words, a fixnum >= 0 (0: none; the walk
+  ;; sums with fx ops). The next expiry uses it.
+  (define (set-stack-limit-words! n)
+    (unless (and (fixnum? n) (>= n 0))
+      (error 'set-stack-limit-words! "not a fixnum >= 0" n))
+    (set! stack-limit n))
+
+  ;; The stack limit in words.
+  (define (stack-limit-words) stack-limit)
+
+  ;; The message of a StackOverflow entry. One string, so
+  ;; self-throw-queued? can find the entry with eq?.
+  (define stack-overflow-message "stack overflow")
+
+  ;; base's stackOverflow, or the placeholder StackOverflow
+  ;; (raise-base-exception's lookup).
+  (define (stack-overflow-value)
+    (if (top-level-bound? stack-overflow-name)
+        (top-level-value stack-overflow-name)
+        'StackOverflow))
+
+  ;; Should t get a StackOverflow now? A limit, none queued, and the
+  ;; walk reaches the limit (never in the portable variant).
+  ;; Interrupts off.
+  (define (stack-over-limit? t)
+    (and (> stack-limit 0)
+         (not (self-throw-queued? t stack-overflow-message))
+         (let ([w (thread-stack-words t stack-limit)])
+           (and w (>= w stack-limit)))))
+
+  ;; The walk's marks: thread -> a list of weak pairs (link . words),
+  ;; the top three links of t's last whole walk and the words from
+  ;; each down (prims's stack-walk). Three, so a short catch# popped
+  ;; and pushed again on top of a deep stack still meets one. The
+  ;; pairs are weak, so a stale mark (the stack shrank below it) holds
+  ;; nothing alive; the key is an ephemeron. Not a thread field: the
+  ;; record is final (S04, S05).
+  (define stack-marks (make-ephemeron-eq-hashtable))
+
+  ;; The links the last walk visited, for the tests.
+  (define walk-hops 0)
+
+  ;; The words of t's stack (t is current), from the walk: it stops at
+  ;; the first mark it meets and adds its words. Stops at limit (then
+  ;; >= limit, and the marks stay). #f in the portable variant.
+  ;; Interrupts off.
+  (define (thread-stack-words t limit)
+    (let-values ([(w marks hops)
+                  (stack-walk limit (eq-hashtable-ref stack-marks t '()))])
+      (set! walk-hops hops)
+      (when marks
+        (eq-hashtable-set! stack-marks t marks))
+      w))
+
+  ;; The links the last thread-stack-words visited.
+  (define (last-walk-hops) walk-hops)
+
+  ;; Is a runtime self-throw (source #f) with this message (eq?) in
+  ;; t's pending? Interrupts off.
+  (define (self-throw-queued? t message)
+    (exists (lambda (e)
+              (and (not (throwto-msg-source e)) (eq? (throwto-msg-message e) message)))
+            (thread-pending t)))
 
   ;;; Sleepers and IO waiters
   ;; See Note [Timers and IO].
@@ -1144,22 +1379,27 @@
 
   ;; The runtime's own async exception for the current thread (-K,
   ;; the allocation limit; GHC's throwToSelf). Count 1, from the
-  ;; timer's marked spot. Mask 0 outside atomically#: raised now (the
-  ;; timer armed first, Note [The timer]). Else queued as any other
-  ;; entry (insert-entry!), source #f. Returns with the count at 1:
-  ;; queued, or in a resumer.
-  (define (raise-async-self! payload message)
-    (let ([t (current-thread)])
-      (if (and (= (thread-mask t) 0) (not (thread-trec t)))
-          (begin
-            (thread-pending-set! t (cons (make-throwto-msg #f t payload message #f)
-                                         (thread-pending t)))
-            (arm-timer!)
+  ;; timer's handler. Mask 0 outside atomically#: raised now, the
+  ;; timer armed first by (arm!) (Note [The timer]; a fresh slice by
+  ;; default, the rest of the slice from a check-only expiry); it
+  ;; returns only in a resumer, and gives #t: raised. Else queued as
+  ;; any other entry (insert-entry!), source #f, and gives #f. The
+  ;; count is 1 at the return.
+  (define raise-async-self!
+    (case-lambda
+      [(payload message) (raise-async-self! payload message arm-timer!)]
+      [(payload message arm!)
+       (let* ([t (current-thread)]
+              [entry (make-throwto-msg #f t payload message #f)])
+         (cond
+           [(and (= (thread-mask t) 0) (not (thread-trec t)))
+            (thread-pending-set! t (cons entry (thread-pending t)))
+            (arm!)
             (deliver-pending!)
-            (void))
-          (begin
-            (insert-entry! t (make-throwto-msg #f t payload message #f))
-            (void)))))
+            #t]
+           [else
+            (insert-entry! t entry)
+            #f]))]))
 
   ;; Puts entry in t's pending: at the front, but after a raised first
   ;; entry (GHC's blockedThrowTo: LIFO). Interrupts off.
@@ -1387,6 +1627,8 @@
       (set-io-waiters! '())
       (set! live-threads 1)
       (set! context-switch? #f)
+      (set! slice-left 0)
+      (hashtable-clear! stack-marks)
       (thread-cont-set! m #f)
       (thread-blocked-on-set! m #f)
       (thread-wake-at-set! m #f)
@@ -1405,6 +1647,9 @@
 
   ;; Two values: the expiries and the switches they made, so far.
   (define (timer-counts) (values expiries timer-switches))
+
+  ;; The check-only expiries so far.
+  (define (check-expiry-count) check-expiries)
 
   ;; The tick rate now, in ticks per ms.
   (define (scheduler-tick-rate) tick-rate)

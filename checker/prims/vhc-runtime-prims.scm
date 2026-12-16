@@ -17,4 +17,10 @@
   (pinned-bytevector? (bytevector) -> bool)
   (bytevector-shrink! (bytevector number) -> void)
   ;; Never returns, like error.
-  (run-in-empty-continuation ((fun () a)) -> b))
+  (run-in-empty-continuation ((fun () a)) -> b)
+  ;; Stack words: none (#f) in the portable variant.
+  (current-stack-words () -> (opt number))
+  (stack-words-reach? (number) -> bool)
+  (exact-stack-words () -> (opt number))
+  ;; limit, marks -> words (#f portable), the new marks or #f, hops
+  (stack-walk (number (list a)) -> (values (opt number) (opt (list a)) number)))

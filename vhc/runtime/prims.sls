@@ -32,6 +32,10 @@
 ;;;   [Shrink to 0]): Chez layout knowledge, checked at load.
 ;;; - run-in-empty-continuation never returns. See Note [The empty
 ;;;   continuation].
+;;; - current-stack-words, stack-words-reach?, exact-stack-words and
+;;;   stack-walk give #f in the portable variant (D126: no stack
+;;;   limit). stack-walk trusts its mark only when the walk meets it.
+;;;   See Note [Stack words].
 ;;;
 ;;; Breaks of STYLE.md: the portable variant keeps a top-level weak
 ;;; hashtable of pinned bytevectors (pinned-table). Chez has no
@@ -43,7 +47,8 @@
           record-ref/unchecked record-set!/unchecked record-cas!/unchecked
           make-pinned-bytevector pinned-bytevector-address
           pinned-bytevector? bytevector-shrink!
-          run-in-empty-continuation)
+          run-in-empty-continuation
+          current-stack-words stack-words-reach? exact-stack-words stack-walk)
   (import (chezscheme) (vhc runtime config))
 
   ;; Which variant this is: internal or portable.
@@ -104,7 +109,72 @@
      ;; [The empty continuation].
      (define (run-in-empty-continuation thunk)
        (call-in-continuation ($primitive 3 $null-continuation)
-                             (lambda () (thunk) (returned))))]
+                             (lambda () (thunk) (returned))))
+
+     ;; For the tests: the words of the current stack, from the link
+     ;; walk: the used part of the current segment is not counted. See
+     ;; Note [Stack words].
+     (define (current-stack-words)
+       (link-words (($primitive 3 $current-stack-link)) (most-positive-fixnum)))
+
+     ;; For the tests: does the link walk reach n words? It stops
+     ;; there.
+     (define (stack-words-reach? n)
+       (fx>= (link-words (($primitive 3 $current-stack-link)) n) n))
+
+     ;; The link walk with marks: a list of weak pairs (link . words),
+     ;; links an earlier walk saw and the words from each down, its
+     ;; segment too. A mark is trusted only when the walk meets it.
+     ;; Three values: the words; the new marks when the sum is whole
+     ;; (it met a mark or the end): the top three links visited, else
+     ;; #f (it stopped at limit); the links visited. See Note [Stack
+     ;; words].
+     (define (stack-walk limit marks)
+       (let loop ([k (($primitive 3 $current-stack-link))] [w 0] [hops 0] [seen '()])
+         (let ([m (find (lambda (m) (eq? (car m) k)) marks)])
+           (cond
+             [m (values (fx+ w (cdr m))
+                        (new-marks seen (fx+ w (cdr m)) (memq m marks))
+                        hops)]
+             [(eq? k ($primitive 3 $null-continuation))
+              (values w (new-marks seen w '()) hops)]
+             [(fx>= w limit) (values w #f hops)]
+             [else (loop (($primitive 3 $continuation-link) k)
+                         (fx+ w (($primitive 3 $continuation-stack-clength) k))
+                         (fx+ hops 1)
+                         (if (fx< hops 3) (cons (cons k w) seen) seen))]))))
+
+     ;; The new marks, top first, at most three: the links visited
+     ;; (seen: (link . words above it), the last visited first), each
+     ;; with the words from it down (total is the whole sum), then the
+     ;; old marks from the one met (still valid: the chain below did
+     ;; not change).
+     (define (new-marks seen total kept)
+       (let loop ([ms (append (reverse (map (lambda (p)
+                                              (weak-cons (car p) (fx- total (cdr p))))
+                                            seen))
+                              kept)]
+                  [n 0])
+         (if (or (null? ms) (fx= n 3))
+             '()
+             (cons (car ms) (loop (cdr ms) (fx+ n 1))))))
+
+     ;; All the words of the current stack, the current segment too.
+     ;; A capture (call/1cc), then the walk: for rare paths.
+     (define (exact-stack-words)
+       (call/1cc (lambda (k) (link-words k (most-positive-fixnum)))))
+
+     ;; The sum of the used words of the segments from k down to the
+     ;; empty continuation, or the first partial sum >= limit. Ported
+     ;; from spike S4's stack-words! (spikes/s4-timer/hook.ss).
+     ;; fx ops: it runs at each timer expiry, and the sums are words,
+     ;; far below the fixnum range.
+     (define (link-words k limit)
+       (let loop ([k k] [w 0])
+         (if (or (fx>= w limit) (eq? k ($primitive 3 $null-continuation)))
+             w
+             (loop (($primitive 3 $continuation-link) k)
+                   (fx+ w (($primitive 3 $continuation-stack-clength) k))))))]
 
     [else
 
@@ -201,7 +271,13 @@
                       (lambda () (thunk) (returned))))])
          (if base
              (base body)
-             ((call/cc (lambda (k) (set! base k) body))))))])
+             ((call/cc (lambda (k) (set! base k) body))))))
+
+     ;; No stack walk here (D126): #f. See Note [Stack words].
+     (define (current-stack-words) #f)
+     (define (stack-words-reach? n) #f)
+     (define (exact-stack-words) #f)
+     (define (stack-walk limit marks) (values #f #f 0))])
 
   ;; thunk returned: an error in both variants.
   (define (returned)
@@ -233,6 +309,53 @@
     parameterize). Every later thread starts there. In the portable
     pass that is an rt-*.ss file; with VHC_PORTABLE_RTS=1 every test
     file runs portable, so it can be any file that forks.
+  |#
+
+  #| Note [Stack words]
+
+  The -K check (Note [The stack limit] in (vhc runtime sched)) needs
+  the size of the current thread's stack. Chez keeps a stack as
+  segments: the current one, and below it a chain of continuation
+  objects, from $current-stack-link through $continuation-link down
+  to $null-continuation (a thread's base, Note [The empty
+  continuation]). $continuation-stack-clength is the used part of a
+  segment, in words. The walk sums them, with no allocation. It costs
+  per segment, a few ns each: a plain recursion of 10^6 frames has
+  about 3800 segments (each thread switch splits the stack), and each
+  live catch# or atomically# adds one (their call/1cc), so 10^6
+  nested catch# frames are 10^6 segments, about 9 ms.
+
+  The used part of the current segment can't be read without a
+  capture (the stack pointer is not a ptr field of the thread
+  context). So current-stack-words is short by at most one segment
+  (Chez's default segment is about 8190 words, more after a big frame
+  request). exact-stack-words captures with call/1cc, so its top
+  segment is counted too: it costs a capture.
+
+  stack-words-reach? stops once the sum reaches n. stack-walk also
+  stops at a mark: one of the top three links an earlier walk saw,
+  with the words from it down. The chain below a continuation object never changes
+  while the object is on it (a split, when a continuation is
+  returned into, keeps the sum), so when the walk meets the mark it
+  adds the mark's words and stops. A mark that is no longer on the
+  chain (the stack shrank below it) is never met: the walk goes to
+  the end. sched keeps the marks per thread (thread-stack-words), so
+  an expiry walks only the segments above the highest of the last
+  walk's top three links still on the chain: a deep stack that grows,
+  or that pops and pushes a couple of segments on top (a short catch#
+  in a loop), is cheap; one that pops more than three and pushes
+  again walks to the end once.
+
+  No continuation attachments (with-continuation-mark): Chez reuses
+  an opportunistic one-shot's object with a new link, so a mark could
+  be met with other words below it.
+
+  clength is the used part only. Each call/1cc also keeps Chez's
+  one-shot headroom in the segment it captures (3 x stack-slop, about
+  384 words), which no walk counts: spec §11.
+
+  Portable: Chez has no documented way to do this. The four give #f,
+  and -K is never checked (D126).
   |#
 
   ;;; Shrinking (both variants)

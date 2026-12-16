@@ -65,6 +65,10 @@ Keep the two in step. Exports are procedures or values, never macros.
 | `(pinned-bytevector? bv)` | `#t` if `bv` came from `make-pinned-bytevector` |
 | `(bytevector-shrink! bv n)` | shrinks `bv` to `n` bytes in place, `n = 0` included: the same object, the same address. One unspecified value |
 | `(run-in-empty-continuation thunk)` | calls `thunk` in an empty continuation: no frames of the caller under it. Never returns; a Chez error if `thunk` returns. Every scheduled thread starts here (sched) |
+| `(current-stack-words)` | for the tests: the words of the current stack, from the link walk: the used part of the current segment is not counted. `#f` in the portable variant |
+| `(stack-words-reach? n)` | for the tests: does the link walk reach `n` words? It stops there. `#f` in the portable variant |
+| `(exact-stack-words)` | all the words of the current stack: a `call/1cc`, then the walk. For rare paths (the stack overflow report). `#f` in the portable variant |
+| `(stack-walk limit marks)` | the link walk with marks (weak pairs (link . words): links an earlier walk saw, with the words from each down): three values, the words, the new marks when the sum is whole (it met a mark or the end; the top three links), else `#f` (it stopped at `limit`), and the links visited. `#f #f 0` in the portable variant |
 
 Contracts:
 
@@ -121,8 +125,38 @@ Contracts:
   limit, D126). In a test process the first file that forks takes
   that role, under any `VHC_PORTABLE_RTS=1` test, not only an `rt-`
   one.
-- Not here yet: `$current-stack-link`, `$continuation-link` and
-  `$continuation-stack-clength` (M4, S02.T05; D125, D270).
+- The stack walk (Note [Stack words], D125, D270, D282). A stack is
+  segments: the current one, and below it a chain of continuations
+  from `$current-stack-link` along `$continuation-link` down to
+  `$null-continuation` (a thread's base). The walk sums
+  `$continuation-stack-clength`, the used words of each, with no
+  allocation. The cost is per segment, a few ns each: a plain
+  recursion of 10^6 frames has about 3800 segments (switches split
+  the stack), and each live `catch#` or `atomically#` adds one (10^6
+  nested `catch#`: about 9 ms). The used part of the
+  current segment can't be read without a capture (the stack pointer
+  is not a `ptr` field of the thread context), so
+  `current-stack-words` and `stack-words-reach?` are short by at most
+  one segment (Chez's default is about 8190 words; measured 3.7k short
+  at 10^5 frames). `stack-words-reach?` stops at `n`.
+  `stack-walk` also stops at a mark: the chain below a continuation
+  object never changes while it is on the chain (Chez's `split`, when
+  a continuation is returned into, keeps the sum), so on meeting the
+  mark it adds the mark's words. A mark off the chain (the stack
+  shrank) is never met, and the walk goes on to the end. sched keeps
+  the top three links of a thread's last whole walk as its marks, so
+  an expiry walks only the segments above the highest of them still
+  on the chain: cheap for a stack that grows, or that pops and pushes
+  a couple of segments on top (a short `catch#` in a loop); a stack
+  that pops more than three and pushes again walks to the end once.
+  No continuation attachments: Chez reuses an opportunistic
+  one-shot's object with a new link, so a mark could be met with
+  other words below it.
+  `exact-stack-words` captures first, so it counts the top segment
+  too. No walk counts Chez's one-shot headroom: each `call/1cc`
+  keeps about 384 words in the segment it captures (spec §11).
+  Portable: Chez has no documented way; the four give `#f` and `-K`
+  is never checked (D126).
 
 ## (vhc runtime exception)
 
@@ -1426,7 +1460,7 @@ The RTS entry table:
 | `getProgArgv` | `void (int*, char***)` (RtsAPI.h) | System/Environment.hs (`getArgs`, `getProgName`) | writes argc and argv of the prog image, see below. A NULL pointer is skipped |
 | `setProgArgv` | `void (int, char**)` (RtsAPI.h) | System/Environment.hs (`withArgs`) | a new prog image with copies of the strings, read before the old image goes |
 | `getFullProgArgv` | `void (int*, char***)` (RtsAPI.h) | Environment.hs (`GHC.Internal.Environment`) | as `getProgArgv`, from the full image, which never changes |
-| `reportStackOverflow` | `void (StgTSO*)` (Rts.h) | Conc/Sync.hs | GHC's hook text on stderr, size 0, see below |
+| `reportStackOverflow` | `void (StgTSO*)` (Rts.h) | Conc/Sync.hs, TopHandler.hs | GHC's hook text on stderr, the current stack's size, see below |
 | `reportHeapOverflow` | `void (void)` (Rts.h) | Conc/Sync.hs | `<prog>: Out of memory` and an empty line on stderr, as GHC with no `-M` |
 | `setNumCapabilities` | `void (uint32_t)` (rts/Threads.h) | Conc/Sync.hs | 1: nothing. Else GHC's non-threaded message on stderr: `<prog>: setNumCapabilities: not supported in the non-threaded RTS` |
 | `shutdownHaskellAndExit` | `void (int, int)` (RtsAPI.h) | TopHandler.hs | flushes unless fast, then `(exit code)`, see below |
@@ -1547,15 +1581,26 @@ before the load.
 The stderr helper is GHC's `errorBelch`: it writes `<prog>: <msg>`
 and a newline to fd 2 with `write(2)`. No buffer, so it comes out in
 order with `base`'s own writes to fd 2. `reportStackOverflow` gives
-two lines, GHC's hook text for `-rtsopts=some`:
+two lines, GHC's hook text for `-rtsopts=all` (every VHC program
+takes `-K`):
 
 ```
-<prog>: Stack space overflow: current size 0 bytes.
-<prog>: Relink with -rtsopts and use `+RTS -Ksize -RTS' to increase it.
+<prog>: Stack space overflow: current size N bytes.
+<prog>: Use `+RTS -Ksize -RTS' to increase it.
 ```
 
-The size is 0: M3 has no stack size and never raises
-`StackOverflow` itself, so only a user `throw` gets there.
+N is the current thread's stack when the report runs, after the
+unwind to the handler: prims's `exact-stack-words` times 8, 0 in the
+portable variant. GHC also prints `tot_stack_size` at the report, but
+counts its 32 KB chunks, so the two numbers differ (spec §11). base
+calls it for an uncaught `StackOverflow`: in main (`topHandler`,
+then exit 2) and in a `forkIO` thread (`childHandler`, the thread
+ends, the program goes on).
+
+`(physical-memory-bytes)` is GHC's `getPhysicalMemorySize`
+(rts/posix/OSMem.c): `sysconf(_SC_PHYS_PAGES)` times
+`sysconf(_SC_PAGESIZE)`, 0 if either fails. `hs-main` uses it for
+the default `-K`.
 
 `(error-belch! msg)` is that helper, exported for `hs-main`'s
 "main thread exited (uncaught exception)". It calls
@@ -1732,7 +1777,11 @@ The RTS options (`rts-options!`, GHC's `procRtsOpts`): each message
 of the parse goes out through `error-belch!` (`<prog>: MSG`). Then:
 `--info` writes the info text to fd 1 and exits 0; an error writes
 the usage lines (each `<prog>: LINE`, GHC's `errorUsage`) and exits
-1; `-C` sets sched's quantum; `-s` starts the stats. A stats file that can't be opened is
+1; a bad `-K` exits 1 with no usage (its message is already out);
+`-C` sets sched's quantum; `-K` sets sched's stack limit, in words
+(bytes / 8), and with no `-K` it is GHC's default,
+`(default-stack-limit-words (physical-memory-bytes))`; `-s` starts
+the stats. A stats file that can't be opened is
 `<prog>: Can't open stats file F` and an empty line (GHC's text ends
 in `\n`), the usage, exit 1. All this is before `main` and before
 any Haskell code, so nothing is buffered yet.
@@ -1790,10 +1839,16 @@ RTS args. GHC's `setupRtsFlags` loop (Note [RTS args]):
 `procRtsOpts`. The result has `rts-options-messages` (GHC's
 `errorBelch` texts, in order), `rts-options-error?`,
 `rts-options-info?`, `rts-options-stats` (`#f`, `#t` for stderr, or
-the file's name as a bytevector) and `rts-options-quantum` (`-C` in
-ns, `default-quantum-ns`: 20000000). `hs-main` passes the quantum to
-sched's `set-scheduler-quantum!`. sched imports `default-quantum-ns`
-too, for its own default and the `-C0` fallback.
+the file's name as a bytevector), `rts-options-quantum` (`-C` in
+ns, `default-quantum-ns`: 20000000), `rts-options-stack-limit` (`-K`
+in bytes, `#f` for none) and `rts-options-fatal?` (a bad `-K` stopped
+the parse). `hs-main` passes the quantum to sched's
+`set-scheduler-quantum!` and the stack limit to
+`set-stack-limit-words!`. sched imports `default-quantum-ns` too, for
+its own default and the `-C0` fallback.
+`(default-stack-limit-words phys)` is GHC's `initRtsFlagsDefaults`
+for `-K`: 80% of `phys` bytes, 8 MB if `phys` is 0, at most
+`UINT32_MAX` words, in words.
 
 | Arg | What it does |
 |---|---|
@@ -1801,11 +1856,12 @@ too, for its own default and the `-C0` fallback.
 | `-s<file>` | the report in file, opened with `fopen(path, "w+")` at start |
 | `--info` | stop the parse: print the info text, exit 0. Earlier messages print first |
 | `-?` | an error with no message: the usage, exit 1 |
+| `-K<size>` | the stack limit, GHC's `decodeSize` (rts/RtsFlags.c): empty is 0 (no limit); else spaces, the longest decimal `strtod` reads, then a unit from the next byte: `t`/`T`, `g`/`G`, `m`/`M`, `k`/`K` (powers of 1024), `w`/`W` (8), `b`/`B` or the end (1); later bytes are ignored. Bytes = `(uint64)(number x unit)`, 0 from 2^64 up (x86_64's conversion). It must be 0 to `UINT32_MAX`. A bad value prints GHC's text (`error in RTS option -Kfoo: unable to parse number 'foo'`, `unknown unit suffix 'x'`, `size outside allowed range (0 - 4294967295)`) and stops the parse: exit 1, no usage. Hex, `inf` and `nan` are not read (spec §11). The last `-K` wins |
 | `-C<secs>` | the scheduler's quantum. `-C` alone, `-C0` and below 0 are 0 (switch as often as possible). A decimal as `strtod` reads it (ASCII digits), spaces around allowed (GHC's `parseDouble`); ns = secs x 10^9 as a double, truncated, capped at 2^62. Anything else (hex, `inf`, `nan`, junk, a double overflow): `bad value for -C`, an error. The last `-C` wins |
 | an arg not starting with `-` | `unexpected RTS argument: X`, an error |
 | any other option | `unknown RTS option: X`, an error (GHC's default branch) |
 
-So tuning options (`-A1m`, `-K…`, `-N`) are errors for now, not
+So tuning options (`-A1m`, `-N`) are errors for now, not
 ignored: nothing is silently dropped, and checking each option against
 GHC's user's guide is §14 item 44.
 
@@ -2611,9 +2667,10 @@ don't parameterize it: the empty continuation undoes a parameterize).
 | | `(main-thread? t)` | is `t` the main thread? control's `handle-uncaught!` uses it |
 | The timer | `(timer-expired!)` | the `timer-interrupt-handler`, set at load |
 | | `(set-scheduler-quantum! ns)`, `(scheduler-quantum)` | `-C`, in ns; 0 is `-C0` |
+| The stack limit | `(set-stack-limit-words! n)`, `(stack-limit-words)` | `-K`, in words; 0 is no limit (tools and tests, unless they set it). Below, "The stack limit" |
 | Async exceptions | `(deliver-pending!)` | raises the first pending entry in the current thread: count exactly 1, never returns but in a resumer (below) |
 | | `(throw-to-self! payload message)` | `killThread#` on the current thread: the entry at the front, delivered at once, mask or not. Inside `atomically#` a Chez error naming S03 |
-| | `(raise-async-self! payload message)` | the runtime's own (S02.T05, T06), count 1: at mask 0 outside `atomically#` raised at once (the timer armed first), else queued as `queue-throwto!` does, with source `#f` |
+| | `(raise-async-self! payload message)` | the runtime's own (`-K`, T06's allocation limit), count 1: at mask 0 outside `atomically#` raised at once (the timer armed first), and returns only in a resumer, giving `#t` (raised); else queued as `queue-throwto!` does, with source `#f`, and gives `#f` |
 | | `(queue-throwto! target source payload message)` | an entry at the front of `target`'s `pending` (LIFO, GHC's `blockedThrowTo`), after a raised first entry; gives it. Delivers nothing, wakes nobody |
 | | `(raise-in! target source payload message)` | `throwTo`'s raise (GHC's `raiseAsync`), count 1, for a target that can take it now: a target with no frame and no saved head dies now (not main); a blocked one is taken off its queue (a Chez error if it is not there), gets the raised entry first and is woken with `async-marker`; a runnable one only gets the raised entry |
 | | `async-marker` | the wake value that says "`throwTo` took you off your queue". A private sealed record (uid `vhc:async-wake`) |
@@ -2622,9 +2679,10 @@ don't parameterize it: the empty continuation undoes a parameterize).
 | | `(set-mvar-remove-hook! p)` | mvar gives `remove-from-mvar-queue!` at load (sched can't import mvar) |
 | Hooks for later stages | `(remove-from-waiters! t)` | `throwTo` and `block!`'s entry on a sleeper or IO waiter (below). With mvar's `remove-from-mvar-queue!` and thunk's `remove-from-blackhole-queue!`, the five `blocked-on` cases of Note [Removing a blocked thread]: MVar waiter (status 1, 14) in mvar; blackhole waiter (2) in thunk; `'delay`, `'read`, `'write` (5, 3, 4) here; the thread's own `throwto-msg` (12) here, unexported (`remove-from-pending-queue!`, GHC's `doneWithMsgThrowTo`: the entry leaves its target's `pending`); a TVar list (6) in S03. Protocol: interrupts off, the hook, then `wake!` (or deliver). Never `wake!` a thread before removing it: a sleeper or IO waiter would be queued twice (`switch-in!`'s "no continuation" error). The async-exception check is in `suspend!`'s return and raises there, so it covers every `block!` caller, thunk's `wait!` too (not in tail position) |
 | | `block!`, `wake!` | mvar, thunk (through `set-blackhole-hooks!`) and async (`throwTo`) use them now; S03 (STM) will |
-| | the marked spots | `timer-expired!` (async exceptions now; S02.T05, T06: `-K`, the allocation limit; S04: pending signals), `poll-waiters!` on `EINTR` (S04: the signal handler threads), `no-runnable!` (S04.T03: deadlock) |
+| | the marked spots | `timer-expired!` (async exceptions and `-K` now; S02.T06: the allocation limit; S04: pending signals), `poll-waiters!` on `EINTR` (S04: the signal handler threads), `no-runnable!` (S04.T03: deadlock) |
 | The tool rule | `(reset-scheduler!)` | back to one thread, below |
-| Tests only | `run-queue-length`, `live-thread-count`, `timer-counts`, `scheduler-tick-rate`, `next-tick-rate`, `sleeper-count`, `io-waiter-count`, `waiter-rounds` | read the state |
+| Tests only | `run-queue-length`, `live-thread-count`, `timer-counts`, `scheduler-tick-rate`, `next-tick-rate`, `sleeper-count`, `io-waiter-count`, `waiter-rounds`, `check-expiry-count` | read the state |
+| | `(thread-stack-words t limit)`, `(last-walk-hops)` | the `-K` walk of the current thread `t`, with its marks (above); the links the last one visited |
 
 Who uses the kernel exports today: mvar and thunk call `block!` and
 `wake!`; entry calls `run-main-thread!`; control calls `main-thread?`.
@@ -2697,10 +2755,14 @@ Not an OS interval timer: its signal would make C calls fail with
 `EINTR` every slice (GHC's #10840).
 
 The handler runs at a check with the count at 0, so never in a
-window. With no current thread it does nothing. At the marked spot,
+window. With no current thread it does nothing. With a stack limit
+the slice is armed in parts; at a part's end with ticks left it runs
+only the checks (below, "The stack limit"). At the marked spot,
 with an async exception pending at mask 0 outside `atomically#`, it
 arms the timer, then delivers (the arm first: the delivery escapes,
-and without it the thread would never be preempted again). With another thread
+and without it the thread would never be preempted again). Then the
+`-K` check (below, "The stack limit"). Then the end of the slice
+(`end-slice!`): with another thread
 runnable, or a sleeper or IO waiter, it queues the current thread and
 `suspend!`s it, as `yield#`. Else, or inside `atomically#` (STM
 writes TVars in place until S03), it arms a new slice and returns,
@@ -2708,6 +2770,62 @@ with no capture. `-C0`: slices of 1000 ticks while another thread is
 runnable or there are waiters, else 20 ms. `fork#` trims the parent's
 slice to 1000 ticks; that slice gives no rate sample. `forkOn#` keeps
 it. `reset-scheduler!`, the exit and the idle loop turn the timer off.
+
+### The stack limit
+
+Note [The stack limit] (D125, D282). A port of GHC 9.14.1's
+`threadStackOverflow` (rts/Threads.c): a thread whose stack has
+reached the limit (`>=`, in words) gets `StackOverflow`, thrown to
+itself as `throwToSelf`. The check runs at `timer-expired!`'s
+marked spot, after the pending-delivery arm, and inside a long slice
+too: with a limit, `arm-chunk!` arms the slice in parts of
+max(1000, limit) ticks, and at a part's end with ticks left
+`check-only!` delivers an entry queued earlier (a `StackOverflow`
+queued inside `atomically#` comes at the next part after the
+commit) or runs the checks (`-K`, T06's allocation limit), then arms
+the next part, with no rate sample and no switch. A raise there arms
+the rest of the slice, not a fresh one (`raise-async-self!`'s third
+argument). At the slice's end, a thread over the limit with another
+thread to run gets the entry queued and switches (`suspend!`'s
+return delivers it); with none it is raised with a fresh slice. So a
+thread that overflows again and again still yields at each slice's
+end. With no limit, or one above the slice's ticks (the default,
+with more than about 130 MB of memory), there are no parts. The walk
+is `thread-stack-words`: prims's `stack-walk` with the thread's
+marks, kept in `stack-marks` (an ephemeron table from thread to up
+to three weak pairs (link . words), so a stale mark holds nothing
+alive; not a thread field). It stops at a mark or the limit; a walk
+stopped at the limit sets no marks.
+It is skipped with no limit (0), in the portable variant (`#f`), and
+while a `StackOverflow` entry is already in `pending` (source `#f`,
+the message `stack-overflow-message`, `eq?`): else each masked slice
+would queue one more, and each later safe point raise another.
+
+The value is base's `stackOverflow` by name, else the placeholder
+`StackOverflow`; the message is "stack overflow".
+`raise-async-self!`:
+- mask 0 outside `atomically#`: raised now. The thunks under
+  evaluation are frozen and the handler lands, shallower. In a
+  resumer `deliver-pending!` returns, `raise-async-self!` gives
+  `#t`, and the handler enables and returns: the resumer goes
+  on with the frozen computation, and gets its own `StackOverflow` at
+  its next expiry if it is still over (GHC: the `AP_STACK` is pushed
+  on the resumer). Its walk does not see its frames from before the
+  force (they are in the forcer's continuation), so it counts low;
+- else queued (`#f`), and the slice ends as usual. The thread
+  goes on, its stack still grows (Chez grows it), and the exception
+  comes at a safe point: `restore-mask!` to 0, a `block!` it can be
+  interrupted in, the next expiry after a transaction. GHC 9.14.1
+  hangs there instead (spec §11).
+
+Limits (spec §11): a thread can push one part's worth past the
+limit before the check (about the limit again, at a word or two a
+tick); Chez's one-shot headroom (about 384 words per live `catch#`,
+`atomically#` or switch) is not counted; the walk
+misses the current segment's used part, so a limit below one segment
+(about 64 KB) acts as one segment; each expiry still over the limit
+raises, so after a large overshoot a handler on the way back up can
+get another one (GHC raises only when the stack must grow).
 
 ### Async exceptions
 
@@ -3022,6 +3140,30 @@ and a stale errno. Main's `pending` is emptied too.
   again by the same thread; a re-raise through a resumed thunk (with
   a waiter); `<<loop>>` for the runner; a dead runner (the orphan
   rule); `handle-uncaught!` through a resumed region.
+- `tests/unit/rt-stack.ss`: `-K`. The walk against `exact-stack-words`
+  at 10, 10^4 and 10^5 frames (short by at most a segment), words per
+  frame, `stack-words-reach?`; an 8 MB limit on a capped recursion
+  under `catch#` (the payload, mask 2, interrupts on, the timer armed,
+  the depth past the limit by at most one 1000-tick slice, no repeat
+  once shallow); no raise at 10^5 frames under 32 MB; inside a thunk
+  (frozen); mask 2 and mask 1 (one entry at the bottom, other threads
+  still switched to, raised at the unmask) and a `takeMVar#` under
+  mask 2 (raised at the block); a resumer gets the delivery back and
+  finishes the thunk; `raise-async-self!`'s result (`#f` queued, `#t`
+  in a resumer); inside `atomically#` (queued, raised after the
+  commit); the dedupe clears (three overflows, three raises); a
+  1000-word limit, below one segment, with no raise at 100 frames;
+  long slices (main blocked: past the limit by at most one part,
+  check-only expiries ran), a check-only expiry makes no switch and
+  no rate sample, no limit gives none; the mark: the same count as a
+  whole walk shallow, deep, after switches, deeper, after a GC, after
+  the stack shrank below the mark, and a walk stopped at the limit
+  sets no mark; a thread that overflows again and again still lets
+  another run between its rounds; a `StackOverflow` queued in
+  `atomically#` is raised within one part after the commit; a raise
+  at a check-only expiry resumed by another thread; a fresh `catch#`
+  on top of a deep nest each time (later walks meet a mark at once).
+  Portable: no walk, nothing raised.
 - `tests/unit/rt-thread-status.ss` has status 12.
 - `tests/run/core/sched/` (`fork#`, `forkOn#`, a `yield#` spin,
   `threadStatus#` 16, `cmp_thread` of two ids, through vhc-run);
@@ -4204,8 +4346,8 @@ Index only. Each line points to the section that has the detail.
 - The `__collect_safe` calls: "(vhc runtime ffi): foreign calls".
 - `"wrapper"` imports and `freeHaskellFunctionPtr`: "(vhc runtime
   rts)", the entries table and "Wrappers".
-- `-K` is an error until M4: "(vhc runtime rtsflags)", spec §14 item
-  44 (D125).
+- `-K` is done (D282): "(vhc runtime sched)", "The stack limit",
+  and "(vhc runtime rtsflags)".
 - The interrupt windows of the runtime tables are done (D275). Async
   delivery and `throwTo` are done (D279, D280): "(vhc runtime
   sched)", "Async exceptions", and "(vhc runtime async)". Resuming a

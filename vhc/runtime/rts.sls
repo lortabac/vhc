@@ -69,6 +69,8 @@
     ;; Messages
     write-stderr-line! error-belch! rts:reportStackOverflow rts:reportHeapOverflow
     rts:setNumCapabilities
+    ;; Memory
+    physical-memory-bytes
     ;; Exit
     flush-std-handles! rts:shutdownHaskellAndExit rts:shutdownHaskellAndSignal
     ;; Signals
@@ -82,7 +84,8 @@
     ;; Data entries
     rts:RtsFlags rts:enabled_capabilities)
   (import (chezscheme)
-          (only (vhc runtime prims) make-pinned-bytevector pinned-bytevector-address)
+          (only (vhc runtime prims) make-pinned-bytevector pinned-bytevector-address
+                exact-stack-words)
           (only (vhc runtime exception) flush-std-handles-name raise-haskell-panic)
           (only (vhc runtime control) prim:catch^)
           (only (vhc runtime thread) current-thread)
@@ -531,11 +534,25 @@
     (write-stderr-line! (prog-name) msg))
 
   ;; reportStackOverflow: GHC's StackOverflowHook text for
-  ;; -rtsopts=some (rts/hooks/StackOverflow.c). The size is 0: M3 has
-  ;; no stack size, and only a user throw gets here. t is the thread.
+  ;; -rtsopts=all (rts/hooks/StackOverflow.c): every VHC program takes
+  ;; -K. The size is the current thread's stack now, in bytes (GHC's
+  ;; tot_stack_size at the report, after the unwind; Note [The stack
+  ;; limit] in (vhc runtime sched)). 0 in the portable variant. t is
+  ;; the thread: base passes the current one.
   (define (rts:reportStackOverflow t)
-    (error-belch! "Stack space overflow: current size 0 bytes.")
-    (error-belch! "Relink with -rtsopts and use `+RTS -Ksize -RTS' to increase it."))
+    (let ([words (or (exact-stack-words) 0)])
+      (error-belch! (string-append "Stack space overflow: current size "
+                                   (number->string (* words 8)) " bytes."))
+      (error-belch! "Use `+RTS -Ksize -RTS' to increase it.")))
+
+  ;; GHC's getPhysicalMemorySize (rts/posix/OSMem.c):
+  ;; sysconf(_SC_PHYS_PAGES) * sysconf(_SC_PAGESIZE), 0 if sysconf
+  ;; fails.
+  (define (physical-memory-bytes)
+    (let* ([sysconf (foreign-procedure-for "sysconf" '(int32) 'int64)]
+           [pages (sysconf sc-phys-pages)]
+           [size (sysconf sc-pagesize)])
+      (if (or (< pages 0) (< size 0)) 0 (* pages size))))
 
   ;; reportHeapOverflow: GHC's OutOfHeapHook with no -M
   ;; (rts/hooks/OutOfHeap.c). The message ends in \n, so we print an
