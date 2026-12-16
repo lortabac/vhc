@@ -412,13 +412,17 @@
           (not (haskell-exception? (raised (lambda () (force-thunk t)))))))
 
 ;; The update-time check (update-slow) fires only if code changes while
-;; the thunk runs: waiters or resumed. Nothing in M2 does that, but a
-;; code procedure that breaks the contract can show it is there.
+;; the thunk runs: waiters or resumed. A code procedure that breaks the
+;; contract can show it is there. The update tests code before its
+;; writes, so on a state it doesn't know it writes nothing: t stays on
+;; the list, with its link and the bad code.
 (let* ([saved (update-list-head)]
        [t (make-thunk1 (lambda (t fv1) (thunk-code-set! t 'waiters) fv1) 0)])
   (check-error! "update: changed code raises" (lambda () (force-thunk t)))
-  (check-equal! "update: head popped first" saved (update-list-head))
-  (check-equal! "update: writes done first" 'evaluated (thunk-state t)))
+  (check-equal! "update: head left at t" t (update-list-head))
+  (check-equal! "update: link kept" saved (thunk-s1 t))
+  (check-equal! "update: nothing written" 'waiters (thunk-code t))
+  (set-update-list-head! saved))
 
 ;;; CAF
 

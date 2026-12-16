@@ -218,11 +218,14 @@
   A waiter is live while its thread's blocked-on is that waiter (as
   Note [MVar queue]). The wake skips stale ones.
 
-  The wake: the update tests the old state after its writes. A waiters
-  record there means wake-thunk-waiters!, after the window. control's
-  re-raise update wakes them too, after it writes the raise code. Any
-  new code that writes over a waiters record must wake them (S02's
-  freeze, GHC's raiseAsync).
+  The wake: the update tests the state before its writes. Not our
+  blackhole: update-slow reads it again in its own window, and for a
+  waiters record does the writes and wake-thunk-waiters! there, before
+  the enable. A wake after the enable could be lost: a delivery at the
+  enable's check freezes the thread first. control's re-raise update
+  wakes them too, after it writes the raise code. Any new code that
+  writes over a waiters record must wake them (S02's freeze, GHC's
+  raiseAsync).
 
   thunk can't import sched (sched imports thunk). So the block and
   the wake go through two hooks that sched sets at load
@@ -317,9 +320,10 @@
 
   force-thunk has two windows: from the read of code the claim acts
   on to the link (read code, code := blackhole, s1 := head, head := t)
-  and from the pop to the last write (head := link, s1 := v, code :=
-  #f). An interrupt (timer, GC, keyboard) in a window would see a
-  half-done thunk. Chez checks for interrupts only where
+  and from the read of code after the call to the last write (test
+  code, head := link, s1 := v, code := #f). An interrupt (timer, GC,
+  keyboard) in a window would see a half-done thunk. Chez checks for
+  interrupts only where
   np-insert-trap-check puts a check:
 
   - a call asks for a check; seq and let move the request up, above
@@ -342,9 +346,26 @@
   again and claims on that read. That second read is inside the
   window: the inner arms both call ((code t fv1) and force-thunk
   again), so their check moves up to the outer arm's start, where
-  there is one already. No new check. That inner if is the one if
-  allowed in a window: both its arms call. One arm with no call would
-  put a check at the start of the other, inside the window.
+  there is one already. No new check. That inner if is the first of
+  the two ifs allowed in a window: both its arms call. One arm with no
+  call would put a check at the start of the other, inside the window.
+
+  The update's if is the second one. Its write arm makes no call, but
+  here that is fine. Every path through the (procedure? code) arm
+  makes the call (code t fv1), so the arm has its own check, before
+  the claim. The else arm's request moves up to that check. Chez may
+  put a check at the start of the else arm, but it then strips it:
+  the arm's check dominates it (strip-redundant-overflow-and-trap, D278
+  (3)). So no check sits between the test and the last write.
+
+  The test is before the writes. So a thunk that needs update-slow
+  stays on the list, untouched, until update-slow's window. If a
+  delivery comes first, it still freezes the thunk. The else arm
+  closes the window first: it wrote nothing. update-slow reads code
+  again in its own window.
+
+  The window opens at the read, right after the call returns, not at
+  the pop. A stale read would be the entry race again.
 
   One thing can still run in a window: the write barrier (%remember).
   When its segment is full it calls a C helper (scan-remembered-set).
@@ -375,13 +396,16 @@
   file in memory with window-debug? set to #t. Then marker writes set
   in-window? around each window, and a timer handler that fires at
   every check counts the fires that see it set. The first marker is
-  set just before the second read of code. The markers are bare set!s
+  set just before the second read of code, the third right after the
+  call returns, before the update's read. The markers are bare set!s
   under the constant, never calls. They sit outside the windows, so
   the test can only report too much, never miss a check on a path it
   runs. A path it never runs goes unseen: M12's CAS failure arm
-  will need the test to drive it, or a trace. The inner else arm of
-  force-thunk (another thread got it first) is one: the test has one
-  thread. The race test in tests/unit/rt-preempt.ss runs it.
+  will need the test to drive it, or a trace. Two such paths today,
+  as the test has one thread: the inner else arm of the entry
+  (another thread got it first) and the update's else arm (someone
+  changed code). The race test in tests/unit/rt-preempt.ss runs the
+  first.
   |#
 
   ;; #t only in the window test's copy. Keep it #f: cp0 folds the
@@ -415,17 +439,22 @@
                 (when window-debug? (set! in-window? #f))
                 (let ([v (code t fv1)])
                   (when window-debug? (set! in-window? #t))
-                  ;; Update: pop, store the value, clear code. Test the
-                  ;; old state after the writes. The pop is by link
-                  ;; (head := s1), not head := head's link: a raise
-                  ;; caught inside an outer thunk is healed at the
-                  ;; outer thunk's update.
-                  (let ([state (thunk-code t)])
-                    (set! head (thunk-s1 t))
-                    (thunk-s1-set! t v)
-                    (thunk-code-set! t #f)
-                    (when window-debug? (set! in-window? #f))
-                    (if (eq? state the-blackhole) v (update-slow t state v)))))]
+                  ;; Update. Test the state before the writes: still our
+                  ;; blackhole, then pop, store the value, clear code.
+                  ;; The pop is by link (head := s1), not head := head's
+                  ;; link: a raise caught inside an outer thunk is
+                  ;; healed at the outer thunk's update. Anything else:
+                  ;; update-slow, which writes nothing here.
+                  (if (eq? (thunk-code t) the-blackhole)
+                      (begin
+                        (set! head (thunk-s1 t))
+                        (thunk-s1-set! t v)
+                        (thunk-code-set! t #f)
+                        (when window-debug? (set! in-window? #f))
+                        v)
+                      (begin
+                        (when window-debug? (set! in-window? #f))
+                        (update-slow t v)))))]
              ;; Another thread got it first.
              [else
               (when window-debug? (set! in-window? #f))
@@ -485,13 +514,43 @@
         (block-hook w (blackhole-owner (blackhole-waiters-blackhole q)))))
     (force-thunk t))
 
-  ;; Someone changed code while t ran: waiters (wake them), or resumed
-  ;; (S02.T04).
-  (define (update-slow t state v)
-    (if (blackhole-waiters? state)
-        (begin (wake-thunk-waiters! state) v)
-        (error 'force-thunk "unsupported thunk state at update (resumed: S02.T04)"
-               state)))
+  ;; The update when code was not our blackhole after t ran: someone
+  ;; changed it. Reads code again in its own window and does the
+  ;; writes there. By code:
+  ;; - our blackhole: the writes. It can't change back, but the arm
+  ;;   costs nothing;
+  ;; - a waiters record that holds it: the writes, then wake the
+  ;;   waiters, in the window. A wake after the enable could be lost:
+  ;;   a delivery at the enable's check comes first, and the waiters
+  ;;   wait for ever;
+  ;; - anything else (resumed: S02.T04b): a Chez error. Nothing is
+  ;;   written.
+  (define (update-slow t v)
+    (disable-interrupts)
+    (let ([code (thunk-code t)])
+      (cond
+        [(eq? code the-blackhole)
+         (write-update! t v)
+         (enable-interrupts)
+         v]
+        [(and (blackhole-waiters? code)
+              (eq? (blackhole-waiters-blackhole code) the-blackhole))
+         (write-update! t v)
+         (wake-thunk-waiters! code)
+         (enable-interrupts)
+         v]
+        [else
+         (all-interrupts-on!)
+         (error 'update-slow "unsupported thunk state at update (resumed: S02.T04b)"
+                code)])))
+
+  ;; The update's writes, as force-thunk does them: pop by link, store
+  ;; the value, clear code. x, not t: the window test finds
+  ;; force-thunk's writes by their text.
+  (define (write-update! x v)
+    (set! head (thunk-s1 x))
+    (thunk-s1-set! x v)
+    (thunk-code-set! x #f))
 
   ;; Wakes the live waiters of q, newest first, and empties it. The
   ;; walk is one window. For the update, control's re-raise update and

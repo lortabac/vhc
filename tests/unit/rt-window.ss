@@ -6,7 +6,7 @@
 ;;; the library and compile it in memory at the build's level. That
 ;;; copy sets in-window? around each window. Then force 10^6 thunks
 ;;; with the timer firing at every check. The handler counts the fires
-;;; that see (window-open?). Four broken copies of the same source
+;;; that see (window-open?). Five broken copies of the same source
 ;;; show that the test can fail, in either window. Nothing is written
 ;;; to disk.
 ;;; See Note [No interrupt check in the windows] in thunk.sls.
@@ -243,6 +243,15 @@
                          (lambda () (set! wrong (forces env n))))])
     (check-equal! "broken read: all results right" 0 wrong)
     (check-equal! "broken read: trips on every claim" (+ n 1) (cdr r))))
+
+;; (E) A call between the update's state test and the pop. As in (A)
+;; and (C), what trips is the callee's own entry check, in the window.
+;; The if itself puts no check in the write arm: a leaf callee there
+;; trips nothing.
+(define update-test '(eq? (thunk-code t) the-blackhole))
+
+(check-broken-call "broken update" '(vhc runtime thunk window update)
+                   update-test)
 
 ;;; Production: zero cost, and no marker
 

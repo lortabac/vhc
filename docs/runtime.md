@@ -298,10 +298,13 @@ after its code procedures. Forcing is always `whnf`.
    any more (another thread got there): force again;
 2. read fv1, link: `s1 := head`, `head := t`;
 3. call `(code t fv1)`;
-4. update: `head := s1` (the pop is by link), `s1 := v`,
-   `code := #f`, then test the old `code`: still our blackhole, or a
-   waiters record (wake its waiters, after the window). Anything else
-   (resumed) is an error until S02.T04.
+4. update: test `code` first. Still our blackhole: `head := s1` (the
+   pop is by link), `s1 := v`, `code := #f`. Else `update-slow t v`,
+   with nothing written: it reads `code` again in its own window. A
+   waiters record that holds our blackhole: the same writes, and its
+   waiters are woken inside that window (a wake after the enable could
+   be lost to a delivery at the enable's check). Anything else
+   (resumed) is a Chez error until S02.T04b, with nothing written.
 
 On a blackhole (`force-slow`, which reads `code` again in a window):
 
@@ -318,8 +321,8 @@ On a blackhole (`force-slow`, which reads `code` again in a window):
 The waiters wake newest first, as GHC. Blocking with a caller's window
 open, or with no current thread, is a Chez error.
 
-Steps 1-2 and the writes of step 4 are the windows: no interrupt (and
-so no GC) can fire there. Only the write barrier's slow path may
+Steps 1-2 and step 4 (from its read of `code` to the last write) are
+the windows: no interrupt (and so no GC) can fire there. Only the write barrier's slow path may
 call a C helper there; that is not an interrupt check. Chez puts the interrupt check of the call at
 the start of the arm that claims, before the claim. Keep it so: no
 call, no `if` with an arm that makes no call, no loop in a window.
@@ -344,12 +347,26 @@ Two finer points (seen with the tracer and probes):
 
 The rule stays "no call in a window": a callee can stop being a leaf.
 
+The update's test is the second `if` allowed in a window. Its write
+arm makes no call, but here that is fine. Every path through the arm
+that claims makes the call `(code t fv1)`, so that arm has its own
+check, before the claim. The request of the update's other arm (the
+one that calls `update-slow`) moves up to that check. Chez may put a
+check at the start of that arm, but it strips it as dominated
+(`strip-redundant-overflow-and-trap`, D278 (3)). So no check sits
+between the test and the last write. That arm closes the window first
+and writes nothing. The test is before the writes, so a thunk that
+needs `update-slow` stays on the list, untouched, until `update-slow`'s
+window.
+
 ### The window test (D109)
 
 `thunk.sls` has the constant `window-debug?`, `#f`. When it is `#t`,
 bare `set!`s of `in-window?` bracket each window: `#t` before the
 second read of `code`, `#f` after the link (or before forcing again),
-`#t` right after the call returns, `#f` after the last write. `(window-open?)` reads it. With `#f`, cp0 folds the
+`#t` right after the call returns (before the update's read of
+`code`), `#f` after the last write or at the start of the arm that
+calls `update-slow`. `(window-open?)` reads it. With `#f`, cp0 folds the
 markers away: no cost.
 
 `tests/unit/rt-window.ss` (both variants) reads `thunk.sls`, sets the
@@ -359,11 +376,12 @@ with `(set-timer 1)`: the handler runs at every check, counts the
 fires that see `(window-open?)`, and re-arms. It must count 0. The
 timer is reset in a `dynamic-wind`.
 
-To show the test can fail, it builds four broken copies from the
+To show the test can fail, it builds five broken copies from the
 same source: a call to a non-leaf procedure right after the claim, the
 same call right after the pop, the CAS-shaped `if` after the claim,
-and the entry before D277 (one read, before the arm's check, the
-marker from that read). Each trips on every claim. Some forces go
+the entry before D277 (one read, before the arm's check, the
+marker from that read), and the call between the update's test and
+the pop. Each trips on every claim. Some forces go
 through `whnf`.
 
 The race itself is tested on the real runtime in `rt-preempt.ss`: at
@@ -372,7 +390,9 @@ once and every value be right. A timing test: the old entry failed
 it, but it is not kept as a broken copy.
 
 The test sees a check only on a path it runs. M12's CAS failure arm
-will need the test to drive it, or a trace. It also
+will need the test to drive it, or a trace. It has one thread, so it
+never runs the entry's "another thread got it first" arm nor the
+update's `update-slow` arm. It also
 checks that the production source has the flag `#f`, that cp0 drops
 the markers there, and that production `force-thunk` runs fine under
 the timer.
