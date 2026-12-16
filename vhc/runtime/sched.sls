@@ -219,10 +219,12 @@
     check-only!, the checks only (-K, the allocation limit), then the
     next part.
   - The marked spot. A pending async exception at mask 0, outside
-    atomically#: arm the timer, deliver (Note [Delivery]), and in a
-    resumer enable and return. The arm comes first: the delivery
-    escapes, and the timer is off in the handler, so the thread would
-    never be preempted again (spike S10, case 10b).
+    atomically#: with a switch due (as below), the slice ends and
+    suspend!'s return delivers it. Else arm the timer, deliver (Note
+    [Delivery]), and in a resumer enable and return. The arm comes
+    first: the delivery escapes, and the timer is off in the handler,
+    so the thread would never be preempted again (spike S10, case
+    10b). So a delivery never gets a fresh slice past a switch.
   - Then the -K check (Note [The stack limit]): over the limit, a
     StackOverflow to the thread itself. With another thread to run,
     queued, and the slice ends as below. Else raised now at mask 0
@@ -278,10 +280,11 @@
   slice, not a fresh one (raise-async-self!'s arm!). At the slice's
   end, a thread over the limit with another thread to run gets the
   entry queued and switches (suspend!'s return delivers it when it
-  runs again); with none, it is raised with a fresh slice. So a
-  thread that overflows again and again still gives up the CPU at
-  each slice's end: one switch decision per slice (D270 as amended
-  by D282). With no limit, or a limit above the slice's ticks (the
+  runs again); with none, it is raised with a fresh slice. The
+  delivery arm before it does the same with an entry already
+  pending. So a thread that overflows again and again still gives up
+  the CPU at each slice's end: one switch decision per slice (D270
+  as amended by D282). With no limit, or a limit above the slice's ticks (the
   default limit, with more than about 130 MB of physical memory),
   there are no parts. The walk (thread-stack-words: stack-walk with
   the thread's marks, Note [Stack words] in (vhc runtime prims))
@@ -784,10 +787,14 @@
     ;; (Note [The timer]).
     (cond
       [(not t) (enable-interrupts)]
+      ;; A switch due: suspend!'s return delivers. Else arm, deliver.
       [(deliverable? t)
-       (arm-timer!)
-       (deliver-pending!)
-       (enable-interrupts)]
+       (cond
+         [(switch-due? t) (end-slice! t)]
+         [else
+          (arm-timer!)
+          (deliver-pending!)
+          (enable-interrupts)])]
       ;; -K (Note [The stack limit]).
       [(stack-over-limit? t)
        (raise-at-slice-end! t (stack-overflow-value) stack-overflow-message)]
@@ -1722,10 +1729,11 @@
   ;; Back to one thread: the main thread is current again (its live
   ;; state from its fields, if it was not running), the queue is
   ;; empty (the threads in it are dropped), main has no pending async
-  ;; exception, listThreads# gives main only, the timer is off, the
-  ;; allocation limit flags are GHC's defaults and main's limit is
-  ;; off. If main was collected, a new thread takes its place.
-  ;; reset-haskell-state! in (vhc runtime control) calls it first.
+  ;; exception, listThreads# gives main only, the timer is off, no
+  ;; stack limit (-K: hs-main sets it after), the allocation limit
+  ;; flags are GHC's defaults and main's limit is off. If main was
+  ;; collected, a new thread takes its place. reset-haskell-state! in
+  ;; (vhc runtime control) calls it first.
   ;;
   ;; A main that is not current is taken as switched out: its fields
   ;; hold its head, errno and counter. A caller that made another
@@ -1752,6 +1760,7 @@
       (set! live-threads 1)
       (set! context-switch? #f)
       (set! slice-left 0)
+      (set! stack-limit 0)
       (hashtable-clear! stack-marks)
       (set-alloc-limit-flags! 1 0)
       (rts:rts_disableThreadAllocationLimit m)

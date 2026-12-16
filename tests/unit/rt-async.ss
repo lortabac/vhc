@@ -608,6 +608,26 @@
   (check! "marked spot: join" (join!))
   (check-equal! "marked spot: delivered" 'tick saw)
   (check! "marked spot: still preempted after" (and spins (< spins n))))
+
+;; A slice ends with an entry pending and C runnable: A switches out
+;; first, and gets the entry when it runs again (one switch decision
+;; per slice, D282 (10)). C waits (yields) until A queued it.
+(let* ([queued? #f]
+       [c-ran? #f]
+       [saw #f]
+       [c (spawn (lambda ()
+                   (wait-until (lambda () queued?))
+                   (set! c-ran? #t)))]
+       [a (spawn (lambda ()
+                   (hcatch (lambda ()
+                             (queue-throwto! (current-thread) #f 'tick "tick")
+                             (set! queued? #t)
+                             (set-timer 1)
+                             (let loop ([i 0]) (if (fx= i 1000) i (loop (fx+ i 1))))
+                             'not-raised)
+                           (lambda (e) (set! saw (list e c-ran?))))))])
+  (check! "slice end, switch due: join" (join!))
+  (check-equal! "slice end, switch due: C ran before the delivery" '(tick #t) saw))
 (quantum! long-quantum)
 
 ;;; 11: the retry (spike S10, case 8)

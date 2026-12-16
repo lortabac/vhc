@@ -655,6 +655,12 @@
     (check! "marks: every count is a whole walk's" (for-all cadr r)))
   (clean! "marks, fresh catch#"))
 
+;;; The reset clears the limit (the tool rule)
+
+(set-stack-limit-words! 12345)
+(reset!)
+(check-equal! "reset: no stack limit" 0 (stack-limit-words))
+
 ;;; The end
 
 (set-stack-limit-words! 0)

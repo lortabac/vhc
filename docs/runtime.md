@@ -2510,7 +2510,8 @@ reset only. `tests/run.ss` resets after each test file.
 `(reset-haskell-state!)` resets the scheduler first
 (`reset-scheduler!`): the main thread is current again, the run queue
 is emptied and its threads are dropped, main's pending async
-exceptions are dropped, the timer is off. Thunks frozen by an async
+exceptions are dropped, the timer is off, the stack limit is 0
+(hs-main sets `-K` after). Thunks frozen by an async
 exception stay frozen: they are garbage once nothing holds them. A main that
 is not current is taken as switched out (its fields hold its head,
 errno and counter).
@@ -2670,7 +2671,7 @@ don't parameterize it: the empty continuation undoes a parameterize).
 | | `(main-thread? t)` | is `t` the main thread? control's `handle-uncaught!` uses it |
 | The timer | `(timer-expired!)` | the `timer-interrupt-handler`, set at load |
 | | `(set-scheduler-quantum! ns)`, `(scheduler-quantum)` | `-C`, in ns; 0 is `-C0` |
-| The stack limit | `(set-stack-limit-words! n)`, `(stack-limit-words)` | `-K`, in words; 0 is no limit (tools and tests, unless they set it). Below, "The stack limit" |
+| The stack limit | `(set-stack-limit-words! n)`, `(stack-limit-words)` | `-K`, in words; 0 is no limit (tools and tests, unless they set it; `reset-scheduler!` sets 0). Below, "The stack limit" |
 | The allocation limit | `(set-alloc-limit-flags! kill hook)`, `(alloc-limit-flags)` | GHC's `allocLimitKill` and `allocLimitRunHook`: `setAllocLimitKill`'s two args (0 is false), and the two as two values. Defaults `#t`, `#f`; `reset-scheduler!` puts them back |
 | | `(check-alloc-limit! t)` | control's `restore-mask!` to 0 calls it, interrupts off, `t` current: queues `AllocationLimitExceeded` if `t` is over its limit. Below, "The allocation limit" |
 | Async exceptions | `(deliver-pending!)` | raises the first pending entry in the current thread: count exactly 1, never returns but in a resumer (below) |
@@ -2763,9 +2764,11 @@ The handler runs at a check with the count at 0, so never in a
 window. With no current thread it does nothing. With a stack limit
 the slice is armed in parts; at a part's end with ticks left it runs
 only the checks (below, "The stack limit"). At the marked spot,
-with an async exception pending at mask 0 outside `atomically#`, it
-arms the timer, then delivers (the arm first: the delivery escapes,
-and without it the thread would never be preempted again). Then the
+with an async exception pending at mask 0 outside `atomically#`: if
+a switch is due (as `end-slice!` below), the slice ends and
+`suspend!`'s return delivers; else it arms the timer, then delivers
+(the arm first: the delivery escapes, and without it the thread
+would never be preempted again). Then the
 `-K` check (below, "The stack limit"). Then the end of the slice
 (`end-slice!`): with another thread
 runnable, or a sleeper or IO waiter, it queues the current thread and
@@ -2792,9 +2795,9 @@ the next part, with no rate sample and no switch. A raise there arms
 the rest of the slice, not a fresh one (`raise-async-self!`'s third
 argument). At the slice's end, a thread over the limit with another
 thread to run gets the entry queued and switches (`suspend!`'s
-return delivers it); with none it is raised with a fresh slice. So a
-thread that overflows again and again still yields at each slice's
-end. With no limit, or one above the slice's ticks (the default,
+return delivers it); with none it is raised with a fresh slice. The
+pending-delivery arm does the same. So a thread that overflows again
+and again still yields at each slice's end. With no limit, or one above the slice's ticks (the default,
 with more than about 130 MB of memory), there are no parts. The walk
 is `thread-stack-words`: prims's `stack-walk` with the thread's
 marks, kept in `stack-marks` (an ephemeron table from thread to up
@@ -2920,7 +2923,7 @@ The safe points:
 | (ii) | `block!`'s entry | `interruptible-now?`: take the thread off the queue it was just put on (`remove-blocked!`, a Chez error if it is not there), deliver, in a resumer call `resume` |
 | (iii) | control's `restore-mask!` to 0 | the end of `mask_`, a handler whose saved mask was 0, `unmaskAsyncExceptions#`'s entry: write 0, check the allocation limit, then look, one window |
 | (iv) | `start-thread!`, before the action | mask 0: a thread killed before it ran dies with nothing run |
-| (v) | `timer-expired!`'s marked spot | mask 0 outside `atomically#`, the timer armed first |
+| (v) | `timer-expired!`'s marked spot | mask 0 outside `atomically#`, the timer armed first; with a switch due the slice ends and (i) delivers |
 
 Inside `atomically#` (`trec` set) nothing is delivered: entries wait
 for a safe point after the transaction, and a self-throw is a Chez

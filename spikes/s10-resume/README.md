@@ -25,9 +25,9 @@ D109, D122; result D278 (the entry race it found: D277). Plan: `goals/m4/plans/s
 
 ## Usage
 
-The spike patches the runtime as of c03fe83 (T01c). From S02.T02a on
+The spike patches the runtime as of 72f1e3b (T01c). From S02.T02a on
 its patches no longer apply (the `handler-frame` form changed): run it
-on c03fe83 or earlier.
+on 72f1e3b or earlier.
 
 ```
 sh spikes/s10-resume/run.sh --quick SCHEME R              # agents: seconds
@@ -368,7 +368,7 @@ spike while a `make` writes into the worktree.
 
 ## Quick run (sandbox, not a result)
 
-One `--quick` run (2026-12-15, commit a2f8723 + T01b and its review
+One `--quick` run (2026-12-15, commit 9e1ee73 + T01b and its review
 fixes, staged), to check the scripts only; the GHC checks are from the
 `--quick --ghc` run before the fixes (14 of 14 ok). The stress and the
 race gave the same counts on reruns of the same code, but the waits are
@@ -403,17 +403,17 @@ bounded by real time, so small changes move them.
   and 59 µs. kf `call/1cc`: the same within noise. Retained: 66 KB and
   1.2 MB with the frames below the handler, 9 KB and 0.8 MB inside.
 
-On 6b4cb15 (H1 on this branch), before `entry.ss` and the bench read
+On H1 (f6de1eb on master), before `entry.ss` and the bench read
 `R/old`: rc 2, only the N entry row failed (no patch hit, and the race
 ran on the fixed entry). After (S02.T01c): rc 0, every N row ok,
 race-head 469 of 100000 twice, 1547 wrong values.
 
 ## Result
 
-Full run 2 (the coordinator, 2026-12-16, commit a59ea68, Chez 10.4.1,
+Full run 2 (the coordinator, 2026-12-16, commit bfcfc21, Chez 10.4.1,
 `BENCH_CPU=0`, 1-minute load 0.9 to 1.1 (5-minute up to 1.5) with
 another agent running; rc 0, every N row ok). Data:
-`goals/m4/plans/s02-t01-data2/` (vhc-dev). Run 1 (2026-12-15, a2f8723
+`goals/m4/plans/s02-t01-data2/` (vhc-dev). Run 1 (2026-12-15, 9e1ee73
 with T01b before its review fixes, 1-minute load 0.3 to 1.1 (5-minute
 up to 0.8); `plans/s02-t01-data/`) is cited for the bench, and where
 it differs.
@@ -513,7 +513,7 @@ The human's answers (2026-12-16, on run 1's numbers):
 
 1. The entry race on master is fixed by a hotfix on its own branch
    (H1, D277: the arm reads `code` again after its check), merged
-   before S02. On this branch it is 6b4cb15.
+   before S02. It is H1 (f6de1eb on master).
 2. D57 is amended with the run rule.
 3. §8.2's mask rule is replaced by GHC's: a resumed region runs at
    the forcer's mask.
@@ -610,7 +610,7 @@ Logged as D278 in `docs/spec.md` (that copy is the reference):
 > calls: the retry contract (1), the timer delivery re-arms the
 > timer and the mask is written before the escape (4), self-throw
 > ignores the mask (7), `kf` by `call/cc` (3). Numbers: full run 2
-> on a59ea68 (15 rounds × 5·10⁶ forces), with run 1's bench next to
+> on bfcfc21 (15 rounds × 5·10⁶ forces), with run 1's bench next to
 > it, since run 2's shape A `after-2` is a placement or machine
 > artefact (12.53 ns against `after-1`'s 7.89, same code). ns per
 > force, shapes A and B, run 1: before 7.99 and 8.79, after 8.09 and
