@@ -27,7 +27,8 @@
 ;;; macros.
 (library (vhc runtime exception)
   (export make-haskell-exception haskell-exception? haskell-exception-payload
-          raise-haskell-exception raise-base-exception raise-non-termination
+          raise-haskell-exception raise-haskell-exception-in-window
+          raise-base-exception raise-non-termination
           raise-div-zero raise-overflow raise-underflow
           raise-blocked-on-mvar raise-blocked-on-stm raise-nested-atomically
           runtime-roots display-exception-name some-exception-dict-name
@@ -62,6 +63,14 @@
   ;; between. GHC's CATCH_STM_FRAME leaves the mask alone.
   (define (raise-haskell-exception payload message)
     (disable-interrupts)
+    (raise-haskell-exception-in-window payload message))
+
+  ;; raise-haskell-exception for a caller whose window is open already
+  ;; (disable count 1): nothing can run between the caller's last
+  ;; write and the escape. stm.sls's atomically# landing uses it, so
+  ;; no async exception comes between the transaction's end and the
+  ;; re-raise (GHC's raise walks past the ATOMICALLY_FRAME in one go).
+  (define (raise-haskell-exception-in-window payload message)
     (let ([t (current-thread)])
       (let ([frames (thread-handlers t)])
         (if (null? frames)

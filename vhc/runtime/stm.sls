@@ -80,7 +80,9 @@
       the same message, to the next frame out (GHC's stg_raisezh at an
       ATOMICALLY_FRAME: abort and go on). The head and the mask are
       left alone: the outer frame's landing does the re-raise update
-      from the raise point and sets its own mask;
+      from the raise point and sets its own mask. The trec's clear
+      and the re-raise are one window, so no async exception is
+      delivered between them (GHC's raise has no safe point there);
     - a retry: rolled back too; raise BlockedIndefinitelyOnSTM from
       atomically#'s caller. Only IO-level frames can catch it, as
       GHC's deadlock detection delivers it to the blocked atomically.
@@ -208,14 +210,23 @@
           (thread-handlers-set! t outer)
           (when (or (thrown? r) (eq? r retry-mark))
             (rollback! tr '()))
-          (thread-trec-set! t #f)
           (cond
             [(thrown? r)
-             (raise-haskell-exception (thrown-payload r) (thrown-message r))]
+             ;; One window from the trec's clear to the re-raise's
+             ;; escape. With the trec gone, a timer delivery there
+             ;; would take this exception's place. Today Chez puts no
+             ;; check there (the call's check sits above the clear),
+             ;; but that is code placement, not a rule.
+             (disable-interrupts)
+             (thread-trec-set! t #f)
+             (raise-haskell-exception-in-window (thrown-payload r) (thrown-message r))]
             [(eq? r retry-mark)
+             (thread-trec-set! t #f)
              (back-to! t head mask)
              (raise-blocked-on-stm)]
-            [else r])))))
+            [else
+             (thread-trec-set! t #f)
+             r])))))
 
   ;; retry# s.
   (define (prim:retry^)

@@ -8,6 +8,7 @@
   ;; partial: test haskell-exception? first
   (haskell-exception-payload (condition) -> any)
   (raise-haskell-exception (a string) -> b)
+  (raise-haskell-exception-in-window (a string) -> b)
   (raise-base-exception (symbol symbol string) -> a)
   (raise-non-termination () -> a)
   (raise-div-zero () -> a)

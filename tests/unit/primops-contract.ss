@@ -15,6 +15,7 @@
         (only (vhc runtime ffi) foreign-call)
         (only (vhc runtime mvar) prim:newMVar^ prim:putMVar^)
         (only (vhc runtime stm) prim:atomically^ prim:newTVar^)
+        (only (vhc runtime control) prim:catch^)
         (only (vhc runtime weak) prim:mkWeakNoFinalizer^ prim:finalizeWeak^)
         (only (vhc runtime stable) prim:makeStablePtr^ prim:makeStableName^)
         (only (vhc runtime thread) current-thread thread-label-set!
@@ -30,7 +31,7 @@
   '((vhc runtime primops-int) (vhc runtime primops-narrow) (vhc runtime primops-float)
     (vhc runtime primops-addr) (vhc runtime primops-bytearray)
     (vhc runtime primops-array) (vhc runtime primops-misc) (vhc runtime thread)
-    (vhc runtime sched) (vhc runtime control)
+    (vhc runtime sched) (vhc runtime async) (vhc runtime control)
     (vhc runtime mvar) (vhc runtime mutvar) (vhc runtime stm)
     (vhc runtime weak) (vhc runtime stable)))
 
@@ -132,6 +133,8 @@
         (cons "waitWrite#" (list null-fd))
         ;; ThreadId#'s sample would be a bytevector.
         (cons "setOtherThreadAllocationCounter#" (list 1 (current-thread)))
+        ;; The current thread: another one is S02.T03's. See call.
+        (cons "killThread#" (list (current-thread) 0))
         ;; io returns 1; the mask is restored after.
         (cons "maskAsyncExceptions#" (list (lambda (s) 1)))
         (cons "maskUninterruptible#" (list (lambda (s) 1)))
@@ -185,10 +188,15 @@
   '("catchRetry#" "catchSTM#" "retry#" "readTVar#" "writeTVar#"))
 
 ;; Calls f on args, inside atomically# if occ is transactional.
+;; killThread# on the current thread raises at once: it runs under a
+;; catch# whose handler gives 0.
 (define (call occ f args)
-  (if (memp (lambda (x) (string=? x occ)) transactional)
-      (prim:atomically^ (lambda (s) (apply f args)))
-      (apply f args)))
+  (cond
+    [(memp (lambda (x) (string=? x occ)) transactional)
+     (prim:atomically^ (lambda (s) (apply f args)))]
+    [(string=? occ "killThread#")
+     (prim:catch^ (lambda (s) (apply f args)) (lambda (e s) 0))]
+    [else (apply f args)]))
 
 ;; A sample argument of prep p of the primop occ: 1 for the integer
 ;; reps, 1.0 for Double# and Float#, a fresh 64-element vector for
@@ -461,6 +469,8 @@
 (define sched-occs
   '("fork#" "forkOn#" "yield#" "delay#" "waitRead#" "waitWrite#"))
 
+(define async-occs '("killThread#"))
+
 (define control-occs
   '("catch#" "raise#" "raiseIO#" "maskAsyncExceptions#" "maskUninterruptible#"
     "unmaskAsyncExceptions#" "getMaskingState#"))
@@ -492,10 +502,10 @@
 (define expected
   (append int-occs word-occs char-occs narrow-occs int64-occs word64-occs bit-occs
           sized-occs double-occs float-occs conversion-occs fma-occs addr-occs
-          bytearray-occs array-occs misc-occs thread-occs sched-occs control-occs
-          mvar-occs mutvar-occs stm-occs weak-occs stable-occs))
+          bytearray-occs array-occs misc-occs thread-occs sched-occs async-occs
+          control-occs mvar-occs mutvar-occs stm-occs weak-occs stable-occs))
 
-(check-equal! "713 expected primops" 713 (length expected))
+(check-equal! "714 expected primops" 714 (length expected))
 
 (check-equal! "exports are the expected primops" (sort-strings expected)
               (sort-strings
@@ -507,7 +517,7 @@
 
 (define not-exported
   '(;; M4
-    "killThread#" "newPromptTag#" "prompt#" "control0#"
+    "newPromptTag#" "prompt#" "control0#"
     ;; M5: Chez can't shorten a vector
     "shrinkSmallMutableArray#"
     ;; Left out on purpose

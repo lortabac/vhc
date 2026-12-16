@@ -63,8 +63,7 @@
               (filter (lambda (x) (memq x (library-exports '(chezscheme))))
                       exports))
 
-;; fork#, forkOn#, yield# are sched's. killThread# has no procedure
-;; yet (D215's stub).
+;; fork#, forkOn#, yield# are sched's, killThread# is async's.
 (check-equal! "no fork#, forkOn#, yield#, killThread#" '()
               (filter (lambda (x) (memq x exports))
                       '(prim:fork^ prim:forkOn^ prim:yield^ prim:killThread^)))

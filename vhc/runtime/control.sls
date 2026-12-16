@@ -36,10 +36,12 @@
 ;;; The tool rule: code that catches at the Scheme level must call
 ;;; (reset-haskell-state!) before it runs more Haskell code. It resets
 ;;; the scheduler first (reset-scheduler!: the main thread is current
-;;; again, the run queue is emptied, its threads are dropped, the
-;;; timer is off). Then it clears the handlers, the head, the mask and
-;;; the transaction (thread-trec). It drops the transaction without a
-;;; rollback: its writes stay in the TVars.
+;;; again, the run queue is emptied, its threads are dropped, main's
+;;; pending async exceptions are dropped, the timer is off). Then it
+;;; clears the handlers, the head, the mask and the transaction
+;;; (thread-trec). It drops the transaction without a rollback: its
+;;; writes stay in the TVars. Thunks frozen by an async exception stay
+;;; frozen: they are garbage once nothing holds them.
 ;;;
 ;;; stm.sls uses re-raise-update! and restore-mask! for its own
 ;;; landings, so they are exported. They are not primops. vhc-run uses
@@ -54,9 +56,13 @@
 ;;;
 ;;; The landing writes the handler stack outside any interrupt
 ;;; window. Each thunk's re-raise update is a window of its own (Note
-;;; [The re-raise update]). The rest is S02's: no async delivery yet.
-;;; with-interrupts-disabled is a dynamic-wind, so use
-;;; disable-interrupts and enable-interrupts.
+;;; [The re-raise update]). An async exception (sched's
+;;; deliver-pending!) lands here too, through the same escape: then
+;;; the thunks above the frame are frozen already and the walk is
+;;; empty. restore-mask! is a safe point: with the mask back at 0 it
+;;; delivers a pending async exception (Note [Delivery] in (vhc
+;;; runtime sched)). with-interrupts-disabled is a dynamic-wind, so
+;;; use disable-interrupts and enable-interrupts.
 ;;;
 ;;; The runtime is checked --no-types. So this library can break some
 ;;; STYLE rules, and does:
@@ -79,7 +85,8 @@
           (vhc runtime thread)
           (vhc runtime apply)
           (only (vhc runtime data) data->tag force-car! force-cdr!)
-          (only (vhc runtime sched) reset-scheduler! thread-exit! main-thread?))
+          (only (vhc runtime sched) reset-scheduler! thread-exit! main-thread?
+                deliver-pending!))
 
   ;;; catch#
 
@@ -157,6 +164,9 @@
   - stop itself is not touched: it is a thunk still under evaluation
     whose code holds the catch# (the handler's result becomes its
     value), or #f for a catch# outside every thunk.
+  - After an async exception the walk is empty: deliver-pending!
+    froze the thunks above the frame and cut the head to stop. A
+    frozen thunk on the walk is a Chez error, as below.
   - A #f before stop means the list and the frame disagree: an
     invariant break, a Chez error. With proper nesting it can't
     happen: every thunk linked after the push sits above stop.
@@ -164,7 +174,7 @@
     other threads wait for the thunk (Note [Blackholes and waiters] in
     (vhc runtime thunk)). Then the waiters are woken after the write:
     they re-force and raise the same exception. Anything else (frozen
-    or resumed, S02) is a Chez error, raised before the write.
+    or resumed, S02.T04) is a Chez error, raised before the write.
   - Each thunk's read and write is one window (D109 tier 2). The
     timer could switch threads between them, and another thread
     could install waiters that the write then drops: they would
@@ -190,7 +200,8 @@
                 (unless (or (eq? state (current-blackhole))
                             (blackhole-waiters? state))
                   (enable-interrupts)
-                  (error 'prim:catch^ "unsupported thunk state at re-raise (S02)" state))
+                  (error 'prim:catch^ "unsupported thunk state at re-raise (S02.T04)"
+                         state))
                 (thunk-code-set! x code)
                 (thunk-s1-set! x 0)
                 (enable-interrupts)
@@ -240,22 +251,33 @@
   - with-mask has no `!`: on a normal return it puts the old mask
     back, so the call leaves no change. An exception leaves the new
     mask, and the catch# landing restores it.
-  - M4 delivers pending async exceptions at two points: when
-    unmaskAsyncExceptions# is called while masked, and in
-    restore-mask! when it restores 0.
+  - Pending async exceptions are delivered when the mask goes to 0:
+    at unmaskAsyncExceptions#'s entry, and in restore-mask! when it
+    restores 0 (the end of mask_, a handler that ran unmasked before).
+    Both write the mask first, then look, in one window: GHC's
+    stg_unmaskAsyncExceptionszh. GHC looks at unmask only when the
+    thread was masked; ours looks at mask 0 too, so a pending
+    exception there is raised a few steps earlier. Not observable.
   |#
 
-  ;; Writes the mask on a return to an older state. M4: when the new
-  ;; state is 0, deliver pending async exceptions here. stm.sls's
-  ;; landings use it too.
+  ;; Writes the mask on a return to an older state. t is the current
+  ;; thread. With m 0, outside atomically#, a pending async exception
+  ;; is raised here (Note [Delivery] in (vhc runtime sched)): inside a
+  ;; transaction it waits. stm.sls's landings use it too.
   (define (restore-mask! t m)
-    (thread-mask-set! t m))
+    (disable-interrupts)
+    (thread-mask-set! t m)
+    (when (and (= m 0) (pair? (thread-pending t)) (not (thread-trec t)))
+      (deliver-pending!))
+    (enable-interrupts))
 
   ;; See Note [Mask frames].
   (define (with-mask new io)
     (let* ([t (current-thread)]
            [old (thread-mask t)])
-      (thread-mask-set! t new)
+      (if (= new 0)
+          (restore-mask! t 0)
+          (thread-mask-set! t new))
       (let ([f (whnf io)])
         (if (= old new)
             (apply1 f 0)

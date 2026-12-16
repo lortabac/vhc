@@ -15,7 +15,8 @@
 (check-equal! "exports"
               (sort-symbols
                '(make-haskell-exception haskell-exception? haskell-exception-payload
-                 raise-haskell-exception raise-base-exception raise-non-termination
+                 raise-haskell-exception raise-haskell-exception-in-window
+                 raise-base-exception raise-non-termination
                  raise-div-zero raise-overflow raise-underflow
                  raise-blocked-on-mvar raise-blocked-on-stm raise-nested-atomically
                  runtime-roots display-exception-name some-exception-dict-name

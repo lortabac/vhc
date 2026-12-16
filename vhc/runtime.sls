@@ -22,6 +22,7 @@
     haskell-panic-message haskell-panic? make-haskell-exception make-haskell-panic
     raise-base-exception
     raise-blocked-on-mvar raise-blocked-on-stm raise-div-zero raise-haskell-exception
+    raise-haskell-exception-in-window
     raise-haskell-panic raise-nested-atomically raise-non-termination raise-overflow
     raise-underflow runtime-roots some-exception-dict-name
     stack-overflow-name allocation-limit-exceeded-name run-finalizer-batch-name
@@ -32,6 +33,7 @@
     current-blackhole switch-blackhole! set-blackhole-hooks! wake-thunk-waiters!
     remove-from-blackhole-queue! blackhole-waiters? blackhole-waiters-blackhole
     blackhole-waiters-length
+    frozen? frozen-resume frozen-dhead frozen-stop frozen-running freeze-update-list!
     thunk-code thunk-code-set! thunk-s1 thunk-s1-set! thunk-state thunk1? thunk2-s2
     thunk2-s2-set! thunk2? thunk3-s2 thunk3-s2-set! thunk3-s3 thunk3-s3-set! thunk3?
     thunk4-s2 thunk4-s2-set! thunk4-s3 thunk4-s3-set! thunk4-s4 thunk4-s4-set! thunk4?
@@ -291,6 +293,10 @@
     scheduler-tick-rate next-tick-rate
     prim:delay^ prim:waitRead^ prim:waitWrite^ remove-from-waiters!
     sleeper-count io-waiter-count waiter-rounds
+    deliver-pending! throw-to-self! raise-async-self! queue-throwto!
+    async-marker interruptible-now? remove-blocked! set-mvar-remove-hook!
+    ;; (vhc runtime async)
+    prim:killThread^
     ;; (vhc runtime control)
     display-exception-text prim:catch^ prim:getMaskingState^ prim:maskAsyncExceptions^
     prim:maskUninterruptible^ prim:raiseIO^ prim:raise^ prim:unmaskAsyncExceptions^
@@ -362,6 +368,7 @@
           (vhc runtime primops-misc)
           (vhc runtime thread)
           (vhc runtime sched)
+          (vhc runtime async)
           (vhc runtime control)
           (vhc runtime mvar)
           (vhc runtime mutvar)

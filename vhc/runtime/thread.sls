@@ -7,11 +7,12 @@
 ;;; The record has every field M4 needs (the continuation, blocked-on,
 ;;; the wake value, the async exception queue, the thread's blackhole,
 ;;; the metacontinuation, the wake time and fd, the locked flag).
-;;; pending holds throwto-msg records (S02 on); metacont is not used
-;;; yet (S05). The thread record and handler-frame are final for S04
-;;; and S05: they add no field. handler-frame's outer and mask are
-;;; mutable for S05's splice (docs/spec.md §8.6). sched's delay#, waitRead# and waitWrite# use
-;;; wake-at and fd. M12 adds a bound? flag.
+;;; pending holds throwto-msg records (sched delivers them); metacont
+;;; is not used yet (S05). The thread record and handler-frame are
+;;; final for S04 and S05: they add no field. handler-frame's outer
+;;; and mask are mutable for S05's splice (docs/spec.md §8.6). sched's
+;;; delay#, waitRead# and waitWrite# use wake-at and fd. M12 adds a
+;;; bound? flag.
 ;;;
 ;;; The blackhole record is here too: new-thread! makes one per thread,
 ;;; and thunk (which imports this) writes it into a thunk's code.
@@ -28,9 +29,8 @@
 ;;; limit either: the alloc-limit? flag is kept, but nothing raises
 ;;; AllocationLimitExceeded.
 ;;;
-;;; fork#, forkOn#, yield# are in sched. killThread# has no procedure
-;;; yet: codegen's stub for a primop with no export raises a Chez error
-;;; (D215).
+;;; fork#, forkOn#, yield# are in sched. killThread# is in (vhc
+;;; runtime async).
 ;;;
 ;;; It also has the handler stack's two records (handler-frame,
 ;;; thrown) and the async exception entry (throwto-msg): exception

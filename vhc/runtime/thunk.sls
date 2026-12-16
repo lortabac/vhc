@@ -6,8 +6,10 @@
 ;;;   a blackhole      evaluating (s1 is the update-list link)
 ;;;   a waiters record evaluating, and other threads wait for it
 ;;;   #f               evaluated (s1 is the value)
-;;;   anything else    frozen or resumed: not there yet (S02). An error
-;;;                    here.
+;;;   a frozen record  frozen by an async exception (s1 is still the
+;;;                    link). Forcing it is an error until S02.T04
+;;;                    (resumption). See Note [Freezing].
+;;;   anything else    resumed: not there yet (S02.T04). An error here.
 ;;; The blackhole is the owner thread's own (thread.sls). The running
 ;;; thread's is in the-blackhole; sched's switch swaps it. See Note
 ;;; [Blackholes and waiters].
@@ -55,7 +57,8 @@
 ;;;   the-blackhole, the two hooks, and in-window?, in the window
 ;;;   test's copy);
 ;;; - fields that hold several kinds of value (code, s1, above) or #f
-;;;   (the waiter records' thread and next, the waiters' head);
+;;;   (the waiter records' thread and next, the waiters' head, a
+;;;   frozen record's stop and running);
 ;;; - work at load: the-blackhole starts as the main thread's
 ;;;   blackhole (thread.sls makes main at its own load), and
 ;;;   no-thread-blackhole is made then;
@@ -94,6 +97,9 @@
           set-blackhole-hooks! wake-thunk-waiters!
           remove-from-blackhole-queue!
           blackhole-waiters? blackhole-waiters-blackhole blackhole-waiters-length
+          ;; Freezing (async exceptions)
+          frozen? frozen-resume frozen-dhead frozen-stop frozen-running
+          freeze-update-list!
           ;; Forcing
           force-thunk whnf
           ;; Inspection and the update list
@@ -237,7 +243,7 @@
     blocked here is raised in suspend!'s return, inside the hook
     (Note [Removing a blocked thread] in (vhc runtime sched)).
   - A freeze over a waiters record calls wake-thunk-waiters! after
-    its write.
+    its write, inside the freeze's window (Note [Freezing]).
   - Haskell code run from a handler (a collect-request-handler, a
     finalizer callback) runs with the count at 1 or more already. So
     there a force of a thunk another thread evaluates is a Chez error,
@@ -448,9 +454,12 @@
            (enable-interrupts)
            (raise-non-termination)]
           [(blackhole-waiters? code) (wait! t code n)]
+          [(frozen? code)
+           (enable-interrupts)
+           (error 'force-thunk "frozen thunk: resumption is S02.T04" t)]
           [else
            (enable-interrupts)
-           (error 'force-thunk "unsupported thunk state (frozen/resumed: S02)"
+           (error 'force-thunk "unsupported thunk state (resumed: S02.T04)"
                   code)]))))
 
   ;; Does nobody own bh any more? Its owner is #f (claimed with no
@@ -477,11 +486,11 @@
     (force-thunk t))
 
   ;; Someone changed code while t ran: waiters (wake them), or resumed
-  ;; (S02).
+  ;; (S02.T04).
   (define (update-slow t state v)
     (if (blackhole-waiters? state)
         (begin (wake-thunk-waiters! state) v)
-        (error 'force-thunk "unsupported thunk state at update (resumed: S02)"
+        (error 'force-thunk "unsupported thunk state at update (resumed: S02.T04)"
                state)))
 
   ;; Wakes the live waiters of q, newest first, and empties it. The
@@ -522,6 +531,73 @@
             #t)
           #f)))
 
+  ;;; Freezing
+
+  #| Note [Freezing]
+
+  An async exception (sched's deliver-pending!) freezes the thunks
+  the thread was evaluating down to the handler: GHC's raiseAsync
+  turns each update frame into an AP_STACK (rts/RaiseAsync.c). Ours:
+  deliver-pending! takes the thread's continuation K with call/cc,
+  and freeze-update-list! gives every thunk from the head down to the
+  frame's head (stop) one shared frozen record. One record for the
+  whole run, not one per thunk: K holds all their frames (D278 (3)).
+
+  - code := the record. s1 stays: it is the link, and the resumer
+    (S02.T04) walks it. The slots stay too: the code cleared them at
+    entry, and K holds the locals.
+  - code was the thread's blackhole, or a waiters record that holds
+    it: then the waiters are woken, in the same window. They force
+    again and find the record (until S02.T04 that is an error in
+    their own thread).
+  - Anything else on the list is an invariant break: a Chez error,
+    with interrupts on. So is a #f before stop.
+  - Nothing on the list (head = stop): no record. K is dropped, as
+    GHC drops a stack with no update frame.
+
+  The fields: resume goes on in K, at disable count 1 (sched's Note
+  [Delivery]). dhead is the top thunk, stop the link under the last
+  one. running and waiters are #f until S02.T04 (the thread that
+  runs the record, and the threads that wait for it). metacont is
+  the thread's metacontinuation at delivery ('() until S05).
+  |#
+
+  ;; The frozen state of a run of thunks. See Note [Freezing].
+  (define-record-type frozen
+    (fields resume dhead (mutable stop) (mutable running) (mutable waiters)
+            metacont)
+    (nongenerative vhc:frozen)
+    (sealed #t))
+
+  ;; Freezes the update list from head down to stop, with one record
+  ;; whose resume is resume. Gives the record, or #f when head is
+  ;; stop. Count 1 (interrupts off). The caller moves the head.
+  (define (freeze-update-list! head stop resume metacont)
+    (if (eq? head stop)
+        #f
+        (let ([rec (make-frozen resume head stop #f #f metacont)])
+          (let walk ([x head])
+            (unless (eq? x stop)
+              (unless x
+                (all-interrupts-on!)
+                (error 'freeze-update-list! "update list does not reach the frame's head"
+                       stop))
+              (let ([code (thunk-code x)]
+                    [next (thunk-s1 x)])
+                (cond
+                  [(eq? code the-blackhole)
+                   (thunk-code-set! x rec)]
+                  [(and (blackhole-waiters? code)
+                        (eq? (blackhole-waiters-blackhole code) the-blackhole))
+                   (thunk-code-set! x rec)
+                   (wake-thunk-waiters! code)]
+                  [else
+                   (all-interrupts-on!)
+                   (error 'freeze-update-list!
+                          "unsupported thunk state at freeze (S02.T04)" code)])
+                (walk next))))
+          rec)))
+
   ;; The number of waiters in q, stale ones too. For the tests.
   (define (blackhole-waiters-length q)
     (let loop ([w (blackhole-waiters-head q)] [n 0])
@@ -531,15 +607,16 @@
   ;; every library that imports (chezscheme).
   (define (whnf v) (if (thunk? v) (force-thunk v) v))
 
-  ;; 'unevaluated, 'evaluating or 'evaluated. Raises on frozen or
-  ;; resumed (not there yet: S02). Symbols, not a type: it is a helper for debugging
-  ;; and tests.
+  ;; 'unevaluated, 'evaluating, 'evaluated or 'frozen. Raises on
+  ;; resumed (not there yet: S02.T04). Symbols, not a type: it is a
+  ;; helper for debugging and tests.
   (define (thunk-state t)
     (let ([code (thunk-code t)])
       (cond
         [(procedure? code) 'unevaluated]
         [(or (blackhole? code) (blackhole-waiters? code)) 'evaluating]
         [(not code) 'evaluated]
+        [(frozen? code) 'frozen]
         [else
-         (error 'thunk-state "unsupported thunk state (frozen/resumed: S02)"
+         (error 'thunk-state "unsupported thunk state (resumed: S02.T04)"
                 code)]))))
