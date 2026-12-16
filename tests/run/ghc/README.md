@@ -25,6 +25,9 @@ Files of a program P:
   Stdout is not compared, and there is no `P.stdout`.
 - `P.levels`: the levels P runs at, one per line (`O0` or `O1`), for
   an entry that passes `-O` (`O1`) or `-O0` (`O0`). None: both.
+- `P.ghc-opts`: other GHC flags from the entry's `compile_and_run`
+  flags: one flag per line, at least one, no empty line. Both builds get them: the export (trunk-check,
+  `make test`) and the native one (`run-main-ghc.ss`).
 
 Names are the testsuite's (lowercase, digits, `_` and `-` are fine)
 and must not be the name of a program in `tests/run/main`: the work
@@ -32,10 +35,13 @@ dirs are `build/trunk-check/<lvl>/<P>`.
 
 Vendoring a test:
 1. Its `all.T` entry runs in the `normal` way (not `only_ways` of the
-   threaded ways, not `skip`, not `-N`).
+   threaded ways, not `skip`, not `-N`), and it imports only packages
+   of the boot store.
 2. Copy `P.hs`, its modules and `P.stdout` (check for `-ws-32` or
    platform variants: take the 64-bit Linux one).
-3. Write `.exit`, `.args` and the markers from the entry.
+3. Write `.exit`, `.args` and the markers from the entry. The harness
+   has no `signal_exit_code`, `stdin`, `ignore_stderr` or
+   `combined_output` yet: add one with the first batch that needs it.
 4. `make test TESTS=tests/unit/run-main-ghc.ss` builds and runs it
    natively at its levels (`P.levels`, else both) and compares. A
    program that prints on stderr fails there: copy
@@ -48,9 +54,9 @@ Vendoring a test:
 | Batch (stage) | Tests |
 |---|---|
 | 1 (M4/S01): fork, MVar, delay, status | AtomicPrimops, conc001, conc002, conc003, conc004, conc006, conc013, conc025, conc026, conc027, conc028, conc051, conc071, readMVar1, readMVar3, T5421, threadstatus-9333, tryReadMVar1, tryReadMVar2 |
-| 2 (M4/S02): async exceptions, `-K` | (vendored in S02) |
+| 2 (M4/S02): async exceptions, `-K` | allocLimit1, allocLimit2, allocLimit3, allowinterrupt001, async001, conc007, conc008, conc009, conc010, conc012, conc014, conc015, conc015a, conc016, conc017, conc017a, conc020, conc022, conc029, conc030, conc032, conc035, conc058, conc064, conc065, conc066, conc067, conc068, conc073, mask001, readMVar2, stack001, T13330, T1980, T2910, T2910a, T3279, T3429, T367_letnoescape, T4811, T4813, T5238, throwto003 |
 | 3 (M4/S03): STM | (S03) |
-| 4 (M4/S04): finalizers, deadlock | (S04) |
+| 4 (M4/S04): finalizers, deadlock | (S04); conc033 and mask002 from S02's list (they need deadlock detection) |
 | 5 (M4/S05): continuations | (S05) |
 | 6 (M4/S06): safe FFI, callbacks | (S06) |
 
@@ -62,4 +68,5 @@ T4262, conc036 (`skip`); T5558 (concurrent ways only); conc059,
 hs_try_putmvar002 (a C `main`, `-no-hs-main`, the `hs_try_putmvar`
 API); allocLimit4 (`-xq`); T13916_Bracket (not in `all.T`; needs `stm`
 and `vector`); stack002, stack003, stack004 (`-k`, `-kc`, `-kb`;
-stack004 reads `GHC.RTS.Flags`).
+stack004 reads `GHC.RTS.Flags`); throwto002 (needs the `array`
+package; with the first batch that has packages beyond the boot set).

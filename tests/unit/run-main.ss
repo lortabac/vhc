@@ -2,7 +2,8 @@
 ;;; only: their files are well formed, main's README names each of
 ;;; main's programs, ghc's SOURCES.tsv has a row for each of ghc's, and
 ;;; each exports at each of its levels with the installed GHC and the
-;;; plugin (no boot store). The markers (.ignore-stdout, .levels) and
+;;; plugin (no boot store). The markers (.ignore-stdout, .levels,
+;;; .ghc-opts) and
 ;;; the dir rules are checked on fake dirs. Three
 ;;; shapes in the Core: derived Eq on a sum with fields calls patError
 ;;; (spec §14 item 29), at -O1 rules give build (item 30), and in
@@ -53,6 +54,12 @@
 (check-equal! "levels: no newline" #f (parse-levels (string->utf8 "O1")))
 (check-equal! "levels: twice" #f (parse-levels (string->utf8 "O1\nO1\n")))
 (check-equal! "levels: an empty line" #f (parse-levels (string->utf8 "O1\n\n")))
+
+(check-equal! "ghc-opts: two" '("-fno-omit-yields" "-dcore-lint")
+              (parse-ghc-opts (string->utf8 "-fno-omit-yields\n-dcore-lint\n")))
+(check-equal! "ghc-opts: empty" #f (parse-ghc-opts (bytevector)))
+(check-equal! "ghc-opts: an empty line" #f (parse-ghc-opts (string->utf8 "-a\n\n")))
+(check-equal! "ghc-opts: no newline" #f (parse-ghc-opts (string->utf8 "-a")))
 (check-equal! "program names: good" '(#t #t #t #t #t)
               (map program-name? '("Hello" "conc001" "a-b9" "threadstatus-9333"
                                    "T367_letnoescape")))
@@ -68,7 +75,7 @@
   (call-with-output-file path (lambda (p) (display text p)) 'replace))
 
 ;; Good in fake-main; in fake-ghc conc001, a-b9 (stdout not compared)
-;; and levels1 (O1 only), with the files a dir may have.
+;; and levels1 (O1 only, a GHC flag), with the files a dir may have.
 (system (string-append "mkdir -p " fake-main " " fake-ghc))
 (for-each (lambda (f) (write-file! (car f) (cdr f)))
           `((,(string-append fake-main "/Good.hs") . "")
@@ -81,6 +88,7 @@
             (,(string-append fake-ghc "/levels1.hs") . "")
             (,(string-append fake-ghc "/levels1.stdout") . "")
             (,(string-append fake-ghc "/levels1.levels") . "O1\n")
+            (,(string-append fake-ghc "/levels1.ghc-opts") . "-fno-omit-yields\n")
             (,(string-append fake-ghc "/README.md") . "")
             (,(string-append fake-ghc "/LICENSE") . "")
             (,(string-append fake-ghc "/SOURCES.tsv") . "")))
@@ -122,6 +130,8 @@
                   (map program-dir '("Good" "conc001")))
     (check-equal! "fake: program-levels" (list main-levels '(("O1" "-O1")))
                   (map program-levels '("conc001" "levels1")))
+    (check-equal! "fake: program-ghc-opts" '(() ("-fno-omit-yields"))
+                  (map program-ghc-opts '("conc001" "levels1")))
     (check-equal! "fake: ignore-stdout?" '(#t #f)
                   (map ignore-stdout? '("a-b9" "conc001")))))
 
@@ -145,6 +155,13 @@
 (check-equal! "fake: a .levels with no program"
               (list (string-append (in-ghc "x.levels") ": no x.hs"))
               (problems-with (list (cons (in-ghc "x.levels") "O1\n"))))
+(check-equal! "fake: a bad .ghc-opts"
+              (list (string-append (in-ghc "levels1") ".ghc-opts: not UTF-8 lines, each a"
+                                   " flag with a newline"))
+              (problems-with (list (cons (in-ghc "levels1.ghc-opts") "-a\n\n"))))
+(check-equal! "fake: a .ghc-opts with no program"
+              (list (string-append (in-ghc "x.ghc-opts") ": no x.hs"))
+              (problems-with (list (cons (in-ghc "x.ghc-opts") "-a\n"))))
 (check-equal! "fake: not a program name"
               (list (string-append (in-ghc "9x.hs") ": not a program name"))
               (problems-with (list (cons (in-ghc "9x.hs") ""))))
@@ -183,7 +200,7 @@
 
 (check-equal! "main's programs, then ghc's" programs (append main-only ghc-only))
 (check! "at least 20 programs in main" (>= (length main-only) 20))
-(check! "at least 19 programs in ghc" (>= (length ghc-only) 19))
+(check! "at least 62 programs in ghc (batches 1 and 2)" (>= (length ghc-only) 62))
 (check-equal! "no problem with the files" '() (program-problems))
 (check! "Show and Lists are programs"
         (and (member "Show" programs) (member "Lists" programs) #t))
@@ -411,6 +428,9 @@
     (let-values ([(st e paths cmd) (export-main! p level work #f 300 #f)])
       (check-equal! (string-append label ": export") 0 st)
       (unless (= st 0) (printf "~a\n~a" cmd e))
+      (for-each (lambda (o)
+                  (check! (string-append label ": GHC gets " o) (contains? cmd o)))
+                (program-ghc-opts p))
       (let ([ums (map vcore-unit-module paths)]
             [main (string-append out "/Main.vcore")])
         (check! (string-append label ": Main.vcore") (file-exists? main))

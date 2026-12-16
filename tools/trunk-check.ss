@@ -7,8 +7,8 @@
 ;;; For each level (-O0, then -O1), for each program that runs at it
 ;;; (all, but P.levels can narrow them), tests/run/main's programs
 ;;; first:
-;;; 1. export it with GHC and the plugin against the boot db
-;;;    (CORE-DIR/../db, alone) into WORK-DIR/<lvl>/<P>/out;
+;;; 1. export it with GHC, the plugin and P.ghc-opts' flags against
+;;;    the boot db (CORE-DIR/../db, alone) into WORK-DIR/<lvl>/<P>/out;
 ;;; 2. vhc-backend compile its .vcore into WORK-DIR/<lvl>/<P>/obj, with
 ;;;    --iface-dir OBJ-DIR;
 ;;; 3. vhc-link it into WORK-DIR/<lvl>/<P>/<P>, with its obj dir first,

@@ -709,8 +709,9 @@ For each level (`O0`, then `O1`), for each program P that runs at it,
 `tests/run/main`'s first, in `build/trunk-check/<lvl>/<P>`. A program
 runs at both levels, unless it has `P.levels` (one level per line).
 
-1. Export: GHC with the plugin, `-clear-package-db -package-db
-   $(BOOT_DIR)/db` (the db the store was built from), into `out/`;
+1. Export: GHC with the plugin, the flags of `P.ghc-opts` (one per
+   line), `-clear-package-db -package-db $(BOOT_DIR)/db` (the db the
+   store was built from), into `out/`;
    GHC's own files go in `ghc/`. Exactly one `out/main/Main.vcore`,
    every `.vcore` in unit `main`, and no `.error`.
 2. Compile: `vhc-backend compile --timings --out obj --iface-dir
@@ -737,9 +738,9 @@ with no C gives no library. On the store: `ghc-internal`, then `base`
 (`ghc-prim` has no C).
 
 Caps: an export 120 s, a compile 120 s, a link 60 s, a run 60 s. On
-the store each takes under 1 s. `TRUNK_CHECK_TIMEOUT` (36000 s) caps
-the whole run: enough for 94 rows (main's 56 and batch 1's 38) where
-each step takes up to its cap.
+the store each takes under 1 s. `TRUNK_CHECK_TIMEOUT` (68400 s) caps
+the whole run: enough for 190 rows (now 181: main's 58, batch 1's 38
+and batch 2's 85) where each step takes up to its cap.
 
 It prints a table, a row as soon as it is done, then the summed
 `timing-total` phases (CPU ms) and the peak RSS of the vhc-backend
