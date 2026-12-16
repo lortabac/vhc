@@ -34,8 +34,8 @@
 ;;; (vhc runtime async) has killThread#.
 ;;;
 ;;; Later tasks (docs/spec.md §8.6, M4): deadlock detection (nothing
-;;; to run and no waiter is a Chez error here), throwTo to another
-;;; thread (S02.T03), resuming a frozen thunk (S02.T04).
+;;; to run and no waiter is a Chez error here), resuming a frozen
+;;; thunk (S02.T04).
 ;;;
 ;;; The runtime is checked --no-types. So this library can break some
 ;;; STYLE rules, and does:
@@ -47,8 +47,8 @@
 ;;;   in (vhc runtime thunk)), and timer-interrupt-handler is set to
 ;;;   timer-expired!;
 ;;; - set-cdr! on the queue's pairs: the last one (enqueue!), and a
-;;;   middle one and the moved one (promote!); and on the IO waiters'
-;;;   last pair (append-io-waiter!);
+;;;   middle one and the moved one (promote!, unqueue!); and on the IO
+;;;   waiters' last pair (append-io-waiter!);
 ;;; - the symbols 'delay, 'read and 'write in blocked-on, read with
 ;;;   case: thread's blocked-on field mixes tags and records (see the
 ;;;   header of (vhc runtime thread));
@@ -70,7 +70,8 @@
           suspend! block! wake! remove-from-waiters!
           ;; Async exceptions
           deliver-pending! throw-to-self! raise-async-self! queue-throwto!
-          async-marker interruptible-now? remove-blocked! set-mvar-remove-hook!
+          raise-in! async-marker interruptible-now? remove-blocked!
+          set-mvar-remove-hook!
           ;; Threads
           fork! fork-on! thread-exit! run-main-thread! main-thread?
           ;; The tool rule
@@ -119,8 +120,9 @@
   just cost a copy (D278 (4), Note [Delivery]).
 
   A thread woken by its op keeps the value: wake! with a value that is
-  not the async marker means the op is done. S02.T03's throwTo must
-  never write the marker over such a value (Note [Delivery]).
+  not the async marker means the op is done. throwTo never writes the
+  marker over such a value: it writes it only on a thread still
+  blocked, after the hook took it off its queue (Note [Delivery]).
 
   The timer handler is a capture point too, through suspend!: it
   queues the thread first, as yield# (Note [The timer]).
@@ -324,7 +326,9 @@
     thunk;
   - 'delay, 'read or 'write (status 5, 3, 4): remove-from-waiters!,
     here;
-  - a thread (status 12, BlockedOnMsgThrowTo): S02 adds the case;
+  - a throwto-msg (status 12, BlockedOnMsgThrowTo): the thread's own
+    entry, in its target's pending: remove-from-pending-queue!, here
+    (GHC's doneWithMsgThrowTo);
   - a TVar list (status 6, BlockedOnSTM): S03 adds the case.
 
   Each hook lives with the queue it unlinks from. All take the
@@ -340,8 +344,8 @@
   queued twice is switch-in!'s "no continuation" error. An MVar or
   blackhole waiter would stay in its queue as a stale waiter.
 
-  remove-blocked! does the dispatch: the three hooks, in turn (mvar's
-  through mvar-remove-hook). S02.T03 adds status 12's.
+  remove-blocked! does the dispatch: the four hooks, in turn (mvar's
+  through mvar-remove-hook).
 
   The landing: a woken thread goes on in suspend!'s return, so in
   block!'s too. The check for async exceptions is there, and raises
@@ -359,15 +363,42 @@
   (stg_killMyself, stg_unmaskAsyncExceptionszh).
 
   A thread's pending field holds the async exceptions thrown at it
-  (throwto-msg records, first to deliver first). Only the thread
-  itself raises them, at a safe point, in its own stack: its escapes
-  and its continuation are there. With one capability nothing can
-  tell this from GHC's raise from the thrower's side: the target
-  runs no Haskell code before its next safe point.
+  (throwto-msg records, first to deliver first: GHC's
+  blocked_exceptions). Only the thread itself raises them, at a safe
+  point, in its own stack: its escapes and its continuation are
+  there. GHC raises from the thrower's side (raiseAsync). With one
+  capability the target runs no Haskell code before its next safe
+  point, so the two look the same, except for one case: a thread that
+  forces a thunk the target was evaluating, before that step, blocks
+  until the target delivers (GHC froze the thunk already; docs/spec.md
+  §11).
+
+  The order (GHC's blockedThrowTo): a new entry goes at the front,
+  so the newest is delivered first (LIFO). The one exception is a
+  raised entry (below): it stays first.
+
+  Raised entries. When GHC would raise now (throwTo's target can take
+  it: raise-in!, called by (vhc runtime async)), the entry goes at the
+  front with raised? #t. A blocked target is first taken off its
+  queue and woken with the async marker; a runnable one is just left
+  in the run queue. GHC's raise leaves the target masked, or dead
+  without a frame. So while the first entry is raised, throwTo treats
+  the target as masked (the thrower blocks), or as dead if it has no
+  frame (0). A thread has at most one raised entry. Every runnable
+  thread that is not current goes on at safe point (i) or (iv), so it
+  takes the raised entry before any Haskell code.
+
+  A target with no frame and nothing under evaluation (no saved head)
+  dies at once, in the thrower's window (GHC's STOP_FRAME case): off
+  the run queue or its block queue, status died. Not main.
+
+  thread-exit! wakes, with 0, every thrower still blocked on one of
+  the thread's entries, and empties pending (GHC's
+  awakenBlockedExceptionQueue, also for a thread that died).
 
   deliver-pending! (count exactly 1) takes the first entry and:
   - wakes its source with 0, if the source is blocked on this entry
-    (S02.T03's thrower, GHC's tryWakeupThread);
+    (a blocked thrower, GHC's tryWakeupThread);
   - takes the continuation K with call/cc, and freezes the update
     list down to the innermost frame's head with one record (thunk's
     freeze-update-list!, Note [Freezing] in (vhc runtime thunk)). Its
@@ -394,7 +425,8 @@
     block (interruptible-now?: mask 0, or mask 2 and an
     interruptible status, GHC's interruptible()): take the thread off
     the queue it was just put on (remove-blocked!), deliver, and in
-    a resumer call resume.
+    a resumer call resume. This also covers a thrower that has its
+    own pending entries (GHC's stg_killThreadzh).
   (iii) control's restore-mask! to 0, which unmaskAsyncExceptions#
     and every return to mask 0 use: the mask is written first, then
     the list is looked at, in one window (stg_unmaskAsyncExceptionszh).
@@ -412,9 +444,9 @@
     stg_killMyself): the entry goes at the front, and is delivered at
     once, mask or not (GHC #3279).
   - raise-async-self! (the runtime's own: -K, the allocation limit,
-    GHC's throwToSelf): at mask 0 the same, else the entry goes at the
-    back, with source #f, and waits for a safe point (Note [Throw to
-    self when masked] in GHC's RaiseAsync.c).
+    GHC's throwToSelf): at mask 0 the same, else the entry goes in
+    as any other (LIFO), with source #f, and waits for a safe point
+    (Note [Throw to self when masked] in GHC's RaiseAsync.c).
 
   Memory: a frozen record holds K, so the whole Chez stack below the
   handler stays alive while a frozen thunk does (GHC keeps AP_STACKs
@@ -840,6 +872,22 @@
             [else (loop cell)]))))
     (enable-interrupts))
 
+  ;; Takes t out of the run queue. #t if it was there. Interrupts off.
+  (define (unqueue! t)
+    (cond
+      [(null? run-head) #f]
+      [(eq? (car run-head) t) (dequeue!) #t]
+      [else
+       (let loop ([prev run-head])
+         (let ([cell (cdr prev)])
+           (cond
+             [(null? cell) #f]
+             [(eq? (car cell) t)
+              (set-cdr! prev (cdr cell))
+              (when (eq? cell run-tail) (set! run-tail prev))
+              #t]
+             [else (loop cell)])))]))
+
   ;;; Rounds of the waiters
   ;;; See Note [Timers and IO].
 
@@ -993,7 +1041,19 @@
   (define (remove-blocked! t)
     (or (remove-from-blackhole-queue! t)
         (remove-from-waiters! t)
+        (remove-from-pending-queue! t)
         (mvar-remove-hook t)))
+
+  ;; GHC's doneWithMsgThrowTo (rts/RaiseAsync.c, from removeFromQueues):
+  ;; if t is blocked in throwTo, takes its entry out of its target's
+  ;; pending and gives #t. Else #f. Interrupts off.
+  (define (remove-from-pending-queue! t)
+    (let ([entry (thread-blocked-on t)])
+      (and (throwto-msg? entry)
+           (eq? (throwto-msg-source entry) t)
+           (let ([target (throwto-msg-target entry)])
+             (thread-pending-set! target (remq entry (thread-pending target)))
+             #t))))
 
   ;; Can a block with status be interrupted? GHC's interruptible()
   ;; (rts/RaiseAsync.h): the MVar ops, read, write, delay, throwTo.
@@ -1073,7 +1133,7 @@
         (error 'prim:killThread^ "throwTo the current thread inside atomically#: S03"
                (thread-id t)))
       ;; The front: this one is raised now, the others wait.
-      (thread-pending-set! t (cons (make-throwto-msg t t payload message)
+      (thread-pending-set! t (cons (make-throwto-msg t t payload message #f)
                                    (thread-pending t)))
       (deliver-pending!)
       (enable-interrupts)
@@ -1082,30 +1142,78 @@
   ;; The runtime's own async exception for the current thread (-K,
   ;; the allocation limit; GHC's throwToSelf). Count 1, from the
   ;; timer's marked spot. Mask 0 outside atomically#: raised now (the
-  ;; timer armed first, Note [The timer]). Else queued at the back,
-  ;; source #f. Returns with the count at 1: queued, or in a resumer.
+  ;; timer armed first, Note [The timer]). Else queued as any other
+  ;; entry (insert-entry!), source #f. Returns with the count at 1:
+  ;; queued, or in a resumer.
   (define (raise-async-self! payload message)
     (let ([t (current-thread)])
       (if (and (= (thread-mask t) 0) (not (thread-trec t)))
           (begin
-            (thread-pending-set! t (cons (make-throwto-msg #f t payload message)
+            (thread-pending-set! t (cons (make-throwto-msg #f t payload message #f)
                                          (thread-pending t)))
             (arm-timer!)
             (deliver-pending!)
             (void))
-          (let ([entry (make-throwto-msg #f t payload message)])
-            (thread-pending-set! t (append (thread-pending t) (list entry)))
+          (begin
+            (insert-entry! t (make-throwto-msg #f t payload message #f))
             (void)))))
 
-  ;; Puts an async exception for target at the back of its pending
-  ;; list. source is the thrower or #f. Gives the entry. Nothing is
-  ;; delivered or woken here: S02.T03's throwTo does that.
+  ;; Puts entry in t's pending: at the front, but after a raised first
+  ;; entry (GHC's blockedThrowTo: LIFO). Interrupts off.
+  (define (insert-entry! t entry)
+    (let ([pending (thread-pending t)])
+      (thread-pending-set!
+       t
+       (if (and (pair? pending) (throwto-msg-raised? (car pending)))
+           (cons (car pending) (cons entry (cdr pending)))
+           (cons entry pending)))))
+
+  ;; Puts an async exception for target in its pending list
+  ;; (insert-entry!). source is the thrower or #f. Gives the entry.
+  ;; Nothing is delivered or woken here: (vhc runtime async)'s
+  ;; throwTo does that.
   (define (queue-throwto! target source payload message)
-    (let ([entry (make-throwto-msg source target payload message)])
+    (let ([entry (make-throwto-msg source target payload message #f)])
       (disable-interrupts)
-      (thread-pending-set! target (append (thread-pending target) (list entry)))
+      (insert-entry! target entry)
       (enable-interrupts)
       entry))
+
+  ;; The effect of GHC's raiseAsync for throwTo (rts/RaiseAsync.c), on
+  ;; target, which is not the current thread and can take the
+  ;; exception now. Count 1, the caller's window. See Note [Delivery]:
+  ;; - no frame, nothing under evaluation, not main: it dies now
+  ;;   (raiseAsync's STOP_FRAME case);
+  ;; - blocked: off its queue (a Chez error if it is not there), the
+  ;;   raised entry first, woken with the async marker (to the back,
+  ;;   as GHC's raiseAsync at done:);
+  ;; - runnable: only the raised entry first.
+  (define (raise-in! target source payload message)
+    (let ([blocked? (not (= (thread-status target) status-running))])
+      (when blocked?
+        (unless (remove-blocked! target)
+          (all-interrupts-on!)
+          (error 'raise-in! "the thread is not on the queue it blocks on"
+                 (thread-id target))))
+      (cond
+        [(and (null? (thread-handlers target))
+              (not (thread-saved-head target))
+              (not (main-thread? target)))
+         (if blocked?
+             (begin
+               (thread-blocked-on-set! target #f)
+               (thread-wake-at-set! target #f)
+               (thread-fd-set! target #f))
+             (unless (unqueue! target)
+               (all-interrupts-on!)
+               (error 'raise-in! "a runnable thread not in the run queue"
+                      (thread-id target))))
+         (finish-thread! target status-died)]
+        [else
+         (thread-pending-set! target
+                              (cons (make-throwto-msg source target payload message #t)
+                                    (thread-pending target)))
+         (when blocked? (wake! target async-marker))])))
 
   ;;; Threads
 
@@ -1162,11 +1270,24 @@
   (define (thread-exit! status)
     (disable-interrupts)
     (let ([t (current-thread)])
-      (thread-status-set! t status)
-      (thread-cont-set! t #f)
-      (set! live-threads (- live-threads 1))
+      (finish-thread! t status)
       (switch-out! t)
       (run-next!)))
+
+  ;; t is done, with status (finished or died): no cont, one live
+  ;; thread less. The throwers blocked on its entries wake with 0, and
+  ;; pending is emptied (GHC's awakenBlockedExceptionQueue, called for
+  ;; every thread that ends). Interrupts off.
+  (define (finish-thread! t status)
+    (thread-status-set! t status)
+    (thread-cont-set! t #f)
+    (set! live-threads (- live-threads 1))
+    (for-each (lambda (entry)
+                (let ([source (throwto-msg-source entry)])
+                  (when (and source (eq? (thread-blocked-on source) entry))
+                    (wake! source 0))))
+              (thread-pending t))
+    (thread-pending-set! t '()))
 
   ;; Runs body as the main thread and never returns. For hs-main: the
   ;; current thread must be main. Its live state goes into its fields,

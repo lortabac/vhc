@@ -284,7 +284,7 @@
     handler-frame-outer handler-frame-outer-set! handler-frame-mask-set!
     status-blocked-on-msg-throw-to
     make-throwto-msg throwto-msg? throwto-msg-source throwto-msg-target
-    throwto-msg-payload throwto-msg-message
+    throwto-msg-payload throwto-msg-message throwto-msg-raised?
     ;; (vhc runtime sched)
     prim:fork^ prim:forkOn^ prim:yield^ enqueue! switch-out! switch-in! run-next!
     suspend! block! wake! fork! fork-on! thread-exit! run-main-thread!
@@ -293,7 +293,7 @@
     scheduler-tick-rate next-tick-rate
     prim:delay^ prim:waitRead^ prim:waitWrite^ remove-from-waiters!
     sleeper-count io-waiter-count waiter-rounds
-    deliver-pending! throw-to-self! raise-async-self! queue-throwto!
+    deliver-pending! throw-to-self! raise-async-self! queue-throwto! raise-in!
     async-marker interruptible-now? remove-blocked! set-mvar-remove-hook!
     ;; (vhc runtime async)
     prim:killThread^

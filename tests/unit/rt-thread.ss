@@ -39,7 +39,7 @@
                  handler-frame-mask-set!
                  make-thrown thrown? thrown-frame thrown-payload thrown-message
                  make-throwto-msg throwto-msg? throwto-msg-source throwto-msg-target
-                 throwto-msg-payload throwto-msg-message
+                 throwto-msg-payload throwto-msg-message throwto-msg-raised?
                  status-running status-blocked-on-mvar status-blocked-on-black-hole
                  status-blocked-on-mvar-read status-blocked-on-read
                  status-blocked-on-write status-blocked-on-delay
@@ -380,15 +380,16 @@
 
 ;;; The async exception entry
 
-(let ([m (make-throwto-msg 'src main-thread 'payload "msg")])
+(let ([m (make-throwto-msg 'src main-thread 'payload "msg" #t)])
   (check! "throwto-msg?" (throwto-msg? m))
   (check-equal! "throwto-msg-source" 'src (throwto-msg-source m))
   (check! "throwto-msg-target" (eq? main-thread (throwto-msg-target m)))
   (check-equal! "throwto-msg-payload" 'payload (throwto-msg-payload m))
   (check-equal! "throwto-msg-message" "msg" (throwto-msg-message m))
+  (check-equal! "throwto-msg-raised?" #t (throwto-msg-raised? m))
   (check! "a pair is not throwto-msg?" (not (throwto-msg? (cons 1 2))))
   (check! "throwto-msg: sealed" (record-type-sealed? (record-rtd m)))
-  (check-equal! "throwto-msg: uid" 'vhc:throwto-msg (record-type-uid (record-rtd m)))
+  (check-equal! "throwto-msg: uid" 'vhc:throwto-msg-2 (record-type-uid (record-rtd m)))
   (check! "throwto-msg: immutable"
           (not (exists (lambda (i) (record-field-mutable? (record-rtd m) i))
-                       '(0 1 2 3)))))
+                       '(0 1 2 3 4)))))

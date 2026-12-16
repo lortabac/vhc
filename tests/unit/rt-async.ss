@@ -10,11 +10,11 @@
 ;;; quantum at the end. Every wait has a bound: a broken delivery
 ;;; makes a check fail, not the run hang.
 ;;;
-;;; Until S02.T03 nothing throws to another thread, so the tests queue
-;;; entries with queue-throwto! and, for a blocked thread, do what
-;;; throwTo will do (kill-blocked!). Until S02.T04 nothing resumes a
-;;; frozen thunk, so the retry tests call the record's resume from
-;;; another thread by hand, and escape before the thunk's update.
+;;; Most tests here queue entries with queue-throwto!, to reach each
+;;; safe point; killThread# to another thread has its own file,
+;;; rt-throwto.ss. Until S02.T04 nothing resumes a frozen thunk, so the
+;;; retry tests call the record's resume from another thread by hand,
+;;; and escape before the thunk's update.
 ;;;
 ;;; Main must never get an entry while it waits unmasked with no
 ;;; frame: its next yield would deliver it there, a Chez error. So
@@ -101,18 +101,6 @@
 
 (define (status-is? t s) (lambda () (= (thread-status t) s)))
 
-;; What S02.T03's throwTo will do to a blocked, interruptible thread
-;; t, in one window: take it off its queue, queue the entry, wake it
-;; with the marker. Gives remove-blocked!'s answer.
-(define (kill-blocked! t payload)
-  (disable-interrupts)
-  (let ([removed (remove-blocked! t)])
-    (when removed
-      (queue-throwto! t #f payload "kill")
-      (wake! t async-marker))
-    (enable-interrupts)
-    removed))
-
 ;; check-clean!, plus nothing pending on main.
 (define (clean! label)
   (check-equal! (string-append label ": nothing pending") '() (thread-pending me))
@@ -156,11 +144,20 @@
 (let* ([t (new-thread!)]
        [e1 (queue-throwto! t #f 'a "a")]
        [e2 (queue-throwto! t me 'b "b")])
-  (check-equal! "queue-throwto!: at the back" (list e1 e2) (thread-pending t))
-  (check-equal! "queue-throwto!: the fields" (list #f t 'a "a" me)
+  (check-equal! "queue-throwto!: at the front (LIFO)" (list e2 e1) (thread-pending t))
+  (check-equal! "queue-throwto!: the fields" (list #f t 'a "a" #f me)
                 (list (throwto-msg-source e1) (throwto-msg-target e1)
                       (throwto-msg-payload e1) (throwto-msg-message e1)
-                      (throwto-msg-source e2))))
+                      (throwto-msg-raised? e1) (throwto-msg-source e2))))
+
+;; A raised first entry stays first.
+(let* ([t (new-thread!)]
+       [r (make-throwto-msg #f t 'r "r" #t)])
+  (thread-pending-set! t (list r))
+  (let* ([e1 (queue-throwto! t #f 'a "a")]
+         [e2 (queue-throwto! t #f 'b "b")])
+    (check-equal! "queue-throwto!: after a raised entry" (list r e2 e1)
+                  (thread-pending t))))
 
 ;; deliver-pending! checks its count: at 0 a Chez error, nothing
 ;; popped. Main is masked so that no safe point delivers the entry.
@@ -459,13 +456,10 @@
 
 ;;; The source is woken
 
-;; S queues an entry for main, then blocks on it as S02.T03's thrower
-;; will (status 12). block!'s value goes in got. Main is masked
-;; meanwhile.
+;; S kills main, which is masked: S blocks on its entry (status 12).
+;; killThread#'s value goes in got.
 (define (source-body got)
-  (let ([entry (queue-throwto! me (current-thread) 'from-s "from-s")])
-    (disable-interrupts)
-    (set-box! got (block! entry status-blocked-on-msg-throw-to (lambda () 'retried)))))
+  (set-box! got (prim:killThread^ me 'from-s)))
 
 (let* ([got (box #f)]
        [s #f]
@@ -481,7 +475,7 @@
   (check-equal! "source: delivered" 'from-s r)
   (check-equal! "source: woken" status-running (thread-status s))
   (check! "source: join" (join!))
-  (check-equal! "source: block! gave 0" 0 (unbox got))
+  (check-equal! "source: killThread# gave 0" 0 (unbox got))
   (clean! "source"))
 
 ;;; 8: a self-throw with another entry pending
@@ -651,7 +645,8 @@
                               (lambda (e) (set! a-saw e)))))])
       (unless entry?
         (check! (string-append label ": A blocks") (wait-until (status-is? a status)))
-        (check! (string-append label ": the hook") (kill-blocked! a 'kill)))
+        (check-equal! (string-append label ": killThread# gives 0") 0
+                      (prim:killThread^ a 'kill)))
       (check! (string-append label ": A ends") (join!))
       (check-equal! (string-append label ": A's handler") 'kill a-saw)
       (check-equal! (string-append label ": frozen") 'frozen (thunk-state t))
@@ -708,8 +703,9 @@
        [a (spawn (lambda () (hcatch (lambda () (whnf t)) (lambda (e) (set! a-saw e)))))])
   (check! "keep: A blocks" (wait-until (status-is? a status-blocked-on-mvar)))
   (prim:putMVar^ m 42)
-  (let ([st (thread-status a)])
-    (queue-throwto! a #f 'kill "kill")
+  (let* ([st (thread-status a)]
+         [r (prim:killThread^ a 'kill)])
+    (check-equal! "keep: killThread# gives 0 at once" 0 r)
     (check! "keep: A ends" (join!))
     (check-equal! "keep: A was runnable, then killed" (list status-running 'kill 0)
                   (list st a-saw post))
@@ -792,17 +788,6 @@
 (quantum! long-quantum)
 (clean! "atomically# landing")
 
-;;; 14: killThread# on another thread
-
-(let* ([c (spawn void)]
-       [text (error-text (lambda () (prim:killThread^ c 'x)))])
-  (check! "killThread# on another thread: a Chez error naming S02.T03"
-          (and text (contains? text "S02.T03")))
-  (check! "killThread# on another thread: nothing pending" (null? (thread-pending c)))
-  (check! "killThread# on another thread: join" (join!))
-  (check-equal! "killThread# on another thread: it ran" status-finished
-                (thread-status c)))
-
 ;;; raise-async-self! (S02.T05, T06's)
 
 ;; Mask 0: raised at once.
@@ -815,8 +800,8 @@
   (check-equal! "raise-async-self!: mask 0, raised" '(so 2) r)
   (clean! "raise-async-self! at mask 0"))
 
-;; Masked: queued with source #f, at the back. The first entry comes
-;; at mask_'s end, the second at the end of the first's handler.
+;; Masked: queued with source #f, at the front (LIFO). It comes at
+;; mask_'s end, the older one at the end of its handler.
 (let* ([shape #f]
        [h1 #f]
        [r (hcatch (lambda ()
@@ -834,10 +819,10 @@
                             (lambda (e) (set! h1 (list e (length (thread-pending me))))))
                     'not-here)
                   (lambda (e) e))])
-  (check-equal! "raise-async-self!: masked, queued at the back"
-                '((first #f) (so #f)) shape)
-  (check-equal! "raise-async-self!: the first entry at mask_'s end" '(first 1) h1)
-  (check-equal! "raise-async-self!: the second at the handler's end" 'so r)
+  (check-equal! "raise-async-self!: masked, queued at the front"
+                '((so #f) (first #f)) shape)
+  (check-equal! "raise-async-self!: the newest at mask_'s end" '(so 1) h1)
+  (check-equal! "raise-async-self!: the older at the handler's end" 'first r)
   (clean! "raise-async-self! masked"))
 
 ;;; 15: the tool reset

@@ -102,7 +102,7 @@
           make-thrown thrown? thrown-frame thrown-payload thrown-message
           ;; Async exceptions
           make-throwto-msg throwto-msg? throwto-msg-source throwto-msg-target
-          throwto-msg-payload throwto-msg-message
+          throwto-msg-payload throwto-msg-message throwto-msg-raised?
           ;; Status codes
           status-running status-blocked-on-mvar status-blocked-on-black-hole
           status-blocked-on-mvar-read status-blocked-on-read
@@ -276,12 +276,16 @@
   ;; source is the thrower, or #f for the runtime's own (stack
   ;; overflow, allocation limit); target is the thread it is thrown
   ;; at; payload is the Haskell exception, not forced; message is the
-  ;; text a Scheme-level catcher prints. A thread's pending is a list
-  ;; of them. A thrower blocked in throwTo has the entry in
-  ;; blocked-on: target is there so the unlink needs only the entry.
+  ;; text a Scheme-level catcher prints; raised? is #t when GHC would
+  ;; have raised it already (raiseAsync at the throw): the target only
+  ;; has to take it at its next step. A raised entry is always the
+  ;; first one, and there is at most one (Note [Delivery] in (vhc
+  ;; runtime sched)). A thread's pending is a list of them. A thrower
+  ;; blocked in throwTo has the entry in blocked-on: target is there
+  ;; so the unlink needs only the entry.
   (define-record-type throwto-msg
-    (fields source target payload message)
-    (nongenerative vhc:throwto-msg)
+    (fields source target payload message raised?)
+    (nongenerative vhc:throwto-msg-2)
     (sealed #t))
 
   ;;; Status codes
@@ -308,7 +312,8 @@
   (define status-blocked-on-delay 5)
 
   ;; Blocked in throwTo, until the target takes the exception
-  ;; (BlockedOnMsgThrowTo). blocked-on is the throwto-msg.
+  ;; (BlockedOnMsgThrowTo). blocked-on is the throwto-msg. Set by
+  ;; killThread# ((vhc runtime async)) when the thrower blocks.
   (define status-blocked-on-msg-throw-to 12)
 
   ;; Blocked in readMVar# (BlockedOnMVarRead).

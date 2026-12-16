@@ -2014,7 +2014,7 @@ the registry that `listThreads#` reads (weak, D103).
 | `cont` | `#f` while the thread runs or is done. Else what sched calls with the wake value to resume it: the `call/1cc` continuation of a suspended thread, or the start procedure of one that never ran | sched (`fork!`, `suspend!`, `switch-in!` clears it, `thread-exit!`, `run-main-thread!`) | the stack |
 | `blocked-on` | `#f`, or what the thread waits on: its waiter in an MVar's queue (the waiter points to the MVar) or in a thunk's `blackhole-waiters` record, a TVar list, a `throwto-msg` (`throwTo`), `'delay`, `'read`, `'write`, `'foreign` | sched's `block!` and `wake!` | `block_info`, `_link` |
 | `wake-value` | what the waker hands over; 0 for none | sched's `wake!`; `switch-in!` passes it to `cont` and clears it | the value on the stack |
-| `pending` | async exceptions thrown at the thread: a list of `throwto-msg` records, first to deliver first; `'()`. sched's safe points deliver them (Note [Delivery]); `killThread#` on the thread itself puts its entry at the front; T03's `throwTo` adds to the back | `new-thread!`, `reset-scheduler!` (both `'()`), sched's `queue-throwto!`, `deliver-pending!` (pops the first), `throw-to-self!`, `raise-async-self!` | `blocked_exceptions` |
+| `pending` | async exceptions thrown at the thread: a list of `throwto-msg` records, first to deliver first; `'()`. sched's safe points deliver them (Note [Delivery]); `killThread#` on the thread itself puts its entry at the front; `throwTo` to it adds at the front too (LIFO, GHC's `blockedThrowTo`), but after a raised first entry (sched's Note [Delivery]) | `new-thread!`, `reset-scheduler!` (both `'()`), sched's `queue-throwto!`, `deliver-pending!` (pops the first), `throw-to-self!`, `raise-async-self!` | `blocked_exceptions` |
 | `blackhole` | the thread's own blackhole (owner: the thread). Always set | `new-thread!` | - (GHC's blackhole points to the TSO) |
 | `metacont` | the metacontinuation (D57); `'()`. Not used yet: S05's `prompt#` pushes on it | `new-thread!`, `reset-scheduler!` (both `'()`) | - |
 | `wake-at`, `fd` | `#f`, or the end of a `delay#` (monotonic ns, an exact integer) / the fd of `waitRead#`, `waitWrite#` | sched's `delay#`, `waitRead#`, `waitWrite#`; cleared at the wake and by `remove-from-waiters!` | `block_info` |
@@ -2028,7 +2028,7 @@ the registry that `listThreads#` reads (weak, D103).
   `status-blocked-on-write` (4, BlockedOnWrite),
   `status-blocked-on-delay` (5, BlockedOnDelay),
   `status-blocked-on-msg-throw-to` (12, BlockedOnMsgThrowTo; set by
-  S02.T03), `status-blocked-on-mvar-read` (14, BlockedOnMVarRead),
+  `killThread#` when the thrower blocks), `status-blocked-on-mvar-read` (14, BlockedOnMVarRead),
   `status-finished` (16, ThreadComplete), `status-died` (17,
   ThreadKilled). sched's `block!` takes the code, `wake!` sets 0. The
   rest of M4 adds the other block reasons (6, 10, 11). The table
@@ -2083,7 +2083,7 @@ blocked, unreachable main thread can be collected (§8.6, D103).
 | `status-running`, `status-blocked-on-mvar`, `status-blocked-on-black-hole`, `status-blocked-on-read`, `status-blocked-on-write`, `status-blocked-on-delay`, `status-blocked-on-msg-throw-to`, `status-blocked-on-mvar-read`, `status-finished`, `status-died` | the status codes: 0, 1, 2, 3, 4, 5, 12, 14, 16, 17 |
 | `make-handler-frame`, `handler-frame?`, `handler-frame-handler`, `-head`, `-mask`, `-escape`, `-depth`, `-outer`, `handler-frame-mask-set!`, `handler-frame-outer-set!` | a `catch#` frame: the handler, the update-list head and the mask at the push, the `call/1cc` escape, the metacontinuation depth (D57; 0 everywhere for now), and `outer`, the handler list under the frame. `mask` and `outer` are mutable for S05's splice (it re-bases the saved masks of the frames it moves), so S05 needs no new uid; nothing writes them yet. The handler is `#f` in `atomically#`'s frame, which only passes exceptions on. The landings restore the list they closed over, not `outer`: S05 restores from the field, and its splice rewrites it (D278 (2)). Sealed, uid `vhc:handler-frame-3` |
 | `make-thrown`, `thrown?`, `thrown-frame`, `-payload`, `-message` | what an escape gets: the frame it aims at, the Haskell exception value, the message. Sealed, uid `vhc:thrown` |
-| `make-throwto-msg`, `throwto-msg?`, `throwto-msg-source`, `-target`, `-payload`, `-message` | one async exception (GHC's `MessageThrowTo`): the thrower or `#f` (the runtime's own), the target thread, the payload (not forced), the message. `pending` holds them; a thrower blocked in `throwTo` has its entry in `blocked-on`. Sealed, immutable, uid `vhc:throwto-msg` |
+| `make-throwto-msg`, `throwto-msg?`, `throwto-msg-source`, `-target`, `-payload`, `-message`, `-raised?` | one async exception (GHC's `MessageThrowTo`): the thrower or `#f` (the runtime's own), the target thread, the payload (not forced), the message, and `raised?`: `#t` when GHC would have raised it at the throw (`raiseAsync`), so the target only has to take it at its next step (at most one, always first; sched's Note [Delivery]). `pending` holds them; a thrower blocked in `throwTo` has its entry in `blocked-on`. Sealed, immutable, uid `vhc:throwto-msg-2` |
 | `(current-thread)`, `(set-current-thread! t)` | read and write the running thread. A top-level variable, like the update-list head (D38). At load it is the main thread; `#f` while sched itself runs. The setter is for sched and the tests |
 
 ### Primops and RTS entries
@@ -2520,21 +2520,22 @@ don't parameterize it: the empty continuation undoes a parameterize).
 | | `(block! reason status resume)` | the current thread waits on `reason` (what `blocked-on` holds) with status code `status`, until `wake!`. `resume` is `suspend!`'s. The entry is safe point (ii) |
 | | `(wake! t v)` | `t` runnable again, at the back; its `block!` gives `v`. A Chez error if `t` is not blocked |
 | | `(fork! action)`, `(fork-on! action)` | a new queued thread that runs `(action s)`, then exits. `fork-on!`'s is locked |
-| | `(thread-exit! status)` | ends the current thread with status 16 or 17, runs the next. Never returns |
+| | `(thread-exit! status)` | ends the current thread with status 16 or 17, runs the next. Never returns. Wakes with 0 every thrower blocked on one of its entries and empties `pending` (GHC's `awakenBlockedExceptionQueue`) |
 | | `(run-main-thread! body)` | for `hs-main`: runs `body` as the main thread, in an empty continuation. Never returns |
 | | `(main-thread? t)` | is `t` the main thread? control's `handle-uncaught!` uses it |
 | The timer | `(timer-expired!)` | the `timer-interrupt-handler`, set at load |
 | | `(set-scheduler-quantum! ns)`, `(scheduler-quantum)` | `-C`, in ns; 0 is `-C0` |
 | Async exceptions | `(deliver-pending!)` | raises the first pending entry in the current thread: count exactly 1, never returns but in a resumer (below) |
 | | `(throw-to-self! payload message)` | `killThread#` on the current thread: the entry at the front, delivered at once, mask or not. Inside `atomically#` a Chez error naming S03 |
-| | `(raise-async-self! payload message)` | the runtime's own (S02.T05, T06), count 1: at mask 0 outside `atomically#` raised at once (the timer armed first), else queued at the back with source `#f` |
-| | `(queue-throwto! target source payload message)` | an entry at the back of `target`'s `pending`; gives it. Delivers nothing, wakes nobody |
+| | `(raise-async-self! payload message)` | the runtime's own (S02.T05, T06), count 1: at mask 0 outside `atomically#` raised at once (the timer armed first), else queued as `queue-throwto!` does, with source `#f` |
+| | `(queue-throwto! target source payload message)` | an entry at the front of `target`'s `pending` (LIFO, GHC's `blockedThrowTo`), after a raised first entry; gives it. Delivers nothing, wakes nobody |
+| | `(raise-in! target source payload message)` | `throwTo`'s raise (GHC's `raiseAsync`), count 1, for a target that can take it now: a target with no frame and no saved head dies now (not main); a blocked one is taken off its queue (a Chez error if it is not there), gets the raised entry first and is woken with `async-marker`; a runnable one only gets the raised entry |
 | | `async-marker` | the wake value that says "`throwTo` took you off your queue". A private sealed record (uid `vhc:async-wake`) |
 | | `(interruptible-now? t status)` | can an async exception interrupt `t` in a block with `status`? Mask 0, or mask 2 and GHC's `interruptible()`; never inside `atomically#` |
-| | `(remove-blocked! t)` | takes a blocked `t` off what it waits on: the three hooks in turn. `#t` if it was there. Interrupts off |
+| | `(remove-blocked! t)` | takes a blocked `t` off what it waits on: the four hooks in turn. `#t` if it was there. Interrupts off |
 | | `(set-mvar-remove-hook! p)` | mvar gives `remove-from-mvar-queue!` at load (sched can't import mvar) |
-| Hooks for later stages | `(remove-from-waiters! t)` | `throwTo` and `block!`'s entry on a sleeper or IO waiter (below). With mvar's `remove-from-mvar-queue!` and thunk's `remove-from-blackhole-queue!`, the five `blocked-on` cases of Note [Removing a blocked thread]: MVar waiter (status 1, 14) in mvar; blackhole waiter (2) in thunk; `'delay`, `'read`, `'write` (5, 3, 4) here; a thread (12) to come in S02.T03; a TVar list (6) in S03. Protocol: interrupts off, the hook, then `wake!` (or deliver). Never `wake!` a thread before removing it: a sleeper or IO waiter would be queued twice (`switch-in!`'s "no continuation" error). The async-exception check is in `suspend!`'s return and raises there, so it covers every `block!` caller, thunk's `wait!` too (not in tail position) |
-| | `block!`, `wake!` | mvar and thunk (through `set-blackhole-hooks!`) use them now; S02.T03 (`throwTo`) and S03 (STM) will |
+| Hooks for later stages | `(remove-from-waiters! t)` | `throwTo` and `block!`'s entry on a sleeper or IO waiter (below). With mvar's `remove-from-mvar-queue!` and thunk's `remove-from-blackhole-queue!`, the five `blocked-on` cases of Note [Removing a blocked thread]: MVar waiter (status 1, 14) in mvar; blackhole waiter (2) in thunk; `'delay`, `'read`, `'write` (5, 3, 4) here; the thread's own `throwto-msg` (12) here, unexported (`remove-from-pending-queue!`, GHC's `doneWithMsgThrowTo`: the entry leaves its target's `pending`); a TVar list (6) in S03. Protocol: interrupts off, the hook, then `wake!` (or deliver). Never `wake!` a thread before removing it: a sleeper or IO waiter would be queued twice (`switch-in!`'s "no continuation" error). The async-exception check is in `suspend!`'s return and raises there, so it covers every `block!` caller, thunk's `wait!` too (not in tail position) |
+| | `block!`, `wake!` | mvar, thunk (through `set-blackhole-hooks!`) and async (`throwTo`) use them now; S03 (STM) will |
 | | the marked spots | `timer-expired!` (async exceptions now; S02.T05, T06: `-K`, the allocation limit; S04: pending signals), `poll-waiters!` on `EINTR` (S04: the signal handler threads), `no-runnable!` (S04.T03: deadlock) |
 | The tool rule | `(reset-scheduler!)` | back to one thread, below |
 | Tests only | `run-queue-length`, `live-thread-count`, `timer-counts`, `scheduler-tick-rate`, `next-tick-rate`, `sleeper-count`, `io-waiter-count`, `waiter-rounds` | read the state |
@@ -2630,11 +2631,32 @@ and `stg_killMyself`, `stg_unmaskAsyncExceptionszh`
 (rts/Exception.cmm). A thread's `pending` holds the `throwto-msg`
 entries thrown at it, first to deliver first. Only the thread itself
 raises them, at a safe point in its own stack: its escapes and its
-continuation are there. With one capability this can't be told from
-GHC's raise from the thrower's side.
+continuation are there. GHC raises from the thrower's side. With one
+capability the target runs no Haskell code before that safe point,
+so the two look the same but in one case: a thread that forces a
+thunk the target was evaluating, before the target's step, blocks
+until the target delivers (GHC froze the thunk already; spec §11).
+
+The order is GHC's (`blockedThrowTo`): a new entry goes at the
+front, so the newest is delivered first. A raised entry stays first.
+
+Raised entries (D280). When `throwTo` finds a target that can take
+the exception now (async's Note [Throwing]), GHC raises at once
+(`raiseAsync`) and the target is then masked, or dead if it had no
+frame. Ours puts the entry first with `raised?` `#t` (`raise-in!`):
+a blocked target is taken off its queue and woken with
+`async-marker`, a runnable one stays in the run queue. Until the
+target takes it, `throwTo` counts the target as masked (the thrower
+blocks) or, with no frame, as dead (0). Every runnable thread that is
+not current goes on at safe point (i) or (iv), so it takes the entry
+before any Haskell code. A target with no frame and nothing under
+evaluation (no saved head) dies at once in the thrower's window
+(GHC's `STOP_FRAME` case): `threadStatus#` gives 17 right after
+`killThread#`. Not main. `thread-exit!` wakes the throwers still
+blocked on the thread's entries, with 0 (`awakenBlockedExceptionQueue`).
 
 `deliver-pending!` (count 1) pops the first entry, wakes its source
-with 0 if the source is blocked on that entry (S02.T03's thrower),
+with 0 if the source is blocked on that entry (a blocked thrower),
 takes the continuation `K` with `call/cc`, freezes the update list
 down to the innermost frame's head with one record whose `resume`
 calls `K` (thunk's `freeze-update-list!`), cuts the head to the
@@ -2658,8 +2680,9 @@ The safe points:
 Inside `atomically#` (`trec` set) nothing is delivered: entries wait
 for a safe point after the transaction, and a self-throw is a Chez
 error naming S03 (S03 aborts the transaction instead, as GHC).
-`throwTo` must never write the marker over a wake value: a thread
-woken by its op keeps the value.
+`throwTo` never writes the marker over a wake value: a thread woken
+by its op keeps the value. It writes it only on a thread still
+blocked, after the hook took it off its queue.
 
 `resume` (the third argument of `block!`): the MVar ops retry the
 op (GHC's `stg_block_takemvar` and friends), the others return 0
@@ -2752,7 +2775,7 @@ each code that exists.
 | 5 | `BlockedOnDelay` | `delay#` | `ThreadBlocked BlockedOnOther` |
 | 6 | `BlockedOnSTM` | not yet (S03) | `ThreadBlocked BlockedOnSTM` |
 | 10, 11 | `BlockedOnCCall`, `BlockedOnCCall_Interruptible` | not yet (S06, safe calls) | `ThreadBlocked BlockedOnForeignCall` |
-| 12 | `BlockedOnMsgThrowTo` | not yet (S02.T03, `throwTo`; the constant is there) | `ThreadBlocked BlockedOnException` |
+| 12 | `BlockedOnMsgThrowTo` | `killThread#` when the thrower blocks (async's Note [Throwing]) | `ThreadBlocked BlockedOnException` |
 | 14 | `BlockedOnMVarRead` | `readMVar#` on empty | `ThreadBlocked BlockedOnMVar` |
 | 16 | `ThreadComplete` | `thread-exit!` after the action returns | `ThreadFinished` |
 | 17 | `ThreadKilled` | `handle-uncaught!`: an exception no `catch#` took; `deliver-pending!` with no frame (an async exception, or a thread killed before it ran) | `ThreadDied` |
@@ -2774,8 +2797,10 @@ when nothing else reaches it (S04 finds such threads). So:
   thread (thread's `running`);
 - weakly: the main thread (`main-cell`, a weak pair) and the
   registry of `listThreads#` (below);
-- not at all: a thread blocked on an `MVar#` or a thunk. Only the
-  waiter in that object's queue holds it. `the-blackhole` is the
+- not at all: a thread blocked on an `MVar#` or a thunk, or in
+  `throwTo`. Only the waiter in that object's queue holds it, or, for
+  `throwTo`, its entry in the target's `pending` (the entry, the
+  target, and what holds the target). `the-blackhole` is the
   no-thread one while sched runs, and a thread's `cont` is cleared
   when it runs or ends.
 
@@ -2809,10 +2834,18 @@ and a stale errno. Main's `pending` is emptied too.
 ### Differences from GHC
 
 - An async exception is raised by its target, at the target's next
-  safe point, not from the thrower's side (not observable with one
-  capability). Delivery to a thread inside `atomically#` waits until
-  after the transaction, and a self-throw there is a Chez error
-  (until S03, §11).
+  safe point, not from the thrower's side. A thread that forces a
+  thunk the target was evaluating, between the throw and that step,
+  blocks on it until the target delivers; GHC froze the thunk at the
+  throw, so the forcer goes on at once (§11). A target with no frame
+  but with thunks under evaluation (in practice a tool thread; a
+  program thread only between `start-thread!`'s force of the action
+  and `childHandler`'s `catch#`) keeps status
+  0 until its step; GHC's is 17 at once.
+- Delivery to a thread inside `atomically#` waits until after the
+  transaction, and a thrower blocks meanwhile, even at mask 0 (GHC
+  aborts the transaction); a self-throw there is a Chez error (until
+  S03, §11).
 - A frozen record keeps the whole Chez stack below the handler alive
   while a frozen thunk lives (GHC keeps `AP_STACK`s of the same
   order).
@@ -2862,8 +2895,26 @@ and a stale errno. Main's `pending` is emptied too.
   another thread calls the record's `resume`, and at `block!`'s
   entry; a woken thread keeps its value; `atomically#` (a self-throw
   is a Chez error, entries wait, the landing's re-raise wins);
-  `killThread#` on another thread; `raise-async-self!`; the tool
-  reset.
+  `raise-async-self!`; the tool reset.
+- `tests/unit/rt-throwto.ss`: `killThread#` to another thread, GHC's
+  `throwTo` table. A finished target; one never started (dies now,
+  status 17), and one never started and masked (T2910: the thrower
+  waits); a runnable one at mask 0 (0 at once, delivered before its
+  next step; a second kill blocks, `pending` at most 2), at mask 2
+  and 1 (the thrower has 12 until the mask ends); `takeMVar#`,
+  `readMVar#`, `putMVar#` at mask 0, 2 (off the queue, the put's
+  value gone) and 1 (the op, then the entry); a target woken by its
+  op at mask 2 (the thrower waits, the value is kept); `delay#` and
+  `waitRead#` (the counts); a blackhole waiter at mask 0 (off the
+  waiters) and masked (the owner's update first); a thread in
+  `throwTo` (12) killed at mask 0, 2 (its entry leaves its target)
+  and 1; two threads throwing at each other (mask 2 and 1: no
+  deadlock); a thrower with its own pending entry; conc068's shape;
+  `thread-exit!` waking three throwers, finished and died; LIFO;
+  `atomically#`; a frameless target with thunks; throwto002's shape
+  (the guard for raised entries); a blocked thrower frozen in a thunk
+  and resumed by hand in another thread; an unknown status.
+- `tests/unit/rt-thread-status.ss` has status 12.
 - `tests/run/core/sched/` (`fork#`, `forkOn#`, a `yield#` spin,
   `threadStatus#` 16, `cmp_thread` of two ids, through vhc-run);
   `tests/run/core/main/fork-exit/`, `fork-noyield/`, `fork-raise/`,
@@ -2878,19 +2929,37 @@ and a stale errno. Main's `pending` is emptied too.
 
 ## (vhc runtime async)
 
-`vhc/runtime/async.sls` holds `killThread#` (spec §8.6, D279). It
-imports thread and sched (`throw-to-self!`). The source is the same
-in both variants.
+`vhc/runtime/async.sls` holds `killThread#` (spec §8.6, D279,
+D280). It imports thread and sched (`throw-to-self!`, `raise-in!`,
+`queue-throwto!`, `block!`, `interruptible-now?`). The source is the
+same in both variants.
 
 | Primop | Procedure | Returns |
 |---|---|---|
-| `killThread#` | `(prim:killThread^ t e)` | on the current thread: GHC's `stg_killMyself`, `e` raised at once, mask or not (#3279); 0 only when the thread is resumed. On another thread: a Chez error naming S02.T03 until then |
+| `killThread#` | `(prim:killThread^ t e)` | on the current thread: GHC's `stg_killMyself`, `e` raised at once, mask or not (#3279); 0 only when the thread is resumed. On another thread: GHC's `throwTo` (below), 0 |
 
 `e` is stored as it is, not forced (GHC does not enter it). The
 message a Scheme-level catcher prints is "Haskell exception", as for
-`raise#`. The delivery is sched's (above, "Async exceptions"); GHC's
-`throwTo` rules for another target (blocking the thrower, status 12,
-the removal hooks) are S02.T03's.
+`raise#`. The delivery is sched's (above, "Async exceptions").
+
+Another target: Note [Throwing], a port of `throwToMsg`
+(rts/RaiseAsync.c). One window, count 0 at entry, GHC's cases in
+order:
+
+| # | Target | Action |
+|---|---|---|
+| 1 | the current thread | `throw-to-self!` |
+| 2 | status 16 or 17 | 0 |
+| 3 | its first entry is raised | no frame: 0; else as 6 |
+| 4 | a status other than 0, 1, 2, 3, 4, 5, 12, 14 | a Chez error (6 is S03's; 10, 11 S06's: GHC blocks the thrower on a C call) |
+| 5 | `interruptible-now?` (mask 0; mask 2 and status 1, 14, 3, 4, 5, 12; never inside `atomically#`) | `raise-in!`, 0 |
+| 6 | else (mask 1; mask 2 and runnable or on a blackhole; inside `atomically#`) | `queue-throwto!`, and the thrower blocks on the entry, status 12 |
+
+A blocked thrower wakes with 0 when the target takes its entry or
+ends. It is held only by its entry (D103). Status 12 is
+interruptible: killed while blocked, its entry leaves the target's
+`pending`. Its `resume` runs `killThread#` again (GHC's
+`stg_block_throwto` frame), in the thread that resumes it (S02.T04).
 
 ## (vhc runtime mvar)
 
@@ -4030,9 +4099,9 @@ Index only. Each line points to the section that has the detail.
 - `-K` is an error until M4: "(vhc runtime rtsflags)", spec §14 item
   44 (D125).
 - The interrupt windows of the runtime tables are done (D275). Async
-  delivery is done for the current thread (D279): "(vhc runtime
-  sched)", "Async exceptions". `throwTo` to another thread is
-  S02.T03's, resuming a frozen thunk S02.T04's.
+  delivery and `throwTo` are done (D279, D280): "(vhc runtime
+  sched)", "Async exceptions", and "(vhc runtime async)". Resuming a
+  frozen thunk is S02.T04's.
 - `re-raise-update!` in `vhc-run`: "(vhc runtime control)",
   "Printing an uncaught exception".
 - Forcing a frozen thunk, and the resumed state (S02.T04): "(vhc
@@ -4041,9 +4110,8 @@ Index only. Each line points to the section that has the detail.
 - The `collect-request-handler` order: "(vhc runtime stats)".
 - `$continuation-link`: "(vhc runtime prims)".
 - The three primops marked M4: "Not in the runtime" above.
-- The rest of sched (deadlock, `throwTo` to another thread, signals,
-  the status codes 6, 10, 11, 12): "(vhc runtime sched)", the hooks
-  and the Differences from GHC.
+- The rest of sched (deadlock, signals, the status codes 6, 10, 11):
+  "(vhc runtime sched)", the hooks and the Differences from GHC.
 - Others: grep M4 in this file.
 
 ## Variants

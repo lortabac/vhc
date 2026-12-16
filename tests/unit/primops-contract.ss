@@ -133,7 +133,7 @@
         (cons "waitWrite#" (list null-fd))
         ;; ThreadId#'s sample would be a bytevector.
         (cons "setOtherThreadAllocationCounter#" (list 1 (current-thread)))
-        ;; The current thread: another one is S02.T03's. See call.
+        ;; The current thread, so it raises at once. See call.
         (cons "killThread#" (list (current-thread) 0))
         ;; io returns 1; the mask is restored after.
         (cons "maskAsyncExceptions#" (list (lambda (s) 1)))
