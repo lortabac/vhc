@@ -300,8 +300,8 @@
   (check-equal! "catchSTM: the code ran once" 1 runs)
   (check-clean! "catchSTM: re-raise update"))
 
-;;; The retry list after catchSTM#: the handler's retry must reach
-;;; atomically#, not the dead catchRetry# inside code.
+;;; After catchSTM#: the handler's retry must reach atomically#, not
+;;; the catchRetry# inside code (its frame is gone).
 
 (let* ([b-ran 0]
        [after 0]
@@ -314,10 +314,11 @@
                                  (lambda (e s) (retry))))))
                  caught)])
   (set! after (+ after 1))
-  (check-equal! "retry list: reaches atomically#" '(caught BlockedIndefinitelyOnSTM) r)
-  (check-equal! "retry list: b never ran" 0 b-ran)
-  (check-equal! "retry list: ran once" 1 after)
-  (check-clean! "retry list"))
+  (check-equal! "after catchSTM: reaches atomically#"
+                '(caught BlockedIndefinitelyOnSTM) r)
+  (check-equal! "after catchSTM: b never ran" 0 b-ran)
+  (check-equal! "after catchSTM: ran once" 1 after)
+  (check-clean! "after catchSTM"))
 
 ;; After orElse's first returns, its escape is dead: a later retry
 ;; reaches atomically#, and alt never runs.
@@ -352,6 +353,147 @@
   (check-equal! "retry from handler: alt saw" '(alt 1) r)
   (check-equal! "retry from handler: after" 1 (prim:readTVarIO^ tv))
   (check-clean! "retry from handler"))
+
+;;; STM frames on handlers (D285)
+
+;; The innermost frame's handler slot.
+(define (top-tag) (handler-frame-handler (car (thread-handlers me))))
+
+;; Each STM primop pushes one frame with its tag. alt and a catchSTM#
+;; handler run with the frame popped.
+(let ([shapes '()])
+  (define (note! what tag)
+    (set! shapes (cons (list what (length (thread-handlers me)) (eq? (top-tag) tag))
+                       shapes)))
+  (atomically
+   (lambda (s)
+     (note! 'atomically atomically-frame-tag)
+     (or-else (lambda (s) (note! 'first catch-retry-frame-tag) (retry))
+              (lambda (s) (note! 'alt atomically-frame-tag) 0))
+     (catch-stm (lambda (s) (note! 'code catch-stm-frame-tag) (prim:raiseIO^ 'x))
+                (lambda (e s) (note! 'handler atomically-frame-tag) 0))))
+  (check-equal! "frames: shapes"
+                '((atomically 1 #t) (first 2 #t) (alt 1 #t) (code 2 #t) (handler 1 #t))
+                (reverse shapes))
+  (check-clean! "frames: shapes"))
+
+;; An IO catch# (as through unsafeIOToSTM) inside the transaction
+;; catches a raise from inside a nested orElse's first branch. That
+;; orElse's landing has run: its write is undone, its frame is gone.
+;; A later retry reaches the enclosing orElse's alt. The inner alt
+;; never runs.
+(let* ([tv (prim:newTVar^ 0)]
+       [inner-alt 0]
+       [seen #f]
+       [r (atomically
+           (lambda (s)
+             (or-else
+              (lambda (s)
+                (let ([c (catch (lambda (s)
+                                  (or-else (lambda (s) (write! tv 1) (prim:raiseIO^ 'e))
+                                           (lambda (s)
+                                             (set! inner-alt (+ inner-alt 1))
+                                             'inner-alt)))
+                                caught)])
+                  (set! seen (list c (read-tv tv) (length (thread-handlers me))))
+                  (retry)))
+              (lambda (s) 'outer-alt))))])
+  (check-equal! "catch# in orElse: caught, undone, 2 frames" '((caught e) 0 2) seen)
+  (check-equal! "catch# in orElse: retry reaches outer alt" 'outer-alt r)
+  (check-equal! "catch# in orElse: inner alt never ran" 0 inner-alt)
+  (check-clean! "catch# in orElse"))
+
+;; The same with no enclosing orElse: the retry reaches atomically#.
+(let* ([tv (prim:newTVar^ 0)]
+       [inner-alt 0]
+       [r (catch (lambda (s)
+                   (atomically
+                    (lambda (s)
+                      (catch (lambda (s)
+                               (or-else (lambda (s) (write! tv 1) (prim:raiseIO^ 'e))
+                                        (lambda (s) (set! inner-alt (+ inner-alt 1)) 0)))
+                             caught)
+                      (retry))))
+                 caught)])
+  (check-equal! "catch# in orElse: retry reaches atomically#"
+                '(caught BlockedIndefinitelyOnSTM) r)
+  (check-equal! "catch# in orElse: inner alt never ran, again" 0 inner-alt)
+  (check-equal! "catch# in orElse: undone" 0 (prim:readTVarIO^ tv))
+  (check-clean! "catch# in orElse: to atomically#"))
+
+;; retry# with a catch# frame on the way: a Chez error.
+(let ([r (guard (c [(and (error? c) (not (haskell-exception? c)))
+                    (condition-message c)])
+           (atomically (lambda (s) (catch (lambda (s) (retry)) caught))))])
+  (check-equal! "retry across catch#: Chez error"
+                "retry# across a catch# frame (unsupported)" r)
+  (reset!)
+  (check-clean! "retry across catch#"))
+
+;; 10000 nested orElse with a raise at the bottom: each landing rolls
+;; back and raises again, catchSTM# gets it.
+(let ([tv (prim:newTVar^ 0)])
+  (check-equal! "orElse: 10000 nested, a raise" '(caught bottom 0)
+                (atomically
+                 (lambda (s)
+                   (catch-stm
+                    (lambda (s)
+                      (let loop ([n 10000])
+                        (if (= n 0)
+                            (prim:raiseIO^ 'bottom)
+                            (or-else (lambda (s) (write! tv n) (loop (- n 1)))
+                                     (lambda (s) 'alt)))))
+                    (lambda (e s) (list 'caught e (read-tv tv)))))))
+  (check-equal! "orElse: 10000 nested, a raise, after" 0 (prim:readTVarIO^ tv))
+  (check-clean! "orElse: 10000 nested, a raise"))
+
+;; An orElse loop through alt, 100000 deep: alt runs after the pop,
+;; so handlers stays at one frame in alt, two in first.
+(let ([most 0])
+  (define (note!) (set! most (max most (length (thread-handlers me)))))
+  (check-equal! "orElse loop: 100000" 'done
+                (atomically
+                 (lambda (s)
+                   (let loop ([n 100000])
+                     (if (= n 0)
+                         'done
+                         (or-else (lambda (s) (note!) (retry))
+                                  (lambda (s) (note!) (loop (- n 1)))))))))
+  (check-equal! "orElse loop: handlers bounded" 2 most)
+  (check-clean! "orElse loop"))
+
+;; A shared thunk raising inside orElse's first, caught by catchSTM#
+;; outside: forced again, it raises the same payload. The re-raise
+;; update crosses the catchRetry# landing.
+(let* ([runs 0]
+       [p (list 'boom)]
+       [boom (make-thunk1 (lambda (self fv1)
+                            (set! runs (+ runs 1))
+                            (prim:raise^ p))
+                          0)]
+       [r (atomically
+           (lambda (s)
+             (catch-stm (lambda (s)
+                          (or-else (lambda (s) (whnf boom)) (lambda (s) 'alt)))
+                        (lambda (e s) e))))])
+  (check! "orElse: re-raise update, first" (eq? p r))
+  (check! "orElse: re-raise update, again"
+          (eq? p (cadr (catch (lambda (s) (whnf boom)) caught))))
+  (check-equal! "orElse: the code ran once" 1 runs)
+  (check-clean! "orElse: re-raise update"))
+
+;; A raise under a mask primop inside orElse's first, caught by
+;; catchSTM# outside: the mask is put back to catchSTM#'s.
+(check-equal! "orElse: mask put back by catchSTM#" 0
+              (atomically
+               (lambda (s)
+                 (catch-stm (lambda (s)
+                              (or-else (lambda (s)
+                                         (prim:maskAsyncExceptions^
+                                          (lambda (s) (prim:raiseIO^ 'x))))
+                                       (lambda (s) 'alt)))
+                            (lambda (e s) (thread-mask me))))))
+(check-clean! "orElse: mask put back by catchSTM#")
 
 ;;; An exception escaping atomically#
 

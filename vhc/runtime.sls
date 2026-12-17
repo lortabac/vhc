@@ -27,6 +27,7 @@
     raise-underflow runtime-roots some-exception-dict-name
     stack-overflow-name allocation-limit-exceeded-name run-finalizer-batch-name
     run-handlers-ptr-name no-matching-continuation-prompt-name
+    atomically-frame-tag catch-stm-frame-tag catch-retry-frame-tag stm-frame?
     ;; (vhc runtime thunk)
     force-thunk make-thunk1 make-thunk2 make-thunk3 make-thunk4 make-thunk5
     make-thunk6 make-thunk7 make-thunk8 make-thunkv set-update-list-head!

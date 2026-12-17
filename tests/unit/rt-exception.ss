@@ -24,7 +24,9 @@
                  run-finalizer-batch-name run-handlers-ptr-name
                  no-matching-continuation-prompt-name
                  make-haskell-panic haskell-panic? haskell-panic-message
-                 raise-haskell-panic))
+                 raise-haskell-panic
+                 atomically-frame-tag catch-stm-frame-tag catch-retry-frame-tag
+                 stm-frame?))
               (sort-symbols exports))
 
 (check-equal! "no export is a (chezscheme) name" '()
@@ -71,7 +73,8 @@
 
 ;; With a frame: the mask is written before the escape (D278 (4)),
 ;; 2 for a saved 0 or 2, 1 for a saved 1. The escape here records the
-;; mask it sees. Not for atomically#'s frame (handler #f).
+;; mask it sees. Not for an STM frame (a tag as handler, D285): the
+;; mask is kept.
 (define (mask-at-escape handler saved)
   (let* ([t (current-thread)]
          [r (call/1cc
@@ -94,8 +97,27 @@
 (check-equal! "raise: frame saved 1: mask 1 at the escape" '(1 #t boom)
               (mask-at-escape 'h 1))
 (check-equal! "raise: atomically#'s frame: mask kept" '(0 #t boom)
-              (mask-at-escape #f 2))
+              (mask-at-escape atomically-frame-tag 2))
+(check-equal! "raise: catchSTM#'s frame: mask kept" '(0 #t boom)
+              (mask-at-escape catch-stm-frame-tag 2))
+(check-equal! "raise: catchRetry#'s frame: mask kept" '(0 #t boom)
+              (mask-at-escape catch-retry-frame-tag 2))
 (check-clean! "raise with a frame")
+
+;;; stm-frame?
+
+(define (frame-with handler) (make-handler-frame handler #f 0 #f 0 '()))
+
+(check-equal! "stm-frame?: the tags" '(#t #t #t)
+              (map (lambda (h) (stm-frame? (frame-with h)))
+                   (list atomically-frame-tag catch-stm-frame-tag catch-retry-frame-tag)))
+(check-equal! "stm-frame?: other handlers" '(#f #f #f)
+              (map (lambda (h) (stm-frame? (frame-with h)))
+                   (list 'h (lambda (x s) x) #f)))
+(check! "the tags differ"
+        (not (or (eq? atomically-frame-tag catch-stm-frame-tag)
+                 (eq? atomically-frame-tag catch-retry-frame-tag)
+                 (eq? catch-stm-frame-tag catch-retry-frame-tag))))
 
 ;;; make-haskell-exception
 

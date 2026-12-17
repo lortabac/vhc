@@ -20,7 +20,8 @@
 ;;; - call/1cc, as catch# (control.sls);
 ;;; - a value that is a thrown record, the retry marker or any Haskell
 ;;;   value (r in the landings): the record tests tell them apart;
-;;; - a handler-frame whose handler is #f (atomically#'s);
+;;; - a handler-frame whose handler is an STM tag, not a function
+;;;   (Note [STM frames]);
 ;;; - the primops have no comment each when primops.txt says it all;
 ;;; - names with `:` and `^` (Note [Primop names] in (vhc backend
 ;;;   names)).
@@ -44,13 +45,11 @@
     (sealed #t))
 
   ;; A transaction (GHC's TRec), in the thread's trec field while
-  ;; atomically# runs. Fields:
-  ;; - log: the undo entries (tvar . old value), newest first;
-  ;; - retry: the escapes of the running catchRetry# and atomically#
-  ;;   calls, innermost first. A retry# calls the first one.
+  ;; atomically# runs. log: the undo entries (tvar . old value),
+  ;; newest first.
   (define-record-type trec
-    (fields (mutable log) (mutable retry))
-    (nongenerative vhc:trec)
+    (fields (mutable log))
+    (nongenerative vhc:trec-2)
     (sealed #t))
 
   ;; The retry marker's type. Private, so no Haskell value is eq? to
@@ -64,17 +63,29 @@
 
   #| Note [STM frames]
 
-  Retry is not an exception (GHC's findRetryFrameHelper). A retry#
-  calls the innermost escape on the trec's retry list with the retry
-  marker. Exceptions take the one funnel (raise-haskell-exception), so
-  atomically# and catchSTM# push a normal handler frame.
+  atomically#, catchRetry# and catchSTM# each push a handler-frame on
+  the thread's handlers, with a tag in the handler slot
+  (atomically-frame-tag, catch-retry-frame-tag, catch-stm-frame-tag
+  in (vhc runtime exception)). These are GHC's ATOMICALLY_FRAME,
+  CATCH_RETRY_FRAME and CATCH_STM_FRAME. Each landing closes over
+  what it needs (the trec, the mark, outer, head, mask, catchSTM#'s
+  handler), so the frame is only the escape and the tag (D285).
 
-  - atomically# pushes a frame with handler #f, and its call/1cc
-    escape is both the frame's escape and the bottom of the retry
-    list. Only one of the two, or the normal return, ever lands. The
-    landing pops the frame, rolls back on an exception or a retry,
-    and clears the trec (the rollback first: the timer does not
-    switch while the trec is set). Then:
+  - Exceptions take the one funnel (raise-haskell-exception). It
+    does not write the mask at an STM frame: GHC's stg_raisezh only
+    touches the mask at a CATCH_FRAME.
+  - Retry is not an exception (GHC's findRetryFrameHelper). retry#
+    walks handlers to the innermost catchRetry# or atomically# frame
+    and calls its escape with the retry marker. It passes catchSTM#
+    frames: their landings don't run (GHC aborts their nested trecs
+    and goes on; the rollback to the older mark undoes their writes
+    too). A plain catch# frame on the way (an IO catch# through
+    unsafeIOToSTM) is a Chez error: GHC asserts there is none.
+  - atomically# pushes the atomically frame. Only one of the escape
+    or the normal return ever lands. The landing pops the frame,
+    rolls back on an exception or a retry, and clears the trec (the
+    rollback first: the timer does not switch while the trec is
+    set). Then:
     - normal return: commit. The writes are already in place;
     - an exception: all writes are rolled back; raise it again, with
       the same message, to the next frame out (GHC's stg_raisezh at an
@@ -88,26 +99,26 @@
       GHC's deadlock detection delivers it to the blocked atomically.
   - A nested atomically# raises NestedAtomically by name, as
     stg_atomicallyzh does.
-  - catchRetry# (orElse) pushes its escape on the retry list, not a
-    handler frame. On a retry it rolls back to its mark, pops the
-    catchSTM# frames the retry crossed, and calls alt in tail
-    position. So a retry in alt goes to the next escape out. GHC keeps
-    the frame with running_alt_code = 1 for that; popping first gives
-    the same result. An exception passes through catchRetry#: the
-    frame that catches it rolls back to its own, older mark.
+  - catchRetry# (orElse) pushes the catchRetry frame. The landing
+    pops it, then:
+    - a retry: roll back to its mark and call alt in tail position.
+      So a retry in alt goes to the next frame out, and orElse loops
+      run in constant stack. GHC keeps the frame with
+      running_alt_code = 1 for that; popping first gives the same
+      result;
+    - an exception: roll back to its mark and raise it again in a
+      window, as atomically# does. GHC's raiseExceptionHelper aborts
+      the nested trec at a CATCH_RETRY_FRAME and walks on without
+      landing: the result is the same. The head and the mask are left
+      to the outer landing.
   - catchSTM# lands like catch#: the re-raise update, the head, then
     the rollback to its mark. But the handler is not masked: GHC's
     CATCH_STM_FRAME branch leaves the mask alone. The mask is put back
     to the one at the push only if it differs (a mask primop inside
     unsafeIOToSTM raised), as Note [Mask frames] in control.sls asks
-    of every writer. The handler call is in tail position.
-  - catchSTM# also restores the retry list it saw at entry. The
-    catchRetry# calls inside it are dead: calling a dead one-shot
-    continuation is undefined (a silent resume or a Chez error), so a
-    retry in the handler must not see them.
-  - A retry never runs a catchSTM# handler: the catchRetry# or
-    atomically# landing drops the frames it crossed (GHC aborts their
-    nested trecs and goes on).
+    of every writer. GHC's handler runs masked then: its raise skips
+    the unmask frame and CATCH_STM_FRAME leaves the mask (§11, D285).
+    The handler call is in tail position.
   - A retry landing checks that the update-list head is the one at
     the push. A retry from inside a thunk under evaluation is a Chez
     error (unsupported). GHC doesn't expect update frames on that
@@ -118,12 +129,10 @@
     so a retry from inside mask_ (through unsafeIOToSTM) leaves GHC's
     thread masked, even after atomically returns. Ours is unmasked
     again. Only reachable through unsafeIOToSTM.
-  - Not handled: an IO catch# (through unsafeIOToSTM) inside a
-    transaction that catches an exception from inside a nested
-    catchRetry# leaves that catchRetry#'s escape on the retry list. A
-    later retry# calls a dead continuation: undefined. It runs alt,
-    then resumes silently or raises a Chez error. GHC asserts no catch
-    frame on the retry path.
+  - An IO catch# (through unsafeIOToSTM) inside a transaction that
+    catches an exception from inside a nested catchRetry#: the
+    catchRetry# landing has run already, so its writes are rolled back
+    and its frame is gone. A later retry# finds the right frame.
   - catchRetry# and catchSTM# outside atomically# are a Chez error.
     retry# outside raises BlockedIndefinitelyOnSTM. Types forbid all
     three.
@@ -137,7 +146,7 @@
 
   writeTVar# inside a transaction conses (tvar . old value) on the
   trec's log, then writes in place. A landing that aborts (catchSTM#
-  on an exception, catchRetry# on a retry, atomically# on either) puts
+  on an exception, catchRetry# and atomically# on either) puts
   the old values back, newest first, down to the log it saw at entry
   (its mark, a tail of the log). Nothing else touches the log: a
   normal return keeps the entries, so an outer abort undoes them too.
@@ -188,18 +197,18 @@
   (define (prim:atomically^ stm)
     (let ([t (current-thread)])
       (when (thread-trec t) (raise-nested-atomically))
-      (let* ([tr (make-trec '() '())]
+      (let* ([tr (make-trec '())]
              [outer (thread-handlers t)]
              [head (update-list-head)]
              [mask (thread-mask t)]
              [r (call/1cc
                  (lambda (k)
                    (thread-trec-set! t tr)
-                   (trec-retry-set! tr (list k))
                    ;; Depth 0: no metacontinuation (D57).
                    (thread-handlers-set!
                     t
-                    (cons (make-handler-frame #f head mask k 0 outer) outer))
+                    (cons (make-handler-frame atomically-frame-tag head mask k 0 outer)
+                          outer))
                    (apply1 (whnf stm) 0)))])
         ;; The landing: a normal return, an exception or a retry. The
         ;; rollback comes before the trec is cleared: while it is set
@@ -228,49 +237,71 @@
              (thread-trec-set! t #f)
              r])))))
 
-  ;; retry# s.
+  ;; retry# s. Calls the escape of the innermost catchRetry# or
+  ;; atomically# frame, past catchSTM# frames (GHC's
+  ;; findRetryFrameHelper). See Note [STM frames].
   (define (prim:retry^)
-    (let ([tr (thread-trec (current-thread))])
-      (if tr
-          ((car (trec-retry tr)) retry-mark)
+    (let ([t (current-thread)])
+      (if (thread-trec t)
+          (let loop ([fs (thread-handlers t)])
+            (when (null? fs) (error 'prim:retry^ "no atomically# frame"))
+            (let* ([f (car fs)]
+                   [h (handler-frame-handler f)])
+              (cond
+                [(or (eq? h atomically-frame-tag) (eq? h catch-retry-frame-tag))
+                 ((handler-frame-escape f) retry-mark)]
+                [(eq? h catch-stm-frame-tag) (loop (cdr fs))]
+                [else
+                 (error 'prim:retry^ "retry# across a catch# frame (unsupported)")])))
           (raise-blocked-on-stm))))
 
   ;; catchRetry# first alt s (orElse). See Note [STM frames].
   (define (prim:catchRetry^ first alt)
     (let* ([t (current-thread)]
            [tr (trec-of t 'prim:catchRetry^)]
-           [outer-retry (trec-retry tr)]
            [mark (trec-log tr)]
            [outer (thread-handlers t)]
            [head (update-list-head)]
            [mask (thread-mask t)]
            [r (call/1cc
                (lambda (k)
-                 (trec-retry-set! tr (cons k outer-retry))
+                 ;; Depth 0: no metacontinuation (D57).
+                 (thread-handlers-set!
+                  t
+                  (cons (make-handler-frame catch-retry-frame-tag head mask k 0 outer)
+                        outer))
                  (apply1 (whnf first) 0)))])
-      (trec-retry-set! tr outer-retry)
-      (if (eq? r retry-mark)
-          (let ([t (current-thread)])
-            (rollback! tr mark)
-            (thread-handlers-set! t outer)
-            (back-to! t head mask)
-            (apply1 (whnf alt) 0))
-          r)))
+      ;; The landing. The thread is read again, as catch#'s landing
+      ;; does.
+      (let ([t (current-thread)])
+        (thread-handlers-set! t outer)
+        (cond
+          [(eq? r retry-mark)
+           (rollback! tr mark)
+           (back-to! t head mask)
+           (apply1 (whnf alt) 0)]
+          [(thrown? r)
+           ;; Abort this level and go on, as GHC's raiseExceptionHelper
+           ;; does at a CATCH_RETRY_FRAME. The head and the mask are
+           ;; left to the outer landing.
+           (rollback! tr mark)
+           (disable-interrupts)
+           (raise-haskell-exception-in-window (thrown-payload r) (thrown-message r))]
+          [else r]))))
 
   ;; catchSTM# code handler s. See Note [STM frames].
   (define (prim:catchSTM^ code handler)
     (let* ([t (current-thread)]
            [tr (trec-of t 'prim:catchSTM^)]
            [outer (thread-handlers t)]
-           [outer-retry (trec-retry tr)]
            [mark (trec-log tr)]
            [r (call/1cc
                (lambda (k)
                  ;; Depth 0: no metacontinuation (D57).
                  (thread-handlers-set!
                   t
-                  (cons (make-handler-frame handler (update-list-head) (thread-mask t)
-                                            k 0 outer)
+                  (cons (make-handler-frame catch-stm-frame-tag (update-list-head)
+                                            (thread-mask t) k 0 outer)
                         outer))
                  (apply1 (whnf code) 0)))])
       ;; The thread is read again, as catch#'s landing does.
@@ -283,7 +314,6 @@
               (re-raise-update! stop (thrown-payload r) (thrown-message r))
               (set-update-list-head! stop)
               (rollback! tr mark)
-              (trec-retry-set! tr outer-retry)
               (unless (= (thread-mask t) saved) (restore-mask! t saved))
               (apply2 (whnf handler) (thrown-payload r) 0))
             r))))

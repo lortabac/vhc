@@ -54,7 +54,8 @@
 ;;;   the registry (Note [RTS state windows] in (vhc runtime rts));
 ;;; - fields that hold #f or a value (label, saved-head, trec, cont,
 ;;;   blocked-on, wake-at, fd, a blackhole's owner, a throwto-msg's
-;;;   source), and a handler-frame whose handler is #f (atomically#'s);
+;;;   source), and a handler-frame whose handler is an STM tag
+;;;   ((vhc runtime exception), stm.sls), not a function;
 ;;; - symbol tags in blocked-on ('delay, 'read, 'write, 'foreign) next
 ;;;   to MVar and blackhole waiters and threads: it is GHC's
 ;;;   block_info and why_blocked in one field, and a sealed record per
@@ -248,10 +249,11 @@
   ;;; The handler stack
 
   ;; A catch# frame (control.sls): the handler (a function value:
-  ;; Haskell's, or a Scheme lambda of two params from a tool; #f for
-  ;; atomically#'s frame, which only passes exceptions on, stm.sls), the
-  ;; update-list head and the mask at the push, and the call/1cc
-  ;; escape of the catch# call, and the metacontinuation depth (D57).
+  ;; Haskell's, or a Scheme lambda of two params from a tool; an STM
+  ;; tag for the frames of atomically#, catchSTM# and catchRetry#,
+  ;; stm.sls, D285), the update-list head and the mask at the push,
+  ;; and the call/1cc escape of the catch# call, and the
+  ;; metacontinuation depth (D57).
   ;; Every frame has depth 0: there is no metacontinuation yet.
   ;; outer: the handler list under this frame (thread-handlers at the
   ;; push). The landings still restore the list they closed over; S05

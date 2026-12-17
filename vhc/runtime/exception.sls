@@ -36,8 +36,28 @@
           run-finalizer-batch-name run-handlers-ptr-name
           no-matching-continuation-prompt-name
           make-haskell-panic haskell-panic? haskell-panic-message
-          raise-haskell-panic)
+          raise-haskell-panic
+          atomically-frame-tag catch-stm-frame-tag catch-retry-frame-tag stm-frame?)
   (import (chezscheme) (vhc runtime thread))
+
+  ;; The STM frame tags (stm.sls). atomically#, catchSTM# and
+  ;; catchRetry# push a handler-frame with one of these in the handler
+  ;; slot, as GHC has ATOMICALLY_FRAME, CATCH_STM_FRAME and
+  ;; CATCH_RETRY_FRAME. A private record, so no handler (a Haskell
+  ;; value, a tool's lambda or symbol) is eq? to a tag. name is for
+  ;; printing only.
+  (define-record-type stm-frame-tag
+    (fields name)
+    (nongenerative vhc:stm-frame-tag)
+    (sealed #t))
+
+  (define atomically-frame-tag (make-stm-frame-tag 'atomically))
+  (define catch-stm-frame-tag (make-stm-frame-tag 'catch-stm))
+  (define catch-retry-frame-tag (make-stm-frame-tag 'catch-retry))
+
+  ;; Is frame (a handler-frame) one of the STM frames?
+  (define (stm-frame? frame)
+    (stm-frame-tag? (handler-frame-handler frame)))
 
   ;; &haskell-exception, a serious condition with a payload:
   ;; make-haskell-exception builds one, haskell-exception? tests for
@@ -55,21 +75,21 @@
   ;; in one window with the read of the frame, as GHC's stg_raisezh
   ;; does at a catch frame. Else an async exception could land
   ;; between catch#'s pop and handle's own write, at the old mask
-  ;; (D278 (4)). Not for atomically#'s frame (handler #f): it only
-  ;; passes the exception on, as GHC's ATOMICALLY_FRAME, so the mask
-  ;; stays as it is. catchSTM#'s frame gets the write too (it looks
-  ;; like catch#'s here), and its landing undoes it (restore-mask! to
-  ;; the saved mask) inside the transaction, so nothing can switch in
-  ;; between. GHC's CATCH_STM_FRAME leaves the mask alone.
+  ;; (D278 (4)). Not for an STM frame (stm-frame?): GHC's stg_raisezh
+  ;; only touches the mask at a CATCH_FRAME. ATOMICALLY_FRAME and
+  ;; CATCH_RETRY_FRAME pass the exception on, and CATCH_STM_FRAME runs
+  ;; its handler at the mask it has (D285).
   (define (raise-haskell-exception payload message)
     (disable-interrupts)
     (raise-haskell-exception-in-window payload message))
 
   ;; raise-haskell-exception for a caller whose window is open already
   ;; (disable count 1): nothing can run between the caller's last
-  ;; write and the escape. stm.sls's atomically# landing uses it, so
-  ;; no async exception comes between the transaction's end and the
-  ;; re-raise (GHC's raise walks past the ATOMICALLY_FRAME in one go).
+  ;; write and the escape. stm.sls's atomically# and catchRetry#
+  ;; landings use it, so no async exception comes between the
+  ;; transaction's end (or the level's rollback) and the re-raise
+  ;; (GHC's raise walks past ATOMICALLY_FRAME and CATCH_RETRY_FRAME in
+  ;; one go).
   (define (raise-haskell-exception-in-window payload message)
     (let ([t (current-thread)])
       (let ([frames (thread-handlers t)])
@@ -79,7 +99,7 @@
               (raise (condition (make-haskell-exception payload)
                                 (make-message-condition message))))
             (let ([frame (car frames)])
-              (when (handler-frame-handler frame)
+              (unless (stm-frame? frame)
                 (thread-mask-set! t (if (= (handler-frame-mask frame) 1) 1 2)))
               (enable-interrupts)
               ((handler-frame-escape frame) (make-thrown frame payload message)))))))
