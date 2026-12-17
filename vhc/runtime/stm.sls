@@ -80,7 +80,9 @@
       the same message, to the next frame out (GHC's stg_raisezh at an
       ATOMICALLY_FRAME: abort and go on). The head and the mask are
       left alone: the outer frame's landing does the re-raise update
-      from the raise point and sets its own mask;
+      from the raise point and sets its own mask. The trec's clear
+      and the re-raise are one window, so no async exception is
+      delivered between them (GHC's raise has no safe point there);
     - a retry: rolled back too; raise BlockedIndefinitelyOnSTM from
       atomically#'s caller. Only IO-level frames can catch it, as
       GHC's deadlock detection delivers it to the blocked atomically.
@@ -197,23 +199,34 @@
                    ;; Depth 0: no metacontinuation (D57).
                    (thread-handlers-set!
                     t
-                    (cons (make-handler-frame #f head mask k 0) outer))
+                    (cons (make-handler-frame #f head mask k 0 outer) outer))
                    (apply1 (whnf stm) 0)))])
         ;; The landing: a normal return, an exception or a retry. The
         ;; rollback comes before the trec is cleared: while it is set
         ;; the timer does not switch, so no other thread sees writes
-        ;; about to be undone.
-        (thread-handlers-set! t outer)
-        (when (or (thrown? r) (eq? r retry-mark))
-          (rollback! tr '()))
-        (thread-trec-set! t #f)
-        (cond
-          [(thrown? r)
-           (raise-haskell-exception (thrown-payload r) (thrown-message r))]
-          [(eq? r retry-mark)
-           (back-to! t head mask)
-           (raise-blocked-on-stm)]
-          [else r]))))
+        ;; about to be undone. The thread is read again, as catch#'s
+        ;; landing does (D278 (2)).
+        (let ([t (current-thread)])
+          (thread-handlers-set! t outer)
+          (when (or (thrown? r) (eq? r retry-mark))
+            (rollback! tr '()))
+          (cond
+            [(thrown? r)
+             ;; One window from the trec's clear to the re-raise's
+             ;; escape. With the trec gone, a timer delivery there
+             ;; would take this exception's place. Today Chez puts no
+             ;; check there (the call's check sits above the clear),
+             ;; but that is code placement, not a rule.
+             (disable-interrupts)
+             (thread-trec-set! t #f)
+             (raise-haskell-exception-in-window (thrown-payload r) (thrown-message r))]
+            [(eq? r retry-mark)
+             (thread-trec-set! t #f)
+             (back-to! t head mask)
+             (raise-blocked-on-stm)]
+            [else
+             (thread-trec-set! t #f)
+             r])))))
 
   ;; retry# s.
   (define (prim:retry^)
@@ -237,7 +250,7 @@
                  (apply1 (whnf first) 0)))])
       (trec-retry-set! tr outer-retry)
       (if (eq? r retry-mark)
-          (begin
+          (let ([t (current-thread)])
             (rollback! tr mark)
             (thread-handlers-set! t outer)
             (back-to! t head mask)
@@ -257,21 +270,23 @@
                  (thread-handlers-set!
                   t
                   (cons (make-handler-frame handler (update-list-head) (thread-mask t)
-                                            k 0)
+                                            k 0 outer)
                         outer))
                  (apply1 (whnf code) 0)))])
-      (thread-handlers-set! t outer)
-      (if (thrown? r)
-          (let* ([frame (thrown-frame r)]
-                 [stop (handler-frame-head frame)]
-                 [saved (handler-frame-mask frame)])
-            (re-raise-update! stop (thrown-payload r) (thrown-message r))
-            (set-update-list-head! stop)
-            (rollback! tr mark)
-            (trec-retry-set! tr outer-retry)
-            (unless (= (thread-mask t) saved) (restore-mask! t saved))
-            (apply2 (whnf handler) (thrown-payload r) 0))
-          r)))
+      ;; The thread is read again, as catch#'s landing does.
+      (let ([t (current-thread)])
+        (thread-handlers-set! t outer)
+        (if (thrown? r)
+            (let* ([frame (thrown-frame r)]
+                   [stop (handler-frame-head frame)]
+                   [saved (handler-frame-mask frame)])
+              (re-raise-update! stop (thrown-payload r) (thrown-message r))
+              (set-update-list-head! stop)
+              (rollback! tr mark)
+              (trec-retry-set! tr outer-retry)
+              (unless (= (thread-mask t) saved) (restore-mask! t saved))
+              (apply2 (whnf handler) (thrown-payload r) 0))
+            r))))
 
   ;;; TVars
 

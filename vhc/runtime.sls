@@ -22,14 +22,19 @@
     haskell-panic-message haskell-panic? make-haskell-exception make-haskell-panic
     raise-base-exception
     raise-blocked-on-mvar raise-blocked-on-stm raise-div-zero raise-haskell-exception
+    raise-haskell-exception-in-window
     raise-haskell-panic raise-nested-atomically raise-non-termination raise-overflow
     raise-underflow runtime-roots some-exception-dict-name
+    stack-overflow-name allocation-limit-exceeded-name run-finalizer-batch-name
+    run-handlers-ptr-name no-matching-continuation-prompt-name
     ;; (vhc runtime thunk)
     force-thunk make-thunk1 make-thunk2 make-thunk3 make-thunk4 make-thunk5
     make-thunk6 make-thunk7 make-thunk8 make-thunkv set-update-list-head!
     current-blackhole switch-blackhole! set-blackhole-hooks! wake-thunk-waiters!
     remove-from-blackhole-queue! blackhole-waiters? blackhole-waiters-blackhole
     blackhole-waiters-length
+    frozen? frozen-resume frozen-dhead frozen-stop frozen-running frozen-waiters
+    freeze-update-list! resumed? resumed-owner resumed-rec resumed-outer retire-record!
     thunk-code thunk-code-set! thunk-s1 thunk-s1-set! thunk-state thunk1? thunk2-s2
     thunk2-s2-set! thunk2? thunk3-s2 thunk3-s2-set! thunk3-s3 thunk3-s3-set! thunk3?
     thunk4-s2 thunk4-s2-set! thunk4-s3 thunk4-s3-set! thunk4-s4 thunk4-s4-set! thunk4?
@@ -277,14 +282,24 @@
     thread-label thread-label-set! thread-mask thread-mask-set! thread-saved-head
     thread-saved-head-set! thread-status thread-status-set! thread-trec thread-trec-set!
     thrown-frame thrown-message thrown-payload thrown?
+    handler-frame-outer handler-frame-outer-set! handler-frame-mask-set!
+    status-blocked-on-msg-throw-to
+    make-throwto-msg throwto-msg? throwto-msg-source throwto-msg-target
+    throwto-msg-payload throwto-msg-message throwto-msg-raised?
     ;; (vhc runtime sched)
     prim:fork^ prim:forkOn^ prim:yield^ enqueue! switch-out! switch-in! run-next!
     suspend! block! wake! fork! fork-on! thread-exit! run-main-thread!
     reset-scheduler! run-queue-length live-thread-count main-thread?
     timer-expired! set-scheduler-quantum! scheduler-quantum timer-counts
+    set-stack-limit-words! stack-limit-words check-expiry-count thread-stack-words
+    last-walk-hops set-alloc-limit-flags! alloc-limit-flags check-alloc-limit!
     scheduler-tick-rate next-tick-rate
     prim:delay^ prim:waitRead^ prim:waitWrite^ remove-from-waiters!
     sleeper-count io-waiter-count waiter-rounds
+    deliver-pending! throw-to-self! raise-async-self! queue-throwto! raise-in!
+    async-marker interruptible-now? remove-blocked! set-mvar-remove-hook!
+    ;; (vhc runtime async)
+    prim:killThread^
     ;; (vhc runtime control)
     display-exception-text prim:catch^ prim:getMaskingState^ prim:maskAsyncExceptions^
     prim:maskUninterruptible^ prim:raiseIO^ prim:raise^ prim:unmaskAsyncExceptions^
@@ -327,15 +342,17 @@
     split-program-arguments!
     cmdline->argv reset-argv-for-tests! sync-prog-name-to-c!
     write-stderr-line! error-belch! rts:reportStackOverflow rts:reportHeapOverflow
-    rts:setNumCapabilities flush-std-handles! rts:shutdownHaskellAndExit
+    rts:setNumCapabilities physical-memory-bytes flush-std-handles!
+    rts:shutdownHaskellAndExit
     rts:shutdownHaskellAndSignal rts:stg_sig_install install-default-signal-handlers!
     reset-signals-for-tests! rts:lockFile rts:unlockFile reset-locks-for-tests!
     rts:newArena rts:arenaAlloc rts:arenaFree rts:freeHaskellFunctionPtr
     rts:RtsFlags rts:enabled_capabilities
     ;; (vhc runtime rtsflags)
     split-rts-args parse-rts-options rts-options-messages rts-options-error?
-    rts-options-info? rts-options-stats rts-options-quantum rts-info-text
-    rts-usage-lines stats-header-line default-quantum-ns
+    rts-options-info? rts-options-stats rts-options-quantum rts-options-stack-limit
+    rts-options-fatal? rts-info-text
+    rts-usage-lines stats-header-line default-quantum-ns default-stack-limit-words
     ;; (vhc runtime stats)
     stats-start! stats-init-done! stats-exit-start! stats-report! stats-collect!
     make-stats-snapshot snapshots->summary make-stats-summary stats-text
@@ -356,6 +373,7 @@
           (vhc runtime primops-misc)
           (vhc runtime thread)
           (vhc runtime sched)
+          (vhc runtime async)
           (vhc runtime control)
           (vhc runtime mvar)
           (vhc runtime mutvar)

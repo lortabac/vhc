@@ -26,11 +26,13 @@ RUN_CHECK_TIMEOUT ?= 1800
 # compile.
 TRUNK_BUILD_TIMEOUT ?= 14400
 TRUNK_COMPILE_TIMEOUT ?= 7200
-# trunk-check's cap for the whole run, in seconds: enough for 94 rows
-# (tests/run/main's 56 and batch 1 of tests/run/ghc's 38) where each
-# step takes up to its cap (120 + 120 + 60 + 60 s). TRUNK_CHECK_KEEP=1
-# keeps the executables of ok rows (else deleted: about 26 MB each).
-TRUNK_CHECK_TIMEOUT ?= 36000
+# trunk-check's cap for the whole run, in seconds: enough for 190 rows
+# (now 181: tests/run/main's 58, tests/run/ghc's batch 1's 38 and
+# batch 2's 85) where each step takes up to its cap (120 + 120 + 60 +
+# 60 s).
+# TRUNK_CHECK_KEEP=1 keeps the executables of ok rows (else deleted:
+# about 26 MB each).
+TRUNK_CHECK_TIMEOUT ?= 68400
 TRUNK_CHECK_KEEP ?=
 # Setup build -j for the boot packages.
 BOOT_JOBS ?= 8

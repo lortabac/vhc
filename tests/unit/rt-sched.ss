@@ -36,9 +36,15 @@
                  prim:delay^ prim:waitRead^ prim:waitWrite^
                  enqueue! switch-out! switch-in! run-next!
                  suspend! block! wake! remove-from-waiters!
+                 deliver-pending! throw-to-self! raise-async-self! queue-throwto!
+                 raise-in! async-marker interruptible-now? remove-blocked!
+                 set-mvar-remove-hook!
                  fork! fork-on! thread-exit! run-main-thread! main-thread?
                  reset-scheduler!
                  timer-expired! set-scheduler-quantum! scheduler-quantum
+                 set-stack-limit-words! stack-limit-words check-expiry-count
+                 thread-stack-words last-walk-hops
+                 set-alloc-limit-flags! alloc-limit-flags check-alloc-limit!
                  run-queue-length live-thread-count timer-counts
                  scheduler-tick-rate next-tick-rate
                  sleeper-count io-waiter-count waiter-rounds))
@@ -345,7 +351,7 @@
        [on? #f]
        [t (prim:fork^ (act (lambda ()
                              (disable-interrupts)
-                             (set! got (block! 'test 1))
+                             (set! got (block! 'test 1 (lambda () 0)))
                              (set! on? (interrupts-on?)))))])
   (prim:yield^)
   (check-equal! "block!: blocked-on" 'test (thread-blocked-on t))
@@ -371,7 +377,9 @@
         (chez-error? (lambda () (disable-interrupts) (wake! me 1))))
 (check! "wake! error in a window: interrupts on" (interrupts-on?))
 
-(let ([t (prim:fork^ (act (lambda () (disable-interrupts) (block! 'test 1))))])
+(let ([t (prim:fork^ (act (lambda ()
+                            (disable-interrupts)
+                            (block! 'test 1 (lambda () 0)))))])
   (prim:yield^)
   (wake! t 1)
   (check! "a second wake!: a Chez error" (chez-error? (lambda () (wake! t 2))))
@@ -383,7 +391,7 @@
 (let ([got #f])
   (prim:fork^ (act (lambda () (wake! me 7))))
   (disable-interrupts)
-  (set! got (block! 'test 1))
+  (set! got (block! 'test 1 (lambda () 0)))
   (check-equal! "main woken: the value" 7 got)
   (check! "main woken: main runs" (eq? (current-thread) me))
   (check! "main woken: interrupts on" (interrupts-on?))
@@ -399,7 +407,7 @@
                        (set! inside (list (current-thread) (interrupts-on?)))
                        (condition-message c)])
               (disable-interrupts)
-              (block! 'nothing 1)
+              (block! 'nothing 1 (lambda () 0))
               #f)])
   (check-equal! "no threads: the error"
                 "no threads to run: infinite loop or deadlock?" msg)

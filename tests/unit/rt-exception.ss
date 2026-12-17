@@ -2,7 +2,9 @@
 ;;; against both variants (it uses nothing from prims).
 (import (chezscheme) (tests harness) (tests rt-util) (only (tests unit-util) contains?)
         (vhc runtime exception)
-        (only (vhc runtime thread) thread-handlers current-thread))
+        (only (vhc runtime thread) thread-handlers thread-handlers-set! current-thread
+              thread-mask thread-mask-set! make-handler-frame thrown?
+              thrown-payload))
 
 ;;; Exports
 
@@ -13,11 +15,14 @@
 (check-equal! "exports"
               (sort-symbols
                '(make-haskell-exception haskell-exception? haskell-exception-payload
-                 raise-haskell-exception raise-base-exception raise-non-termination
+                 raise-haskell-exception raise-haskell-exception-in-window
+                 raise-base-exception raise-non-termination
                  raise-div-zero raise-overflow raise-underflow
                  raise-blocked-on-mvar raise-blocked-on-stm raise-nested-atomically
                  runtime-roots display-exception-name some-exception-dict-name
-                 flush-std-handles-name
+                 flush-std-handles-name stack-overflow-name allocation-limit-exceeded-name
+                 run-finalizer-batch-name run-handlers-ptr-name
+                 no-matching-continuation-prompt-name
                  make-haskell-panic haskell-panic? haskell-panic-message
                  raise-haskell-panic))
               (sort-symbols exports))
@@ -63,6 +68,34 @@
 (check-equal! "guard: haskell-exception?" 'NonTermination
               (guard (c [(haskell-exception? c) (haskell-exception-payload c)])
                 (raise-haskell-exception 'NonTermination "<<loop>>")))
+
+;; With a frame: the mask is written before the escape (D278 (4)),
+;; 2 for a saved 0 or 2, 1 for a saved 1. The escape here records the
+;; mask it sees. Not for atomically#'s frame (handler #f).
+(define (mask-at-escape handler saved)
+  (let* ([t (current-thread)]
+         [r (call/1cc
+             (lambda (k)
+               (thread-handlers-set!
+                t (list (make-handler-frame handler #f saved
+                                            (lambda (th)
+                                              (k (list (thread-mask t) (thrown? th)
+                                                       (thrown-payload th))))
+                                            0 '())))
+               (raise-haskell-exception 'boom "boom")))])
+    (thread-handlers-set! t '())
+    (thread-mask-set! t 0)
+    r))
+
+(check-equal! "raise: frame saved 0: mask 2 at the escape" '(2 #t boom)
+              (mask-at-escape 'h 0))
+(check-equal! "raise: frame saved 2: mask 2 at the escape" '(2 #t boom)
+              (mask-at-escape 'h 2))
+(check-equal! "raise: frame saved 1: mask 1 at the escape" '(1 #t boom)
+              (mask-at-escape 'h 1))
+(check-equal! "raise: atomically#'s frame: mask kept" '(0 #t boom)
+              (mask-at-escape #f 2))
+(check-clean! "raise with a frame")
 
 ;;; make-haskell-exception
 
@@ -148,18 +181,33 @@
 
 ;;; runtime-roots
 
-(check-equal! "runtime-roots: the ten names, sorted"
-              '(ghc-internal:GHC.Internal.Control.Exception.Base.nestedAtomically
+(check-equal! "runtime-roots: the 15 names, sorted"
+              '(ghc-internal:GHC.Internal.Conc.Signal.runHandlersPtr
+                ghc-internal:GHC.Internal.Control.Exception.Base.nestedAtomically
+                ghc-internal:GHC.Internal.Control.Exception.Base.noMatchingContinuationPrompt
                 ghc-internal:GHC.Internal.Control.Exception.Base.nonTermination
                 ghc-internal:GHC.Internal.Exception.Type.$fExceptionSomeException
                 ghc-internal:GHC.Internal.Exception.Type.displayException
                 ghc-internal:GHC.Internal.Exception.Type.divZeroException
                 ghc-internal:GHC.Internal.Exception.Type.overflowException
                 ghc-internal:GHC.Internal.Exception.Type.underflowException
+                ghc-internal:GHC.Internal.IO.Exception.allocationLimitExceeded
                 ghc-internal:GHC.Internal.IO.Exception.blockedIndefinitelyOnMVar
                 ghc-internal:GHC.Internal.IO.Exception.blockedIndefinitelyOnSTM
-                ghc-internal:GHC.Internal.TopHandler.flushStdHandles)
+                ghc-internal:GHC.Internal.IO.Exception.stackOverflow
+                ghc-internal:GHC.Internal.TopHandler.flushStdHandles
+                ghc-internal:GHC.Internal.Weak.Finalize.runFinalizerBatch)
               runtime-roots)
+
+(check-equal! "runtime-roots: the named constants"
+              (list stack-overflow-name allocation-limit-exceeded-name
+                    run-finalizer-batch-name run-handlers-ptr-name
+                    no-matching-continuation-prompt-name)
+              '(ghc-internal:GHC.Internal.IO.Exception.stackOverflow
+                ghc-internal:GHC.Internal.IO.Exception.allocationLimitExceeded
+                ghc-internal:GHC.Internal.Weak.Finalize.runFinalizerBatch
+                ghc-internal:GHC.Internal.Conc.Signal.runHandlersPtr
+                ghc-internal:GHC.Internal.Control.Exception.Base.noMatchingContinuationPrompt))
 
 (check-equal! "runtime-roots: sorted" (sort-symbols runtime-roots) runtime-roots)
 

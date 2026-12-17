@@ -36,10 +36,12 @@
 ;;; The tool rule: code that catches at the Scheme level must call
 ;;; (reset-haskell-state!) before it runs more Haskell code. It resets
 ;;; the scheduler first (reset-scheduler!: the main thread is current
-;;; again, the run queue is emptied, its threads are dropped, the
-;;; timer is off). Then it clears the handlers, the head, the mask and
-;;; the transaction (thread-trec). It drops the transaction without a
-;;; rollback: its writes stay in the TVars.
+;;; again, the run queue is emptied, its threads are dropped, main's
+;;; pending async exceptions are dropped, the timer is off). Then it
+;;; clears the handlers, the head, the mask and the transaction
+;;; (thread-trec). It drops the transaction without a rollback: its
+;;; writes stay in the TVars. Thunks frozen by an async exception stay
+;;; frozen: they are garbage once nothing holds them.
 ;;;
 ;;; stm.sls uses re-raise-update! and restore-mask! for its own
 ;;; landings, so they are exported. They are not primops. vhc-run uses
@@ -54,9 +56,13 @@
 ;;;
 ;;; The landing writes the handler stack outside any interrupt
 ;;; window. Each thunk's re-raise update is a window of its own (Note
-;;; [The re-raise update]). The rest is S02's: no async delivery yet.
-;;; with-interrupts-disabled is a dynamic-wind, so use
-;;; disable-interrupts and enable-interrupts.
+;;; [The re-raise update]). An async exception (sched's
+;;; deliver-pending!) lands here too, through the same escape: then
+;;; the thunks above the frame are frozen already and the walk is
+;;; empty. restore-mask! is a safe point: with the mask back at 0 it
+;;; delivers a pending async exception (Note [Delivery] in (vhc
+;;; runtime sched)). with-interrupts-disabled is a dynamic-wind, so
+;;; use disable-interrupts and enable-interrupts.
 ;;;
 ;;; The runtime is checked --no-types. So this library can break some
 ;;; STYLE rules, and does:
@@ -79,7 +85,8 @@
           (vhc runtime thread)
           (vhc runtime apply)
           (only (vhc runtime data) data->tag force-car! force-cdr!)
-          (only (vhc runtime sched) reset-scheduler! thread-exit! main-thread?))
+          (only (vhc runtime sched) reset-scheduler! thread-exit! main-thread?
+                deliver-pending! check-alloc-limit!))
 
   ;;; catch#
 
@@ -98,13 +105,17 @@
                  (thread-handlers-set!
                   t
                   (cons (make-handler-frame handler (update-list-head) (thread-mask t)
-                                            k 0)
+                                            k 0 outer)
                         outer))
                  (apply1 (whnf io) 0)))])
-      ;; The landing. Pop first: in M4 an async exception during the
-      ;; rest must not aim at this frame again (its escape is shot).
-      (thread-handlers-set! t outer)
-      (if (thrown? r) (handle t r) r)))
+      ;; The landing. Pop first: an async exception during the rest
+      ;; must not aim at this frame again (its escape is shot). The
+      ;; thread is read again: a resumed computation can land in
+      ;; another thread than the one that pushed (D278 (2)). outer is
+      ;; the list closed over here; S05 takes it from the frame.
+      (let ([t (current-thread)])
+        (thread-handlers-set! t outer)
+        (if (thrown? r) (handle r) r))))
 
   ;; An escape landed in catch#: the frame is popped. Order: the
   ;; re-raise update, the head, the mask, the handler (forced masked,
@@ -115,19 +126,22 @@
   ;; 1, else 2). If the saved state was unmasked, it is unmasked again
   ;; after the handler returns: then the handler call is not in tail
   ;; position (GHC pushes a return frame too). A raise out of the
-  ;; handler lands at an outer frame, which sets its own mask.
-  (define (handle t th)
+  ;; handler lands at an outer frame, which sets its own mask. The
+  ;; raise funnel wrote the same mask before the escape
+  ;; (raise-haskell-exception): the write here does nothing new. The
+  ;; mask is the current thread's (D278 (2)).
+  (define (handle th)
     (let* ([frame (thrown-frame th)]
            [payload (thrown-payload th)]
            [stop (handler-frame-head frame)])
       (re-raise-update! stop payload (thrown-message th))
       (set-update-list-head! stop)
       (let ([saved (handler-frame-mask frame)])
-        (thread-mask-set! t (if (= saved 1) 1 2))
+        (thread-mask-set! (current-thread) (if (= saved 1) 1 2))
         (let ([h (whnf (handler-frame-handler frame))])
           (if (= saved 0)
               (let ([v (apply2 h payload 0)])
-                (restore-mask! t 0)
+                (restore-mask! (current-thread) 0)
                 v)
               (apply2 h payload 0))))))
 
@@ -150,15 +164,33 @@
   - stop itself is not touched: it is a thunk still under evaluation
     whose code holds the catch# (the handler's result becomes its
     value), or #f for a catch# outside every thunk.
+  - After an async exception the walk is empty: deliver-pending!
+    froze the thunks above the frame and cut the head to stop. A
+    frozen thunk on the walk is a Chez error, as below: a landing
+    never cuts across a frozen run.
   - A #f before stop means the list and the frame disagree: an
     invariant break, a Chez error. With proper nesting it can't
     happen: every thunk linked after the push sits above stop.
-  - code is the thread's own blackhole, or a waiters record when
-    other threads wait for the thunk (Note [Blackholes and waiters] in
-    (vhc runtime thunk)). Then the waiters are woken after the write:
-    they re-force and raise the same exception. Anything else (frozen
-    or resumed, S02) is a Chez error, raised before the write.
-  - Each thunk's read and write is one window (D109 tier 2). The
+  - code is the thread's own blackhole, or a waiters record that
+    holds it, when other threads wait for the thunk (Note [Blackholes
+    and waiters] in (vhc runtime thunk)). Then the waiters are woken
+    after the write, in the same window: they re-force and raise the
+    same exception. A wake after the enable could be lost: a delivery
+    at the enable's check would come first (in handle-uncaught! the
+    mask may be 0).
+  - code is a resumed record of ours (Note [Resuming] in (vhc runtime
+    thunk)): the raise came out of a resumed region and is caught
+    below it. The thunk and the outer thunks of its run (the
+    record's outer down to its stop) all get the raise code, and the
+    record retires: its waiters wake and raise too. GHC leaves the
+    outer thunks as AP_STACKs, which raise when entered: no handler
+    can sit between two thunks of one run, so nobody sees the
+    difference. The forcer is the raising thread, so the exception
+    just goes on. Ported from spike S10's re-raise update
+    (spikes/s10-resume/patches.ss).
+  - Anything else (frozen, another thread's blackhole or resumed
+    record) is a Chez error, raised before the write.
+  - Each thunk's read and writes are one window (D109 tier 2). The
     timer could switch threads between them, and another thread
     could install waiters that the write then drops: they would
     hang.
@@ -180,14 +212,33 @@
               (disable-interrupts)
               (let ([state (thunk-code x)]
                     [link (thunk-s1 x)])
-                (unless (or (eq? state (current-blackhole))
-                            (blackhole-waiters? state))
-                  (enable-interrupts)
-                  (error 'prim:catch^ "unsupported thunk state at re-raise (S02)" state))
-                (thunk-code-set! x code)
-                (thunk-s1-set! x 0)
+                (cond
+                  [(eq? state (current-blackhole))
+                   (thunk-code-set! x code)
+                   (thunk-s1-set! x 0)]
+                  [(and (blackhole-waiters? state)
+                        (eq? (blackhole-waiters-blackhole state) (current-blackhole)))
+                   (thunk-code-set! x code)
+                   (thunk-s1-set! x 0)
+                   (wake-thunk-waiters! state)]
+                  [(and (resumed? state) (eq? (resumed-owner state) (current-thread)))
+                   (let ([rec (resumed-rec state)])
+                     (thunk-code-set! x code)
+                     (thunk-s1-set! x 0)
+                     (let tag ([y (resumed-outer state)])
+                       (unless (eq? y (frozen-stop rec))
+                         (unless y
+                           (enable-interrupts)
+                           (error 'prim:catch^ "a frozen run ends before its stop" rec))
+                         (let ([next (thunk-s1 y)])
+                           (thunk-code-set! y code)
+                           (thunk-s1-set! y 0)
+                           (tag next))))
+                     (retire-record! rec))]
+                  [else
+                   (enable-interrupts)
+                   (error 'prim:catch^ "unsupported thunk state at re-raise" state)])
                 (enable-interrupts)
-                (when (blackhole-waiters? state) (wake-thunk-waiters! state))
                 (loop link))))))))
 
   ;;; The mask primops
@@ -233,27 +284,44 @@
   - with-mask has no `!`: on a normal return it puts the old mask
     back, so the call leaves no change. An exception leaves the new
     mask, and the catch# landing restores it.
-  - M4 delivers pending async exceptions at two points: when
-    unmaskAsyncExceptions# is called while masked, and in
-    restore-mask! when it restores 0.
+  - Pending async exceptions are delivered when the mask goes to 0:
+    at unmaskAsyncExceptions#'s entry, and in restore-mask! when it
+    restores 0 (the end of mask_, a handler that ran unmasked before).
+    Both write the mask first, then look, in one window: GHC's
+    stg_unmaskAsyncExceptionszh. GHC looks at unmask only when the
+    thread was masked; ours looks at mask 0 too, so a pending
+    exception there is raised a few steps earlier. Not observable.
+  - The same window checks the allocation limit first (sched's
+    check-alloc-limit!), so a thread over it gets
+    AllocationLimitExceeded there (D283).
   |#
 
-  ;; Writes the mask on a return to an older state. M4: when the new
-  ;; state is 0, deliver pending async exceptions here. stm.sls's
-  ;; landings use it too.
+  ;; Writes the mask on a return to an older state. t is the current
+  ;; thread. With m 0, outside atomically#, the allocation limit is
+  ;; checked (Note [The allocation limit] in (vhc runtime sched)), and
+  ;; a pending async exception is raised here (Note [Delivery]):
+  ;; inside a transaction it waits. stm.sls's landings use it too.
   (define (restore-mask! t m)
-    (thread-mask-set! t m))
+    (disable-interrupts)
+    (thread-mask-set! t m)
+    (when (and (= m 0) (not (thread-trec t)))
+      (check-alloc-limit! t)
+      (when (pair? (thread-pending t))
+        (deliver-pending!)))
+    (enable-interrupts))
 
   ;; See Note [Mask frames].
   (define (with-mask new io)
     (let* ([t (current-thread)]
            [old (thread-mask t)])
-      (thread-mask-set! t new)
+      (if (= new 0)
+          (restore-mask! t 0)
+          (thread-mask-set! t new))
       (let ([f (whnf io)])
         (if (= old new)
             (apply1 f 0)
             (let ([v (apply1 f 0)])
-              (restore-mask! t old)
+              (restore-mask! (current-thread) old)
               v)))))
 
   ;; maskAsyncExceptions# io s. State# is erased.
@@ -288,7 +356,11 @@
   ;; has already reported it). Before that, each thunk the thread left
   ;; under evaluation gets the re-raise update, as GHC's
   ;; raiseExceptionHelper does before the thread dies: no thunk stays
-  ;; blackholed by a dead thread. Anything else goes to (fallback c):
+  ;; blackholed by a dead thread. The thread is masked (1) first: a
+  ;; pending async exception delivered between two thunks of the walk
+  ;; would freeze from the old head, over thunks that have the raise
+  ;; code already. The throwers wake when it exits. Anything else goes
+  ;; to (fallback c):
   ;; a Chez error, a panic, a raise in the main thread or with no
   ;; thread current, and a raise in the update. Never raises if
   ;; fallback doesn't: a raise in a base handler loops (internal) or
@@ -298,6 +370,7 @@
       (if (and t (not (main-thread? t)) (haskell-exception? c))
           ;; box: a raised #f still shows up.
           (let ([bad (guard (e [else (box e)])
+                       (thread-mask-set! t 1)
                        (re-raise-update! #f (haskell-exception-payload c)
                                          (if (message-condition? c)
                                              (condition-message c)

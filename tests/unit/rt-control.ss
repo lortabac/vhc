@@ -643,14 +643,32 @@
         (stack-depth)
         (prim (lambda (s) (loop (- n 1)))))))
 
-;; Old = new is a tail call: the depth does not grow with n.
+;; Main's mask, and is main current?
+(define (main-state) (list (thread-mask me) (eq? me (current-thread))))
+
+;; Old = new is a tail call: the depth does not grow with n. Both
+;; loops start at mask 0 with main current, and go past the first
+;; call (the one that can push a frame, when the mask changes). On a
+;; failure the label shows the state before, between and after the
+;; loops: a flake once gave 21 against 20 for umask.
 (for-each
  (lambda (name+prim)
-   (let ([name (car name+prim)] [prim (cdr name+prim)])
-     (check-equal! (string-append "no growth: " name)
-                   (tail-loop prim 10)
-                   (tail-loop prim 100000))
-     (check-clean! (string-append "no growth: " name))))
+   (let* ([name (car name+prim)]
+          [prim (cdr name+prim)]
+          [label (string-append "no growth: " name)]
+          [s1 (main-state)]
+          [d1 (tail-loop prim 1000)]
+          [s2 (main-state)]
+          [d2 (tail-loop prim 100000)]
+          [s3 (main-state)])
+     (check-equal! (string-append label ": mask 0, main current before each loop")
+                   '((0 #t) (0 #t)) (list s1 s2))
+     (check! (if (= d1 d2)
+                 label
+                 (format "~a: depths ~a and ~a, (mask main-current?) ~a"
+                         label d1 d2 (list s1 s2 s3)))
+             (= d1 d2))
+     (check-clean! label)))
  (list (cons "mask" mask) (cons "umask" umask) (cons "unmask" unmask)))
 
 ;; Alternating mask and unmask: each call restores, so the stack

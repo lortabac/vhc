@@ -11,6 +11,8 @@ main: The following run time system options are available:
 main: 
 main:   -?        Prints this message and exits; the program is not executed
 main:   --info    Print information about the RTS used by this program
+main:   -K<size>  Sets the maximum stack size (default: 80% of the heap)
+main:             e.g.: -K32k -K512k -K8M
 main:   -s[<file>] Summary  GC statistics (if <file> omitted, uses stderr)
 main:   -C<secs>  Context-switch interval in seconds.
 main:             0 or no argument means switch as often as possible.

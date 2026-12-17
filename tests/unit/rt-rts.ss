@@ -22,7 +22,8 @@
         (vhc runtime exception)
         (vhc runtime control)
         (vhc runtime ffi)
-        (vhc runtime rts))
+        (vhc runtime rts)
+        (only (vhc runtime sched) alloc-limit-flags))
 
 ;;; Exports
 
@@ -54,6 +55,7 @@
                  write-stderr-line! error-belch! rts:reportStackOverflow
                  rts:reportHeapOverflow
                  rts:setNumCapabilities
+                 physical-memory-bytes
                  flush-std-handles! rts:shutdownHaskellAndExit
                  rts:shutdownHaskellAndSignal
                  rts:stg_sig_install install-default-signal-handlers!
@@ -98,6 +100,11 @@
               (length (vals (lambda ()
                               ((foreign-call "setAllocLimitKill" '(word8 word8) 'void)
                                1 0)))))
+(check-equal! "setAllocLimitKill: sets sched's flags" '((#f #t) (#t #f))
+              (let* ([set (foreign-call "setAllocLimitKill" '(word8 word8) 'void)]
+                     [a (begin (set 0 1) (call-with-values alloc-limit-flags list))]
+                     [b (begin (set 1 0) (call-with-values alloc-limit-flags list))])
+                (list a b)))
 (check-equal! "forkOS_createThread: -1" -1
               ((foreign-call "forkOS_createThread" '(addr) 'int32) 0))
 
@@ -755,13 +762,30 @@
 
 (check-equal! "child reportHeapOverflow" '(0 "" "t.ss: Out of memory\n\n")
               (run-child "heap"))
-(check-equal! "child reportStackOverflow"
-              (list 0 ""
-                    (string-append
-                     "t.ss: Stack space overflow: current size 0 bytes.\n"
-                     "t.ss: Relink with -rtsopts and use `+RTS -Ksize -RTS'"
-                     " to increase it.\n"))
-              (run-child "stack"))
+
+;; The size is the child's stack now: some bytes, a multiple of 8 (0
+;; in the portable variant, which has no walk).
+(let* ([r (run-child "stack")]
+       [err (caddr r)]
+       [head "t.ss: Stack space overflow: current size "]
+       [tail (string-append " bytes.\n"
+                            "t.ss: Use `+RTS -Ksize -RTS' to increase it.\n")]
+       [size (and (starts-with? err head)
+                  (> (string-length err) (+ (string-length head) (string-length tail)))
+                  (string->number
+                   (substring err (string-length head)
+                              (- (string-length err) (string-length tail)))))])
+  (check-equal! "child reportStackOverflow: exit 0, nothing on stdout"
+                '(0 "") (list (car r) (cadr r)))
+  (check! (string-append "child reportStackOverflow: the text: " err)
+          (and size (string=? err (string-append head (number->string size) tail))))
+  (check! "child reportStackOverflow: the size"
+          (and size (= 0 (mod size 8))
+               (if (eq? prims-variant 'internal) (> size 0) (= size 0)))))
+
+(check! "physical-memory-bytes: more than 0, whole 4 KB pages"
+        (let ([b (physical-memory-bytes)])
+          (and (> b 0) (= 0 (mod b 4096)))))
 (check-equal! "child setNumCapabilities: 1 is fine, 4 is not"
               '(0 "" "t.ss: setNumCapabilities: not supported in the non-threaded RTS\n")
               (run-child "caps"))

@@ -1,7 +1,8 @@
 ;;; The main programs of tests/run/main and tests/run/ghc: ordinary
 ;;; Haskell with a main :: IO (), run as executables. Each P.hs has
 ;;; P.stdout (or the marker P.ignore-stdout) and maybe P.stdin, P.exit,
-;;; P.stderr, P.args, P.levels; a P/ dir holds its other modules.
+;;; P.stderr, P.args, P.levels, P.ghc-opts; a P/ dir holds its other
+;;; modules.
 ;;; Program names are unique across the dirs. Used by
 ;;; tools/trunk-check.ss (the VHC side), by tests/unit/run-main.ss
 ;;; (export only, in make test) and by tests/unit/run-main-ghc.ss (GHC
@@ -12,7 +13,8 @@
     ;; Programs and their files
     main-dir ghc-dir program-dirs dir-programs main-programs program-dir program-file
     program-name? program-problems parse-exit expected-exit parse-args program-args
-    main-levels parse-levels program-levels ignore-stdout?
+    main-levels parse-levels program-levels ignore-stdout? parse-ghc-opts
+    program-ghc-opts
     ;; Export
     export-main!
     ;; Run and compare
@@ -42,7 +44,8 @@
   (define program-dirs (make-parameter (list main-dir ghc-dir)))
 
   ;; The extensions of a program's files, besides .hs.
-  (define side-exts '("stdout" "stdin" "exit" "stderr" "args" "ignore-stdout" "levels"))
+  (define side-exts '("stdout" "stdin" "exit" "stderr" "args" "ignore-stdout" "levels"
+                      "ghc-opts"))
 
   ;; Files a dir may have that are not a program's.
   (define dir-files '("README.md" "LICENSE" "SOURCES.tsv"))
@@ -94,7 +97,7 @@
   ;;   work dirs would be the same);
   ;; - a program with neither or both of .stdout and .ignore-stdout, a
   ;;   .ignore-stdout that is not empty;
-  ;; - a bad .exit, .args or .levels;
+  ;; - a bad .exit, .args, .levels or .ghc-opts;
   ;; - a P/ dir with a file that is not a module, or a module named
   ;;   like a program (the programs of a dir share its search path).
   (define (dir-problems dir before)
@@ -158,6 +161,11 @@
                     (not (parse-levels (read-bytes (file p "levels")))))
                (list (string-append (path p) ".levels: not O0 or O1 lines, each once,"
                                     " each with a newline"))
+               '())
+           (if (and (file-exists? (file p "ghc-opts"))
+                    (not (parse-ghc-opts (read-bytes (file p "ghc-opts")))))
+               (list (string-append (path p) ".ghc-opts: not UTF-8 lines, each a flag"
+                                    " with a newline"))
                '()))))
       (append (filter string? (map stray (list-sort string<? (directory-list dir))))
               (apply append (map own ps))
@@ -230,6 +238,25 @@
           (or (parse-levels (read-bytes path)) (error 'program-levels "bad .levels" path))
           main-levels)))
 
+  ;; The GHC flags in a .ghc-opts's bytes: one per line, as .args, but
+  ;; at least one and none empty. #f if it is not that.
+  (define (parse-ghc-opts bytes)
+    (let ([opts (parse-args bytes)])
+      (and opts
+           (pair? opts)
+           (for-all (lambda (o) (> (string-length o) 0)) opts)
+           opts)))
+
+  ;; The GHC flags p is built with: its .ghc-opts, else none. Both
+  ;; builds use them: the export here and run-main-ghc.ss's native one.
+  ;; Raises on a bad .ghc-opts.
+  (define (program-ghc-opts p)
+    (let ([path (program-file p "ghc-opts")])
+      (if (file-exists? path)
+          (or (parse-ghc-opts (read-bytes path))
+              (error 'program-ghc-opts "bad .ghc-opts" path))
+          '())))
+
   ;; Does p have the marker .ignore-stdout? Then its stdout is not
   ;; compared.
   (define (ignore-stdout? p)
@@ -241,12 +268,14 @@
   ;; work/<tag>/<P>/ghc; work is relative to the repo root. db: #f for
   ;; GHC's own dbs, else a package db to use alone. GHC gets secs
   ;; seconds. plugin: #f for build/plugin's, else its absolute path.
+  ;; p's .ghc-opts go after the level's flags.
   (define (export-main! p level work db secs plugin)
     (let* ([dir (string-append work "/" (car level) "/" p)]
            [out (string-append dir "/out")]
            [src (program-dir p)]
            [own (string-append src "/" p)]
            [flags (append (cdr level)
+                          (program-ghc-opts p)
                           (if (file-directory? own) (list (string-append "-i" own)) '())
                           (if db (list "-clear-package-db" "-package-db" db) '()))]
            [ghc (if plugin

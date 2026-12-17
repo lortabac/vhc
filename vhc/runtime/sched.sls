@@ -29,8 +29,12 @@
 ;;; The timer preempts the running thread at the end of each slice
 ;;; (Note [The timer]).
 ;;;
+;;; Async exceptions are delivered here: the thread's pending list,
+;;; deliver-pending! and the safe points (Note [Delivery]).
+;;; (vhc runtime async) has killThread#.
+;;;
 ;;; Later tasks (docs/spec.md §8.6, M4): deadlock detection (nothing
-;;; to run and no waiter is a Chez error here), async exceptions.
+;;; to run and no waiter is a Chez error here).
 ;;;
 ;;; The runtime is checked --no-types. So this library can break some
 ;;; STYLE rules, and does:
@@ -42,11 +46,19 @@
 ;;;   in (vhc runtime thunk)), and timer-interrupt-handler is set to
 ;;;   timer-expired!;
 ;;; - set-cdr! on the queue's pairs: the last one (enqueue!), and a
-;;;   middle one and the moved one (promote!); and on the IO waiters'
-;;;   last pair (append-io-waiter!);
+;;;   middle one and the moved one (promote!, unqueue!); and on the IO
+;;;   waiters' last pair (append-io-waiter!);
 ;;; - the symbols 'delay, 'read and 'write in blocked-on, read with
 ;;;   case: thread's blocked-on field mixes tags and records (see the
 ;;;   header of (vhc runtime thread));
+;;; - a wake value that is a Haskell value or the async marker, a
+;;;   private record (Note [Delivery]);
+;;; - call/cc in deliver-pending! (Note [Delivery]): every other
+;;;   capture is call/1cc;
+;;; - mvar-remove-hook, set! by mvar at load (mvar imports sched);
+;;; - cond tests with an effect: the -K and allocation limit arms of
+;;;   check-only! and slice-expired! raise, or reset the counter
+;;;   (Note [The stack limit], Note [The allocation limit]);
 ;;; - names with `:` and `^` (Note [Primop names] in (vhc backend
 ;;;   names)).
 ;;; The source is the same in both variants.
@@ -58,13 +70,22 @@
           enqueue! switch-out! switch-in! run-next!
           ;; Blocking and waking
           suspend! block! wake! remove-from-waiters!
+          ;; Async exceptions
+          deliver-pending! throw-to-self! raise-async-self! queue-throwto!
+          raise-in! async-marker interruptible-now? remove-blocked!
+          set-mvar-remove-hook!
           ;; Threads
           fork! fork-on! thread-exit! run-main-thread! main-thread?
           ;; The tool rule
           reset-scheduler!
           ;; The timer
           timer-expired! set-scheduler-quantum! scheduler-quantum
+          ;; The stack limit
+          set-stack-limit-words! stack-limit-words
+          ;; The allocation limit
+          set-alloc-limit-flags! alloc-limit-flags check-alloc-limit!
           ;; For the tests
+          check-expiry-count thread-stack-words last-walk-hops
           run-queue-length live-thread-count timer-counts
           scheduler-tick-rate next-tick-rate
           sleeper-count io-waiter-count waiter-rounds)
@@ -76,7 +97,9 @@
           (only (vhc runtime platform) pollin pollout const-eintr)
           (only (vhc runtime rtsflags) default-quantum-ns)
           (only (vhc runtime stats) time->ns monotonic-ns)
-          (only (vhc runtime prims) run-in-empty-continuation))
+          (only (vhc runtime exception) stack-overflow-name
+                allocation-limit-exceeded-name)
+          (only (vhc runtime prims) run-in-empty-continuation stack-walk prims-variant))
 
   #| Note [The switch]
 
@@ -100,8 +123,15 @@
   handlers, trec, pending, metacont) is read through
   (current-thread), so nothing to move.
 
-  Only call/1cc. A call/cc above a thread's continuation would promote
-  it to a multi-shot one (csug, call/1cc).
+  call/1cc for the switch. deliver-pending!'s call/cc promotes the
+  thread's active one-shot continuations to multi-shot ones (csug,
+  call/1cc): its suspend! one and its frame escapes still work, they
+  just cost a copy (D278 (4), Note [Delivery]).
+
+  A thread woken by its op keeps the value: wake! with a value that is
+  not the async marker means the op is done. throwTo never writes the
+  marker over such a value: it writes it only on a thread still
+  blocked, after the hook took it off its queue (Note [Delivery]).
 
   The timer handler is a capture point too, through suspend!: it
   queues the thread first, as yield# (Note [The timer]).
@@ -125,6 +155,12 @@
   and the count stays balanced across threads. A caller with two
   windows open would leave the next thread with interrupts off.
 
+  deliver-pending! runs with the count at exactly 1 (it checks). It
+  turns interrupts on before it escapes to the handler (count 0 at
+  the landing) or exits the thread. It returns only in a resumer (a
+  thread that forced a frozen thunk), with the count at 1 again: the
+  caller then enables, as if deliver-pending! had not run.
+
   A round of the waiters and the idle loop (Note [Timers and IO]) run
   with the count at 1 and no current thread. A poll that failed with
   EINTR opens one window, in any round (poll-waiters!):
@@ -147,7 +183,9 @@
   #| Note [The timer]
 
   A slice is one timer expiry: switch-in! arms (set-timer n), and the
-  handler, timer-expired!, runs when the n ticks are used. A tick is
+  handler, timer-expired!, runs when the n ticks are used. With a
+  stack limit the slice is armed in parts, and the expiries between
+  them only run the checks (Note [The stack limit]). A tick is
   one interrupt check: a non-leaf call or a loop head. So a loop that
   never allocates is preempted too (GHC needs -fno-omit-yields for
   that).
@@ -177,6 +215,22 @@
     thunk windows have no check either). Its own work is one window.
   - No current thread (the scheduler itself): nothing. The next
     switch-in! arms.
+  - A part's end with slice ticks left (a stack limit is set):
+    check-only!, the checks only (-K, the allocation limit), then the
+    next part.
+  - The marked spot. A pending async exception at mask 0, outside
+    atomically#: with a switch due (as below), the slice ends and
+    suspend!'s return delivers it. Else arm the timer, deliver (Note
+    [Delivery]), and in a resumer enable and return. The arm comes
+    first: the delivery escapes, and the timer is off in the handler,
+    so the thread would never be preempted again (spike S10, case
+    10b). So a delivery never gets a fresh slice past a switch.
+  - Then the -K check (Note [The stack limit]): over the limit, a
+    StackOverflow to the thread itself. With another thread to run,
+    queued, and the slice ends as below. Else raised now at mask 0
+    (and in a resumer, enable and return), or queued (masked).
+  - Then the allocation limit (Note [The allocation limit]), the
+    same way.
   - Another thread runnable, or a sleeper or IO waiter: queue the
     current one and suspend! it (count exactly 1), as yield#. So
     run-next! runs a round of the waiters (Note [Timers and IO]). The
@@ -185,9 +239,8 @@
     STM writes TVars in place, so a switch inside a transaction would
     break isolation. Until S03 a looping transaction keeps the CPU,
     and sleepers wake late.
-  S02 (the -K walk, the allocation limit, async exceptions) and S04
-  (pending signals) add their checks at the marked spot, before the
-  switch.
+  S04 (pending signals) adds its check at the marked spot, after the
+  allocation limit and before the switch (end-slice!).
 
   -C0 (quantum 0): slices of quick-switch-ticks while another thread
   is runnable or a thread sleeps or waits on IO, else the default 20
@@ -197,14 +250,143 @@
   fork# is GHC's context_switch: the parent goes on for at most
   quick-switch-ticks (GHC: the rest of its nursery block), then the
   expiry puts it at the back of the queue. That slice gives no rate
-  sample (context-switch?). forkOn# keeps the slice (GHC's
-  stg_forkOnzh sets no context_switch), but arms the timer if it was
-  off. A child never runs at once: main/fork-noyield (checked with
-  GHC) prints main first.
+  sample (context-switch?), and it has no parts left. forkOn# keeps
+  the slice (GHC's stg_forkOnzh sets no context_switch), but arms the
+  timer if it was off. A child never runs at once: main/fork-noyield
+  (checked with GHC) prints main first.
 
   reset-scheduler!, the exit (rts) and the idle loop turn the timer
   off. The handler does nothing in the idle loop anyway (no current
   thread).
+  |#
+
+  #| Note [The stack limit]
+
+  -K (GHC's maxStkSize, rts/Threads.c threadStackOverflow): a thread
+  whose stack has reached stack-limit words gets StackOverflow, thrown
+  to itself (GHC's throwToSelf). 0 is no limit: tools and tests start
+  there; hs-main sets -K or GHC's default (80% of the physical
+  memory, Note [Program start] in (vhc runtime entry)).
+
+  The check runs at the timer's expiries, not at each stack growth as
+  GHC. It runs at a slice's end (the marked spot), and inside a long
+  slice too: with a limit, arm-chunk! arms the slice in parts of
+  max(1000, limit) ticks (a tick pushes a word or two). At a part's
+  end with ticks left, check-only! delivers an entry queued earlier
+  (as the marked spot does: a StackOverflow queued inside
+  atomically# comes at the next part after the commit), or runs the
+  checks (-K, and the allocation limit), then arms the next part:
+  no rate sample, no switch. A raise there arms the rest of the
+  slice, not a fresh one (raise-async-self!'s arm!). At the slice's
+  end, a thread over the limit with another thread to run gets the
+  entry queued and switches (suspend!'s return delivers it when it
+  runs again); with none, it is raised with a fresh slice. The
+  delivery arm before it does the same with an entry already
+  pending. So a thread that overflows again and again still gives up
+  the CPU at each slice's end: one switch decision per slice (D270
+  as amended by D282). With no limit, or a limit above the slice's ticks (the
+  default limit, with more than about 130 MB of physical memory),
+  there are no parts. The walk (thread-stack-words: stack-walk with
+  the thread's marks, Note [Stack words] in (vhc runtime prims))
+  goes from $current-stack-link, with no capture, and stops at a
+  mark or the limit. So:
+  - a thread can go past the limit by one part of pushes before the
+    check sees it (about the limit again; D282 has the numbers);
+  - the walk misses the used part of the current segment (at most one
+    segment, about 64 KB), so a limit below that acts as one segment;
+  - each expiry still over the limit raises, so after a large
+    overshoot handlers on the way back up can get another one (GHC
+    raises only when the stack must grow);
+  - a thread runs in an empty continuation, so the walk sees only its
+    own frames. The main thread of a tool sees the tool's too;
+  - Chez's one-shot headroom (about 384 words per catch#,
+    atomically# or switch) is not counted, so a recursion with a
+    catch# at each level holds far more than the limit (§11).
+
+  The marks: stack-marks maps a thread (an ephemeron key) to up to
+  three weak pairs (link . words), the top links of its last whole
+  walk: a stale mark holds nothing alive. Not a thread field: the
+  record is final (S04, S05). A walk stopped at the limit sets no
+  mark.
+
+  The value is base's stackOverflow by name, else the placeholder
+  StackOverflow; the message "stack overflow". At mask 0, outside
+  atomically#, it is raised now: the thunks under evaluation are
+  frozen and the handler lands, at a shallower depth. Masked (or in a
+  transaction) it is queued, and the thread goes on: its stack keeps
+  growing (Chez grows it) and the exception comes at a safe point,
+  restore-mask! to 0 for one. GHC 9.14.1 hangs there instead (its
+  throwToSelf blocks the thread on its own message): §11.
+
+  One queued StackOverflow at a time: while one is in pending (source
+  #f, the message stack-overflow-message, eq?), the check is skipped.
+  Else each masked slice would add one more, and each later safe
+  point would raise another.
+
+  A resumer (Note [Resuming] in (vhc runtime thunk)) can get the
+  delivery back: deliver-pending! returns 'resume, raise-async-self!
+  #t, and the handler enables and returns, as for any delivery
+  at the marked spot. The resumer goes on with the frozen
+  computation; if its stack is still over the limit it gets its own
+  StackOverflow at its next expiry (GHC: the AP_STACK is pushed on the
+  resumer, and it overflows). Its walk does not see its frames from
+  before the force (they are in the force's continuation, not in the
+  chain), so it counts low.
+
+  rts:reportStackOverflow (base's handlers call it for an uncaught
+  one) prints the reporting thread's stack at report time, after the
+  unwind, as GHC does (tot_stack_size then).
+  |#
+
+  #| Note [The allocation limit]
+
+  GHC's per-thread allocation limit (rts/Schedule.c,
+  schedulePostRunThread). The counter and the flag are thread's
+  (alloc-counter, alloc-limit?): setThreadAllocationCounter# and
+  rts_enableThreadAllocationLimit set them. The counter counts Chez's
+  bytes (bytes-allocated plus bytes-deallocated), exact to the byte.
+
+  The check: a thread with its flag on and its counter below 0. With
+  alloc-limit-kill? (GHC's allocLimitKill, on by default) it gets
+  AllocationLimitExceeded, thrown to itself (GHC's throwToSelf), and
+  the counter goes back to the grace, 100 KiB (GHC's allocLimitGrace,
+  fixed: no -xq). The flag stays on, so the thread gets another one
+  each 100 KiB until it turns the limit off or sets the counter.
+  With kill off the flag is cleared and nothing is thrown.
+  alloc-limit-hook? (GHC's allocLimitRunHook) is kept but not read:
+  GHC then runs base's handler in a new thread, we don't (§11).
+  setAllocLimitKill sets both; base never calls it.
+
+  The counter is reset before the raise: the raise does not return in
+  t, and in a resumer the current thread is another one, so a write
+  after it would hit the wrong thread.
+
+  Where it runs:
+  - the timer's marked spot, after -K, the same way (Note [The
+    timer]): with another thread to run, queued and the slice ends;
+    else raised now with a fresh slice, or queued (masked);
+  - check-only! (only with a stack limit in the internal variant:
+    Note [The stack limit]): raised with the rest of the slice, or
+    queued;
+  - control's restore-mask! to 0, outside atomically#
+    (check-alloc-limit!): queued, and restore-mask! delivers it. So
+    allocLimit3's mask_ gets it at its end, whether an expiry landed
+    inside the mask or not (GHC: queued inside, raised at the
+    unmask).
+  GHC checks at each return to the scheduler: each 4 KiB block, each
+  yield, block or switch. So a thread here can go past its limit by
+  a slice's allocation (D283 has the numbers), and a thread that
+  blocks before each expiry is checked only at its unmasks. A blocked
+  thread over its limit stays blocked (GHC's throwToSelf takes it off
+  its queue).
+
+  Masked or in a transaction: queued, delivered at a safe point. One
+  queued AllocationLimitExceeded at a time (self-throw-queued?), but
+  the counter is still reset at each hit. GHC queues one each block
+  past the grace.
+
+  A resumer gets the delivery back as for -K: raise-async-self!
+  gives #t, the arm enables and returns.
   |#
 
   #| Note [Timers and IO]
@@ -294,7 +476,9 @@
     thunk;
   - 'delay, 'read or 'write (status 5, 3, 4): remove-from-waiters!,
     here;
-  - a thread (status 12, BlockedOnMsgThrowTo): S02 adds the case;
+  - a throwto-msg (status 12, BlockedOnMsgThrowTo): the thread's own
+    entry, in its target's pending: remove-from-pending-queue!, here
+    (GHC's doneWithMsgThrowTo);
   - a TVar list (status 6, BlockedOnSTM): S03 adds the case.
 
   Each hook lives with the queue it unlinks from. All take the
@@ -310,13 +494,120 @@
   queued twice is switch-in!'s "no continuation" error. An MVar or
   blackhole waiter would stay in its queue as a stale waiter.
 
+  remove-blocked! does the dispatch: the four hooks, in turn (mvar's
+  through mvar-remove-hook).
+
   The landing: a woken thread goes on in suspend!'s return, so in
-  block!'s too. S02's check for async exceptions goes there, and
-  raises there. That covers every caller of block!: the MVar
-  primops, delay#, waitRead# and waitWrite# (block! in tail
+  block!'s too. The check for async exceptions is there, and raises
+  there (Note [Delivery]). That covers every caller of block!: the
+  MVar primops, delay#, waitRead# and waitWrite# (block! in tail
   position), and thunk's wait!, which calls the block hook not in
   tail position and then forces the thunk again whatever the wake
   value is. A check where each caller lands would miss wait!.
+  |#
+
+  #| Note [Delivery]
+
+  A port of GHC 9.14.1's rts/RaiseAsync.c (raiseAsync,
+  maybePerformBlockedException, throwToSelf) and rts/Exception.cmm
+  (stg_killMyself, stg_unmaskAsyncExceptionszh).
+
+  A thread's pending field holds the async exceptions thrown at it
+  (throwto-msg records, first to deliver first: GHC's
+  blocked_exceptions). Only the thread itself raises them, at a safe
+  point, in its own stack: its escapes and its continuation are
+  there. GHC raises from the thrower's side (raiseAsync). With one
+  capability the target runs no Haskell code before its next safe
+  point, so the two look the same, except for one case: a thread that
+  forces a thunk the target was evaluating, before that step, blocks
+  until the target delivers (GHC froze the thunk already; docs/spec.md
+  §11).
+
+  The order (GHC's blockedThrowTo): a new entry goes at the front,
+  so the newest is delivered first (LIFO). The one exception is a
+  raised entry (below): it stays first.
+
+  Raised entries. When GHC would raise now (throwTo's target can take
+  it: raise-in!, called by (vhc runtime async)), the entry goes at the
+  front with raised? #t. A blocked target is first taken off its
+  queue and woken with the async marker; a runnable one is just left
+  in the run queue. GHC's raise leaves the target masked, or dead
+  without a frame. So while the first entry is raised, throwTo treats
+  the target as masked (the thrower blocks), or as dead if it has no
+  frame (0). A thread has at most one raised entry. Every runnable
+  thread that is not current goes on at safe point (i) or (iv), so it
+  takes the raised entry before any Haskell code.
+
+  A target with no frame and nothing under evaluation (no saved head)
+  dies at once, in the thrower's window (GHC's STOP_FRAME case): off
+  the run queue or its block queue, status died. Not main.
+
+  thread-exit! wakes, with 0, every thrower still blocked on one of
+  the thread's entries, and empties pending (GHC's
+  awakenBlockedExceptionQueue, also for a thread that died).
+
+  deliver-pending! (count exactly 1) takes the first entry and:
+  - wakes its source with 0, if the source is blocked on this entry
+    (a blocked thrower, GHC's tryWakeupThread);
+  - takes the continuation K with call/cc, and freezes the update
+    list down to the innermost frame's head with one record (thunk's
+    freeze-update-list!, Note [Freezing] in (vhc runtime thunk)). Its
+    resume calls K with 'resume;
+  - cuts the head to the frame's head, writes the frame's mask (1
+    stays 1, else 2, GHC's Note [Apply the handler directly in
+    raiseAsync]) and escapes to the frame with a thrown record. The
+    landing is catch#'s. With no frame the thread exits with status
+    died (GHC: ThreadKilled); in the main thread that is a Chez error
+    (a program's main always has runMainIO's frame).
+  A resumer (a thread that forces a frozen thunk, Note [Resuming] in
+  (vhc runtime thunk)) calls the record's resume at count 1: then
+  deliver-pending! returns in the resumer, and its caller goes on
+  (Note [Windows in sched]). A delivery to a resumer inside the
+  resumed region may make several records (the run rule, Note
+  [Freezing]): deliver-pending! does not look at them.
+
+  The safe points, where a thread looks at its pending list:
+  (i) suspend!'s return. The async marker as the wake value means
+    throwTo took the thread off the queue it waited on: deliver,
+    then, in a resumer, call the caller's resume (the op runs
+    again). Any other value with mask 0 and no transaction: deliver,
+    and in a resumer return the value: the op was done before the
+    exception came (GHC's woken.hs, spike S10 case 14). So throwTo
+    must never write the marker over a value.
+  (ii) block!'s entry, when the thread can be interrupted in that
+    block (interruptible-now?: mask 0, or mask 2 and an
+    interruptible status, GHC's interruptible()): take the thread off
+    the queue it was just put on (remove-blocked!), deliver, and in
+    a resumer call resume. This also covers a thrower that has its
+    own pending entries (GHC's stg_killThreadzh).
+  (iii) control's restore-mask! to 0, which unmaskAsyncExceptions#
+    and every return to mask 0 use: the mask is written first, then
+    the list is looked at, in one window (stg_unmaskAsyncExceptionszh).
+  (iv) start-thread!, before the action, at mask 0: a thread killed
+    before it ran dies with nothing run (no frame yet).
+  (v) the marked spot in timer-expired!, at mask 0 (Note [The timer]).
+
+  A thread inside atomically# (trec set) is never delivered to: the
+  entry stays queued until a safe point after the transaction (until
+  S03, which aborts the transaction instead). A self-throw there is a
+  Chez error naming S03.
+
+  The self-throws:
+  - throw-to-self! (killThread# on the current thread,
+    stg_killMyself): the entry goes at the front, and is delivered at
+    once, mask or not (GHC #3279).
+  - raise-async-self! (the runtime's own: -K, the allocation limit,
+    GHC's throwToSelf): at mask 0 the same, else the entry goes in
+    as any other (LIFO), with source #f, and waits for a safe point
+    (Note [Throw to self when masked] in GHC's RaiseAsync.c). It
+    gives #t when it raised (it returns then only in a resumer, when
+    deliver-pending! returns), and #f when the entry waits. The
+    caller (the marked spot) puts at most one such entry per kind in
+    pending (self-throw-queued?).
+
+  Memory: a frozen record holds K, so the whole Chez stack below the
+  handler stays alive while a frozen thunk does (GHC keeps AP_STACKs
+  of the same size).
   |#
 
   ;;; State
@@ -342,6 +633,22 @@
   ;; eq? to a thread.
   (define (main) (car main-cell))
 
+  ;; The async marker's type. Private, so no Haskell value is eq? to
+  ;; the marker (a wake value can be any Haskell value, a placeholder
+  ;; symbol too).
+  (define-record-type async-wake
+    (nongenerative vhc:async-wake)
+    (sealed #t))
+
+  ;; The wake value that says: throwTo took the thread off its queue
+  ;; (Note [Delivery]).
+  (define async-marker (make-async-wake))
+
+  ;; mvar's remove-from-mvar-queue!, set by mvar at load: mvar imports
+  ;; sched, so sched can't import it. Until then nothing is an MVar
+  ;; waiter.
+  (define mvar-remove-hook (lambda (t) #f))
+
   ;;; The timer
   ;; See Note [The timer].
 
@@ -361,14 +668,18 @@
   (define tick-rate initial-tick-rate)
 
   ;; The current slice: its ticks, and the monotonic and collector
-  ;; clocks when it was armed, in ns.
+  ;; clocks when it was armed, in ns. slice-left: its ticks not armed
+  ;; yet, for the check-only expiries (Note [The stack limit]).
   (define slice-ticks 0)
+  (define slice-left 0)
   (define slice-start-ns 0)
   (define slice-gc-ns 0)
 
   ;; Expiries with a current thread, and the switches they made.
+  ;; check-expiries: the check-only ones, not in expiries.
   (define expiries 0)
   (define timer-switches 0)
+  (define check-expiries 0)
 
   ;; Should the timer run? The one place D267's choice goes: always,
   ;; or only with more than one live thread.
@@ -400,7 +711,18 @@
         (set! slice-start-ns (monotonic-ns))
         (set! slice-gc-ns (collector-ns))
         (set! context-switch? #f)
-        (set-timer n))))
+        (arm-chunk! n))))
+
+  ;; Sets the timer for the next part of the slice, left ticks: all of
+  ;; it, or with a stack limit at most max(1000, limit) ticks (a tick
+  ;; pushes about a word or two), so the -K check also runs inside a
+  ;; long slice (Note [The stack limit]). Interrupts off.
+  (define (arm-chunk! left)
+    (let ([chunk (if (and (> stack-limit 0) (eq? prims-variant 'internal))
+                     (min left (max quick-switch-ticks stack-limit))
+                     left)])
+      (set! slice-left (- left chunk))
+      (set-timer chunk)))
 
   ;; The tick rate after a slice of ticks that took ns of mutator
   ;; time. The sample, held within x2 of rate, counts half, and the
@@ -419,31 +741,104 @@
   (define (timer-expired!)
     (disable-interrupts)
     (let ([t (current-thread)])
-      (when t
-        (let ([now (monotonic-ns)]
-              [gc (collector-ns)])
-          (set! expiries (+ expiries 1))
-          (unless context-switch?
-            (set! tick-rate
-                  (next-tick-rate tick-rate slice-ticks
-                                  (- (- now slice-start-ns) (- gc slice-gc-ns)))))))
-      ;; S02 and S04 add their checks here, for a current t (Note [The
-      ;; timer]).
-      (cond
-        [(not t) (enable-interrupts)]
-        [(or (thread-trec t) (and (null? run-head) (not (waiters?))))
-         (arm-timer!)
-         (enable-interrupts)]
-        [else
-         (set! timer-switches (+ timer-switches 1))
-         (enqueue! t)
-         (suspend!)])))
+      (if (and t (> slice-left 0))
+          (check-only! t)
+          (slice-expired! t))))
+
+  ;; A check-only expiry: slice ticks are left (arm-chunk!). Only the
+  ;; checks run, and a delivery; no rate sample, no switch. The slice
+  ;; goes on: the next part is armed, also before a raise. Count 1 at
+  ;; entry.
+  (define (check-only! t)
+    (set! check-expiries (+ check-expiries 1))
+    (cond
+      ;; An entry queued earlier (a StackOverflow from inside
+      ;; atomically#, now committed): as at the marked spot.
+      [(deliverable? t)
+       (arm-chunk! slice-left)
+       (deliver-pending!)
+       (enable-interrupts)]
+      ;; -K. Raised: no return, except in a resumer. Queued: the slice
+      ;; goes on.
+      [(and (stack-over-limit? t)
+            (raise-async-self! (stack-overflow-value) stack-overflow-message
+                               (lambda () (arm-chunk! slice-left))))
+       (enable-interrupts)]
+      ;; The allocation limit, the same way.
+      [(and (alloc-limit-throw! t)
+            (raise-async-self! (alloc-limit-value) alloc-limit-message
+                               (lambda () (arm-chunk! slice-left))))
+       (enable-interrupts)]
+      [else
+       (arm-chunk! slice-left)
+       (enable-interrupts)]))
+
+  ;; The expiry at a slice's end. Count 1 at entry.
+  (define (slice-expired! t)
+    (when t
+      (let ([now (monotonic-ns)]
+            [gc (collector-ns)])
+        (set! expiries (+ expiries 1))
+        (unless context-switch?
+          (set! tick-rate
+                (next-tick-rate tick-rate slice-ticks
+                                (- (- now slice-start-ns) (- gc slice-gc-ns)))))))
+    ;; The marked spot: S04 adds its check here, for a current t
+    ;; (Note [The timer]).
+    (cond
+      [(not t) (enable-interrupts)]
+      ;; A switch due: suspend!'s return delivers. Else arm, deliver.
+      [(deliverable? t)
+       (cond
+         [(switch-due? t) (end-slice! t)]
+         [else
+          (arm-timer!)
+          (deliver-pending!)
+          (enable-interrupts)])]
+      ;; -K (Note [The stack limit]).
+      [(stack-over-limit? t)
+       (raise-at-slice-end! t (stack-overflow-value) stack-overflow-message)]
+      ;; The allocation limit (Note [The allocation limit]).
+      [(alloc-limit-throw! t)
+       (raise-at-slice-end! t (alloc-limit-value) alloc-limit-message)]
+      [else (end-slice! t)]))
+
+  ;; A runtime self-throw at the end of t's slice (-K, the allocation
+  ;; limit). With another thread to run: queued, and the switch goes
+  ;; on (suspend!'s return delivers it). Else raised now with a fresh
+  ;; slice: no return, except in a resumer; or queued (masked) and
+  ;; the slice ends. Count 1 at entry.
+  (define (raise-at-slice-end! t payload message)
+    (cond
+      [(switch-due? t)
+       (insert-entry! t (make-throwto-msg #f t payload message #f))
+       (end-slice! t)]
+      [(raise-async-self! payload message) (enable-interrupts)]
+      [else (end-slice! t)]))
+
+  ;; Does t's slice end switch to another thread? Not inside
+  ;; atomically#, and only with a thread runnable or a waiter.
+  (define (switch-due? t)
+    (not (or (thread-trec t) (and (null? run-head) (not (waiters?))))))
+
+  ;; The end of t's slice, from timer-expired!'s window: switch to the
+  ;; next thread, or arm again (Note [The timer]).
+  (define (end-slice! t)
+    (cond
+      [(not (switch-due? t))
+       (arm-timer!)
+       (enable-interrupts)]
+      [else
+       (set! timer-switches (+ timer-switches 1))
+       (enqueue! t)
+       (suspend! return-0)]))
 
   ;; fork#: the parent keeps at most quick-switch-ticks of its slice.
   ;; Interrupts off.
   (define (quick-switch!)
     (let ([left (set-timer quick-switch-ticks)])
       (when (< 0 left quick-switch-ticks) (set-timer left)))
+    (set! slice-left 0)
     (set! context-switch? #t))
 
   ;; forkOn#: the slice goes on, but the timer runs. Interrupts off.
@@ -462,6 +857,132 @@
 
   ;; The quantum in ns.
   (define (scheduler-quantum) quantum-ns)
+
+  ;;; The stack limit
+  ;; See Note [The stack limit].
+
+  ;; -K in words. 0: no limit.
+  (define stack-limit 0)
+
+  ;; Sets the stack limit: words, a fixnum >= 0 (0: none; the walk
+  ;; sums with fx ops). The next expiry uses it.
+  (define (set-stack-limit-words! n)
+    (unless (and (fixnum? n) (>= n 0))
+      (error 'set-stack-limit-words! "not a fixnum >= 0" n))
+    (set! stack-limit n))
+
+  ;; The stack limit in words.
+  (define (stack-limit-words) stack-limit)
+
+  ;; The message of a StackOverflow entry. One string, so
+  ;; self-throw-queued? can find the entry with eq?.
+  (define stack-overflow-message "stack overflow")
+
+  ;; base's stackOverflow, or the placeholder StackOverflow
+  ;; (raise-base-exception's lookup).
+  (define (stack-overflow-value)
+    (if (top-level-bound? stack-overflow-name)
+        (top-level-value stack-overflow-name)
+        'StackOverflow))
+
+  ;; Should t get a StackOverflow now? A limit, none queued, and the
+  ;; walk reaches the limit (never in the portable variant).
+  ;; Interrupts off.
+  (define (stack-over-limit? t)
+    (and (> stack-limit 0)
+         (not (self-throw-queued? t stack-overflow-message))
+         (let ([w (thread-stack-words t stack-limit)])
+           (and w (>= w stack-limit)))))
+
+  ;; The walk's marks: thread -> a list of weak pairs (link . words),
+  ;; the top three links of t's last whole walk and the words from
+  ;; each down (prims's stack-walk). Three, so a short catch# popped
+  ;; and pushed again on top of a deep stack still meets one. The
+  ;; pairs are weak, so a stale mark (the stack shrank below it) holds
+  ;; nothing alive; the key is an ephemeron. Not a thread field: the
+  ;; record is final (S04, S05).
+  (define stack-marks (make-ephemeron-eq-hashtable))
+
+  ;; The links the last walk visited, for the tests.
+  (define walk-hops 0)
+
+  ;; The words of t's stack (t is current), from the walk: it stops at
+  ;; the first mark it meets and adds its words. Stops at limit (then
+  ;; >= limit, and the marks stay). #f in the portable variant.
+  ;; Interrupts off.
+  (define (thread-stack-words t limit)
+    (let-values ([(w marks hops)
+                  (stack-walk limit (eq-hashtable-ref stack-marks t '()))])
+      (set! walk-hops hops)
+      (when marks
+        (eq-hashtable-set! stack-marks t marks))
+      w))
+
+  ;; The links the last thread-stack-words visited.
+  (define (last-walk-hops) walk-hops)
+
+  ;; Is a runtime self-throw (source #f) with this message (eq?) in
+  ;; t's pending? Interrupts off.
+  (define (self-throw-queued? t message)
+    (exists (lambda (e)
+              (and (not (throwto-msg-source e)) (eq? (throwto-msg-message e) message)))
+            (thread-pending t)))
+
+  ;;; The allocation limit
+  ;; See Note [The allocation limit].
+
+  ;; GHC's allocLimitKill and allocLimitRunHook (rts/Schedule.c), set
+  ;; by setAllocLimitKill. Nothing reads the hook flag: no hook thread.
+  (define alloc-limit-kill? #t)
+  (define alloc-limit-hook? #f)
+
+  ;; setAllocLimitKill's two bools: 0 is false, anything else true.
+  (define (set-alloc-limit-flags! kill hook)
+    (set! alloc-limit-kill? (not (eqv? kill 0)))
+    (set! alloc-limit-hook? (not (eqv? hook 0))))
+
+  ;; The two flags, kill and hook, for the tests.
+  (define (alloc-limit-flags) (values alloc-limit-kill? alloc-limit-hook?))
+
+  ;; The counter after a throw: GHC's allocLimitGrace (100 KiB,
+  ;; rts/RtsFlags.c), fixed (-xq is not taken).
+  (define alloc-limit-grace (* 100 1024))
+
+  ;; The message of an AllocationLimitExceeded entry. One string, so
+  ;; self-throw-queued? can find the entry with eq?.
+  (define alloc-limit-message "allocation limit exceeded")
+
+  ;; base's allocationLimitExceeded, or the placeholder
+  ;; AllocationLimitExceeded.
+  (define (alloc-limit-value)
+    (if (top-level-bound? allocation-limit-exceeded-name)
+        (top-level-value allocation-limit-exceeded-name)
+        'AllocationLimitExceeded))
+
+  ;; Should t (current) get an AllocationLimitExceeded now? Its flag is
+  ;; on and its counter below 0. Then with kill on, the counter goes
+  ;; back to the grace (hence the !), and #t unless one is queued. The reset comes
+  ;; first: the raise does not return in t. With kill off the flag is
+  ;; cleared, #f. A port of GHC's schedulePostRunThread
+  ;; (rts/Schedule.c). Interrupts off.
+  (define (alloc-limit-throw! t)
+    (and (thread-alloc-limit? t)
+         (< (rts:stg_getThreadAllocationCounterzh) 0)
+         (cond
+           [alloc-limit-kill?
+            (prim:setThreadAllocationCounter^ alloc-limit-grace)
+            (not (self-throw-queued? t alloc-limit-message))]
+           [else
+            (rts:rts_disableThreadAllocationLimit t)
+            #f])))
+
+  ;; The check at control's restore-mask! to 0, outside atomically#:
+  ;; queues the entry, and the caller delivers it. t is current.
+  ;; Interrupts off.
+  (define (check-alloc-limit! t)
+    (when (alloc-limit-throw! t)
+      (insert-entry! t (make-throwto-msg #f t (alloc-limit-value)
+                                         alloc-limit-message #f))))
 
   ;;; Sleepers and IO waiters
   ;; See Note [Timers and IO].
@@ -605,18 +1126,35 @@
 
   ;; Stops the current thread and runs the next one. Disable count
   ;; exactly 1 at entry (Note [Windows in sched]). Returns the wake
-  ;; value when the thread runs again, with interrupts on. S02's
-  ;; check for async exceptions goes in this return, so it covers
-  ;; block! and all its callers (Note [Removing a blocked thread]).
-  (define (suspend!)
+  ;; value when the thread runs again, with interrupts on. The return
+  ;; is safe point (i): it covers block! and all its callers (Note
+  ;; [Removing a blocked thread], Note [Delivery]).
+  ;;
+  ;; resume: a procedure of no arguments, the caller's way to go on
+  ;; when an async exception took the thread off the queue it waited
+  ;; in (GHC's stg_block_* return frames). An MVar op runs again; the
+  ;; others give 0 (return-0). Called only in a resumer (D278 (1)).
+  (define (suspend! resume)
     (let* ([t (current-thread)]
            [v (call/1cc
                (lambda (k)
                  (thread-cont-set! t k)
                  (switch-out! t)
                  (run-next!)))])
-      (enable-interrupts)
-      v))
+      ;; Count 1. Read the current thread again: in a resumer this code
+      ;; runs in another thread than the one that blocked.
+      (let ([me (current-thread)])
+        (cond
+          [(eq? v async-marker)
+           (when (and (pair? (thread-pending me)) (not (thread-trec me)))
+             (deliver-pending!))
+           (enable-interrupts)
+           (resume)]
+          [(deliverable? me)
+           (deliver-pending!)
+           (enable-interrupts)
+           v]
+          [else (enable-interrupts) v]))))
 
   ;; Blocks the current thread on reason (thread-blocked-on says what
   ;; it can be) until wake!. status is the code threadStatus# gives
@@ -624,13 +1162,40 @@
   ;; Disable count exactly 1 at entry (Note [Windows in sched]), and
   ;; the thread already on the object's queue, so no waker can miss
   ;; it. Returns the wake value, with interrupts on. It returns
-  ;; through suspend!, where S02 raises async exceptions, so a caller
-  ;; need not check (Note [Removing a blocked thread]).
-  (define (block! reason status)
+  ;; through suspend!, where async exceptions are raised, so a caller
+  ;; need not check (Note [Removing a blocked thread]). resume is
+  ;; suspend!'s.
+  ;;
+  ;; The entry is safe point (ii): with an exception pending and the
+  ;; thread interruptible in this block, it is taken off the queue
+  ;; again and the exception is raised instead (GHC's threadPaused,
+  ;; then maybePerformBlockedException).
+  (define (block! reason status resume)
     (let ([t (current-thread)])
       (thread-blocked-on-set! t reason)
-      (thread-status-set! t status))
-    (suspend!))
+      (thread-status-set! t status)
+      (cond
+        [(and (pair? (thread-pending t)) (interruptible-now? t status))
+         (unblock-to-deliver! t)
+         (deliver-pending!)
+         (enable-interrupts)
+         (resume)]
+        [else (suspend! resume)])))
+
+  ;; block!'s entry, before a delivery: takes t off the queue it was
+  ;; just put on, and makes it running again. A Chez error if it is
+  ;; not there. Count 1.
+  (define (unblock-to-deliver! t)
+    (unless (remove-blocked! t)
+      (all-interrupts-on!)
+      (error 'block! "the thread is not on the queue it blocks on" (thread-id t)))
+    (thread-blocked-on-set! t #f)
+    (thread-status-set! t status-running))
+
+  ;; The resume of every wait that just gives 0 when it ends: yield#,
+  ;; the timer, delay#, waitRead#, waitWrite#, a blackhole (thunk's
+  ;; wait! forces the thunk again whatever it gets).
+  (define (return-0) 0)
 
   ;; Makes the blocked thread t runnable: status running again, at the
   ;; back of the run queue. The caller keeps running (GHC's
@@ -653,7 +1218,7 @@
   ;; calls it through its hook.
   (define (block-on-blackhole! w owner)
     (promote! owner)
-    (block! w status-blocked-on-black-hole))
+    (block! w status-blocked-on-black-hole return-0))
 
   ;; Moves t to the front of the run queue, if it is runnable and
   ;; queued (GHC's promoteInRunQueue). Else nothing.
@@ -673,6 +1238,22 @@
              (set! run-head cell)]
             [else (loop cell)]))))
     (enable-interrupts))
+
+  ;; Takes t out of the run queue. #t if it was there. Interrupts off.
+  (define (unqueue! t)
+    (cond
+      [(null? run-head) #f]
+      [(eq? (car run-head) t) (dequeue!) #t]
+      [else
+       (let loop ([prev run-head])
+         (let ([cell (cdr prev)])
+           (cond
+             [(null? cell) #f]
+             [(eq? (car cell) t)
+              (set-cdr! prev (cdr cell))
+              (when (eq? cell run-tail) (set! run-tail prev))
+              #t]
+             [else (loop cell)])))]))
 
   ;;; Rounds of the waiters
   ;;; See Note [Timers and IO].
@@ -815,6 +1396,198 @@
        #t]
       [else #f]))
 
+  ;;; Async exceptions
+  ;;; See Note [Delivery].
+
+  ;; For mvar, at load.
+  (define (set-mvar-remove-hook! p) (set! mvar-remove-hook p))
+
+  ;; Takes the blocked thread t off what it waits on: GHC's
+  ;; removeFromQueues. #t if it was there. Interrupts off. See Note
+  ;; [Removing a blocked thread].
+  (define (remove-blocked! t)
+    (or (remove-from-blackhole-queue! t)
+        (remove-from-waiters! t)
+        (remove-from-pending-queue! t)
+        (mvar-remove-hook t)))
+
+  ;; GHC's doneWithMsgThrowTo (rts/RaiseAsync.c, from removeFromQueues):
+  ;; if t is blocked in throwTo, takes its entry out of its target's
+  ;; pending and gives #t. Else #f. Interrupts off.
+  (define (remove-from-pending-queue! t)
+    (let ([entry (thread-blocked-on t)])
+      (and (throwto-msg? entry)
+           (eq? (throwto-msg-source entry) t)
+           (let ([target (throwto-msg-target entry)])
+             (thread-pending-set! target (remq entry (thread-pending target)))
+             #t))))
+
+  ;; Can a block with status be interrupted? GHC's interruptible()
+  ;; (rts/RaiseAsync.h): the MVar ops, read, write, delay, throwTo.
+  ;; Not a blackhole. STM (6) is S03's.
+  (define (interruptible-status? status)
+    (or (= status status-blocked-on-mvar)
+        (= status status-blocked-on-mvar-read)
+        (= status status-blocked-on-read)
+        (= status status-blocked-on-write)
+        (= status status-blocked-on-delay)
+        (= status status-blocked-on-msg-throw-to)))
+
+  ;; Can an async exception interrupt t in a block with status? Mask
+  ;; 0, or mask 2 and an interruptible block; never inside
+  ;; atomically#.
+  (define (interruptible-now? t status)
+    (and (not (thread-trec t))
+         (let ([m (thread-mask t)])
+           (or (= m 0)
+               (and (= m 2) (interruptible-status? status))))))
+
+  ;; Does t take a pending exception at a plain safe point? Something
+  ;; pending, mask 0, not inside atomically#.
+  (define (deliverable? t)
+    (and (pair? (thread-pending t))
+         (= (thread-mask t) 0)
+         (not (thread-trec t))))
+
+  ;; Raises the first pending exception in the current thread. Count
+  ;; exactly 1 (a Chez error else: a wrong count would hang later).
+  ;; Never returns, except in a resumer (a thread that forced a
+  ;; frozen thunk): there it gives 'resume, with the count at 1. See
+  ;; Note [Delivery].
+  (define (deliver-pending!)
+    (let ([n (disable-interrupts)])
+      (enable-interrupts)
+      (unless (= n 2)
+        (all-interrupts-on!)
+        (error 'deliver-pending! "the disable count is not 1" (- n 1))))
+    (let* ([t (current-thread)]
+           [entry (car (thread-pending t))]
+           [frames (thread-handlers t)]
+           [f (and (pair? frames) (car frames))]
+           [stop (and f (handler-frame-head f))]
+           [source (throwto-msg-source entry)])
+      (thread-pending-set! t (cdr (thread-pending t)))
+      ;; GHC's maybePerformBlockedException wakes the thrower.
+      (when (and source (eq? (thread-blocked-on source) entry))
+        (wake! source 0))
+      (call/cc
+       (lambda (k)
+         (freeze-update-list! (update-list-head) stop (lambda () (k 'resume))
+                              (thread-metacont t))
+         (set-update-list-head! stop)
+         (cond
+           [f
+            (thread-mask-set! t (if (= (handler-frame-mask f) 1) 1 2))
+            (enable-interrupts)
+            ((handler-frame-escape f)
+             (make-thrown f (throwto-msg-payload entry) (throwto-msg-message entry)))]
+           [(main-thread? t)
+            (all-interrupts-on!)
+            (error 'deliver-pending! "no handler frame in the main thread"
+                   (throwto-msg-message entry))]
+           [else
+            (enable-interrupts)
+            (thread-exit! status-died)])))))
+
+  ;; killThread# on the current thread (GHC's stg_killMyself): raises
+  ;; payload now, mask or not. Count 0. Gives 0, in a resumer only
+  ;; (killThread# returns as if it had returned). Inside atomically#
+  ;; a Chez error.
+  (define (throw-to-self! payload message)
+    (disable-interrupts)
+    (let ([t (current-thread)])
+      (when (thread-trec t)
+        (all-interrupts-on!)
+        (error 'prim:killThread^ "throwTo the current thread inside atomically#: S03"
+               (thread-id t)))
+      ;; The front: this one is raised now, the others wait.
+      (thread-pending-set! t (cons (make-throwto-msg t t payload message #f)
+                                   (thread-pending t)))
+      (deliver-pending!)
+      (enable-interrupts)
+      0))
+
+  ;; The runtime's own async exception for the current thread (-K,
+  ;; the allocation limit; GHC's throwToSelf). Count 1, from the
+  ;; timer's handler. Mask 0 outside atomically#: raised now, the
+  ;; timer armed first by (arm!) (Note [The timer]; a fresh slice by
+  ;; default, the rest of the slice from a check-only expiry); it
+  ;; returns only in a resumer, and gives #t: raised. Else queued as
+  ;; any other entry (insert-entry!), source #f, and gives #f. The
+  ;; count is 1 at the return.
+  (define raise-async-self!
+    (case-lambda
+      [(payload message) (raise-async-self! payload message arm-timer!)]
+      [(payload message arm!)
+       (let* ([t (current-thread)]
+              [entry (make-throwto-msg #f t payload message #f)])
+         (cond
+           [(and (= (thread-mask t) 0) (not (thread-trec t)))
+            (thread-pending-set! t (cons entry (thread-pending t)))
+            (arm!)
+            (deliver-pending!)
+            #t]
+           [else
+            (insert-entry! t entry)
+            #f]))]))
+
+  ;; Puts entry in t's pending: at the front, but after a raised first
+  ;; entry (GHC's blockedThrowTo: LIFO). Interrupts off.
+  (define (insert-entry! t entry)
+    (let ([pending (thread-pending t)])
+      (thread-pending-set!
+       t
+       (if (and (pair? pending) (throwto-msg-raised? (car pending)))
+           (cons (car pending) (cons entry (cdr pending)))
+           (cons entry pending)))))
+
+  ;; Puts an async exception for target in its pending list
+  ;; (insert-entry!). source is the thrower or #f. Gives the entry.
+  ;; Nothing is delivered or woken here: (vhc runtime async)'s
+  ;; throwTo does that.
+  (define (queue-throwto! target source payload message)
+    (let ([entry (make-throwto-msg source target payload message #f)])
+      (disable-interrupts)
+      (insert-entry! target entry)
+      (enable-interrupts)
+      entry))
+
+  ;; The effect of GHC's raiseAsync for throwTo (rts/RaiseAsync.c), on
+  ;; target, which is not the current thread and can take the
+  ;; exception now. Count 1, the caller's window. See Note [Delivery]:
+  ;; - no frame, nothing under evaluation, not main: it dies now
+  ;;   (raiseAsync's STOP_FRAME case);
+  ;; - blocked: off its queue (a Chez error if it is not there), the
+  ;;   raised entry first, woken with the async marker (to the back,
+  ;;   as GHC's raiseAsync at done:);
+  ;; - runnable: only the raised entry first.
+  (define (raise-in! target source payload message)
+    (let ([blocked? (not (= (thread-status target) status-running))])
+      (when blocked?
+        (unless (remove-blocked! target)
+          (all-interrupts-on!)
+          (error 'raise-in! "the thread is not on the queue it blocks on"
+                 (thread-id target))))
+      (cond
+        [(and (null? (thread-handlers target))
+              (not (thread-saved-head target))
+              (not (main-thread? target)))
+         (if blocked?
+             (begin
+               (thread-blocked-on-set! target #f)
+               (thread-wake-at-set! target #f)
+               (thread-fd-set! target #f))
+             (unless (unqueue! target)
+               (all-interrupts-on!)
+               (error 'raise-in! "a runnable thread not in the run queue"
+                      (thread-id target))))
+         (finish-thread! target status-died)]
+        [else
+         (thread-pending-set! target
+                              (cons (make-throwto-msg source target payload message #t)
+                                    (thread-pending target)))
+         (when blocked? (wake! target async-marker))])))
+
   ;;; Threads
 
   ;; A new thread that runs (action s), then exits. It inherits the
@@ -857,8 +1630,10 @@
     (enqueue! t))
 
   ;; The body of a forked thread, in its empty continuation. action
-  ;; may be a thunk.
+  ;; may be a thunk. Count 1 at entry. Safe point (iv): a thread
+  ;; killed before it ran dies here (Note [Delivery]).
   (define (start-thread! action)
+    (when (deliverable? (current-thread)) (deliver-pending!))
     (enable-interrupts)
     (apply1 (whnf action) 0)
     (thread-exit! status-finished))
@@ -868,11 +1643,24 @@
   (define (thread-exit! status)
     (disable-interrupts)
     (let ([t (current-thread)])
-      (thread-status-set! t status)
-      (thread-cont-set! t #f)
-      (set! live-threads (- live-threads 1))
+      (finish-thread! t status)
       (switch-out! t)
       (run-next!)))
+
+  ;; t is done, with status (finished or died): no cont, one live
+  ;; thread less. The throwers blocked on its entries wake with 0, and
+  ;; pending is emptied (GHC's awakenBlockedExceptionQueue, called for
+  ;; every thread that ends). Interrupts off.
+  (define (finish-thread! t status)
+    (thread-status-set! t status)
+    (thread-cont-set! t #f)
+    (set! live-threads (- live-threads 1))
+    (for-each (lambda (entry)
+                (let ([source (throwto-msg-source entry)])
+                  (when (and source (eq? (thread-blocked-on source) entry))
+                    (wake! source 0))))
+              (thread-pending t))
+    (thread-pending-set! t '()))
 
   ;; Runs body as the main thread and never returns. For hs-main: the
   ;; current thread must be main. Its live state goes into its fields,
@@ -904,7 +1692,7 @@
   (define (prim:yield^)
     (disable-interrupts)
     (enqueue! (current-thread))
-    (suspend!))
+    (suspend! return-0))
 
   ;; delay# us s: sleeps at least us microseconds (Note [Timers and
   ;; IO]).
@@ -915,7 +1703,7 @@
       (let ([t (current-thread)])
         (thread-wake-at-set! t at)
         (insert-sleeper! t at))
-      (block! 'delay status-blocked-on-delay)))
+      (block! 'delay status-blocked-on-delay return-0)))
 
   ;; waitRead# fd s and waitWrite# fd s: wait until fd is ready.
   (define (prim:waitRead^ fd)
@@ -934,16 +1722,18 @@
     (let ([t (current-thread)])
       (thread-fd-set! t fd)
       (append-io-waiter! t))
-    (block! reason status))
+    (block! reason status return-0))
 
   ;;; The tool rule
 
   ;; Back to one thread: the main thread is current again (its live
   ;; state from its fields, if it was not running), the queue is
-  ;; empty (the threads in it are dropped), listThreads# gives main
-  ;; only, the timer is off. If main was collected, a new thread
-  ;; takes its place. reset-haskell-state! in (vhc runtime control)
-  ;; calls it first.
+  ;; empty (the threads in it are dropped), main has no pending async
+  ;; exception, listThreads# gives main only, the timer is off, no
+  ;; stack limit (-K: hs-main sets it after), the allocation limit
+  ;; flags are GHC's defaults and main's limit is off. If main was
+  ;; collected, a new thread takes its place. reset-haskell-state! in
+  ;; (vhc runtime control) calls it first.
   ;;
   ;; A main that is not current is taken as switched out: its fields
   ;; hold its head, errno and counter. A caller that made another
@@ -969,6 +1759,11 @@
       (set-io-waiters! '())
       (set! live-threads 1)
       (set! context-switch? #f)
+      (set! slice-left 0)
+      (set! stack-limit 0)
+      (hashtable-clear! stack-marks)
+      (set-alloc-limit-flags! 1 0)
+      (rts:rts_disableThreadAllocationLimit m)
       (thread-cont-set! m #f)
       (thread-blocked-on-set! m #f)
       (thread-wake-at-set! m #f)
@@ -987,6 +1782,9 @@
 
   ;; Two values: the expiries and the switches they made, so far.
   (define (timer-counts) (values expiries timer-switches))
+
+  ;; The check-only expiries so far.
+  (define (check-expiry-count) check-expiries)
 
   ;; The tick rate now, in ticks per ms.
   (define (scheduler-tick-rate) tick-rate)
@@ -1009,6 +1807,7 @@
   ;;; At load
 
   (set-blackhole-hooks! block-on-blackhole! wake!)
+  ;; mvar sets mvar-remove-hook when it loads.
   ;; A thread parameter, not bound in a continuation: the empty
   ;; continuation keeps it.
   (timer-interrupt-handler timer-expired!))

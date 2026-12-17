@@ -328,8 +328,10 @@
                                            "GHC.Internal.TopHandler"))
                             (list (string-append "load main:Main " normal-out
                                                  "/main/Main.so"))
-                            (map gi-load '("GHC.Internal.Control.Exception.Base"
-                                           "GHC.Internal.IO.Exception"))
+                            (map gi-load '("GHC.Internal.Conc.Signal"
+                                           "GHC.Internal.Control.Exception.Base"
+                                           "GHC.Internal.IO.Exception"
+                                           "GHC.Internal.Weak.Finalize"))
                             (list (string-append "load native " (current-directory) "/"
                                                  lib)))
                     (split-lines e)))))
@@ -514,6 +516,8 @@
                 ""
                 "  -?        Prints this message and exits; the program is not executed"
                 "  --info    Print information about the RTS used by this program"
+                "  -K<size>  Sets the maximum stack size (default: 80% of the heap)"
+                "            e.g.: -K32k -K512k -K8M"
                 "  -s[<file>] Summary  GC statistics (if <file> omitted, uses stderr)"
                 "  -C<secs>  Context-switch interval in seconds."
                 "            0 or no argument means switch as often as possible."
@@ -528,6 +532,18 @@
   (check-equal! "rts: an unknown option: the message, the usage, exit 1"
                 (list 1 "" (string-append "main: unknown RTS option: -A1m\n"
                                           (usage "main")))
+                (list st o e)))
+
+(let-values ([(st o e) (run-case "args" " +RTS -K8m -K0 -RTS a")])
+  (check-equal! "rts: -K8m -K0: main runs" (list 0 (string-append args-name "\na\n") "")
+                (list st o e)))
+
+;; A bad -K: GHC's decodeSize text, exit 1 at once, no usage.
+(let-values ([(st o e) (run-case "args" " +RTS -A1m -K5x -? -RTS")])
+  (check-equal! "rts: a bad -K: the messages so far, exit 1, no usage"
+                (list 1 "" (string-append "main: unknown RTS option: -A1m\n"
+                                          "main: error in RTS option -K5x:"
+                                          " unknown unit suffix 'x'\n"))
                 (list st o e)))
 
 (let ([bad (string-append rts-work "/nope/st")])

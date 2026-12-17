@@ -73,8 +73,8 @@
               '(("unknown RTS option: --foo") #t #f #t)
               (parse "-s" "--foo"))
 (check-equal! "parse: messages in order"
-              '(("unknown RTS option: -K1m" "unexpected RTS argument: x") #t #f #f)
-              (parse "-K1m" "x"))
+              '(("unknown RTS option: -A1m" "unexpected RTS argument: x") #t #f #f)
+              (parse "-A1m" "x"))
 
 ;;; -C
 
@@ -109,6 +109,78 @@
 (check-equal! "-C: a bad one keeps the value before" '(("bad value for -C") #t 0)
               (parse-c "-C0" "-Cx"))
 (check-equal! "-C then --info" '(() #f #t #f) (parse "-C0.5" "--info"))
+
+;;; -K
+
+;; The parse of strs: messages, error?, fatal?, the stack limit in
+;; bytes (#f: the default).
+(define (parse-k . strs)
+  (let ([o (parse-rts-options (map string->utf8 strs))])
+    (list (rts-options-messages o) (rts-options-error? o) (rts-options-fatal? o)
+          (rts-options-stack-limit o))))
+
+;; The values GHC 9.14.1 takes (checked natively with -rtsopts).
+(for-each
+ (lambda (p)
+   (check-equal! (string-append "-K: " (car p)) (list '() #f #f (cdr p))
+                 (parse-k (car p))))
+ '(("-K" . 0) ("-K0" . 0) ("-K8m" . 8388608) ("-K8M" . 8388608)
+   ("-K1.5m" . 1572864) ("-K0.1k" . 102) ("-K.5k" . 512) ("-K1w" . 8) ("-K3W" . 24)
+   ("-K5B" . 5) ("-K5b" . 5) ("-K5" . 5) ("-K1g" . 1073741824) ("-K3G" . 3221225472)
+   ("-K5mjunk" . 5242880) ("-K 1e3" . 1000) ("-K\t7k" . 7168) ("-K+5" . 5)
+   ("-K-0" . 0) ("-K4294967295" . 4294967295) ("-K5." . 5) ("-K7" . 7)
+   ;; 2^64 bytes and up: x86_64's (uint64) of the double is 0.
+   ("-K1e20" . 0) ("-K1e400" . 0) ("-K18446744073709551615" . 0)))
+(check-equal! "-K: the default is #f" '(() #f #f #f) (parse-k))
+(check-equal! "-K: the last wins" '(() #f #f 1024) (parse-k "-K8m" "-K1k"))
+(check-equal! "-K: with -s and -C"
+              '(() #f #f 4096) (parse-k "-s" "-K4k" "-C0"))
+
+;; GHC's decodeSize texts: exit 1 at once, no usage.
+(for-each
+ (lambda (p)
+   (check-equal! (string-append "-K: bad " (car p))
+                 (list (list (string-append "error in RTS option " (car p) ": " (cdr p)))
+                       #f #t #f)
+                 (parse-k (car p))))
+ '(("-K4g" . "size outside allowed range (0 - 4294967295)")
+   ("-K1t" . "size outside allowed range (0 - 4294967295)")
+   ("-K4294967296" . "size outside allowed range (0 - 4294967295)")
+   ("-K1e19" . "size outside allowed range (0 - 4294967295)")
+   ("-K-1" . "size outside allowed range (0 - 4294967295)")
+   ("-K-0.5" . "size outside allowed range (0 - 4294967295)")
+   ("-Kfoo" . "unable to parse number 'foo'")
+   ("-K " . "unable to parse number ' '")
+   ("-K." . "unable to parse number '.'")
+   ("-K5x" . "unknown unit suffix 'x'")
+   ("-K1e" . "unknown unit suffix 'e'")
+   ("-K5 " . "unknown unit suffix ' '")
+   ;; GHC reads hex, inf and nan (strtod); we don't (§11).
+   ("-K0x10" . "unknown unit suffix 'x'")
+   ("-Kinf" . "unable to parse number 'inf'")))
+(check-equal! "-K: a bad byte as the suffix is U+FFFD"
+              '(("error in RTS option -K5\xFFFD;: unknown unit suffix '\xFFFD;'")
+                #f #t #f)
+              (let ([o (parse-rts-options
+                        (list (u8-list->bytevector
+                               (append (bytevector->u8-list (string->utf8 "-K5"))
+                                       '(255)))))])
+                (list (rts-options-messages o) (rts-options-error? o)
+                      (rts-options-fatal? o) (rts-options-stack-limit o))))
+(check-equal! "-K: a bad one stops the parse, earlier messages kept"
+              '(("unknown RTS option: -A1m"
+                 "error in RTS option -Kx: unable to parse number 'x'")
+                #t #t #f)
+              (parse-k "-A1m" "-Kx" "-K8m" "bad" "--info"))
+(check-equal! "-K: --info first wins" '(() #f #t #f) (parse "--info" "-Kfoo"))
+
+(check-equal! "default -K: 8 MB with no memory size" 1048576
+              (default-stack-limit-words 0))
+(check-equal! "default -K: 80% of 16 GB" (quotient (quotient (* 8 (expt 2 34)) 10) 8)
+              (default-stack-limit-words (expt 2 34)))
+(check-equal! "default -K: at most UINT32_MAX words" 4294967295
+              (default-stack-limit-words (expt 2 40)))
+(check-equal! "default -K: 80% rounds down" 1 (default-stack-limit-words 10))
 
 ;;; The texts
 
@@ -149,7 +221,16 @@
 (check! "usage: names -C"
         (exists (lambda (l) (contains? l "-C<secs>  Context-switch interval in seconds."))
                 rts-usage-lines))
-(check-equal! "usage: 17 lines" 17 (length rts-usage-lines))
+(check-equal! "usage: -K, GHC's two lines after --info"
+              '("  --info    Print information about the RTS used by this program"
+                "  -K<size>  Sets the maximum stack size (default: 80% of the heap)"
+                "            e.g.: -K32k -K512k -K8M")
+              (let loop ([ls rts-usage-lines])
+                (if (string=? (car ls)
+                              "  --info    Print information about the RTS used by this program")
+                    (list (car ls) (cadr ls) (caddr ls))
+                    (loop (cdr ls)))))
+(check-equal! "usage: 19 lines" 19 (length rts-usage-lines))
 
 (check-equal! "stats header: quoted, then +RTS"
               (string->utf8 "'./p' 'a b' +RTS '-sx' \n")

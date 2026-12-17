@@ -15,6 +15,7 @@
 ;;; collection, finished threads included).
 (import (chezscheme) (tests harness) (tests rt-util)
         (vhc runtime sched)
+        (vhc runtime async)
         (vhc runtime control)
         (vhc runtime thunk)
         (vhc runtime thread)
@@ -137,6 +138,19 @@
   (check! "3, 4: join" (join!))
   (c-close (car p))
   (c-close (cdr p)))
+
+;; B kills A, which is blocked under uninterruptibleMask_: B waits
+;; for A (12) until A ends.
+(let* ([m (prim:newMVar^)]
+       [a (prim:maskUninterruptible^
+           (lambda (s) (prim:fork^ (act (lambda () (prim:takeMVar^ m))))))]
+       [b (prim:fork^ (act (lambda () (prim:killThread^ a 'x))))])
+  (prim:yield^)
+  (check-equal! "12: killThread# on a masked thread" '(12 0 0) (status-of b))
+  (prim:putMVar^ m 0)
+  (check! "12: join" (join!))
+  (check-equal! "12: both finished" '((16 0 0) (16 0 0))
+                (list (status-of a) (status-of b))))
 
 ;;; The locked bit (GHC's conc071: threadCapability gives (0, True)
 ;;; for forkOn)

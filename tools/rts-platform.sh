@@ -74,7 +74,8 @@ cat > "$tmp" <<EOF || exit 1
     sigpipe sigkill sigstop sigtstp sigttin sigttou sigcont
     sig-dfl sig-unblock sizeof-sigset
     pollin pollout
-    lc-ctype)
+    lc-ctype
+    sc-phys-pages sc-pagesize)
   (import (chezscheme))
 
   ;; HsBaseConfig.h
@@ -106,7 +107,11 @@ cat > "$tmp" <<EOF || exit 1
   (define pollout 4)
 
   ;; <locale.h>
-  (define lc-ctype 0))
+  (define lc-ctype 0)
+
+  ;; <unistd.h>
+  (define sc-phys-pages 85)
+  (define sc-pagesize 30))
 EOF
 
 if cmp -s "$tmp" "$file"; then

@@ -31,14 +31,20 @@
 ;; Builds program p at level into dir/<tag>/<P>/<P>. Returns the
 ;; status and GHC's output. The source path is the export's relative
 ;; one, since a .stderr can hold a call site with it. The executable
-;; is named P, since getProgName prints it.
+;; is named P, since getProgName prints it. p's .ghc-opts go after the
+;; level's flag, as in export-main!.
 (define (build! p level)
   (let* ([d (string-append dir "/" (car level) "/" p)]
          [src (program-dir p)]
          [own (string-append src "/" p)]
+         ;; -rtsopts, as GHC's testsuite (mk/test.mk): VHC takes every
+         ;; RTS option it knows (-K, -C) with no flag.
          [cmd (string-append
-               (timeout-command) " 300 " (ghc-bin) " -package-env - --make -v0"
+               (timeout-command) " 300 " (ghc-bin) " -package-env - --make -v0 -rtsopts"
                " " (cadr level)
+               (apply string-append
+                      (map (lambda (o) (string-append " " (sh-quote o)))
+                           (program-ghc-opts p)))
                " -i" src
                (if (file-directory? own) (string-append " -i" own) "")
                " -tmpdir " (sh-quote (string-append d "/tmp"))

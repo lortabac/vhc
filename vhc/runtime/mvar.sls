@@ -22,7 +22,9 @@
 ;;;   waiter's thread and value): the queue is intrusive, as GHC's;
 ;;; - a symbol tag in the waiter's kind ('take, 'read, 'put): it is
 ;;;   GHC's why_blocked plus the op, and a record per kind would cost
-;;;   an allocation at each block (as thread.sls's blocked-on tags).
+;;;   an allocation at each block (as thread.sls's blocked-on tags);
+;;; - work at load: it gives sched remove-from-mvar-queue! (Note [MVar
+;;;   queue]).
 ;;;
 ;;; The source is the same in both variants.
 (library (vhc runtime mvar)
@@ -34,7 +36,7 @@
           mvar-queue-length)
   (import (chezscheme)
           (vhc runtime thread)
-          (only (vhc runtime sched) block! wake!))
+          (only (vhc runtime sched) block! wake! set-mvar-remove-hook!))
 
   #| Note [MVar queue]
 
@@ -64,9 +66,20 @@
   clears main's blocked-on and leaves its waiter in the queue.
 
   remove-from-mvar-queue! is GHC's removeFromMVarBlockedQueue, for
-  throwTo (Note [Removing a blocked thread] in (vhc runtime sched)). It unlinks a live waiter for real, so no tombstone
-  keeps the thread reachable through a live MVar (D103), and a
-  timeout loop on a never-filled MVar doesn't grow the queue.
+  throwTo (Note [Removing a blocked thread] in (vhc runtime sched)).
+  It unlinks a live waiter for real, so no tombstone keeps the thread
+  reachable through a live MVar (D103), and a timeout loop on a
+  never-filled MVar doesn't grow the queue. sched calls it through a
+  hook that this library sets at load (set-mvar-remove-hook!): sched
+  can't import mvar, mvar imports sched. block!'s entry uses it to
+  take back a waiter it has just queued (Note [Delivery] in (vhc
+  runtime sched)).
+
+  Each blocking op passes block! a resume that runs the op again, as
+  GHC's stg_block_takemvar, stg_block_readmvar and stg_block_putmvar
+  return frames do. An async exception takes the thread off the queue
+  (its put's value is dropped with the waiter), and a resumed thread
+  must then do the op from the start (D278 (1)).
 
   Windows: the body of each primop that writes is one disable/enable
   pair (D109, D236 (2)); tryReadMVar# and isEmptyMVar# read one field
@@ -139,10 +152,11 @@
 
   ;; Queues the current thread on m with push!, and blocks it. The
   ;; wake value is the primop's result. Count exactly 1 at entry.
-  (define (block-on! m kind v status push!)
+  ;; resume runs the primop again (Note [MVar queue]).
+  (define (block-on! m kind v status push! resume)
     (let ([w (make-waiter (current-thread) m kind v #f)])
       (push! m w)
-      (block! w status)))
+      (block! w status resume)))
 
   ;; After a take: the first putter's put, else empty.
   (define (refill! m)
@@ -187,7 +201,8 @@
     (disable-interrupts)
     (let ([v (mvar-value m)])
       (if (eq? v empty)
-          (block-on! m 'take #f status-blocked-on-mvar push-back!)
+          (block-on! m 'take #f status-blocked-on-mvar push-back!
+                     (lambda () (prim:takeMVar^ m)))
           (begin
             (refill! m)
             (enable-interrupts)
@@ -197,7 +212,8 @@
     (disable-interrupts)
     (let ([v (mvar-value m)])
       (if (eq? v empty)
-          (block-on! m 'read #f status-blocked-on-mvar-read push-front!)
+          (block-on! m 'read #f status-blocked-on-mvar-read push-front!
+                     (lambda () (prim:readMVar^ m)))
           (begin
             (enable-interrupts)
             v))))
@@ -210,7 +226,8 @@
           (deliver! m v)
           (enable-interrupts)
           0)
-        (block-on! m 'put v status-blocked-on-mvar push-back!)))
+        (block-on! m 'put v status-blocked-on-mvar push-back!
+                   (lambda () (prim:putMVar^ m v)))))
 
   (define (prim:tryTakeMVar^ m)
     (disable-interrupts)
@@ -262,4 +279,8 @@
   ;; The number of waiters in m's queue, stale ones too.
   (define (mvar-queue-length m)
     (let loop ([w (mvar-head m)] [n 0])
-      (if w (loop (waiter-next w) (+ n 1)) n))))
+      (if w (loop (waiter-next w) (+ n 1)) n)))
+
+  ;;; At load
+
+  (set-mvar-remove-hook! remove-from-mvar-queue!))

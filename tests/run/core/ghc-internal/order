@@ -1,1 +1,1 @@
-types.vcore tuple.vcore cstring.vcore staticptr.vcore staticptr-internal.vcore exception-type.vcore exception-base.vcore io-exception.vcore tophandler.vcore
+types.vcore tuple.vcore cstring.vcore staticptr.vcore staticptr-internal.vcore exception-type.vcore exception-base.vcore io-exception.vcore tophandler.vcore conc-signal.vcore weak-finalize.vcore
