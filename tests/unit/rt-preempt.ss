@@ -348,12 +348,12 @@
   (check! "atomically#: the child ran after" ran?))
 (check-clean! "atomically#")
 
-;; An aborted transaction rolls back before it leaves: no other
-;; thread sees its writes, even at -C0. The child writes 1 into tv
-;; 1000 times and ends the transaction with (stop), 200 times; each
-;; rollback is long enough for a 1000-tick slice to end in it. Main
-;; reads tv all along. stop raises, or retries (atomically# then
-;; raises BlockedIndefinitelyOnSTM): both roll back.
+;; No other thread sees an aborted transaction's writes, even at -C0.
+;; The child writes 1 into tv 1000 times and ends the transaction
+;; with (stop), 200 times. Main reads tv all along. stop raises, or
+;; retries (atomically# then raises BlockedIndefinitelyOnSTM): both
+;; abort. With the log (D286) the writes never reach tv, so this
+;; holds by design; it stays as a guard.
 (define (abort-unseen! label stop)
   (quantum! 0)
   (let ([tv (prim:newTVar^ 0)]

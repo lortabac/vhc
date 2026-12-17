@@ -87,7 +87,7 @@
   ;; (disable count 1): nothing can run between the caller's last
   ;; write and the escape. stm.sls's atomically# and catchRetry#
   ;; landings use it, so no async exception comes between the
-  ;; transaction's end (or the level's rollback) and the re-raise
+  ;; transaction's end (or the level's abort) and the re-raise
   ;; (GHC's raise walks past ATOMICALLY_FRAME and CATCH_RETRY_FRAME in
   ;; one go).
   (define (raise-haskell-exception-in-window payload message)

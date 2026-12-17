@@ -173,7 +173,7 @@ uses nothing from prims, so it is the same in both variants.
 | `(haskell-exception? c)` | is `c` one? |
 | `(haskell-exception-payload c)` | its payload |
 | `(raise-haskell-exception payload message)` | the funnel. With a `catch#` frame on the current thread: writes the frame's mask (1 stays 1, else 2; not for an STM frame), in one window with the read of the frame, then jumps to the innermost frame's escape with a `thrown` record (see (vhc runtime control)). The early write is GHC's `stg_raisezh`: no async exception can land at the old mask between `catch#`'s pop and `handle`'s own write (D278 (4)). GHC's `stg_raisezh` only touches the mask at a `CATCH_FRAME`, so STM frames get no write (D285). With none: raises a compound condition, `&haskell-exception` with payload and `&message` with message. Never returns |
-| `(raise-haskell-exception-in-window payload message)` | the funnel for a caller whose window is open already (disable count 1): nothing runs between the caller's last write and the escape. The `atomically#` and `catchRetry#` landings use it, so no async exception is delivered between the end of the transaction (or the level's rollback) and the re-raise |
+| `(raise-haskell-exception-in-window payload message)` | the funnel for a caller whose window is open already (disable count 1): nothing runs between the caller's last write and the escape. The `atomically#` and `catchRetry#` landings use it, so no async exception is delivered between the end of the transaction (or the level's abort) and the re-raise |
 | `atomically-frame-tag`, `catch-stm-frame-tag`, `catch-retry-frame-tag` | the STM frame tags: what `atomically#`, `catchSTM#` and `catchRetry#` put in their frame's handler slot (GHC's `ATOMICALLY_FRAME`, `CATCH_STM_FRAME`, `CATCH_RETRY_FRAME`). Shared constants of a private sealed record (uid `vhc:stm-frame-tag`), so no handler is `eq?` to one. The checker's type is the opaque `stm-frame-tag` (D285) |
 | `(stm-frame? frame)` | is the handler of `frame` (a `handler-frame`) an STM tag? |
 | `(raise-base-exception name placeholder message)` | raises `base`'s value named `name` (a mangled symbol) when it is bound (`top-level-bound?`), else `placeholder`. Looked up at each raise |
@@ -2493,9 +2493,9 @@ The rule: code that catches at the Scheme level must call
 the handlers, the head, the mask and the transaction (`thread-trec`):
 a Chez error inside `atomically#` leaves the thread in the
 transaction, and every later `atomically#` would raise
-`NestedAtomically`. It drops the transaction without a rollback:
-its writes stay in the TVars (control can't import stm). GHC would
-abort the process there, so only tools see it. Tools call `prim:catch^` with Scheme lambdas,
+`NestedAtomically`. It just drops the transaction: none of its
+writes reached the TVars (the log, in "(vhc runtime stm)"). GHC would
+abort the process there. Tools call `prim:catch^` with Scheme lambdas,
 `(lambda (s) …)` and `(lambda (e s) …)`: there is no second entry
 point.
 
@@ -2774,8 +2774,10 @@ would never be preempted again). Then the
 `-K` check (below, "The stack limit"). Then the end of the slice
 (`end-slice!`): with another thread
 runnable, or a sleeper or IO waiter, it queues the current thread and
-`suspend!`s it, as `yield#`. Else, or inside `atomically#` (STM
-writes TVars in place until S03), it arms a new slice and returns,
+`suspend!`s it, as `yield#`. Else, or inside `atomically#` (the
+timer does not switch inside a transaction until S03.T04a, and
+nothing is delivered there; `yield#` and blocking primops through
+`unsafeIOToSTM` do switch), it arms a new slice and returns,
 with no capture. `-C0`: slices of 1000 ticks while another thread is
 runnable or there are waiters, else 20 ms. `fork#` trims the parent's
 slice to 1000 ticks; that slice gives no rate sample. `forkOn#` keeps
@@ -3458,14 +3460,17 @@ Core test yet.
 
 `vhc/runtime/stm.sls` holds the eight STM primops. It imports
 exception, thunk, thread, apply and control. The source is the same
-in both variants. M3 has one thread, so this is trivial STM: TVars are
-read and written in place, and a transaction keeps an undo log. M4
-replaces the whole file.
+in both variants. It ports GHC 9.14.1's STM with `STM_UNIPROC`
+(`rts/STM.c`): a transaction keeps a log, and nothing reaches a TVar
+before the commit (D286).
 
-A `TVar#` is a sealed record with one mutable slot (uid `vhc:tvar`).
-Payloads are stored as they are. The running transaction is a `trec`
-record in the thread's `trec` field (`#f` outside): its undo log
-(uid `vhc:trec-2`).
+A `TVar#` is a sealed record with one mutable slot, the committed
+value (uid `vhc:tvar`). Payloads are stored as they are. The thread's
+`trec` field holds the innermost level of the running transaction
+(`#f` outside). A level is a sealed `trec` record (uid `vhc:trec-3`):
+the parent level (`#f` at the top), the entries, newest first, and a
+condemned flag. An entry (uid `vhc:trec-entry`, private) is a TVar,
+the value seen first (expected) and the value now (new).
 
 | Primop | Procedure | Returns |
 |---|---|---|
@@ -3474,9 +3479,37 @@ record in the thread's `trec` field (`#f` outside): its undo log
 | `catchRetry#` | `(prim:catchRetry^ first alt)` | `first`'s result, or `alt`'s if `first` retried. One value |
 | `catchSTM#` | `(prim:catchSTM^ code handler)` | `code`'s result, or the handler's. One value |
 | `newTVar#` | `(prim:newTVar^ v)` | a new TVar holding `v` |
-| `readTVar#` | `(prim:readTVar^ tv)` | the value |
-| `readTVarIO#` | `(prim:readTVarIO^ tv)` | the value |
-| `writeTVar#` | `(prim:writeTVar^ tv v)` | one unspecified value. Logs the old value inside a transaction |
+| `readTVar#` | `(prim:readTVar^ tv)` | the value in the log. A Chez error outside a transaction |
+| `readTVarIO#` | `(prim:readTVarIO^ tv)` | the committed value, inside a transaction too |
+| `writeTVar#` | `(prim:writeTVar^ tv v)` | one unspecified value. Writes the log only. A Chez error outside a transaction |
+
+### The log
+
+As GHC's `stmReadTVar`, `stmWriteTVar` and the merges:
+
+- `readTVar#`: an entry in the current level gives its new value. An
+  entry in an outer level is copied into the current level. With no
+  entry, the TVar's value `v` is read and `(tv v v)` added.
+- `writeTVar#`: sets the entry's new value in the current level. An
+  outer entry gives the new entry's expected value; with none, the
+  TVar's value does.
+- An inner level never gets a fresh read entry when an outer level
+  has one (GHC #7493). So a merge can always write the inner new
+  value over the parent's.
+- `catchRetry#` and `catchSTM#` open a level. A normal return merges
+  it into the parent (`merge_update_into`): two entries with
+  different expected values condemn the parent, and a condemned level
+  condemns its parent. A retry or an exception aborts it: its writes
+  go, its reads are merged up the chain (`merge_read_into`), and a
+  different expected value condemns the level where it is found.
+- Validation: a level is valid when it is not condemned and each
+  entry's TVar holds the expected value (`eq?`). The commit writes the
+  updates (new not `eq?` to expected).
+- Lookup is linear up the chain, as GHC's `get_entry_for`: a
+  transaction over n TVars is O(n²). 10⁴ TVars read and written in one
+  transaction take about 40 ms (D286).
+
+See Note [The log] in the source.
 
 ### The landings
 
@@ -3487,47 +3520,61 @@ each push a `handler-frame` with a tag in the handler slot
 `CATCH_RETRY_FRAME` and `CATCH_STM_FRAME`. Each landing closes over
 what it needs. Exceptions take the one funnel, which writes no mask
 at an STM frame (GHC's `stg_raisezh` only does at a `CATCH_FRAME`).
+`catchRetry#` and `catchSTM#` set their new level inside the
+`call/1cc` lambda, just before the push.
 
 **Retry is not an exception** (GHC's `findRetryFrameHelper`). `retry#`
 walks the handlers to the innermost `catchRetry#` or `atomically#`
 frame and calls its escape with the retry marker. It passes
-`catchSTM#` frames: their landings don't run, and the older mark's
-rollback undoes their writes. A `catch#` frame on the way (an IO
-`catch#` through `unsafeIOToSTM`) is a Chez error: GHC asserts there
-is none.
+`catchSTM#` frames: their landings don't run, and the landing that
+gets the retry aborts their levels first (`unwind-to!`). A `catch#`
+frame on the way (an IO `catch#` through `unsafeIOToSTM`) is a Chez
+error: GHC asserts there is none.
+
+**Every landing turns interrupts off first**, then pops its frame and
+does its trec work in that window. For `atomically#` that window is
+the commit: validate, write, clear the trec (§8.6's global lock).
 
 - `atomically#`: a nested one raises `NestedAtomically` by name, as
-  `stg_atomicallyzh`. Else it makes a trec and pushes its frame. The
-  landing pops the frame and clears the trec. Then:
-  - a normal return commits: the writes are already in place;
-  - an exception: roll back all writes and raise it again, with the
-    same message, to the next frame out (GHC's "abort and go on"). The
-    head and the mask are left to the outer frame's landing. The
-    trec's clear and the re-raise are one window
-    (`raise-haskell-exception-in-window`): with the trec gone, a timer
-    delivery there would take this exception's place. Today Chez puts
-    no check there anyway (the call's check sits above the clear);
-    the window makes it a rule (D279);
-  - a retry: roll back, then raise `BlockedIndefinitelyOnSTM` from
-    `atomically#`'s caller (D231). Nothing could ever wake it. Only
-    IO-level frames can catch it, as GHC's deadlock detection
-    delivers it.
-- `catchRetry#` (`orElse`) pushes its frame. The landing pops it, then:
-  - a retry: roll back to its mark and call `alt` in tail position, so
-    a retry in `alt` goes to the next frame out (GHC keeps the frame
-    with `running_alt_code` for that), and `orElse` loops run in
+  `stg_atomicallyzh`. Else it makes a top level and pushes its frame.
+  The landing:
+  - a normal return: valid, write the updates and clear the trec;
+    invalid, clear it and run the transaction again by a tail call
+    (constant stack);
+  - an exception: validate first (GHC's `stg_raisezh` at an
+    `ATOMICALLY_FRAME`). Valid: drop the trec and raise it again, with
+    the same message, to the next frame out, in the same window. The
+    head and the mask are left to the outer frame's landing. Invalid:
+    the thunks above the frame's head get the re-raise update (at
+    mask 1, as `handle-uncaught!`), the head is cut back, the mask
+    goes back to the one at the push (at 0 a pending async exception
+    is delivered there, to the frame outside), and the transaction
+    runs again;
+  - a retry: validate too (GHC's `stmWait`). Invalid: run again.
+    Valid: raise `BlockedIndefinitelyOnSTM` from `atomically#`'s
+    caller (D231). Only IO-level frames can catch it, as GHC's
+    deadlock detection delivers it. S03.T03 makes it wait.
+- `catchRetry#` (`orElse`):
+  - a normal return: merge the level;
+  - a retry: abort the level and call `alt` in tail position, in the
+    parent level, so a retry in `alt` goes to the next frame out (GHC
+    keeps the frame with `running_alt_code` and a new level for that;
+    the parent ends with the same entries), and `orElse` loops run in
     constant stack;
-  - an exception: roll back to its mark and raise it again in a
-    window, as `atomically#` does. GHC's `raiseExceptionHelper`
-    aborts the nested trec at a `CATCH_RETRY_FRAME` and walks on
-    without landing: the same result. The head and the mask are left
-    to the outer landing.
-- `catchSTM#` lands like `catch#` (the re-raise update, the head),
-  then rolls back to its mark. **The handler is not masked**: GHC's
-  CATCH_STM_FRAME branch leaves the mask alone. The mask is put back
-  to the one at the push only if it differs (a mask primop inside
-  `unsafeIOToSTM` raised), as the mask invariant asks. GHC's handler
-  runs masked then (§11). The handler call is a tail call.
+  - an exception: abort the level and raise it again in the window,
+    as `atomically#` does. GHC's `raiseExceptionHelper` aborts the
+    nested trec at a `CATCH_RETRY_FRAME` and walks on without landing:
+    the same result. The head and the mask are left to the outer
+    landing.
+- `catchSTM#`:
+  - a normal return: merge the level;
+  - an exception: abort the level, set the trec to the parent, then
+    land like `catch#` (the re-raise update, the head). **The handler
+    is not masked**: GHC's CATCH_STM_FRAME branch leaves the mask
+    alone. The mask is put back to the one at the push only if it
+    differs (a mask primop inside `unsafeIOToSTM` raised), as the mask
+    invariant asks. GHC's handler runs masked then (§11). The handler
+    call is a tail call, in the parent level.
 - A retry never runs a `catchSTM#` handler.
 - A retry landing checks that the update-list head is the one at the
   push. A retry from inside a thunk under evaluation is a Chez error
@@ -3535,36 +3582,29 @@ is none.
 
 See Note [STM frames] in the source.
 
-### The undo log
-
-`writeTVar#` inside a transaction conses `(tvar . old value)` on the
-log, then writes in place. An abort (`catchSTM#` on an exception,
-`catchRetry#` and `atomically#` on either) puts the old values
-back, newest first, down to the log it saw at entry. A normal return
-keeps the entries, so an outer abort undoes them too. For one thread
-this gives GHC's results: `orElse` and a `catchSTM` handler see the
-old values, and an exception or a retry out of `atomically` leaves no
-writes. See Note [The undo log].
-
 ### Differences from GHC
 
-- **Where GHC would block, M3 raises** (D231): a `retry#` that reaches
-  `atomically#` raises `BlockedIndefinitelyOnSTM` at once, even when a
-  TVar is reachable from another root.
+- **Where GHC would block, VHC raises** (D231, until S03.T03): a
+  `retry#` that reaches `atomically#` in a valid transaction raises
+  `BlockedIndefinitelyOnSTM` at once, even when a TVar is reachable
+  from another root.
 - The raise is synchronous, so thunks under evaluation are updated to
   re-raise, not frozen (GHC freezes them).
-- Writes are in place: `readTVarIO#` inside a transaction (only
-  through `unsafeIOToSTM`) sees the writes not yet committed. Effects
-  of `unsafeIOToSTM` are not undone (nor are they in GHC).
-- `catchRetry#` and `catchSTM#` outside a transaction are a Chez
-  error, and `retry#` outside raises `BlockedIndefinitelyOnSTM`.
-  `readTVar#`, `writeTVar#` outside just read and write. Types forbid
-  all of them.
+- A nested level is not validated when it returns: the top-level
+  commit decides, and runs the whole transaction again. GHC re-runs
+  only `catchSTM#`'s code after a failed nested commit. With one
+  capability only `unsafeIOToSTM` effects can show it (§11).
+- `eq?` passes for equal fixnums and chars where GHC sees two boxes:
+  fewer re-runs.
+- Effects of `unsafeIOToSTM` are not undone (nor are they in GHC).
+- `catchRetry#`, `catchSTM#`, `readTVar#` and `writeTVar#` outside a
+  transaction are a Chez error, and `retry#` outside raises
+  `BlockedIndefinitelyOnSTM`. Types forbid all of them.
 - A `retry#` with an IO `catch#` frame on the way (through
   `unsafeIOToSTM`) is a Chez error. GHC asserts there is none; a
   non-debug GHC skips the frame. An IO `catch#` that catches an
   exception from inside a nested `catchRetry#` is fine: that frame's
-  landing ran, rolled back its writes and popped it, as in GHC.
+  landing ran, aborted its level and popped it, as in GHC.
 - The mask after a retry is the one at the `catchRetry#` or
   `atomically#` push, as the mask invariant asks. GHC's
   `findRetryFrameHelper` skips the mask frames without applying them,
@@ -3572,33 +3612,39 @@ writes. See Note [The undo log].
   GHC's thread masked, even after `atomically` returns. Ours is
   unmasked again. Only reachable through `unsafeIOToSTM`.
 - A Chez error or a panic inside `atomically#` leaves the trec set:
-  the tool rule (`reset-haskell-state!`) clears it. No landing runs,
-  so nothing is rolled back: the transaction's writes stay in the
-  TVars. Only tools see this. GHC would abort the process.
+  the tool rule (`reset-haskell-state!`) clears it. No write reached
+  the TVars. Only tools see this. GHC would abort the process.
 
-M4 replaces the file: a redo log with versions and validation, commit
-under the global lock (§8.6), a retry that waits on the TVars' queues,
-D109's guard around the landings, and async exceptions that pass
-through `catchSTM#` after its rollback. D57's capture check is
-"`thread-trec` is not `#f`".
+Left for the rest of S03: a retry that waits on the TVars' queues
+(T03); switches and in-flight validation inside a transaction (T04a);
+async exceptions that abort the transaction (T04b). D57's capture
+check is "`thread-trec` is not `#f`".
 
-Tests: `tests/unit/rt-stm.ss` (the exports, TVars, the three
-landings of `atomically#`, nested `atomically#` caught by `catch#`
-and by `catchSTM#`, a retry to `atomically#` with and without a
-frame and under a mask, `orElse` with rollback, a retry in `alt`,
-10000 nested `orElse`, `catchSTM#` with rollback, its handler's mask,
-a re-raised shared thunk, a retry from a `catchSTM#` handler after an
-`orElse` inside its code, the STM frames' shapes, an IO `catch#`
-around a nested `orElse` then a retry, a retry across `catch#` (a
-Chez error), 10000 nested `orElse` with a raise, a 100000 `orElse`
-loop through `alt`, a shared thunk raising inside `orElse`, a raise
-under `mask_` inside `orElse`, an exception escaping `atomically#`
-with its message, a Chez error and the tool rule, 10000
-transactions). `tests/run/core/stm/` runs
-compiled Core (checked against GHC 9.14.1 at `-O0`). The contract
-test checks the eight primops' arity and result count; it runs
-`catchRetry#`, `catchSTM#`, `retry#`, `readTVar#` and `writeTVar#`
-inside `atomically#`.
+Tests: `tests/unit/rt-stm.ss` (the exports, TVars, `readTVar#` and
+`writeTVar#` outside (Chez errors), the three landings of
+`atomically#`, nested `atomically#` caught by `catch#` and by
+`catchSTM#`, a retry to `atomically#` with and without a frame and
+under a mask, `orElse` dropping the first branch's writes, a retry
+in `alt`, `alt`'s writes committed or dropped (a raise, a retry), a
+retry under `mask_` inside `first`, 10000 nested `orElse`, `catchSTM#` dropping `code`'s
+writes, its handler's mask, a re-raised shared thunk, a retry from a `catchSTM#` handler after an `orElse`
+inside its code, the STM frames' shapes, an IO `catch#` around a
+nested `orElse` then a retry, a retry across `catch#` (a Chez error),
+10000 nested `orElse` with a raise, a 100000 `orElse` loop through
+`alt`, a shared thunk raising inside `orElse`, a raise under `mask_`
+inside `orElse`, an exception escaping `atomically#` with its
+message, a Chez error (no write, the tool rule), 10000 transactions,
+one transaction over 10000 TVars, a commit by another thread during a
+`yield#` inside the transaction (a re-run, a blind write, 1000
+re-runs in one frame), `readTVarIO#` inside and from another thread,
+the #7493 level rules, the read set of an aborted `orElse`,
+`catchSTM#` and passed `catchSTM#` level, two condemned merges
+(white-box), an invalid raise (a re-run, a shared thunk keeps the
+raise code, the mask at the re-run) and an invalid retry).
+`tests/run/core/stm/` runs compiled Core (checked against GHC 9.14.1
+at `-O0`). The contract test checks the eight primops' arity and
+result count; it runs `catchRetry#`, `catchSTM#`, `retry#`,
+`readTVar#` and `writeTVar#` inside `atomically#`.
 
 ## (vhc runtime weak)
 

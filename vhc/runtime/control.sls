@@ -39,9 +39,10 @@
 ;;; again, the run queue is emptied, its threads are dropped, main's
 ;;; pending async exceptions are dropped, the timer is off). Then it
 ;;; clears the handlers, the head, the mask and the transaction
-;;; (thread-trec). It drops the transaction without a rollback: its
-;;; writes stay in the TVars. Thunks frozen by an async exception stay
-;;; frozen: they are garbage once nothing holds them.
+;;; (thread-trec). It just drops the transaction: no write of it
+;;; reached the TVars (Note [The log] in (vhc runtime stm)). Thunks
+;;; frozen by an async exception stay frozen: they are garbage once
+;;; nothing holds them.
 ;;;
 ;;; stm.sls uses re-raise-update! and restore-mask! for its own
 ;;; landings, so they are exported. They are not primops. vhc-run uses
@@ -300,7 +301,9 @@
   ;; thread. With m 0, outside atomically#, the allocation limit is
   ;; checked (Note [The allocation limit] in (vhc runtime sched)), and
   ;; a pending async exception is raised here (Note [Delivery]):
-  ;; inside a transaction it waits. stm.sls's landings use it too.
+  ;; inside a transaction it waits. stm.sls's landings use it too:
+  ;; atomically# calls it with the trec cleared, so a delivery there
+  ;; goes to the frame outside.
   (define (restore-mask! t m)
     (disable-interrupts)
     (thread-mask-set! t m)

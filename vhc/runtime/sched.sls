@@ -236,9 +236,10 @@
     run-next! runs a round of the waiters (Note [Timers and IO]). The
     next thread's switch-in! arms.
   - Else, or inside atomically#: arm again and return, no capture.
-    STM writes TVars in place, so a switch inside a transaction would
-    break isolation. Until S03 a looping transaction keeps the CPU,
-    and sleepers wake late.
+    There is no in-flight validation yet (S03.T04a), so a switch
+    could leave a transaction running on values that never were
+    consistent. Until then a looping transaction keeps the CPU, and
+    sleepers wake late.
   S04 (pending signals) adds its check at the marked spot, after the
   allocation limit and before the switch (end-slice!).
 
