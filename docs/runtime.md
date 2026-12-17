@@ -182,7 +182,7 @@ uses nothing from prims, so it is the same in both variants.
 | `(raise-overflow)` | `overflowException`, placeholder `overflow`, message "arithmetic overflow". `raiseOverflow#` uses it |
 | `(raise-underflow)` | `underflowException`, placeholder `underflow`, message "arithmetic underflow". `raiseUnderflow#` uses it |
 | `(raise-blocked-on-mvar)` | `blockedIndefinitelyOnMVar`, placeholder `BlockedIndefinitelyOnMVar`, message "thread blocked indefinitely in an MVar operation". Unused until S04.T03's deadlock check: the MVar primops block now (D272) |
-| `(raise-blocked-on-stm)` | `blockedIndefinitelyOnSTM`, placeholder `BlockedIndefinitelyOnSTM`, message "thread blocked indefinitely in an STM transaction". For a `retry#` that reaches `atomically#` |
+| `(raise-blocked-on-stm)` | `blockedIndefinitelyOnSTM`, placeholder `BlockedIndefinitelyOnSTM`, message "thread blocked indefinitely in an STM transaction". For a `retry#` outside a transaction (a retry that reaches `atomically#` waits, D287) |
 | `(raise-nested-atomically)` | `nestedAtomically`, placeholder `NestedAtomically`, message "Control.Concurrent.STM.atomically was nested". For `atomically#` inside a transaction |
 | `display-exception-name`, `some-exception-dict-name` | values: the mangled names of the class op `displayException` (its selector) and of the `Exception SomeException` dictionary. control's `display-exception-text` calls them |
 | `flush-std-handles-name` | a value: the mangled name of `base`'s `flushStdHandles`. rts's `flush-std-handles!` runs it at exit |
@@ -2683,10 +2683,11 @@ don't parameterize it: the empty continuation undoes a parameterize).
 | | `(raise-in! target source payload message)` | `throwTo`'s raise (GHC's `raiseAsync`), count 1, for a target that can take it now: a target with no frame and no saved head dies now (not main); a blocked one is taken off its queue (a Chez error if it is not there), gets the raised entry first and is woken with `async-marker`; a runnable one only gets the raised entry |
 | | `async-marker` | the wake value that says "`throwTo` took you off your queue". A private sealed record (uid `vhc:async-wake`) |
 | | `(interruptible-now? t status)` | can an async exception interrupt `t` in a block with `status`? Mask 0, or mask 2 and GHC's `interruptible()`; never inside `atomically#` |
-| | `(remove-blocked! t)` | takes a blocked `t` off what it waits on: the four hooks in turn. `#t` if it was there. Interrupts off |
+| | `(remove-blocked! t)` | takes a blocked `t` off what it waits on: the five hooks in turn. `#t` if it was there. Interrupts off |
 | | `(set-mvar-remove-hook! p)` | mvar gives `remove-from-mvar-queue!` at load (sched can't import mvar) |
-| Hooks for later stages | `(remove-from-waiters! t)` | `throwTo` and `block!`'s entry on a sleeper or IO waiter (below). With mvar's `remove-from-mvar-queue!` and thunk's `remove-from-blackhole-queue!`, the five `blocked-on` cases of Note [Removing a blocked thread]: MVar waiter (status 1, 14) in mvar; blackhole waiter (2) in thunk; `'delay`, `'read`, `'write` (5, 3, 4) here; the thread's own `throwto-msg` (12) here, unexported (`remove-from-pending-queue!`, GHC's `doneWithMsgThrowTo`: the entry leaves its target's `pending`); a TVar list (6) in S03. Protocol: interrupts off, the hook, then `wake!` (or deliver). Never `wake!` a thread before removing it: a sleeper or IO waiter would be queued twice (`switch-in!`'s "no continuation" error). The async-exception check is in `suspend!`'s return and raises there, so it covers every `block!` caller, thunk's `wait!` too (not in tail position) |
-| | `block!`, `wake!` | mvar, thunk (through `set-blackhole-hooks!`) and async (`throwTo`) use them now; S03 (STM) will |
+| | `(set-stm-remove-hook! p)` | stm gives `remove-from-tvar-queues!` at load, as mvar |
+| Hooks for later stages | `(remove-from-waiters! t)` | `throwTo` and `block!`'s entry on a sleeper or IO waiter (below). With mvar's `remove-from-mvar-queue!` and thunk's `remove-from-blackhole-queue!`, the five `blocked-on` cases of Note [Removing a blocked thread]: MVar waiter (status 1, 14) in mvar; blackhole waiter (2) in thunk; `'delay`, `'read`, `'write` (5, 3, 4) here; the thread's own `throwto-msg` (12) here, unexported (`remove-from-pending-queue!`, GHC's `doneWithMsgThrowTo`: the entry leaves its target's `pending`); the trec (6) in stm (`remove-from-tvar-queues!`: the thread leaves the watch queue of each TVar its trec read). Protocol: interrupts off, the hook, then `wake!` (or deliver). Never `wake!` a thread before removing it: a sleeper or IO waiter would be queued twice (`switch-in!`'s "no continuation" error). The async-exception check is in `suspend!`'s return and raises there, so it covers every `block!` caller, thunk's `wait!` too (not in tail position) |
+| | `block!`, `wake!` | mvar, stm (a retry's wait), thunk (through `set-blackhole-hooks!`) and async (`throwTo`) use them |
 | | the marked spots | `timer-expired!` (async exceptions, `-K` and the allocation limit now; S04: pending signals), `poll-waiters!` on `EINTR` (S04: the signal handler threads), `no-runnable!` (S04.T03: deadlock) |
 | The tool rule | `(reset-scheduler!)` | back to one thread, below |
 | Tests only | `run-queue-length`, `live-thread-count`, `timer-counts`, `scheduler-tick-rate`, `next-tick-rate`, `sleeper-count`, `io-waiter-count`, `waiter-rounds`, `check-expiry-count` | read the state |
@@ -3025,7 +3026,7 @@ each code that exists.
 | 3 | `BlockedOnRead` | `waitRead#` | `ThreadBlocked BlockedOnOther` |
 | 4 | `BlockedOnWrite` | `waitWrite#` | `ThreadBlocked BlockedOnOther` |
 | 5 | `BlockedOnDelay` | `delay#` | `ThreadBlocked BlockedOnOther` |
-| 6 | `BlockedOnSTM` | not yet (S03) | `ThreadBlocked BlockedOnSTM` |
+| 6 | `BlockedOnSTM` | a `retry#` that reaches `atomically#` (stm's Note [The wait]) | `ThreadBlocked BlockedOnSTM` |
 | 10, 11 | `BlockedOnCCall`, `BlockedOnCCall_Interruptible` | not yet (S06, safe calls) | `ThreadBlocked BlockedOnForeignCall` |
 | 12 | `BlockedOnMsgThrowTo` | `killThread#` when the thrower blocks (async's Note [Throwing]) | `ThreadBlocked BlockedOnException` |
 | 14 | `BlockedOnMVarRead` | `readMVar#` on empty | `ThreadBlocked BlockedOnMVar` |
@@ -3246,8 +3247,8 @@ order:
 | 1 | the current thread | `throw-to-self!` |
 | 2 | status 16 or 17 | 0 |
 | 3 | its first entry is raised | no frame: 0; else as 6 |
-| 4 | a status other than 0, 1, 2, 3, 4, 5, 12, 14 | a Chez error (6 is S03's; 10, 11 S06's: GHC blocks the thrower on a C call) |
-| 5 | `interruptible-now?` (mask 0; mask 2 and status 1, 14, 3, 4, 5, 12; never inside `atomically#`) | `raise-in!`, 0 |
+| 4 | a status other than 0, 1, 2, 3, 4, 5, 6, 12, 14 | a Chez error (10, 11 are S06's: GHC blocks the thrower on a C call) |
+| 5 | `interruptible-now?` (mask 0; mask 2 and status 1, 14, 3, 4, 5, 6, 12; never inside `atomically#`) | `raise-in!`, 0 |
 | 6 | else (mask 1; mask 2 and runnable or on a blackhole; inside `atomically#`) | `queue-throwto!`, and the thrower blocks on the entry, status 12 |
 
 A blocked thrower wakes with 0 when the target takes its entry or
@@ -3459,13 +3460,15 @@ Core test yet.
 ## (vhc runtime stm)
 
 `vhc/runtime/stm.sls` holds the eight STM primops. It imports
-exception, thunk, thread, apply and control. The source is the same
-in both variants. It ports GHC 9.14.1's STM with `STM_UNIPROC`
-(`rts/STM.c`): a transaction keeps a log, and nothing reaches a TVar
-before the commit (D286).
+exception, thunk, thread, apply, control and sched (`block!`, `wake!`,
+`set-stm-remove-hook!`). The source is the same in both variants. It
+ports GHC 9.14.1's STM with `STM_UNIPROC` (`rts/STM.c`): a transaction
+keeps a log, and nothing reaches a TVar before the commit (D286). A
+retry that reaches `atomically#` waits until a commit changes a TVar
+it read (D287).
 
-A `TVar#` is a sealed record with one mutable slot, the committed
-value (uid `vhc:tvar`). Payloads are stored as they are. The thread's
+A `TVar#` is a sealed record with the committed value and the watch
+queue (uid `vhc:tvar-2`). Payloads are stored as they are. The thread's
 `trec` field holds the innermost level of the running transaction
 (`#f` outside). A level is a sealed `trec` record (uid `vhc:trec-3`):
 the parent level (`#f` at the top), the entries, newest first, and a
@@ -3482,6 +3485,10 @@ the value seen first (expected) and the value now (new).
 | `readTVar#` | `(prim:readTVar^ tv)` | the value in the log. A Chez error outside a transaction |
 | `readTVarIO#` | `(prim:readTVarIO^ tv)` | the committed value, inside a transaction too |
 | `writeTVar#` | `(prim:writeTVar^ tv v)` | one unspecified value. Writes the log only. A Chez error outside a transaction |
+
+For sched and the tests: `(remove-from-tvar-queues! t)`, the status-6
+removal hook (sched calls it through `set-stm-remove-hook!`), and
+`(tvar-watcher-count tv)`, the nodes in `tv`'s queue, stale ones too.
 
 ### The log
 
@@ -3550,10 +3557,8 @@ the commit: validate, write, clear the trec (§8.6's global lock).
     goes back to the one at the push (at 0 a pending async exception
     is delivered there, to the frame outside), and the transaction
     runs again;
-  - a retry: validate too (GHC's `stmWait`). Invalid: run again.
-    Valid: raise `BlockedIndefinitelyOnSTM` from `atomically#`'s
-    caller (D231). Only IO-level frames can catch it, as GHC's
-    deadlock detection delivers it. S03.T03 makes it wait.
+  - a retry: abort the `catchSTM#` levels it passed, clear the trec,
+    put the mask back, then wait (below).
 - `catchRetry#` (`orElse`):
   - a normal return: merge the level;
   - a retry: abort the level and call `alt` in tail position, in the
@@ -3582,12 +3587,46 @@ the commit: validate, write, clear the trec (§8.6's global lock).
 
 See Note [STM frames] in the source.
 
+### The wait
+
+As GHC's `stmWait`, `stmReWait`, `unpark_waiters_on` and
+`remove_watch_queue_entries_for_trec` (D287), with MVar's protocol:
+
+- In one window: validate the top level; invalid, run again; valid,
+  push a node `(thread . trec)` on the queue of each TVar of its
+  entries and `block!` with status 6, `blocked-on` the trec and
+  `thread-trec` `#f`. The reads of aborted `orElse` and `catchSTM#`
+  levels are in the top level, so it waits on them too. An empty read
+  set waits forever (until S04's deadlock detection).
+- The commit wakes the live watchers of each updated TVar, entries
+  oldest first, waiters oldest first, with a private marker; then the
+  woken threads leave all their other queues (one sweep per queue).
+- A woken thread validates again: still valid, it waits again with no
+  Haskell code run; invalid, it runs again. `resume` is a fresh
+  `atomically#`, and so is a re-wait in a resumer that is another
+  thread. When the thread that blocked forces the frozen thunk itself
+  (it caught the kill), it waits again with the old trec: still valid,
+  the body does not run again (GHC runs it again; only
+  `unsafeIOToSTM` effects show it).
+- Status 6 is interruptible: a kill at mask 0 or 2 takes the thread
+  off its queues (the hook) and raises; at mask 1 the thrower blocks.
+- After the tool reset main's nodes stay, stale: the next wake drops
+  them. Children waiting at a reset keep live nodes, as MVar waiters
+  do: tests wake or kill them first.
+
+See Note [The wait] in the source.
+
 ### Differences from GHC
 
-- **Where GHC would block, VHC raises** (D231, until S03.T03): a
-  `retry#` that reaches `atomically#` in a valid transaction raises
-  `BlockedIndefinitelyOnSTM` at once, even when a TVar is reachable
-  from another root.
+- **A deadlocked retry is not found** (until S04.T03): with nothing
+  else to run, "no threads to run" (§11).
+- Only updated TVars wake their watchers; GHC with `STM_UNIPROC` wakes
+  those of every TVar the transaction read too (they wait again).
+- A woken thread leaves all its queues at the wake; a re-wait pushes
+  new nodes. Removal is O(queue length), GHC's O(1).
+- The thread that blocked, resuming its own frozen thunk after a wake
+  and a kill, waits again without running the body if its old trec is
+  still valid; GHC's AP runs the body again.
 - The raise is synchronous, so thunks under evaluation are updated to
   re-raise, not frozen (GHC freezes them).
 - A nested level is not validated when it returns: the top-level
@@ -3615,16 +3654,16 @@ See Note [STM frames] in the source.
   the tool rule (`reset-haskell-state!`) clears it. No write reached
   the TVars. Only tools see this. GHC would abort the process.
 
-Left for the rest of S03: a retry that waits on the TVars' queues
-(T03); switches and in-flight validation inside a transaction (T04a);
-async exceptions that abort the transaction (T04b). D57's capture
+Left for the rest of S03: switches and in-flight validation inside a
+transaction (T04a); async exceptions that abort the transaction
+(T04b). D57's capture
 check is "`thread-trec` is not `#f`".
 
 Tests: `tests/unit/rt-stm.ss` (the exports, TVars, `readTVar#` and
 `writeTVar#` outside (Chez errors), the three landings of
 `atomically#`, nested `atomically#` caught by `catch#` and by
-`catchSTM#`, a retry to `atomically#` with and without a frame and
-under a mask, `orElse` dropping the first branch's writes, a retry
+`catchSTM#`, a retry to `atomically#` that waits, with and without a
+frame and under a mask, `orElse` dropping the first branch's writes, a retry
 in `alt`, `alt`'s writes committed or dropped (a raise, a retry), a
 retry under `mask_` inside `first`, 10000 nested `orElse`, `catchSTM#` dropping `code`'s
 writes, its handler's mask, a re-raised shared thunk, a retry from a `catchSTM#` handler after an `orElse`
@@ -3640,7 +3679,13 @@ re-runs in one frame), `readTVarIO#` inside and from another thread,
 the #7493 level rules, the read set of an aborted `orElse`,
 `catchSTM#` and passed `catchSTM#` level, two condemned merges
 (white-box), an invalid raise (a re-run, a shared thunk keeps the
-raise code, the mask at the re-run) and an invalid retry).
+raise code, the mask at the re-run), an invalid retry, and the wait:
+producer and consumer, `orElse` woken through one branch's TVar, the
+wake order, no wake on an equal write, the re-wait, leaving all
+queues at the wake, `killThread#` at mask 0, 2 and 1 and with no
+frame, T9379's and T5866's shapes (killed while waiting, and woken
+then killed), an empty read set, the hook, 10⁴ waiters, 10⁵ wakes in
+constant stack, D103, the deadlock and the stale node).
 `tests/run/core/stm/` runs compiled Core (checked against GHC 9.14.1
 at `-O0`). The contract test checks the eight primops' arity and
 result count; it runs `catchRetry#`, `catchSTM#`, `retry#`,

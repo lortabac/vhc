@@ -1,18 +1,29 @@
 ;;; Tests for (vhc runtime stm): TVars, atomically#, retry#,
-;;; catchRetry#, catchSTM# and the log (validation, re-runs, the
-;;; nested levels). An rt- test: make test runs it against both
-;;; variants.
+;;; catchRetry#, catchSTM#, the log (validation, re-runs, the nested
+;;; levels) and the wait (Note [The wait]). An rt- test: make test
+;;; runs it against both variants.
 ;;;
 ;;; Every test ends with no frame, the head as it found it, mask 0
 ;;; and no transaction (check-clean!). A test that breaks that on
 ;;; purpose resets.
+;;;
+;;; This file's thread is the main thread. A retry that reaches
+;;; atomically# waits, so the waits run in children: main checks them
+;;; and wakes them (a commit) or kills them. Always before a reset:
+;;; reset-scheduler! sets the live count to 1, so a child that exits
+;;; later breaks join! (rt-mvar.ss's rule). Every wait is bounded. It
+;;; sets base-exception-handler like rt-sched.ss, and restores it and
+;;; the quantum at the end.
 (import (chezscheme) (tests harness) (tests rt-util)
         (vhc runtime stm)
         (vhc runtime control)
         (vhc runtime exception)
         (vhc runtime thunk)
         (vhc runtime thread)
-        (only (vhc runtime sched) prim:fork^ prim:yield^))
+        (vhc runtime sched)
+        (only (vhc runtime async) prim:killThread^)
+        (only (vhc runtime mvar) prim:newMVar^ prim:takeMVar^ prim:putMVar^)
+        (only (vhc runtime prims) stack-walk prims-variant))
 
 ;;; Exports
 
@@ -21,7 +32,8 @@
 (check-equal! "exports"
               (sort-symbols '(prim:atomically^ prim:retry^ prim:catchRetry^ prim:catchSTM^
                               prim:newTVar^ prim:readTVar^ prim:readTVarIO^
-                              prim:writeTVar^))
+                              prim:writeTVar^ remove-from-tvar-queues!
+                              tvar-watcher-count))
               (sort-symbols exports))
 
 (check-equal! "no export is a (chezscheme) name" '()
@@ -56,6 +68,86 @@
     (prim:fork^ (act (lambda () (atomically (lambda (s) (write! tv v))) (set! done? #t))))
     (prim:yield^)
     done?))
+
+;;; Threads
+
+;; Chez errors seen in forked threads, as text.
+(define child-errors '())
+
+(define old-handler (base-exception-handler))
+
+(define old-quantum (scheduler-quantum))
+
+;; The text of the condition (or other value) c.
+(define (text-of c)
+  (call-with-string-output-port
+   (lambda (p) (if (condition? c) (display-condition c p) (write c p)))))
+
+;; A Chez error in a forked thread is recorded and ends the thread.
+;; Anything else goes to Chez's handler.
+(define (report c)
+  (let ([t (current-thread)])
+    (if (and t (not (main-thread? t)))
+        (begin
+          (set! child-errors (cons (text-of c) child-errors))
+          (thread-exit! status-died))
+        (old-handler c))))
+
+(base-exception-handler (lambda (c) (handle-uncaught! c report)))
+
+;; This file tests the wait, not the timer.
+(set-scheduler-quantum! long-quantum)
+
+(define (spawn f) (prim:fork^ (act f)))
+
+(define (kill t e) (prim:killThread^ t e))
+
+;; Yields until (pred), at most 20000 times. #f if it never held.
+(define (wait-until pred)
+  (let loop ([n 0])
+    (cond
+      [(pred) #t]
+      [(= n 20000) #f]
+      [else (prim:yield^) (loop (+ n 1))])))
+
+;; Does t wait in retry (status 6)?
+(define (waiting? t) (= (thread-status t) status-blocked-on-stm))
+
+;; Yields until t waits in retry. #f if it never does.
+(define (waits? t) (wait-until (lambda () (waiting? t))))
+
+;; A log: log! adds to it, logged gives it in order.
+(define (new-log) (box '()))
+(define (log! b x) (set-box! b (cons x (unbox b))))
+(define (logged b) (reverse (unbox b)))
+
+;; Commits tv := v in the current thread.
+(define (set-tv! tv v) (atomically (lambda (s) (write! tv v))))
+
+;; tv's value if it is not 0, else a retry. Inside a transaction.
+(define (await tv)
+  (let ([v (read-tv tv)])
+    (if (eqv? v 0) (retry) v)))
+
+;; A child that runs (atomically stm) under catch#. It logs the
+;; result, or (caught e), in b.
+(define (spawn-tx b stm)
+  (spawn (lambda () (log! b (catch (lambda (s) (atomically stm)) caught)))))
+
+;; Inside a transaction: do all of tvs hold 0?
+(define (zeros? . tvs) (for-all (lambda (tv) (eqv? 0 (read-tv tv))) tvs))
+
+;; The watcher counts of tvs.
+(define (counts . tvs) (map tvar-watcher-count tvs))
+
+(define internal? (eq? prims-variant 'internal))
+
+;; The words of the current thread's stack. Internal variant only.
+(define (stack-words)
+  (disable-interrupts)
+  (let-values ([(w marks hops) (stack-walk (most-positive-fixnum) '())])
+    (enable-interrupts)
+    w))
 
 ;;; TVars
 
@@ -132,36 +224,60 @@
                  (catch-stm (lambda (s) (atomically (lambda (s) 1))) caught))))
 (check-clean! "nested: catchSTM#")
 
-;;; retry# reaching atomically#
+;;; retry# reaching atomically# waits
 
+;; The child waits with the frame popped, no trec, the writes undone
+;; and the catchSTM# handler not run. It waits on tv (a blind write is
+;; validated too) and on go. A commit to go wakes it, and it runs
+;; again.
 (let* ([tv (prim:newTVar^ 0)]
+       [go (prim:newTVar^ 0)]
        [h-ran? #f]
-       [r (catch (lambda (s)
-                   (atomically
-                    (lambda (s)
-                      (write! tv 1)
-                      (catch-stm (lambda (s) (write! tv 2) (retry))
-                                 (lambda (e s) (set! h-ran? #t) 'h)))))
-                 caught)])
-  (check-equal! "retry: caught" '(caught BlockedIndefinitelyOnSTM) r)
-  (check-equal! "retry: writes undone" 0 (prim:readTVarIO^ tv))
+       [b (new-log)]
+       [c (spawn-tx b (lambda (s)
+                        (write! tv 1)
+                        (catch-stm (lambda (s) (write! tv 2) (await go))
+                                   (lambda (e s) (set! h-ran? #t) 'h))))])
+  (check! "retry: waits" (waits? c))
+  (check-equal! "retry: no trec, catch#'s frame only, writes undone"
+                '(#f 1 0) (list (thread-trec c) (length (thread-handlers c))
+                                (prim:readTVarIO^ tv)))
+  (check-equal! "retry: on tv and go" '(1 1) (counts tv go))
+  (set-tv! go 5)
+  (check! "retry: join" (join!))
+  (check-equal! "retry: woken, ran again" '(5) (logged b))
+  (check-equal! "retry: committed" 2 (prim:readTVarIO^ tv))
   (check! "retry: catchSTM# handler never ran" (not h-ran?))
+  (check-equal! "retry: no watcher left" '(0 0) (counts tv go))
   (check-clean! "retry"))
 
-(let ([c (raised (lambda () (atomically (lambda (s) (retry)))))])
-  (check! "retry: no frame, haskell-exception?" (haskell-exception? c))
-  (check-equal! "retry: payload" 'BlockedIndefinitelyOnSTM (haskell-exception-payload c))
-  (check-equal! "retry: message" stm-message (condition-message c))
-  (check-clean! "retry: no frame"))
+;; With no frame at all it waits too.
+(let* ([go (prim:newTVar^ 0)]
+       [r #f]
+       [c (spawn (lambda () (set! r (atomically (lambda (s) (await go))))))])
+  (check! "retry, no frame: waits" (waits? c))
+  (check-equal! "retry, no frame: no frame, no trec" '(() #f)
+                (list (thread-handlers c) (thread-trec c)))
+  (set-tv! go 7)
+  (check! "retry, no frame: join" (join!))
+  (check-equal! "retry, no frame: the value" 7 r)
+  (check-clean! "retry, no frame"))
 
-;; A retry under a mask primop: atomically#'s landing puts the mask
-;; back before it raises. No frame, so no catch# landing sets it.
-(let ([c (raised (lambda ()
+;; A retry under a mask primop: the thread waits at the mask of the
+;; push, and runs again at it.
+(let* ([go (prim:newTVar^ 0)]
+       [masks '()]
+       [c (spawn (lambda ()
                    (atomically
-                    (lambda (s) (prim:maskAsyncExceptions^ (lambda (s) (retry)))))))])
-  (check-equal! "retry: mask restored" 'BlockedIndefinitelyOnSTM
-                (haskell-exception-payload c))
-  (check-clean! "retry: mask"))
+                    (lambda (s)
+                      (set! masks (cons (thread-mask (current-thread)) masks))
+                      (prim:maskAsyncExceptions^ (lambda (s) (await go)))))))])
+  (check! "retry, mask: waits" (waits? c))
+  (check-equal! "retry, mask: waits at 0" 0 (thread-mask c))
+  (set-tv! go 1)
+  (check! "retry, mask: join" (join!))
+  (check-equal! "retry, mask: both runs at 0" '(0 0) masks)
+  (check-clean! "retry, mask"))
 
 ;;; retry# outside a transaction
 
@@ -169,6 +285,7 @@
   (check! "retry outside: haskell-exception?" (haskell-exception? c))
   (check-equal! "retry outside: payload" 'BlockedIndefinitelyOnSTM
                 (haskell-exception-payload c))
+  (check-equal! "retry outside: message" stm-message (condition-message c))
   (check-clean! "retry outside"))
 
 ;;; catchRetry#
@@ -211,15 +328,20 @@
                           (lambda (s) 'outer-alt)))))
 (check-clean! "orElse: alt retries")
 
-(let ([tv (prim:newTVar^ 0)])
-  (check-equal! "orElse: alt retries to atomically#" '(caught BlockedIndefinitelyOnSTM)
-                (catch (lambda (s)
-                         (atomically
-                          (lambda (s)
-                            (or-else (lambda (s) (write! tv 1) (retry))
-                                     (lambda (s) (write! tv 2) (retry))))))
-                       caught))
+;; Both retry: the thread waits, nothing written. Woken, the first
+;; branch commits.
+(let* ([tv (prim:newTVar^ 0)]
+       [go (prim:newTVar^ 0)]
+       [b (new-log)]
+       [c (spawn-tx b (lambda (s)
+                        (or-else (lambda (s) (write! tv 1) (await go))
+                                 (lambda (s) (write! tv 2) (await go)))))])
+  (check! "orElse: alt retries to atomically#, waits" (waits? c))
   (check-equal! "orElse: all undone" 0 (prim:readTVarIO^ tv))
+  (set-tv! go 3)
+  (check! "orElse: alt retries to atomically#, join" (join!))
+  (check-equal! "orElse: woken, first commits" '((3) 1)
+                (list (logged b) (prim:readTVarIO^ tv)))
   (check-clean! "orElse: alt retries to atomically#"))
 
 ;; Nested in the first branch: the inner one handles its own retry.
@@ -370,35 +492,34 @@
 ;;; After catchSTM#: the handler's retry must reach atomically#, not
 ;;; the catchRetry# inside code (its frame is gone).
 
-(let* ([b-ran 0]
-       [after 0]
-       [r (catch (lambda (s)
-                   (atomically
-                    (lambda (s)
-                      (catch-stm (lambda (s)
-                                   (or-else (lambda (s) (prim:raiseIO^ 'e))
-                                            (lambda (s) (set! b-ran (+ b-ran 1)) 'b)))
-                                 (lambda (e s) (retry))))))
-                 caught)])
-  (set! after (+ after 1))
-  (check-equal! "after catchSTM: reaches atomically#"
-                '(caught BlockedIndefinitelyOnSTM) r)
+(let* ([go (prim:newTVar^ 0)]
+       [b-ran 0]
+       [b (new-log)]
+       [c (spawn-tx b (lambda (s)
+                        (catch-stm (lambda (s)
+                                     (or-else (lambda (s) (prim:raiseIO^ 'e))
+                                              (lambda (s) (set! b-ran (+ b-ran 1)) 'b)))
+                                   (lambda (e s) (await go)))))])
+  (check! "after catchSTM: reaches atomically#, waits" (waits? c))
+  (set-tv! go 1)
+  (check! "after catchSTM: join" (join!))
+  (check-equal! "after catchSTM: the handler's value" '(1) (logged b))
   (check-equal! "after catchSTM: b never ran" 0 b-ran)
-  (check-equal! "after catchSTM: ran once" 1 after)
   (check-clean! "after catchSTM"))
 
 ;; After orElse's first returns, its escape is dead: a later retry
 ;; reaches atomically#, and alt never runs.
-(let* ([alt-ran 0]
-       [r (catch (lambda (s)
-                   (atomically
-                    (lambda (s)
-                      (or-else (lambda (s) 'first)
-                               (lambda (s) (set! alt-ran (+ alt-ran 1)) 'alt))
-                      (retry))))
-                 caught)])
-  (check-equal! "retry after orElse: reaches atomically#"
-                '(caught BlockedIndefinitelyOnSTM) r)
+(let* ([go (prim:newTVar^ 0)]
+       [alt-ran 0]
+       [b (new-log)]
+       [c (spawn-tx b (lambda (s)
+                        (or-else (lambda (s) 'first)
+                                 (lambda (s) (set! alt-ran (+ alt-ran 1)) 'alt))
+                        (await go)))])
+  (check! "retry after orElse: reaches atomically#, waits" (waits? c))
+  (set-tv! go 1)
+  (check! "retry after orElse: join" (join!))
+  (check-equal! "retry after orElse: the value" '(1) (logged b))
   (check-equal! "retry after orElse: alt never ran" 0 alt-ran)
   (check-clean! "retry after orElse"))
 
@@ -472,20 +593,24 @@
 
 ;; The same with no enclosing orElse: the retry reaches atomically#.
 (let* ([tv (prim:newTVar^ 0)]
+       [go (prim:newTVar^ 0)]
        [inner-alt 0]
-       [r (catch (lambda (s)
-                   (atomically
-                    (lambda (s)
-                      (catch (lambda (s)
-                               (or-else (lambda (s) (write! tv 1) (prim:raiseIO^ 'e))
-                                        (lambda (s) (set! inner-alt (+ inner-alt 1)) 0)))
-                             caught)
-                      (retry))))
-                 caught)])
-  (check-equal! "catch# in orElse: retry reaches atomically#"
-                '(caught BlockedIndefinitelyOnSTM) r)
-  (check-equal! "catch# in orElse: inner alt never ran, again" 0 inner-alt)
+       [b (new-log)]
+       [c (spawn-tx b (lambda (s)
+                        (catch (lambda (s)
+                                 (or-else (lambda (s) (write! tv 1) (prim:raiseIO^ 'e))
+                                          (lambda (s)
+                                            (set! inner-alt (+ inner-alt 1))
+                                            0)))
+                               caught)
+                        (await go)))])
+  (check! "catch# in orElse: retry reaches atomically#, waits" (waits? c))
   (check-equal! "catch# in orElse: undone" 0 (prim:readTVarIO^ tv))
+  (set-tv! go 1)
+  (check! "catch# in orElse: to atomically#, join" (join!))
+  (check-equal! "catch# in orElse: the value" '(1) (logged b))
+  (check-equal! "catch# in orElse: inner alt never ran, again" 0 inner-alt)
+  (check-equal! "catch# in orElse: still undone" 0 (prim:readTVarIO^ tv))
   (check-clean! "catch# in orElse: to atomically#"))
 
 ;; retry# with a catch# frame on the way: a Chez error.
@@ -943,3 +1068,472 @@
   (check-equal! "invalid retry: re-run" '(ok 2) (list r runs))
   (check! "invalid retry: join" (join!))
   (check-clean! "invalid retry"))
+
+;;; The wait (Note [The wait])
+
+;; Producer and consumer over a one-slot TVar: 1000 items, in order,
+;; none lost.
+(let* ([slot (prim:newTVar^ 'none)]
+       [got '()]
+       [done? #f])
+  (spawn (lambda ()
+           (let loop ([i 1])
+             (when (<= i 1000)
+               (atomically (lambda (s)
+                             (unless (eq? (read-tv slot) 'none) (retry))
+                             (write! slot i)))
+               (loop (+ i 1))))))
+  (spawn (lambda ()
+           (let loop ([n 0])
+             (when (< n 1000)
+               (let ([v (atomically (lambda (s)
+                                      (let ([v (read-tv slot)])
+                                        (when (eq? v 'none) (retry))
+                                        (write! slot 'none)
+                                        v)))])
+                 (set! got (cons v got))
+                 (loop (+ n 1)))))
+           (set! done? #t)))
+  (check! "producer/consumer: join" (join!))
+  (check! "producer/consumer: done" done?)
+  (check-equal! "producer/consumer: in order" (map add1 (iota 1000)) (reverse got))
+  (check-equal! "producer/consumer: sum" 500500 (apply + got))
+  (check-equal! "producer/consumer: no watcher left" '(0) (counts slot))
+  (check-clean! "producer/consumer"))
+
+;; orElse: both branches retry, so the thread waits on what both read
+;; (the first branch's reads merge into the top level). A commit to
+;; another TVar wakes nothing; one to a, read by the first branch
+;; only, wakes it.
+(let* ([a (prim:newTVar^ 0)]
+       [b (prim:newTVar^ 0)]
+       [other (prim:newTVar^ 0)]
+       [l (new-log)]
+       [c (spawn-tx l (lambda (s)
+                        (or-else (lambda (s) (list 'first (await a)))
+                                 (lambda (s) (list 'alt (await b))))))])
+  (check! "orElse wait: waits" (waits? c))
+  (check-equal! "orElse wait: on a and b" '(1 1 0) (counts a b other))
+  (set-tv! other 1)
+  (prim:yield^)
+  (check! "orElse wait: another TVar wakes nothing" (waiting? c))
+  (set-tv! a 5)
+  (check! "orElse wait: join" (join!))
+  (check-equal! "orElse wait: the first branch" '((first 5)) (logged l))
+  (check-equal! "orElse wait: no watcher left" '(0 0) (counts a b))
+  (check-clean! "orElse wait"))
+
+;; Three waiters on one TVar, one commit: they run oldest first
+;; (unpark_waiters_on).
+(let* ([tv (prim:newTVar^ 0)]
+       [order (new-log)])
+  (define (waiter tag)
+    (spawn (lambda () (atomically (lambda (s) (await tv))) (log! order tag))))
+  (let ([c1 (waiter 1)])
+    (check! "wake order: 1 waits" (waits? c1))
+    (let ([c2 (waiter 2)])
+      (check! "wake order: 2 waits" (waits? c2))
+      (let ([c3 (waiter 3)])
+        (check! "wake order: 3 waits" (waits? c3))
+        (check-equal! "wake order: three nodes" '(3) (counts tv))
+        (set-tv! tv 1)
+        (check-equal! "wake order: all woken, queue empty" '(0 0 0 (0))
+                      (list (thread-status c1) (thread-status c2) (thread-status c3)
+                            (counts tv))))))
+  (check! "wake order: join" (join!))
+  (check-equal! "wake order: oldest first" '(1 2 3) (logged order))
+  (check-clean! "wake order"))
+
+;; Only updates wake: a commit that writes the same value (eq?) back
+;; wakes nobody.
+(let* ([tv (prim:newTVar^ 0)]
+       [c (spawn (lambda () (atomically (lambda (s) (await tv)))))])
+  (check! "same value: waits" (waits? c))
+  (set-tv! tv 0)
+  (prim:yield^)
+  (check-equal! "same value: still waits, one node" '(#t (1))
+                (list (waiting? c) (counts tv)))
+  (set-tv! tv 2)
+  (check! "same value: join" (join!))
+  (check-clean! "same value"))
+
+;; stmReWait: woken, then tv is put back before the thread runs. It
+;; validates again and waits again, with no Haskell code run.
+(let* ([tv (prim:newTVar^ 0)]
+       [runs 0]
+       [c (spawn (lambda ()
+                   (atomically (lambda (s) (set! runs (+ runs 1)) (await tv)))))])
+  (check! "re-wait: waits" (waits? c))
+  (set-tv! tv 1)
+  (check-equal! "re-wait: woken" status-running (thread-status c))
+  (set-tv! tv 0)
+  (check! "re-wait: waits again" (waits? c))
+  (check-equal! "re-wait: the body ran once, one node" '(1 (1)) (list runs (counts tv)))
+  (set-tv! tv 2)
+  (check! "re-wait: join" (join!))
+  (check-equal! "re-wait: ran again once woken for real" 2 runs)
+  (check-clean! "re-wait"))
+
+;; Waiting on x and y, woken through x: off y's queue at the wake,
+;; before it runs.
+(let* ([x (prim:newTVar^ 0)]
+       [y (prim:newTVar^ 0)]
+       [l (new-log)]
+       [c (spawn-tx l (lambda (s)
+                        (if (zeros? x y) (retry) 'go)))])
+  (check! "x and y: waits" (waits? c))
+  (check-equal! "x and y: on both" '(1 1) (counts x y))
+  (set-tv! x 1)
+  (check-equal! "x and y: woken, off both queues" '(0 0 0)
+                (cons (thread-status c) (counts x y)))
+  (check! "x and y: join" (join!))
+  (check-equal! "x and y: the value" '(go) (logged l))
+  (check-clean! "x and y"))
+
+;; The sweep keeps other threads' live nodes. A waits on x and y, B
+;; on y only: a commit to x wakes A, and B stays on y.
+(let* ([x (prim:newTVar^ 0)]
+       [y (prim:newTVar^ 0)]
+       [la (new-log)]
+       [lb (new-log)]
+       [a (spawn-tx la (lambda (s)
+                         (if (zeros? x y) (retry) 'a)))])
+  (check! "sweep, one trec: A waits" (waits? a))
+  (let ([b (spawn-tx lb (lambda (s) (await y)))])
+    (check! "sweep, one trec: B waits" (waits? b))
+    (check-equal! "sweep, one trec: the nodes" '(1 2) (counts x y))
+    (set-tv! x 1)
+    (check-equal! "sweep, one trec: B still on y, waiting" '(0 1 #t)
+                  (append (counts x y) (list (waiting? b))))
+    (set-tv! y 1)
+    (check! "sweep, one trec: join" (join!))
+    (check-equal! "sweep, one trec: the values" '((a) (1))
+                  (list (logged la) (logged lb))))
+  (check-clean! "sweep, one trec"))
+
+;; The same through the hash set: A on x and y, B on x, y and z, C on
+;; z. A commit to x wakes A and B; C stays on z.
+(let* ([x (prim:newTVar^ 0)]
+       [y (prim:newTVar^ 0)]
+       [z (prim:newTVar^ 0)]
+       [la (new-log)]
+       [lb (new-log)]
+       [lc (new-log)]
+       [a (spawn-tx la (lambda (s)
+                         (if (zeros? x y) (retry) 'a)))])
+  (check! "sweep, two trecs: A waits" (waits? a))
+  (let ([b (spawn-tx lb (lambda (s)
+                          (if (zeros? x y z) (retry) 'b)))])
+    (check! "sweep, two trecs: B waits" (waits? b))
+    (let ([c (spawn-tx lc (lambda (s) (await z)))])
+      (check! "sweep, two trecs: C waits" (waits? c))
+      (check-equal! "sweep, two trecs: the nodes" '(2 2 2) (counts x y z))
+      (set-tv! x 1)
+      (check-equal! "sweep, two trecs: C still on z, waiting" '(0 0 1 #t)
+                    (append (counts x y z) (list (waiting? c))))
+      (set-tv! z 1)
+      (check! "sweep, two trecs: join" (join!))
+      (check-equal! "sweep, two trecs: the values" '((a) (b) (1))
+                    (list (logged la) (logged lb) (logged lc)))))
+  (check-clean! "sweep, two trecs"))
+
+;;; killThread# of a thread that waits in retry
+
+;; Mask 0: off its queues at once, caught, nothing committed.
+(let* ([tv (prim:newTVar^ 0)]
+       [w (prim:newTVar^ 0)]
+       [l (new-log)]
+       [c (spawn-tx l (lambda (s) (write! w 1) (await tv)))])
+  (check! "kill, mask 0: waits" (waits? c))
+  (check-equal! "kill, mask 0: on tv and w" '(1 1) (counts tv w))
+  (check-equal! "kill, mask 0: 0" 0 (kill c 'kill))
+  (check-equal! "kill, mask 0: off both queues" '(0 0) (counts tv w))
+  (check! "kill, mask 0: join" (join!))
+  (check-equal! "kill, mask 0: caught" '((caught kill)) (logged l))
+  (check-equal! "kill, mask 0: nothing committed" 0 (prim:readTVarIO^ w))
+  (check-clean! "kill, mask 0"))
+
+;; Mask 2: interruptible, so delivered.
+(let* ([tv (prim:newTVar^ 0)]
+       [l (new-log)]
+       [c (spawn (lambda ()
+                   (log! l (catch (lambda (s)
+                                    (prim:maskAsyncExceptions^
+                                     (lambda (s) (atomically (lambda (s) (await tv))))))
+                                  caught))))])
+  (check! "kill, mask 2: waits" (waits? c))
+  (check-equal! "kill, mask 2: masked" 2 (thread-mask c))
+  (check-equal! "kill, mask 2: 0" 0 (kill c 'kill))
+  (check! "kill, mask 2: join" (join!))
+  (check-equal! "kill, mask 2: caught, off the queue" '(((caught kill)) (0))
+                (list (logged l) (counts tv)))
+  (check-clean! "kill, mask 2"))
+
+;; Mask 1: the thrower blocks (12). A commit wakes the target, which
+;; runs again and commits; the exception comes at the mask's end, and
+;; then the thrower wakes.
+(let* ([tv (prim:newTVar^ 0)]
+       [w (prim:newTVar^ 0)]
+       [l (new-log)]
+       [b-got #f]
+       [a (spawn (lambda ()
+                   (log! l (catch (lambda (s)
+                                    (prim:maskUninterruptible^
+                                     (lambda (s)
+                                       (atomically (lambda (s) (await tv) (write! w 1)))
+                                       (log! l 'committed)
+                                       0)))
+                                  caught))))])
+  (check! "kill, mask 1: waits" (waits? a))
+  (let ([b (spawn (lambda () (set! b-got (kill a 'kill)) (log! l 'thrower)))])
+    (check! "kill, mask 1: the thrower blocks"
+            (wait-until (lambda () (= (thread-status b) status-blocked-on-msg-throw-to))))
+    (check! "kill, mask 1: the target still waits" (waiting? a))
+    (set-tv! tv 1)
+    (check! "kill, mask 1: join" (join!))
+    (check-equal! "kill, mask 1: commit, then the exception, then the thrower"
+                  '(committed (caught kill) thrower) (logged l))
+    (check-equal! "kill, mask 1: committed, the thrower got 0" '(1 0)
+                  (list (prim:readTVarIO^ w) b-got)))
+  (check-clean! "kill, mask 1"))
+
+;; No frame: it dies at once.
+(let* ([tv (prim:newTVar^ 0)]
+       [c (spawn (lambda () (atomically (lambda (s) (await tv)))))])
+  (check! "kill, no frame: waits" (waits? c))
+  (check-equal! "kill, no frame: 0" 0 (kill c 'kill))
+  (check-equal! "kill, no frame: died at once, off the queue" (list status-died '(0))
+                (list (thread-status c) (counts tv)))
+  (check! "kill, no frame: join" (join!))
+  (check-clean! "kill, no frame"))
+
+;; GHC's T9379: mask_ (forkIO (atomically retry-ish)), killed before
+;; it runs. The thrower blocks; the target delivers at block!'s entry,
+;; dies (no frame), and the thrower gets 0.
+(let* ([tv (prim:newTVar^ 0)]
+       [a #f]
+       [a-ran? #f]
+       [b-saw #f]
+       [b-status #f]
+       [b-got #f]
+       [b (spawn (lambda ()
+                   (wait-until (lambda () a))
+                   (set! b-saw a-ran?)
+                   (set! b-got (kill a 'kill))))])
+  (set! a (prim:maskAsyncExceptions^
+           (lambda (s)
+             (spawn (lambda ()
+                      (set! a-ran? #t)
+                      (set! b-status (thread-status b))
+                      (atomically (lambda (s) (await tv))))))))
+  (check! "T9379: join" (join!))
+  (check-equal! "T9379: A not run at the throw, the thrower blocked, got 0"
+                (list #f status-blocked-on-msg-throw-to 0) (list b-saw b-status b-got))
+  (check-equal! "T9379: A died in its wait, off the queue" (list status-died '() '(0))
+                (list (thread-status a) (thread-pending a) (counts tv)))
+  (check-clean! "T9379"))
+
+;; GHC's T5866 without the deadlock: a thunk runs atomically#, its
+;; forcer is killed while waiting, so the thunk is frozen. Forced
+;; again in main, the transaction runs again there.
+(let* ([tv (prim:newTVar^ 0)]
+       [runs 0]
+       [th (make-thunk1 (lambda (self fv1)
+                          (atomically (lambda (s) (set! runs (+ runs 1)) (await tv))))
+                        0)]
+       [l (new-log)]
+       [c (spawn (lambda () (log! l (catch (lambda (s) (whnf th)) caught))))])
+  (check! "T5866: waits" (waits? c))
+  (check-equal! "T5866: 0" 0 (kill c 'kill))
+  (check! "T5866: join" (join!))
+  (check-equal! "T5866: caught, frozen, off the queue"
+                (list '((caught kill)) 'frozen '(0))
+                (list (logged l) (thunk-state th) (counts tv)))
+  (set-tv! tv 1)
+  (check-equal! "T5866: forced in main" 1 (whnf th))
+  (check-equal! "T5866: ran again, once" 2 runs)
+  (check-clean! "T5866"))
+
+;; The same, woken by a commit and killed before it runs: block!
+;; gives the wake marker in the resumer, which runs fresh.
+(let* ([tv (prim:newTVar^ 0)]
+       [runs 0]
+       [th (make-thunk1 (lambda (self fv1)
+                          (atomically (lambda (s) (set! runs (+ runs 1)) (await tv))))
+                        0)]
+       [l (new-log)]
+       [c (spawn (lambda () (log! l (catch (lambda (s) (whnf th)) caught))))])
+  (check! "T5866, woken: waits" (waits? c))
+  (set-tv! tv 1)
+  (check-equal! "T5866, woken: runnable" status-running (thread-status c))
+  (check-equal! "T5866, woken: 0" 0 (kill c 'kill))
+  (check! "T5866, woken: join" (join!))
+  (check-equal! "T5866, woken: caught, frozen" (list '((caught kill)) 'frozen)
+                (list (logged l) (thunk-state th)))
+  (check-equal! "T5866, woken: forced in main" 1 (whnf th))
+  (check-equal! "T5866, woken: ran again, once" 2 runs)
+  (check-clean! "T5866, woken"))
+
+;; Today's behaviour, not GHC's: woken, the TVar put back, then
+;; killed before it runs. The thread catches and forces the frozen
+;; thunk itself, so it is its own resumer: it waits again with the
+;; old trec, which is still valid, and the body does not run again
+;; (GHC's AP runs it again: runs would be 2). Note [The wait].
+(let* ([tv (prim:newTVar^ 0)]
+       [runs 0]
+       [res #f]
+       [th (make-thunk1 (lambda (self fv1)
+                          (atomically (lambda (s) (set! runs (+ runs 1)) (await tv))))
+                        0)]
+       [c (spawn (lambda ()
+                   (catch (lambda (s) (whnf th)) caught)
+                   (set! res (whnf th))))])
+  (check! "own resumer: waits" (waits? c))
+  (set-tv! tv 1)
+  (set-tv! tv 0)
+  (check-equal! "own resumer: 0" 0 (kill c 'kill))
+  (check! "own resumer: waits again" (waits? c))
+  (check-equal! "own resumer: the body ran once, one node" '(1 (1))
+                (list runs (counts tv)))
+  (set-tv! tv 5)
+  (check! "own resumer: join" (join!))
+  (check-equal! "own resumer: ran again when woken, the value" '(2 5) (list runs res))
+  (check-clean! "own resumer"))
+
+;; An empty read set waits too (forever, until S04's deadlock
+;; detection). The hook gives #t with no node, so a kill works.
+(let* ([l (new-log)]
+       [c (spawn-tx l (lambda (s) (retry)))])
+  (check! "empty read set: waits" (waits? c))
+  (check-equal! "empty read set: 0" 0 (kill c 'kill))
+  (check! "empty read set: join" (join!))
+  (check-equal! "empty read set: caught" '((caught kill)) (logged l))
+  (check-clean! "empty read set"))
+
+;;; The hook
+
+;; On a waiter: #t, off both queues. On a running thread or an MVar
+;; waiter: #f.
+(let* ([x (prim:newTVar^ 0)]
+       [y (prim:newTVar^ 0)]
+       [l (new-log)]
+       [c (spawn-tx l (lambda (s) (read-tv x) (read-tv y) (retry)))])
+  (check! "hook: waits" (waits? c))
+  (disable-interrupts)
+  (let* ([r (remove-from-tvar-queues! c)]
+         [after (counts x y)]
+         [r-me (remove-from-tvar-queues! me)])
+    (enable-interrupts)
+    (check-equal! "hook: a waiter, #t, off both queues; main #f" '(#t (0 0) #f)
+                  (list r after r-me)))
+  (check-equal! "hook: a kill still works" 0 (kill c 'kill))
+  (check! "hook: join" (join!))
+  (check-equal! "hook: caught" '((caught kill)) (logged l))
+  (check-clean! "hook"))
+
+(let* ([m (prim:newMVar^)]
+       [t (spawn (lambda () (prim:takeMVar^ m)))])
+  (check! "hook: an MVar waiter blocks"
+          (wait-until (lambda () (= (thread-status t) status-blocked-on-mvar))))
+  (disable-interrupts)
+  (let ([r (remove-from-tvar-queues! t)])
+    (enable-interrupts)
+    (check-equal! "hook: an MVar waiter, #f" #f r))
+  (prim:putMVar^ m 0)
+  (check! "hook: MVar join" (join!)))
+
+;;; Cost
+
+;; 10000 waiters on x and y: one commit to x wakes them all, and
+;; leaves both queues empty. The sweep walks y's queue once (a removal
+;; per thread would walk it 10000 times).
+(let* ([x (prim:newTVar^ 0)]
+       [y (prim:newTVar^ 0)]
+       [n 10000]
+       [done 0])
+  (do ([i 0 (+ i 1)]) ((= i n))
+    (spawn (lambda ()
+             (atomically (lambda (s)
+                           (when (zeros? x y) (retry))
+                           0))
+             (set! done (+ done 1)))))
+  (check! "10000 waiters: all wait"
+          (wait-until (lambda () (equal? (counts x y) (list n n)))))
+  (let ([t0 (real-time)])
+    (set-tv! x 1)
+    (check! "10000 waiters: the commit within 2 s" (< (- (real-time) t0) 2000)))
+  (check-equal! "10000 waiters: queues empty" '(0 0) (counts x y))
+  (check! "10000 waiters: join" (join!))
+  (check-equal! "10000 waiters: all ran" n done)
+  (check-clean! "10000 waiters"))
+
+;; GHC's UnliftedTVar2 shape: main commits 100000 increments and
+;; yields after each; the child waits for the last one. It is woken
+;; and runs again each time, in constant stack.
+(let* ([tv (prim:newTVar^ 0)]
+       [n 100000]
+       [runs 0]
+       [words '()]
+       [r #f]
+       [c (spawn (lambda ()
+                   (set! r (atomically
+                            (lambda (s)
+                              (set! runs (+ runs 1))
+                              (when (and internal? (memv runs (list 2 (+ n 1))))
+                                (set! words (cons (stack-words) words)))
+                              (let ([v (read-tv tv)])
+                                (if (< v n) (retry) v)))))))])
+  (check! "100000 wakes: waits" (waits? c))
+  (let loop ([i 0])
+    (when (< i n)
+      (atomically (lambda (s) (write! tv (+ 1 (read-tv tv)))))
+      (prim:yield^)
+      (loop (+ i 1))))
+  (check! "100000 wakes: join" (join!))
+  (check-equal! "100000 wakes: the value, a run per wake" (list n (+ n 1)) (list r runs))
+  (when internal?
+    (check! "100000 wakes: constant stack"
+            (and (= (length words) 2) (<= (car words) (+ (cadr words) 100)))))
+  (check-clean! "100000 wakes"))
+
+;;; D103: a thread that waits on a TVar only it holds can be collected
+
+(define (waiting-alone)
+  (weak-cons (spawn (lambda () (atomically (lambda (s) (await (prim:newTVar^ 0)))))) '()))
+
+(let ([w (waiting-alone)])
+  (prim:yield^)
+  (check-equal! "D103: waits" status-blocked-on-stm (thread-status (car w)))
+  (gc!)
+  (check! "D103: the thread is collected" (bwp-object? (car w)))
+  ;; The live count still has it.
+  (reset!)
+  (check-equal! "D103: live 1 after the reset" 1 (live-thread-count)))
+
+;;; Deadlock until S04.T03, and the stale node
+
+;; Main waits with nothing to run: sched's Chez error, in main's
+;; stack. Its node stays: stale, dropped by the next wake, which does
+;; not wake main.
+(let* ([tv (prim:newTVar^ 0)]
+       [msg (guard (c [(error? c) (condition-message c)])
+              (atomically (lambda (s) (await tv)))
+              #f)])
+  (check-equal! "deadlock: the error"
+                "no threads to run: infinite loop or deadlock?" msg)
+  (check! "deadlock: interrupts on" (interrupts-on?))
+  (reset!)
+  (check! "deadlock: main is current" (eq? (current-thread) me))
+  (check-equal! "deadlock: main's status" status-running (thread-status me))
+  (check-equal! "stale: main's node left" '(1) (counts tv))
+  (set-tv! tv 1)
+  (check-equal! "stale: main not woken" '(#f 0)
+                (list (thread-blocked-on me) (run-queue-length)))
+  (check-equal! "stale: dropped by the walk" '(0) (counts tv))
+  (check-clean! "deadlock"))
+
+;;; The end
+
+(base-exception-handler old-handler)
+(set-scheduler-quantum! old-quantum)
+(check-equal! "no Chez error in a forked thread" '() child-errors)

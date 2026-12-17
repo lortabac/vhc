@@ -14,7 +14,7 @@
         (vhc runtime exception)
         (only (vhc runtime ffi) foreign-call)
         (only (vhc runtime mvar) prim:newMVar^ prim:putMVar^)
-        (only (vhc runtime stm) prim:atomically^ prim:newTVar^)
+        (only (vhc runtime stm) prim:atomically^ prim:catchRetry^ prim:newTVar^)
         (only (vhc runtime control) prim:catch^)
         (only (vhc runtime weak) prim:mkWeakNoFinalizer^ prim:finalizeWeak^)
         (only (vhc runtime stable) prim:makeStablePtr^ prim:makeStableName^)
@@ -242,13 +242,13 @@
 ;; (rep-polymorphic), raiseIO# (an unboxed tuple with a
 ;; rep-polymorphic part). dataToTag# has that effect too, but a mono
 ;; result: it returns. keepAlive# has a rep-polymorphic result, but
-;; read_write: it returns k's result. retry# raises in M3 only:
-;; nothing can wake it (D231).
+;; read_write: it returns k's result. retry# never returns either,
+;; but it is not a raise: a retry at atomically# waits (D287), so the
+;; test runs it under orElse and checks that alt runs.
 (define (raises? op)
-  (or (string=? (p:primop-occ op) "retry#")
-      (match (p:primop-res op)
-        [(p:mono _) #f]
-        [else (ir:throws_exception? (p:primop-effect op))])))
+  (match (p:primop-res op)
+    [(p:mono _) #f]
+    [else (ir:throws_exception? (p:primop-effect op))]))
 
 (for-each
  (lambda (sym)
@@ -267,15 +267,23 @@
        (when special
          (check-equal! (format "~a: special-args arity" sym) (length preps)
                        (length args)))
-       (if (raises? op)
-           (check! (format "~a: raises" sym)
+       (cond
+         [(string=? occ "retry#")
+          (check-equal! (format "~a: goes to orElse's alt" sym) 'alt
+                        (prim:atomically^
+                         (lambda (s)
+                           (prim:catchRetry^ (lambda (s) (apply f args) 'returned)
+                                             (lambda (s) 'alt)))))]
+         [(raises? op)
+          (check! (format "~a: raises" sym)
                    (guard (c [(haskell-exception? c) #t] [else #f])
                      (call (decode-primop sym) f args)
-                     #f))
-           (check-equal! (format "~a: result count" sym) (result-count op)
-                         (length (call-with-values
-                                  (lambda () (call (decode-primop sym) f args))
-                                  list)))))))
+                     #f))]
+         [else
+          (check-equal! (format "~a: result count" sym) (result-count op)
+                        (length (call-with-values
+                                 (lambda () (call (decode-primop sym) f args))
+                                 list)))]))))
  exports)
 
 ;; Close the /dev/null fd.

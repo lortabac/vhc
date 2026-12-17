@@ -55,7 +55,8 @@
 ;;;   private record (Note [Delivery]);
 ;;; - call/cc in deliver-pending! (Note [Delivery]): every other
 ;;;   capture is call/1cc;
-;;; - mvar-remove-hook, set! by mvar at load (mvar imports sched);
+;;; - mvar-remove-hook and stm-remove-hook, set! by mvar and stm at
+;;;   load (both import sched);
 ;;; - cond tests with an effect: the -K and allocation limit arms of
 ;;;   check-only! and slice-expired! raise, or reset the counter
 ;;;   (Note [The stack limit], Note [The allocation limit]);
@@ -73,7 +74,7 @@
           ;; Async exceptions
           deliver-pending! throw-to-self! raise-async-self! queue-throwto!
           raise-in! async-marker interruptible-now? remove-blocked!
-          set-mvar-remove-hook!
+          set-mvar-remove-hook! set-stm-remove-hook!
           ;; Threads
           fork! fork-on! thread-exit! run-main-thread! main-thread?
           ;; The tool rule
@@ -480,7 +481,9 @@
   - a throwto-msg (status 12, BlockedOnMsgThrowTo): the thread's own
     entry, in its target's pending: remove-from-pending-queue!, here
     (GHC's doneWithMsgThrowTo);
-  - a TVar list (status 6, BlockedOnSTM): S03 adds the case.
+  - the trec (status 6, BlockedOnSTM): remove-from-tvar-queues!, in
+    stm. It takes the thread off the watch queue of each TVar the
+    trec read.
 
   Each hook lives with the queue it unlinks from. All take the
   thread, run with interrupts off and give #t when they unlinked it.
@@ -495,8 +498,8 @@
   queued twice is switch-in!'s "no continuation" error. An MVar or
   blackhole waiter would stay in its queue as a stale waiter.
 
-  remove-blocked! does the dispatch: the four hooks, in turn (mvar's
-  through mvar-remove-hook).
+  remove-blocked! does the dispatch: the five hooks, in turn (mvar's
+  through mvar-remove-hook, stm's through stm-remove-hook).
 
   The landing: a woken thread goes on in suspend!'s return, so in
   block!'s too. The check for async exceptions is there, and raises
@@ -649,6 +652,10 @@
   ;; sched, so sched can't import it. Until then nothing is an MVar
   ;; waiter.
   (define mvar-remove-hook (lambda (t) #f))
+
+  ;; stm's remove-from-tvar-queues!, set by stm at load, as
+  ;; mvar-remove-hook.
+  (define stm-remove-hook (lambda (t) #f))
 
   ;;; The timer
   ;; See Note [The timer].
@@ -1403,6 +1410,9 @@
   ;; For mvar, at load.
   (define (set-mvar-remove-hook! p) (set! mvar-remove-hook p))
 
+  ;; For stm, at load.
+  (define (set-stm-remove-hook! p) (set! stm-remove-hook p))
+
   ;; Takes the blocked thread t off what it waits on: GHC's
   ;; removeFromQueues. #t if it was there. Interrupts off. See Note
   ;; [Removing a blocked thread].
@@ -1410,7 +1420,8 @@
     (or (remove-from-blackhole-queue! t)
         (remove-from-waiters! t)
         (remove-from-pending-queue! t)
-        (mvar-remove-hook t)))
+        (mvar-remove-hook t)
+        (stm-remove-hook t)))
 
   ;; GHC's doneWithMsgThrowTo (rts/RaiseAsync.c, from removeFromQueues):
   ;; if t is blocked in throwTo, takes its entry out of its target's
@@ -1424,14 +1435,15 @@
              #t))))
 
   ;; Can a block with status be interrupted? GHC's interruptible()
-  ;; (rts/RaiseAsync.h): the MVar ops, read, write, delay, throwTo.
-  ;; Not a blackhole. STM (6) is S03's.
+  ;; (rts/RaiseAsync.h): the MVar ops, read, write, delay, STM,
+  ;; throwTo. Not a blackhole.
   (define (interruptible-status? status)
     (or (= status status-blocked-on-mvar)
         (= status status-blocked-on-mvar-read)
         (= status status-blocked-on-read)
         (= status status-blocked-on-write)
         (= status status-blocked-on-delay)
+        (= status status-blocked-on-stm)
         (= status status-blocked-on-msg-throw-to)))
 
   ;; Can an async exception interrupt t in a block with status? Mask
@@ -1808,7 +1820,7 @@
   ;;; At load
 
   (set-blackhole-hooks! block-on-blackhole! wake!)
-  ;; mvar sets mvar-remove-hook when it loads.
+  ;; mvar and stm set their remove hooks when they load.
   ;; A thread parameter, not bound in a continuation: the empty
   ;; continuation keeps it.
   (timer-interrupt-handler timer-expired!))

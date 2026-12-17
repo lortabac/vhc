@@ -9,9 +9,9 @@
 ;;; the log and writes it in one interrupt window: that window is the
 ;;; global lock of §8.6. An invalid transaction runs again.
 ;;;
-;;; Nothing can wake a retry yet, so a retry# that reaches
-;;; atomically# in a valid transaction raises BlockedIndefinitelyOnSTM
-;;; (D231). T03 makes it wait.
+;;; A retry# that reaches atomically# in a valid transaction blocks
+;;; the thread until a commit changes a TVar it read (Note [The
+;;; wait]).
 ;;;
 ;;; The thread's trec field holds the innermost trec level, or #f.
 ;;; See Note [STM frames] for the landings.
@@ -24,26 +24,38 @@
 ;;; - a handler-frame whose handler is an STM tag, not a function
 ;;;   (Note [STM frames]);
 ;;; - a value that is an entry, a trec or #f (the lookups);
+;;; - a wake value that is the private stm-woken marker or a whole
+;;;   transaction's result (Note [The wait]);
+;;; - a watch node that is a pair (thread . trec), not a record: one
+;;;   per wait, shared by all its queues;
+;;; - work at load: it gives sched remove-from-tvar-queues!;
 ;;; - the primops have no comment each when primops.txt says it all;
 ;;; - names with `:` and `^` (Note [Primop names] in (vhc backend
 ;;;   names)).
 ;;; The source is the same in both variants.
 (library (vhc runtime stm)
   (export prim:atomically^ prim:retry^ prim:catchRetry^ prim:catchSTM^
-          prim:newTVar^ prim:readTVar^ prim:readTVarIO^ prim:writeTVar^)
+          prim:newTVar^ prim:readTVar^ prim:readTVarIO^ prim:writeTVar^
+          ;; For throwTo
+          remove-from-tvar-queues!
+          ;; For the tests
+          tvar-watcher-count)
   (import (chezscheme)
           (vhc runtime exception)
           (vhc runtime thunk)
           (vhc runtime thread)
           (vhc runtime apply)
-          (vhc runtime control))
+          (vhc runtime control)
+          (only (vhc runtime sched) block! wake! set-stm-remove-hook!))
 
   ;;; Records
 
-  ;; A TVar#: the committed value. T03 adds the wait queue.
+  ;; A TVar#: the committed value, and the watch queue: the nodes of
+  ;; the threads waiting for it to change, newest first, '() for none
+  ;; (Note [The wait]).
   (define-record-type tvar
-    (fields (mutable value))
-    (nongenerative vhc:tvar)
+    (fields (mutable value) (mutable watchers))
+    (nongenerative vhc:tvar-2)
     (sealed #t))
 
   ;; One level of a transaction (GHC's TRec header). parent: the
@@ -71,6 +83,14 @@
 
   ;; What a retry escape passes to its landing.
   (define retry-mark (make-retried))
+
+  ;; The wake marker's type. Private, as retried.
+  (define-record-type stm-wake
+    (nongenerative vhc:stm-wake)
+    (sealed #t))
+
+  ;; What a commit passes to wake! (Note [The wait]).
+  (define stm-woken (make-stm-wake))
 
   #| Note [STM frames]
 
@@ -122,10 +142,9 @@
       of the walk. The mask goes back after the walk, and at 0 that
       may deliver a pending exception, to the frame outside: GHC's
       async exception at the start of the re-run;
-    - a retry: validate too (GHC's stmWait does). Invalid: run again.
-      Valid: raise BlockedIndefinitelyOnSTM from atomically#'s caller.
-      Only IO-level frames can catch it, as GHC's deadlock detection
-      delivers it to the blocked atomically. T03 waits instead.
+    - a retry: abort the catchSTM# levels the retry passed, clear the
+      trec, then wait (Note [The wait]). The wait validates first, as
+      GHC's stmWait: invalid, the transaction runs again.
   - A nested atomically# raises NestedAtomically by name, as
     stg_atomicallyzh does.
   - catchRetry# (orElse) pushes the catchRetry frame. The landing:
@@ -215,11 +234,12 @@
     it is not condemned and every entry's TVar holds the expected
     value, by eq? (GHC compares pointers). A nest is valid when every
     level up to the top is. atomically#'s thrown branch uses the nest
-    (GHC's stmValidateNestOfTransactions, reused by T04a) and its retry
-    branch the level: after unwind-to! both check the top only, so
+    (GHC's stmValidateNestOfTransactions, reused by T04a) and the
+    wait the level: after unwind-to! both check the top only, so
     they agree.
-  - The commit (stmCommitTransaction) writes only the updates. GHC
-    writes back every entry: no one can tell.
+  - The commit (stmCommitTransaction) writes only the updates, and
+    wakes their watchers (Note [The wait]). GHC writes back every
+    entry: no one can tell.
   - readTVarIO# reads the TVar: the committed value.
 
   Lookup is linear up the chain, as GHC's get_entry_for. So a
@@ -232,6 +252,78 @@
 
   A TVar# made inside an aborted transaction is just garbage, as in
   GHC. Effects of unsafeIOToSTM are not undone (nor are they in GHC).
+  |#
+
+  #| Note [The wait]
+
+  A port of GHC 9.14.1's stmWait, stmReWait, unpark_waiters_on and
+  remove_watch_queue_entries_for_trec (rts/STM.c), and of
+  stg_retryzh and stg_atomically_waiting_frame (rts/PrimOps.cmm). The
+  protocol is MVar's (Note [MVar queue] in (vhc runtime mvar)).
+
+  - A TVar's watchers is its watch queue: a list of nodes, newest
+    first. A node is (thread . trec), one per wait, shared by the
+    queues of every TVar the trec read. The node is live while its
+    thread's blocked-on is still that trec. Every other node is stale:
+    the walks skip and drop it.
+  - The wait (stm-wait!, stmWait). A retry lands at atomically#: the
+    landing aborts the catchSTM# levels, clears the trec and puts the
+    mask back (back-to!). Then, in one window: validate the top level;
+    valid, push one node on the queue of each TVar of its entries,
+    and block! with status 6, blocked-on the trec. thread-trec is #f
+    while the thread waits, so sched treats it as outside a
+    transaction. Invalid: run the transaction again. The reads of
+    aborted orElse and catchSTM# levels are in the top level (Note
+    [The log]), so the thread waits on them too. An empty read set
+    registers nothing and waits forever (GHC too, until its deadlock
+    detection).
+  - The wake (wake-updated!, the end of stmCommitTransaction). In the
+    commit's window, for each updated TVar, entries oldest first:
+    empty its queue, and wake! each live node's thread with stm-woken,
+    oldest first (unpark_waiters_on walks from the tail, #2319). Then
+    the other queues of the woken threads are swept: a woken thread
+    leaves all its queues at the wake. Only updated TVars wake: GHC
+    with STM_UNIPROC writes back every entry and so also wakes the
+    watchers of TVars that were only read; they wait again.
+  - The re-wait (stm-woken!, stmReWait). block! gives either
+    stm-woken, or, in a resumer, resume's value: a whole
+    transaction's result. The eq? test tells them apart. On
+    stm-woken, in the thread that blocked: wait again with the same
+    trec. Still valid, it blocks again with no Haskell code run;
+    invalid, a fresh atomically#. Each re-wait is a tail call, so
+    the stack stays the same.
+  - Resumers. A thread killed while waiting, or woken and then killed
+    before it ran, leaves a frozen thunk. A resumer that is another
+    thread runs a fresh atomically#, as GHC's stg_atomically AP: resume
+    when block! got the async marker, stm-woken! when it got
+    stm-woken. When the thread that blocked forces the thunk itself
+    (it caught the kill), stm-woken! waits again with the old trec:
+    still valid, the body does not run again, where GHC's AP runs it.
+    Only unsafeIOToSTM effects can show it.
+  - The removal (remove-from-tvar-queues!, for throwTo and block!'s
+    entry; Note [Removing a blocked thread] in (vhc runtime sched)):
+    it takes the thread's nodes off the queue of each TVar of its
+    trec. GHC removes them when the stack walk aborts the waiting
+    trec; VHC has no frame left, so the hook does it. It gives #t for
+    any trec, even with no entries. Status 6 is interruptible (GHC's
+    interruptible()): a kill at mask 0 or 2 takes the thread off its
+    queues and raises; at mask 1 the thrower blocks.
+
+  Invariant: a thread has nodes exactly while it waits with status 6
+  and blocked-on its trec. Each step is one window. The tool reset
+  breaks it: main's nodes stay, stale, until a wake or sweep drops
+  them. Children waiting at a reset keep live nodes, as MVar waiters
+  do: tests wake or kill them first.
+
+  D103: only the TVars' queues hold a waiting thread (thread -> trec
+  -> entry -> TVar -> node -> thread is a cycle the collector can
+  drop whole).
+
+  Not ported: GHC's doubly linked queue (removal is O(queue length)
+  here, O(1) in GHC), TREC_WAITING (thread-trec is #f and blocked-on
+  the trec instead), the TVar locks. GHC keeps a woken thread's old
+  entries until its re-wait; here a re-wait pushes new nodes, at the
+  queue's newest end.
   |#
 
   ;;; The log
@@ -322,13 +414,119 @@
     (or (not level)
         (and (valid-level? level) (valid-nest? (trec-parent level)))))
 
-  ;; Writes the updates of the top level tr. Interrupts are off and tr
-  ;; is valid.
+  ;; Is e an update?
+  (define (updated? e) (not (eq? (entry-new e) (entry-expected e))))
+
+  ;; Writes the updates of the top level tr, then wakes the watchers
+  ;; of the updated TVars. Interrupts are off and tr is valid.
   (define (commit! tr)
+    (let loop ([es (trec-entries tr)] [wake? #f])
+      (cond
+        [(null? es) (when wake? (wake-updated! tr))]
+        [(updated? (car es))
+         (let ([tv (entry-tvar (car es))])
+           (tvar-value-set! tv (entry-new (car es)))
+           (loop (cdr es) (or wake? (pair? (tvar-watchers tv)))))]
+        [else (loop (cdr es) wake?)])))
+
+  ;;; The watch queues
+  ;;; See Note [The wait]. All of these run with interrupts off.
+
+  ;; Is node n still waited on?
+  (define (live? n) (eq? (thread-blocked-on (car n)) (cdr n)))
+
+  (define (push-watcher! tv n)
+    (tvar-watchers-set! tv (cons n (tvar-watchers tv))))
+
+  ;; Takes t's nodes off the queue of each TVar of tr's entries. GHC's
+  ;; remove_watch_queue_entries_for_trec.
+  (define (unlink-all! t tr)
     (for-each (lambda (e)
-                (unless (eq? (entry-new e) (entry-expected e))
-                  (tvar-value-set! (entry-tvar e) (entry-new e))))
+                (let ([tv (entry-tvar e)])
+                  (tvar-watchers-set! tv (remp (lambda (n) (eq? (car n) t))
+                                               (tvar-watchers tv)))))
               (trec-entries tr)))
+
+  ;; The end of GHC's stmCommitTransaction: wakes the watchers of each
+  ;; updated TVar of tr, entries oldest first, then sweeps the woken
+  ;; threads' other queues.
+  (define (wake-updated! tr)
+    (let ([woken (fold-left (lambda (acc e)
+                              (if (updated? e) (wake-watchers! (entry-tvar e) acc) acc))
+                            '()
+                            (reverse (trec-entries tr)))])
+      (unless (null? woken) (sweep! woken))))
+
+  ;; Empties tv's queue and wakes each live node's thread, oldest
+  ;; first (GHC's unpark_waiters_on). Gives the woken trecs consed
+  ;; onto acc.
+  (define (wake-watchers! tv acc)
+    (let ([q (tvar-watchers tv)])
+      (tvar-watchers-set! tv '())
+      (fold-left (lambda (acc n)
+                   (cond
+                     [(live? n) (wake! (car n) stm-woken) (cons (cdr n) acc)]
+                     [else acc]))
+                 acc
+                 (reverse q))))
+
+  ;; Drops the nodes that are not live from the queue of each TVar the
+  ;; trecs read: the woken threads leave all their queues. Each queue
+  ;; is walked once, so waking n threads that share m TVars costs
+  ;; O(n + the queues' lengths). One trec has each TVar once.
+  (define (sweep! trecs)
+    (define (sweep-tvar! tv) (tvar-watchers-set! tv (filter live? (tvar-watchers tv))))
+    (if (null? (cdr trecs))
+        (for-each (lambda (e) (sweep-tvar! (entry-tvar e))) (trec-entries (car trecs)))
+        (let ([seen (make-eq-hashtable)])
+          (for-each (lambda (tr)
+                      (for-each (lambda (e)
+                                  (let ([tv (entry-tvar e)])
+                                    (unless (hashtable-contains? seen tv)
+                                      (hashtable-set! seen tv #t)
+                                      (sweep-tvar! tv))))
+                                (trec-entries tr)))
+                    trecs))))
+
+  ;; Takes the waiting thread t off its TVar queues: GHC's
+  ;; removeFromQueues for BlockedOnSTM. #t if t waits in a retry (even
+  ;; with no entries), else #f. Interrupts off. sched calls it through
+  ;; its hook (Note [Removing a blocked thread] in (vhc runtime
+  ;; sched)).
+  (define (remove-from-tvar-queues! t)
+    (let ([tr (thread-blocked-on t)])
+      (and (trec? tr)
+           (begin (unlink-all! t tr) #t))))
+
+  ;; The number of nodes in tv's queue, stale ones too. For the tests.
+  (define (tvar-watcher-count tv) (length (tvar-watchers tv)))
+
+  ;;; The wait
+  ;;; See Note [The wait].
+
+  ;; GHC's stmWait, and stmReWait when called again. tr is the top
+  ;; level, no longer the thread's trec. Count 0 at entry.
+  (define (stm-wait! tr stm)
+    (disable-interrupts)
+    (let ([t (current-thread)])
+      (cond
+        [(valid-level? tr)
+         (let ([n (cons t tr)])
+           (for-each (lambda (e) (push-watcher! (entry-tvar e) n)) (trec-entries tr))
+           (let ([v (block! tr status-blocked-on-stm (lambda () (prim:atomically^ stm)))])
+             ;; stm-woken is a wake. Anything else is resume's value in a
+             ;; resumer: the transaction's result.
+             (if (eq? v stm-woken) (stm-woken! t tr stm) v)))]
+        [else
+         (enable-interrupts)
+         (prim:atomically^ stm)])))
+
+  ;; After a commit woke the wait of thread t on tr. In t, wait again;
+  ;; in another thread (a resumer), run fresh. Count 0.
+  (define (stm-woken! t tr stm)
+    (if (eq? (current-thread) t)
+        (stm-wait! tr stm)
+        (prim:atomically^ stm)))
 
   ;; The innermost level of thread t. Outside atomically#, a Chez
   ;; error named who.
@@ -395,14 +593,13 @@
                    (restore-mask! t mask)
                    (prim:atomically^ stm)))]
             [(eq? r retry-mark)
+             ;; back-to! may deliver: nothing is registered yet. The
+             ;; wait validates in its own window.
              (unwind-to! t tr)
-             (let ([valid? (valid-level? tr)])
-               (thread-trec-set! t #f)
-               (enable-interrupts)
-               (back-to! t head mask)
-               (if valid?
-                   (raise-blocked-on-stm)
-                   (prim:atomically^ stm)))]
+             (thread-trec-set! t #f)
+             (enable-interrupts)
+             (back-to! t head mask)
+             (stm-wait! tr stm)]
             [else
              (check-level! t tr 'prim:atomically^)
              (cond
@@ -522,7 +719,7 @@
 
   ;;; TVars
 
-  (define (prim:newTVar^ v) (make-tvar v))
+  (define (prim:newTVar^ v) (make-tvar v '()))
 
   ;; See Note [The log].
   (define (prim:readTVar^ tv)
@@ -549,4 +746,8 @@
       (if e
           (entry-new-set! e v)
           (let ([o (find-outer level tv)])
-            (add-entry! level tv (if o (entry-expected o) (tvar-value tv)) v))))))
+            (add-entry! level tv (if o (entry-expected o) (tvar-value tv)) v)))))
+
+  ;;; At load
+
+  (set-stm-remove-hook! remove-from-tvar-queues!))

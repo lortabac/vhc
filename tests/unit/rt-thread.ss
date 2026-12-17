@@ -43,7 +43,7 @@
                  status-running status-blocked-on-mvar status-blocked-on-black-hole
                  status-blocked-on-mvar-read status-blocked-on-read
                  status-blocked-on-write status-blocked-on-delay
-                 status-blocked-on-msg-throw-to
+                 status-blocked-on-stm status-blocked-on-msg-throw-to
                  status-finished status-died
                  current-thread set-current-thread!
                  prim:myThreadId^ prim:threadStatus^ prim:labelThread^
@@ -84,11 +84,11 @@
 (check! "current is main" (eq? (current-thread) main-thread))
 (check-equal! "main label" #f (thread-label main-thread))
 (check-equal! "main status" status-running (thread-status main-thread))
-(check-equal! "status codes" '(0 1 2 3 4 5 12 14 16 17)
+(check-equal! "status codes" '(0 1 2 3 4 5 6 12 14 16 17)
               (list status-running status-blocked-on-mvar
                     status-blocked-on-black-hole
                     status-blocked-on-read status-blocked-on-write
-                    status-blocked-on-delay
+                    status-blocked-on-delay status-blocked-on-stm
                     status-blocked-on-msg-throw-to
                     status-blocked-on-mvar-read
                     status-finished status-died))

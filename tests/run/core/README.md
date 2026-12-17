@@ -101,8 +101,9 @@ and is not forced.
 | mask primops, getMaskingState# | exceptions maskIn, maskOut, unmaskIn, uninterIn; handlerMask (the handler runs masked), maskAfterCatch |
 | MVar# primops, a three-part unboxed tuple result | mvar putTake, readKeeps, tryTakeEmpty, tryTakeFull, tryPutFull, tryPutEmpty, tryRead, isEmpty; newFull in Lib returns an MVar# |
 | blocking MVar#: a hand-off to a blocked taker, a blocked putter, a blocked reader woken by a put, tryPutMVar# to a blocked taker (fork#, yield#) | mvar handOff, putWaits, readWaits, tryPutHandOff |
-| TVar#, atomically#, catchRetry#, catchSTM#, the undo log | stm tvar, orElseAlt, orElseRollback, catchSTMRollback, escapeRollback; newT in Lib returns a TVar# |
-| BlockedIndefinitelyOnSTM, NestedAtomically | stm retryCaught, nestedCaught; retry, nested (uncaught) |
+| TVar#, atomically#, catchRetry#, catchSTM#, the log | stm tvar, orElseAlt, orElseRollback, catchSTMRollback, escapeRollback; newT in Lib returns a TVar# |
+| a retry that waits until another thread's commit (fork#) wakes it | stm retryWoken |
+| NestedAtomically | stm nestedCaught; nested (uncaught) |
 | mask with MVar# and STM: a masked take, a raise, put back and re-raised, caught outside; a retry under a mask | control maskTake, maskRetry |
 | myThreadId#, threadStatus#, a four-part unboxed tuple result | control thread |
 | fork#, forkOn#, yield# (a spin in Lib.wait), threadStatus# of a finished thread, cmp_thread | sched forked, finished, ids, onCap |

@@ -284,7 +284,7 @@
     thread-saved-head-set! thread-status thread-status-set! thread-trec thread-trec-set!
     thrown-frame thrown-message thrown-payload thrown?
     handler-frame-outer handler-frame-outer-set! handler-frame-mask-set!
-    status-blocked-on-msg-throw-to
+    status-blocked-on-msg-throw-to status-blocked-on-stm
     make-throwto-msg throwto-msg? throwto-msg-source throwto-msg-target
     throwto-msg-payload throwto-msg-message throwto-msg-raised?
     ;; (vhc runtime sched)
@@ -299,6 +299,7 @@
     sleeper-count io-waiter-count waiter-rounds
     deliver-pending! throw-to-self! raise-async-self! queue-throwto! raise-in!
     async-marker interruptible-now? remove-blocked! set-mvar-remove-hook!
+    set-stm-remove-hook!
     ;; (vhc runtime async)
     prim:killThread^
     ;; (vhc runtime control)
@@ -315,6 +316,7 @@
     ;; (vhc runtime stm)
     prim:atomically^ prim:catchRetry^ prim:catchSTM^ prim:newTVar^ prim:readTVarIO^
     prim:readTVar^ prim:retry^ prim:writeTVar^
+    remove-from-tvar-queues! tvar-watcher-count
     ;; (vhc runtime weak)
     haskell-weak? prim:addCFinalizerToWeak^ prim:deRefWeak^ prim:finalizeWeak^
     prim:keepAlive^ prim:mkWeakNoFinalizer^ prim:mkWeak^ prim:touch^

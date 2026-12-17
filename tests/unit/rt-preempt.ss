@@ -16,8 +16,8 @@
         (vhc runtime control)
         (vhc runtime thunk)
         (vhc runtime thread)
-        (only (vhc runtime stm) prim:atomically^ prim:retry^ prim:newTVar^
-              prim:writeTVar^ prim:readTVarIO^))
+        (only (vhc runtime stm) prim:atomically^ prim:retry^ prim:catchRetry^
+              prim:newTVar^ prim:writeTVar^ prim:readTVarIO^))
 
 ;;; Helpers
 
@@ -349,12 +349,11 @@
 (check-clean! "atomically#")
 
 ;; No other thread sees an aborted transaction's writes, even at -C0.
-;; The child writes 1 into tv 1000 times and ends the transaction
-;; with (stop), 200 times. Main reads tv all along. stop raises, or
-;; retries (atomically# then raises BlockedIndefinitelyOnSTM): both
-;; abort. With the log (D286) the writes never reach tv, so this
-;; holds by design; it stays as a guard.
-(define (abort-unseen! label stop)
+;; The child runs (run fill) 200 times: fill writes 1 into tv 1000
+;; times, and run aborts it, by a raise or by a retry to orElse's
+;; alt. Main reads tv all along. With the log (D286) the writes never
+;; reach tv, so this holds by design; it stays as a guard.
+(define (abort-unseen! label run)
   (quantum! 0)
   (let ([tv (prim:newTVar^ 0)]
         [done? #f]
@@ -367,11 +366,11 @@
                  (lambda (s)
                    (prim:atomically^
                     (lambda (s)
-                      (let fill ([j 0])
-                        (when (< j 1000)
-                          (prim:writeTVar^ tv 1)
-                          (fill (+ j 1))))
-                      (stop))))
+                      (run (lambda ()
+                             (let fill ([j 0])
+                               (when (< j 1000)
+                                 (prim:writeTVar^ tv 1)
+                                 (fill (+ j 1)))))))))
                  (lambda (e s) 0))
                 (loop (+ i 1))))
             (set! done? #t))))
@@ -385,8 +384,10 @@
   (check-clean! label)
   (quantum! long-quantum))
 
-(abort-unseen! "abort by a raise" (lambda () (prim:raise^ 'abort)))
-(abort-unseen! "abort by a retry" prim:retry^)
+(abort-unseen! "abort by a raise" (lambda (fill) (fill) (prim:raise^ 'abort)))
+(abort-unseen! "abort by a retry"
+               (lambda (fill)
+                 (prim:catchRetry^ (lambda (s) (fill) (prim:retry^)) (lambda (s) 0))))
 
 ;; A slice cut short by fork# gives no rate sample: its ticks are the
 ;; full slice's, its time only a part.

@@ -108,7 +108,7 @@
           status-running status-blocked-on-mvar status-blocked-on-black-hole
           status-blocked-on-mvar-read status-blocked-on-read
           status-blocked-on-write status-blocked-on-delay
-          status-blocked-on-msg-throw-to
+          status-blocked-on-stm status-blocked-on-msg-throw-to
           status-finished status-died
           ;; The current thread
           current-thread set-current-thread!
@@ -159,7 +159,7 @@
   ;; - blocked-on: #f, or what the thread waits on (GHC's block_info
   ;;   and why_blocked): the thread's waiter record in an MVar's queue
   ;;   (it points to the MVar: GHC's block_info and _link) or in a
-  ;;   thunk's blackhole-waiters (thunk.sls), a TVar list, a
+  ;;   thunk's blackhole-waiters (thunk.sls), the trec (STM, status 6), a
   ;;   throwto-msg (throwTo), 'delay, 'read, 'write or 'foreign;
   ;; - wake-value: what the waker hands over, 0 when none. sched's
   ;;   switch passes it to cont and clears it;
@@ -313,6 +313,11 @@
 
   ;; Blocked in delay# (BlockedOnDelay).
   (define status-blocked-on-delay 5)
+
+  ;; Blocked in a retry# that reached atomically#, until a commit
+  ;; changes a TVar it read (BlockedOnSTM). blocked-on is the trec.
+  ;; Set by (vhc runtime stm).
+  (define status-blocked-on-stm 6)
 
   ;; Blocked in throwTo, until the target takes the exception
   ;; (BlockedOnMsgThrowTo). blocked-on is the throwto-msg. Set by

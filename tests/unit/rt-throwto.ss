@@ -714,12 +714,12 @@
 ;;; A status throwTo does not handle yet
 
 (let ([t (new-thread!)])
-  (thread-status-set! t 6)
-  (check! "status 6: a Chez error"
+  (thread-status-set! t 10)
+  (check! "status 10: a Chez error"
           (let ([text (error-text (lambda () (kill t 'x)))])
-            (and text (contains? text "S03"))))
-  (check! "status 6: interrupts on" (interrupts-on?))
-  (check-equal! "status 6: nothing pending" '() (thread-pending t)))
+            (and text (contains? text "S06"))))
+  (check! "status 10: interrupts on" (interrupts-on?))
+  (check-equal! "status 10: nothing pending" '() (thread-pending t)))
 
 ;;; The end
 
