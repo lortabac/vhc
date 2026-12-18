@@ -3878,6 +3878,9 @@ delivered, never lost; both seen); a target with only STM frames and
 nothing under evaluation (dead at once, trec and frames cleared); a
 target with only STM frames under a thunk (a raised entry, a second
 kill gives 0, then death and a frozen thunk that main runs again).
+`tests/run/ghc` batch 3 (D291: conc041 to conc045, T9379, T8035,
+UnliftedTVar1, UnliftedTVar2) and `tests/run/main/Stm.hs` run whole
+programs through `make trunk-check`.
 `tests/run/core/stm/` runs compiled Core (checked against GHC 9.14.1
 at `-O0`). The contract test checks the eight primops' arity and
 result count; it runs `catchRetry#`, `catchSTM#`, `retry#`,
@@ -4704,8 +4707,8 @@ checks that the table minus the exports is exactly this list.
 
 Index only. Each line points to the section that has the detail.
 
-- The one-thread raise of STM: "(vhc runtime stm)", "Differences
-  from GHC". The MVar deadlock (S04.T03): "(vhc runtime mvar)".
+- STM is done (D285-D288, D290): "(vhc runtime stm)". A deadlocked retry
+  and the MVar deadlock wait for S04.T03.
 - The guardian poll: "(vhc runtime weak)", "The poll".
 - The weak `ThreadId` question (an open decision for M4): "(vhc
   runtime weak)", "Differences from GHC".
@@ -4727,7 +4730,7 @@ Index only. Each line points to the section that has the detail.
 - The `collect-request-handler` order: "(vhc runtime stats)".
 - `$continuation-link`: "(vhc runtime prims)".
 - The three primops marked M4: "Not in the runtime" above.
-- The rest of sched (deadlock, signals, the status codes 6, 10, 11):
+- The rest of sched (deadlock, signals, the status codes 10, 11):
   "(vhc runtime sched)", the hooks and the Differences from GHC.
 - Others: grep M4 in this file.
 
