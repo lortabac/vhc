@@ -174,6 +174,7 @@ uses nothing from prims, so it is the same in both variants.
 | `(haskell-exception-payload c)` | its payload |
 | `(raise-haskell-exception payload message)` | the funnel. With a `catch#` frame on the current thread: writes the frame's mask (1 stays 1, else 2; not for an STM frame), in one window with the read of the frame, then jumps to the innermost frame's escape with a `thrown` record (see (vhc runtime control)). The early write is GHC's `stg_raisezh`: no async exception can land at the old mask between `catch#`'s pop and `handle`'s own write (D278 (4)). GHC's `stg_raisezh` only touches the mask at a `CATCH_FRAME`, so STM frames get no write (D285). With none: raises a compound condition, `&haskell-exception` with payload and `&message` with message. Never returns |
 | `(raise-haskell-exception-in-window payload message)` | the funnel for a caller whose window is open already (disable count 1): nothing runs between the caller's last write and the escape. The `atomically#` and `catchRetry#` landings use it, so no async exception is delivered between the end of the transaction (or the level's abort) and the re-raise |
+| `(take-landing-window!)` | the first form of every landing (`catch#`, `atomically#`, `catchRetry#`, `catchSTM#`): leaves the disable count at exactly 1. The funnel and `deliver-pending!` escape at 1, a retry, the re-run marker and a normal return come at 0. Small, so Chez inlines it at each call: no interrupt check comes before the disable, while the frame is not popped yet |
 | `atomically-frame-tag`, `catch-stm-frame-tag`, `catch-retry-frame-tag` | the STM frame tags: what `atomically#`, `catchSTM#` and `catchRetry#` put in their frame's handler slot (GHC's `ATOMICALLY_FRAME`, `CATCH_STM_FRAME`, `CATCH_RETRY_FRAME`). Shared constants of a private sealed record (uid `vhc:stm-frame-tag`), so no handler is `eq?` to one. The checker's type is the opaque `stm-frame-tag` (D285) |
 | `(stm-frame? frame)` | is the handler of `frame` (a `handler-frame`) an STM tag? |
 | `stm-rerun-mark` | the re-run marker (a private sealed record, uid `vhc:stm-rerun`): sched's `restart-transaction!` and run 2's resume of a delivery (D290) pass it to the atomically frame's escape, and the landing runs the transaction again (GHC's `stg_atomically` closure, #5866). Here because sched sends it, stm tests it, and sched can't import stm (D288) |
@@ -2413,9 +2414,10 @@ stop payload message)` runs in the caller's window (count 1 or more,
 left as it is): the `catch#`, `atomically#` and `catchSTM#` landings
 use it. `(re-raise-update! stop payload message)` is the same in a
 window of its own (count 0 at entry and exit): `handle-uncaught!` and
-the tools. The raise funnel escapes at count 1, and each landing
-takes that window over: its first form leaves the count at exactly 1
-(a raise comes at 1; a delivery, a retry, the re-run marker and a
+the tools. The raise funnel and `deliver-pending!` escape at count
+1, and each landing takes that window over: its first form,
+exception's `take-landing-window!`, leaves the count at exactly 1 (a
+raise and a delivery come at 1; a retry, the re-run marker and a
 normal return at 0). So nothing runs between the raise and the walk,
 not even a restart, which ignores the mask. The calls inside (`wake-thunk-waiters!`,
 `retire-record!`, `wake!`) nest their windows and never block. A walk
@@ -2974,7 +2976,8 @@ takes the continuation `K` with `call/cc`, freezes the update list
 down to the innermost frame's head with one record whose `resume`
 calls `K` (thunk's `freeze-update-list!`), cuts the head to the
 frame's, writes the frame's mask (1 stays 1, else 2) and escapes to
-the frame with a `thrown`: `catch#`'s landing runs the handler. With
+the frame with a `thrown`, at count 1 as the raise funnel:
+`catch#`'s landing takes the window over and runs the handler. With
 no frame the thread exits with status 17; in the main thread that is
 a Chez error (a program's main has `runMainIO`'s frame). A resumer
 (a thread that forces a frozen thunk, "(vhc runtime thunk)") calls
@@ -3591,8 +3594,9 @@ the value seen first (expected) and the value now (new).
 | `readTVarIO#` | `(prim:readTVarIO^ tv)` | the committed value, inside a transaction too |
 | `writeTVar#` | `(prim:writeTVar^ tv v)` | one unspecified value. Writes the log only. A Chez error outside a transaction |
 
-For sched and the tests: `(remove-from-tvar-queues! t)`, the status-6
-removal hook (sched calls it through `set-stm-remove-hook!`), and
+For sched's hook and the tests: `(remove-from-tvar-queues! t)`, the
+status-6 removal hook (sched calls it through `set-stm-remove-hook!`,
+the tests call it directly), and
 `(tvar-watcher-count tv)`, the nodes in `tv`'s queue, stale ones too.
 sched also calls the unexported `validate-in-flight!` through
 `set-stm-switch-in-hook!` (below, "In-flight validation").

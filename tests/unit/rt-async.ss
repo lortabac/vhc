@@ -175,6 +175,29 @@
 (reset!)
 (clean! "the count check")
 
+;; The escape comes at count 1, as the raise funnel's: the landing
+;; takes the window over. A frame by hand whose escape records it.
+(thread-mask-set! me 2)
+(let ([r (call/1cc
+          (lambda (k)
+            (thread-handlers-set!
+             me (list (make-handler-frame 'h (update-list-head) 0
+                                          (lambda (th)
+                                            (let ([on? (interrupts-on?)])
+                                              (enable-interrupts)
+                                              (k (list on? (thrown? th)
+                                                       (thrown-payload th)))))
+                                          0 '())))
+            (queue-throwto! me #f 'dx "dx")
+            (disable-interrupts)
+            (deliver-pending!)
+            'returned))])
+  (thread-handlers-set! me '())
+  (thread-mask-set! me 0)
+  (check-equal! "deliver-pending!: the escape comes at count 1" '(#f #t dx) r)
+  (check! "deliver-pending!: interrupts on after the escape" (interrupts-on?)))
+(clean! "the escape's count")
+
 ;;; 1, 5: a self-throw outside any thunk
 
 (let* ([after? #f]

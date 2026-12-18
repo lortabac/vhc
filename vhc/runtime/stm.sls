@@ -43,7 +43,7 @@
 (library (vhc runtime stm)
   (export prim:atomically^ prim:retry^ prim:catchRetry^ prim:catchSTM^
           prim:newTVar^ prim:readTVar^ prim:readTVarIO^ prim:writeTVar^
-          ;; For throwTo
+          ;; For sched's hook and the tests
           remove-from-tvar-queues!
           ;; For the tests
           tvar-watcher-count)
@@ -126,8 +126,10 @@
     and does its trec work in that window. The window makes the
     commit atomic. A raise and run 2's resume (below) escape at count
     1 (their window goes on into the landing); a retry, the restart's
-    marker, a delivery and a normal return come at 0. The landing's
-    first form leaves the count at exactly 1 either way. The timer,
+    marker and a normal return come at 0. The landing's first form,
+    take-landing-window! ((vhc runtime exception)), leaves the count
+    at exactly 1 either way. A delivery never lands here: it passes
+    the STM frames. The timer,
     yield# and a blocking primop through unsafeIOToSTM switch inside
     a transaction. After yield# and a slice's end the transaction is
     validated, and an invalid one runs again (Note [In-flight
@@ -144,8 +146,7 @@
     level per frame, so no interrupt check may sit between a
     primop's trec store and its frame push. None does: the call/1cc
     lambda does stores and record ops only (Note [No interrupt check
-    in the windows] in (vhc runtime thunk)). Before D290 nothing was
-    delivered inside a transaction, so it did not matter.
+    in the windows] in (vhc runtime thunk)).
   - atomically# pushes the atomically frame. Only one of the escape
     or the normal return ever lands. The landing:
     - the re-run marker (stm-rerun-mark), sent by sched's
@@ -619,7 +620,7 @@
         ;; exception or a retry. One window from here to the trec's
         ;; clear: the validation and the writes are atomic. The thread
         ;; is read again, as catch#'s landing does (D278 (2)).
-        (when (> (disable-interrupts) 1) (enable-interrupts))
+        (take-landing-window!)
         (if (eq? r stm-rerun-mark)
             ;; First, and reads only stm, not tr, outer, head or
             ;; mask: it may run in a resumer (Note [STM frames]).
@@ -705,7 +706,7 @@
                  (apply1 (whnf first) 0)))])
       ;; The landing, in a window up to the trec's reset. The thread
       ;; is read again, as catch#'s landing does.
-      (when (> (disable-interrupts) 1) (enable-interrupts))
+      (take-landing-window!)
       (let ([t (current-thread)])
         (thread-handlers-set! t outer)
         (cond
@@ -749,7 +750,7 @@
                  (apply1 (whnf code) 0)))])
       ;; The landing, in a window up to the trec's reset. The thread
       ;; is read again, as catch#'s landing does.
-      (when (> (disable-interrupts) 1) (enable-interrupts))
+      (take-landing-window!)
       (let ([t (current-thread)])
         (thread-handlers-set! t outer)
         (cond

@@ -28,6 +28,7 @@
 (library (vhc runtime exception)
   (export make-haskell-exception haskell-exception? haskell-exception-payload
           raise-haskell-exception raise-haskell-exception-in-window
+          take-landing-window!
           raise-base-exception raise-non-termination
           raise-div-zero raise-overflow raise-underflow
           raise-blocked-on-mvar raise-blocked-on-stm raise-nested-atomically
@@ -95,11 +96,11 @@
   ;; its handler at the mask it has (D285).
   ;;
   ;; The escape happens at count 1: the window goes on into the
-  ;; landing, which takes it over (Note [STM frames] in (vhc runtime
-  ;; stm), catch# in (vhc runtime control)). So nothing runs between
-  ;; the raise and the landing's walk: no delivery, and no restart of
-  ;; a transaction (D288), which ignores the mask. GHC's raise is
-  ;; atomic in the RTS. Count 0 at entry.
+  ;; landing, which takes it over (take-landing-window!). So nothing
+  ;; runs between the raise and the landing's walk: no delivery, and
+  ;; no restart of a transaction (D288), which ignores the mask.
+  ;; GHC's raise is atomic in the RTS. sched's deliver-pending!
+  ;; escapes at count 1 too. Count 0 at entry.
   (define (raise-haskell-exception payload message)
     (disable-interrupts)
     (raise-haskell-exception-in-window payload message))
@@ -125,6 +126,19 @@
                 (thread-mask-set! t (if (= (handler-frame-mask frame) 1) 1 2)))
               ;; Count 1: the landing takes the window over.
               ((handler-frame-escape frame) (make-thrown frame payload message)))))))
+
+  ;; The first form of every landing: catch#'s (control.sls),
+  ;; atomically#'s, catchRetry#'s and catchSTM#'s (stm.sls). The raise
+  ;; funnel and deliver-pending! escape at count 1 (their window goes
+  ;; on here); a retry, the restart's re-run marker and a normal
+  ;; return come at 0. Either way the count is exactly 1 after this,
+  ;; and the landing pops its frame and does its work in that window.
+  ;; Chez inlines this small procedure at each call (cp0, also across
+  ;; libraries), so no interrupt check comes before the disable. One
+  ;; there would run with the frame not popped yet and its escape
+  ;; shot.
+  (define (take-landing-window!)
+    (when (> (disable-interrupts) 1) (enable-interrupts)))
 
   ;; Raises base's value named name (a mangled symbol, Note [Mangled
   ;; names] in (vhc backend names)) when it is bound, else

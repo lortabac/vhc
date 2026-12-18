@@ -22,7 +22,7 @@
     haskell-panic-message haskell-panic? make-haskell-exception make-haskell-panic
     raise-base-exception
     raise-blocked-on-mvar raise-blocked-on-stm raise-div-zero raise-haskell-exception
-    raise-haskell-exception-in-window
+    raise-haskell-exception-in-window take-landing-window!
     raise-haskell-panic raise-nested-atomically raise-non-termination raise-overflow
     raise-underflow runtime-roots some-exception-dict-name
     stack-overflow-name allocation-limit-exceeded-name run-finalizer-batch-name

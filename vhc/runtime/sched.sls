@@ -166,10 +166,11 @@
   windows open would leave the next thread with interrupts off.
 
   deliver-pending! runs with the count at exactly 1 (it checks). It
-  turns interrupts on before it escapes to the handler (count 0 at
-  the landing) or exits the thread. It returns only in a resumer (a
-  thread that forced a frozen thunk), with the count at 1 again: the
-  caller then enables, as if deliver-pending! had not run.
+  escapes to the handler at count 1, as the raise funnel: the
+  landing takes the window over. It turns interrupts on before it
+  exits the thread. It returns only in a resumer (a thread that
+  forced a frozen thunk), with the count at 1 again: the caller then
+  enables, as if deliver-pending! had not run.
 
   A round of the waiters and the idle loop (Note [Timers and IO]) run
   with the count at 1 and no current thread. A poll that failed with
@@ -598,8 +599,9 @@
     transaction is just gone, as GHC drops it with the stack;
   - cuts the head to the frame's head, writes the frame's mask (1
     stays 1, else 2, GHC's Note [Apply the handler directly in
-    raiseAsync]) and escapes to the frame with a thrown record. The
-    landing is catch#'s. With no frame the thread exits with status
+    raiseAsync]) and escapes to the frame with a thrown record, at
+    count 1 as the raise funnel. The landing is catch#'s; it takes
+    the window over. With no frame the thread exits with status
     died (GHC: ThreadKilled); in the main thread that is a Chez error
     (a program's main always has runMainIO's frame).
   A resumer (a thread that forces a frozen thunk, Note [Resuming] in
@@ -1645,7 +1647,8 @@
          (cond
            [f
             (thread-mask-set! t (if (= (handler-frame-mask f) 1) 1 2))
-            (enable-interrupts)
+            ;; Count 1, as the raise funnel: the landing takes the
+            ;; window over.
             ((handler-frame-escape f)
              (make-thrown f (throwto-msg-payload entry) (throwto-msg-message entry)))]
            [(main-thread? t)
@@ -1654,6 +1657,7 @@
                    (throwto-msg-message entry))]
            [else
             ;; A dead thread keeps no STM frame (as raise-in!).
+            ;; thread-exit! opens its own window: count 0 at entry.
             (thread-handlers-set! t '())
             (enable-interrupts)
             (thread-exit! status-died)])))))

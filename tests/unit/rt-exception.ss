@@ -16,6 +16,7 @@
               (sort-symbols
                '(make-haskell-exception haskell-exception? haskell-exception-payload
                  raise-haskell-exception raise-haskell-exception-in-window
+                 take-landing-window!
                  raise-base-exception raise-non-termination
                  raise-div-zero raise-overflow raise-underflow
                  raise-blocked-on-mvar raise-blocked-on-stm raise-nested-atomically
@@ -106,6 +107,25 @@
 (check-equal! "raise: catchRetry#'s frame: mask kept" '(0 #t boom #f)
               (mask-at-escape catch-retry-frame-tag 2))
 (check-clean! "raise with a frame")
+
+;;; take-landing-window!
+
+;; Opens open windows, calls it, gives the count it left and turns
+;; interrupts fully on again.
+(define (count-after-landing open)
+  (let loop ([i 0])
+    (when (< i open)
+      (disable-interrupts)
+      (loop (+ i 1))))
+  (take-landing-window!)
+  (let ([c (- (disable-interrupts) 1)])
+    (let loop ()
+      (when (> (enable-interrupts) 0) (loop)))
+    c))
+
+(check-equal! "take-landing-window!: count 1 from 0 and from 1" '(1 1)
+              (map count-after-landing '(0 1)))
+(check! "take-landing-window!: interrupts on after" (interrupts-on?))
 
 ;;; stm-frame?
 

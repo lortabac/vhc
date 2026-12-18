@@ -113,17 +113,15 @@
                         outer))
                  (apply1 (whnf io) 0)))])
       ;; The landing. One window from the pop through the re-raise
-      ;; walk and the head cut. The raise funnel escapes at count 1
-      ;; (its window goes on here); deliver-pending!'s escape and a
-      ;; normal return come at 0. So the count is 1 after this line
-      ;; either way, and no restart (D288) or delivery lands between
+      ;; walk and the head cut (take-landing-window! in (vhc runtime
+      ;; exception)), so no restart (D288) or delivery lands between
       ;; the raise and the walk. Pop first: an async exception during
       ;; the rest must not aim at this frame again (its escape is
       ;; shot). The thread is read again: a resumed computation can
       ;; land in another thread than the one that pushed (D278 (2)).
       ;; outer is the list closed over here; S05 takes it from the
       ;; frame.
-      (when (> (disable-interrupts) 1) (enable-interrupts))
+      (take-landing-window!)
       (let ([t (current-thread)])
         (thread-handlers-set! t outer)
         (if (thrown? r)
@@ -399,9 +397,8 @@
   ;; under evaluation gets the re-raise update, as GHC's
   ;; raiseExceptionHelper does before the thread dies: no thunk stays
   ;; blackholed by a dead thread. The walk and the head cut are one
-  ;; window, so no async exception is delivered in the middle (it
-  ;; used to mask 1 for that). The throwers wake when it exits.
-  ;; Anything else goes to (fallback c):
+  ;; window, so no async exception is delivered in the middle. The
+  ;; throwers wake when it exits. Anything else goes to (fallback c):
   ;; a Chez error, a panic, a raise in the main thread or with no
   ;; thread current, and a raise in the update. Never raises if
   ;; fallback doesn't: a raise in a base handler loops (internal) or

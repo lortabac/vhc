@@ -13,6 +13,7 @@
   (haskell-exception-payload (condition) -> any)
   (raise-haskell-exception (a string) -> b)
   (raise-haskell-exception-in-window (a string) -> b)
+  (take-landing-window! () -> void)
   (raise-base-exception (symbol symbol string) -> a)
   (raise-non-termination () -> a)
   (raise-div-zero () -> a)
