@@ -28,6 +28,7 @@
     stack-overflow-name allocation-limit-exceeded-name run-finalizer-batch-name
     run-handlers-ptr-name no-matching-continuation-prompt-name
     atomically-frame-tag catch-stm-frame-tag catch-retry-frame-tag stm-frame?
+    stm-rerun-mark
     ;; (vhc runtime thunk)
     force-thunk make-thunk1 make-thunk2 make-thunk3 make-thunk4 make-thunk5
     make-thunk6 make-thunk7 make-thunk8 make-thunkv set-update-list-head!
@@ -299,13 +300,14 @@
     sleeper-count io-waiter-count waiter-rounds
     deliver-pending! throw-to-self! raise-async-self! queue-throwto! raise-in!
     async-marker interruptible-now? remove-blocked! set-mvar-remove-hook!
-    set-stm-remove-hook!
+    set-stm-remove-hook! set-stm-switch-in-hook! restart-transaction! restart-count
     ;; (vhc runtime async)
     prim:killThread^
     ;; (vhc runtime control)
     display-exception-text prim:catch^ prim:getMaskingState^ prim:maskAsyncExceptions^
     prim:maskUninterruptible^ prim:raiseIO^ prim:raise^ prim:unmaskAsyncExceptions^
-    re-raise-update! reset-haskell-state! restore-mask! handle-uncaught!
+    re-raise-update! re-raise-update-in-window! reset-haskell-state! restore-mask!
+    handle-uncaught!
     ;; (vhc runtime mvar)
     prim:isEmptyMVar^ prim:newMVar^ prim:putMVar^ prim:readMVar^ prim:takeMVar^
     prim:tryPutMVar^ prim:tryReadMVar^ prim:tryTakeMVar^

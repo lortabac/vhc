@@ -34,7 +34,7 @@ D218). Keep the table in step with the exports:
 | `force-car!`, `force-cdr!` | `(a) -> any` | the printer: walks a list |
 | `value->number` | `(a) -> number` | the printer: a box's or an unlifted field's number |
 | `reset-haskell-state!` | `() -> void` | `vhc-run`'s catcher: the tool rule (see (vhc runtime control)) |
-| `re-raise-update!` | `(a b string) -> void` | `vhc-run`'s catcher, with stop `#f`: the thunks an uncaught exception left raise it again |
+| `re-raise-update!` | `(a b string) -> void` | `vhc-run`'s catcher, with stop `#f`: the thunks an uncaught exception left raise it again (and the head is cut to `#f`) |
 | `display-exception-text` | `(a) -> (opt string)` | `vhc-run`'s catcher: `displayException`'s text, `#f` without `base` |
 
 A tool imports a name with `(only (vhc runtime) NAME)`. It takes
@@ -176,6 +176,7 @@ uses nothing from prims, so it is the same in both variants.
 | `(raise-haskell-exception-in-window payload message)` | the funnel for a caller whose window is open already (disable count 1): nothing runs between the caller's last write and the escape. The `atomically#` and `catchRetry#` landings use it, so no async exception is delivered between the end of the transaction (or the level's abort) and the re-raise |
 | `atomically-frame-tag`, `catch-stm-frame-tag`, `catch-retry-frame-tag` | the STM frame tags: what `atomically#`, `catchSTM#` and `catchRetry#` put in their frame's handler slot (GHC's `ATOMICALLY_FRAME`, `CATCH_STM_FRAME`, `CATCH_RETRY_FRAME`). Shared constants of a private sealed record (uid `vhc:stm-frame-tag`), so no handler is `eq?` to one. The checker's type is the opaque `stm-frame-tag` (D285) |
 | `(stm-frame? frame)` | is the handler of `frame` (a `handler-frame`) an STM tag? |
+| `stm-rerun-mark` | the re-run marker (a private sealed record, uid `vhc:stm-rerun`): sched's `restart-transaction!` passes it to the atomically frame's escape, and the landing runs the transaction again (GHC's `stg_atomically` closure, #5866). Here because sched sends it, stm tests it, and sched can't import stm (D288) |
 | `(raise-base-exception name placeholder message)` | raises `base`'s value named `name` (a mangled symbol) when it is bound (`top-level-bound?`), else `placeholder`. Looked up at each raise |
 | `(raise-non-termination)` | `<<loop>>`: `nonTermination`, placeholder `NonTermination`. thunk's `force-thunk` uses it |
 | `(raise-div-zero)` | `divZeroException`, placeholder `divZero`, message "divide by zero". The primops' quot and rem use it |
@@ -2143,7 +2144,7 @@ the registry that `listThreads#` reads (weak, D103).
 | `saved-head` | the update-list head while the thread is not running; `#f` | sched's switch (`switch-out!`, `switch-in!`), `reset-scheduler!` | - |
 | `errno` | the thread's errno (D115) while it is not running; 0 at start | sched's switch | `saved_errno` |
 | `alloc-counter` | an exact integer, the bytes left. Other threads start at 0. The main thread runs from the start, so its field is seeded with the bytes allocated at load, and its first get gives about 0 | `setThreadAllocationCounter#`, `setOtherThreadAllocationCounter#` | `alloc_limit` |
-| `trec` | `#f` outside a transaction; stm's `trec` record while `atomically#` runs | `atomically#`, `reset-haskell-state!` | `trec` |
+| `trec` | `#f` outside a transaction; stm's `trec` record while `atomically#` runs | `atomically#`, `catchRetry#`, `catchSTM#`, sched's `restart-transaction!`, `reset-haskell-state!` | `trec` |
 | `alloc-limit?` | `#t` if the allocation limit is on; `#f` at start. sched reads it (its "The allocation limit") | `rts_enableThreadAllocationLimit`, `rts_disableThreadAllocationLimit` | `flags` (TSO_ALLOC_LIMIT) |
 | `cont` | `#f` while the thread runs or is done. Else what sched calls with the wake value to resume it: the `call/1cc` continuation of a suspended thread, or the start procedure of one that never ran | sched (`fork!`, `suspend!`, `switch-in!` clears it, `thread-exit!`, `run-main-thread!`) | the stack |
 | `blocked-on` | `#f`, or what the thread waits on: its waiter in an MVar's queue (the waiter points to the MVar) or in a thunk's `blackhole-waiters` record, a TVar list, a `throwto-msg` (`throwTo`), `'delay`, `'read`, `'write`, `'foreign` | sched's `block!` and `wake!` | `block_info`, `_link` |
@@ -2329,8 +2330,9 @@ source is the same in both variants. The checker checks it
 
 It also exports `(reset-haskell-state!)`: no frame, the head `#f`,
 unmasked, no transaction. See the tool rule below. And two helpers
-for stm's landings, which are not primops: `(re-raise-update! stop
-payload message)` (below) and `(restore-mask! t m)` (a safe point
+for stm's landings, which are not primops: `(re-raise-update-in-window!
+stop payload message)` (below; `re-raise-update!` is the same in its
+own window) and `(restore-mask! t m)` (a safe point
 for async exceptions, so every writer that restores the mask uses
 it).
 `vhc-run` uses `re-raise-update!` too (the tool rule, below). And
@@ -2398,10 +2400,25 @@ GHC keeps the outer thunks as `AP_STACK`s, which raise when entered:
 no handler can sit between two thunks of one run, so the result is the
 same. A `#f` before the frame's head, or any other state on the walk
 (frozen, another thread's blackhole or resumed record), is a Chez
-error. `handle-uncaught!` masks the dying thread (1) before its walk:
-a pending exception delivered between two thunks would freeze from the
-old head, over thunks that have the raise code. See Note [The re-raise
-update] in the source.
+error.
+
+The whole walk and the head cut are one interrupt window, as GHC's
+`raiseExceptionHelper` is atomic in the RTS (D288). Between two thunks
+a switch could let the switch-in hook restart a transaction, or a
+delivery could come, and both freeze from the head, over thunks that
+have the raise code already: a Chez error. `(re-raise-update-in-window!
+stop payload message)` runs in the caller's window (count 1 or more,
+left as it is): the `catch#`, `atomically#` and `catchSTM#` landings
+use it. `(re-raise-update! stop payload message)` is the same in a
+window of its own (count 0 at entry and exit): `handle-uncaught!` and
+the tools. The raise funnel escapes at count 1, and each landing
+takes that window over: its first form leaves the count at exactly 1
+(a raise comes at 1; a delivery, a retry, the re-run marker and a
+normal return at 0). So nothing runs between the raise and the walk,
+not even a restart, which ignores the mask. The calls inside (`wake-thunk-waiters!`,
+`retire-record!`, `wake!`) nest their windows and never block. A walk
+of 10⁵ thunks is one window of about 0.25-0.28 ms. See Note [The
+re-raise update] in the source.
 
 ### The mask
 
@@ -2686,11 +2703,13 @@ don't parameterize it: the empty continuation undoes a parameterize).
 | | `(remove-blocked! t)` | takes a blocked `t` off what it waits on: the five hooks in turn. `#t` if it was there. Interrupts off |
 | | `(set-mvar-remove-hook! p)` | mvar gives `remove-from-mvar-queue!` at load (sched can't import mvar) |
 | | `(set-stm-remove-hook! p)` | stm gives `remove-from-tvar-queues!` at load, as mvar |
+| Transactions | `(set-stm-switch-in-hook! p)` | stm gives `validate-in-flight!` at load: called with no argument, count 0, right after `suspend!` returns in `yield#` and at a slice's end (below, "In-flight validation") |
+| | `(restart-transaction!)` | runs the current thread's transaction again, count exactly 1: freezes the thunks forced inside it, cuts the head, clears the trec, pops the handlers and writes the mask of the atomically frame, then escapes to it with `stm-rerun-mark`. Never returns but in a resumer (`'resume`, count 1). With a frame pushed inside a forced thunk it does nothing and gives `#f` (count 1). No atomically frame: a Chez error |
 | Hooks for later stages | `(remove-from-waiters! t)` | `throwTo` and `block!`'s entry on a sleeper or IO waiter (below). With mvar's `remove-from-mvar-queue!` and thunk's `remove-from-blackhole-queue!`, the five `blocked-on` cases of Note [Removing a blocked thread]: MVar waiter (status 1, 14) in mvar; blackhole waiter (2) in thunk; `'delay`, `'read`, `'write` (5, 3, 4) here; the thread's own `throwto-msg` (12) here, unexported (`remove-from-pending-queue!`, GHC's `doneWithMsgThrowTo`: the entry leaves its target's `pending`); the trec (6) in stm (`remove-from-tvar-queues!`: the thread leaves the watch queue of each TVar its trec read). Protocol: interrupts off, the hook, then `wake!` (or deliver). Never `wake!` a thread before removing it: a sleeper or IO waiter would be queued twice (`switch-in!`'s "no continuation" error). The async-exception check is in `suspend!`'s return and raises there, so it covers every `block!` caller, thunk's `wait!` too (not in tail position) |
 | | `block!`, `wake!` | mvar, stm (a retry's wait), thunk (through `set-blackhole-hooks!`) and async (`throwTo`) use them |
 | | the marked spots | `timer-expired!` (async exceptions, `-K` and the allocation limit now; S04: pending signals), `poll-waiters!` on `EINTR` (S04: the signal handler threads), `no-runnable!` (S04.T03: deadlock) |
 | The tool rule | `(reset-scheduler!)` | back to one thread, below |
-| Tests only | `run-queue-length`, `live-thread-count`, `timer-counts`, `scheduler-tick-rate`, `next-tick-rate`, `sleeper-count`, `io-waiter-count`, `waiter-rounds`, `check-expiry-count` | read the state |
+| Tests only | `run-queue-length`, `live-thread-count`, `timer-counts`, `restart-count` (the in-flight restarts so far, never reset), `scheduler-tick-rate`, `next-tick-rate`, `sleeper-count`, `io-waiter-count`, `waiter-rounds`, `check-expiry-count` | read the state |
 | | `(thread-stack-words t limit)`, `(last-walk-hops)` | the `-K` walk of the current thread `t`, with its marks (above); the links the last one visited |
 
 Who uses the kernel exports today: mvar and thunk call `block!` and
@@ -2775,14 +2794,51 @@ would never be preempted again). Then the
 `-K` check (below, "The stack limit"). Then the end of the slice
 (`end-slice!`): with another thread
 runnable, or a sleeper or IO waiter, it queues the current thread and
-`suspend!`s it, as `yield#`. Else, or inside `atomically#` (the
-timer does not switch inside a transaction until S03.T04a, and
-nothing is delivered there; `yield#` and blocking primops through
-`unsafeIOToSTM` do switch), it arms a new slice and returns,
-with no capture. `-C0`: slices of 1000 ticks while another thread is
+`suspend!`s it, as `yield#`, inside a transaction too (D288). When
+the thread runs again, the switch-in hook validates its transaction
+(below, "In-flight validation"). Else it arms a new slice and
+returns, with no capture. `-C0`: slices of 1000 ticks while another thread is
 runnable or there are waiters, else 20 ms. `fork#` trims the parent's
 slice to 1000 ticks; that slice gives no rate sample. `forkOn#` keeps
 it. `reset-scheduler!`, the exit and the idle loop turn the timer off.
+
+### In-flight validation
+
+Note [In-flight validation] (D288). A port of GHC 9.14.1's
+`schedulePostRunThread` (rts/Schedule.c) and Note [STM Validation]
+(B). The timer switches inside a transaction, so another thread can
+commit to a TVar it read: it then runs on values that never were
+consistent, and may loop forever. So right after `suspend!` returns
+in `yield#` and at a slice's end, sched calls stm's hook,
+`validate-in-flight!`: in one window, with a trec set, it checks the
+whole nest. Invalid: `restart-transaction!`. Not after a block (GHC's
+`NotBlocked` condition) and not after a check-only expiry (no
+switch).
+
+`restart-transaction!` takes `K` with `call/cc` and freezes the
+update list from the head down to the atomically frame's head (one
+record, resume `K`: the pure thunks forced inside the transaction).
+It cuts the head, clears the trec, pops the handlers to the frame's
+`outer` and writes the frame's mask (a plain write: a `mask_` through
+`unsafeIOToSTM` must not leak), then escapes to the frame with
+`stm-rerun-mark`. The frames the body pushed in between (`catch#`
+ones too, with the atomically frame's head) are dropped without
+running, as GHC drops the frames right above its `ATOMICALLY_FRAME`.
+A frame pushed inside a thunk the transaction forced (another head)
+makes the restart skip (`restart-transaction!` gives `#f`): it would
+sit in the frozen run, and on resume its landing would write its
+stale `outer` back. GHC keeps such frames in the `AP_STACK`; VHC
+can't put them back until S05's splice. That zombie is caught at its
+next `yield#`, slice end or commit, and one that loops forever there
+hangs (spec §11; the human's decision, 2026-12-18). The landing tests the marker first and only runs `atomically#` again
+(below, "(vhc runtime stm)"). A resumer of the frozen thunks continues
+`K`: the thunk's code goes on to its update. The restart arms no
+slice, so fairness (D282) is unchanged.
+
+GHC validates at every return to its scheduler, so also within a
+slice; here at `yield#` and slice ends only, so a zombie runs up to
+one more slice. A zombie after a block is stopped at its next
+`yield#`, slice end or commit (spec §11).
 
 ### The stack limit
 
@@ -3111,7 +3167,8 @@ and a stale errno. Main's `pending` is emptied too.
   end of its nursery block).
 - `listThreads#`'s order after a collection (above).
 - A bad fd in `waitRead#`/`waitWrite#` returns (above, §11).
-- Inside `atomically#` no preemption until S03.
+- In-flight validation only after `yield#` and at a slice's end
+  (GHC: every return to its scheduler; D288, §11).
 
 ### Tests
 
@@ -3461,7 +3518,8 @@ Core test yet.
 
 `vhc/runtime/stm.sls` holds the eight STM primops. It imports
 exception, thunk, thread, apply, control and sched (`block!`, `wake!`,
-`set-stm-remove-hook!`). The source is the same in both variants. It
+`set-stm-remove-hook!`, `set-stm-switch-in-hook!`,
+`restart-transaction!`). The source is the same in both variants. It
 ports GHC 9.14.1's STM with `STM_UNIPROC` (`rts/STM.c`): a transaction
 keeps a log, and nothing reaches a TVar before the commit (D286). A
 retry that reaches `atomically#` waits until a commit changes a TVar
@@ -3489,6 +3547,8 @@ the value seen first (expected) and the value now (new).
 For sched and the tests: `(remove-from-tvar-queues! t)`, the status-6
 removal hook (sched calls it through `set-stm-remove-hook!`), and
 `(tvar-watcher-count tv)`, the nodes in `tv`'s queue, stale ones too.
+sched also calls the unexported `validate-in-flight!` through
+`set-stm-switch-in-hook!` (below, "In-flight validation").
 
 ### The log
 
@@ -3545,6 +3605,14 @@ the commit: validate, write, clear the trec (§8.6's global lock).
 - `atomically#`: a nested one raises `NestedAtomically` by name, as
   `stg_atomicallyzh`. Else it makes a top level and pushes its frame.
   The landing:
+  - the re-run marker (`stm-rerun-mark`, from sched's
+    `restart-transaction!`): tested first. It runs `atomically#` again
+    and nothing else, and reads none of the landing's state (`tr`,
+    `outer`, `head`, `mask`): the restart already cleared the trec,
+    popped the handlers, cut the head and wrote the mask. So it is
+    right in any thread (GHC's `stg_atomically` closure, #5866; D288).
+    The rest of the landing is `atomically-landing`, a procedure of
+    its own, so no read comes before the test;
   - a normal return: valid, write the updates and clear the trec;
     invalid, clear it and run the transaction again by a tail call
     (constant stack);
@@ -3552,11 +3620,12 @@ the commit: validate, write, clear the trec (§8.6's global lock).
     `ATOMICALLY_FRAME`). Valid: drop the trec and raise it again, with
     the same message, to the next frame out, in the same window. The
     head and the mask are left to the outer frame's landing. Invalid:
-    the thunks above the frame's head get the re-raise update (at
-    mask 1, as `handle-uncaught!`), the head is cut back, the mask
-    goes back to the one at the push (at 0 a pending async exception
-    is delivered there, to the frame outside), and the transaction
-    runs again;
+    the thunks above the frame's head get the re-raise update and the
+    head is cut back, in the landing's window. Until `restore-mask!`
+    the mask is the raise point's (the funnel writes none at an STM
+    frame); then it goes back to the one at the push (at 0 a pending
+    async exception is delivered there, to the frame outside), and
+    the transaction runs again;
   - a retry: abort the `catchSTM#` levels it passed, clear the trec,
     put the mask back, then wait (below).
 - `catchRetry#` (`orElse`):
@@ -3574,7 +3643,7 @@ the commit: validate, write, clear the trec (§8.6's global lock).
 - `catchSTM#`:
   - a normal return: merge the level;
   - an exception: abort the level, set the trec to the parent, then
-    land like `catch#` (the re-raise update, the head). **The handler
+    land like `catch#` (the re-raise update and the head cut, one window). **The handler
     is not masked**: GHC's CATCH_STM_FRAME branch leaves the mask
     alone. The mask is put back to the one at the push only if it
     differs (a mask primop inside `unsafeIOToSTM` raised), as the mask
@@ -3629,6 +3698,12 @@ See Note [The wait] in the source.
   still valid; GHC's AP runs the body again.
 - The raise is synchronous, so thunks under evaluation are updated to
   re-raise, not frozen (GHC freezes them).
+- A running transaction is validated after `yield#` and at a slice's
+  end; GHC also within a slice, at each return to its scheduler. So a
+  zombie runs up to one slice longer here, and one after a block
+  until its next `yield#`, slice end or commit (§11). The restart
+  escapes to the frame with a marker; GHC condemns the trec and
+  returns a dummy result into the frame. Same result.
 - A nested level is not validated when it returns: the top-level
   commit decides, and runs the whole transaction again. GHC re-runs
   only `catchSTM#`'s code after a failed nested commit. With one
@@ -3654,10 +3729,19 @@ See Note [The wait] in the source.
   the tool rule (`reset-haskell-state!`) clears it. No write reached
   the TVars. Only tools see this. GHC would abort the process.
 
-Left for the rest of S03: switches and in-flight validation inside a
-transaction (T04a); async exceptions that abort the transaction
-(T04b). D57's capture
-check is "`thread-trec` is not `#f`".
+**In-flight validation** (D288). The timer switches inside a
+transaction. sched calls `validate-in-flight!` (its switch-in hook)
+right after a switch-in from `yield#` or a slice's end: with a trec
+set, it validates the whole nest in one window (`valid-nest?`, GHC's
+`stmValidateNestOfTransactions`), and an invalid transaction runs
+again through sched's `restart-transaction!` (above, "(vhc runtime
+sched)", "In-flight validation"). A blocking primop through
+`unsafeIOToSTM` gives no validation (GHC's `NotBlocked`); the commit
+still catches it.
+
+Left for the rest of S03: async exceptions that abort the
+transaction (T04b). D57's capture check is "`thread-trec` is not
+`#f`".
 
 Tests: `tests/unit/rt-stm.ss` (the exports, TVars, `readTVar#` and
 `writeTVar#` outside (Chez errors), the three landings of
@@ -3686,6 +3770,15 @@ queues at the wake, `killThread#` at mask 0, 2 and 1 and with no
 frame, T9379's and T5866's shapes (killed while waiting, and woken
 then killed), an empty read set, the hook, 10⁴ waiters, 10⁵ wakes in
 constant stack, D103, the deadlock and the stale node).
+`tests/unit/rt-stm-async.ss` (D288): a commit during `yield#`
+restarts the transaction at once (interrupts on in the re-run), no
+restart when another TVar changed, a nested level validated, no
+validation after a block (the commit re-runs), Note [STM
+Validation]'s zombie loop ended through `yield#` and through the
+timer alone at `-C0`, the restart writes the push's mask and passes a
+`catch#` frame, a thunk forced inside a restarted transaction is
+frozen and resumed (in main, and in another thread), the kernel's
+Chez errors, conc045's shape at `-C0` (2000, 2001, with restarts).
 `tests/run/core/stm/` runs compiled Core (checked against GHC 9.14.1
 at `-O0`). The contract test checks the eight primops' arity and
 result count; it runs `catchRetry#`, `catchSTM#`, `retry#`,

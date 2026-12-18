@@ -5,6 +5,8 @@
 (signatures (vhc runtime exception)
   ;; The STM frame tags: a handler-frame's handler slot (stm.sls).
   (opaque stm-frame-tag)
+  ;; The re-run marker's type (stm.sls, sched.sls).
+  (opaque stm-rerun)
   (make-haskell-exception (a) -> condition)
   (haskell-exception? (condition) -> bool)
   ;; partial: test haskell-exception? first
@@ -36,4 +38,5 @@
   (atomically-frame-tag : stm-frame-tag)
   (catch-stm-frame-tag : stm-frame-tag)
   (catch-retry-frame-tag : stm-frame-tag)
-  (stm-frame? (any) -> bool))
+  (stm-frame? (any) -> bool)
+  (stm-rerun-mark : stm-rerun))

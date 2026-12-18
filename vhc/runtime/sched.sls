@@ -33,6 +33,9 @@
 ;;; deliver-pending! and the safe points (Note [Delivery]).
 ;;; (vhc runtime async) has killThread#.
 ;;;
+;;; A thread switched in inside a transaction validates it, and
+;;; restarts it if it is invalid (Note [In-flight validation]).
+;;;
 ;;; Later tasks (docs/spec.md §8.6, M4): deadlock detection (nothing
 ;;; to run and no waiter is a Chez error here).
 ;;;
@@ -53,10 +56,11 @@
 ;;;   header of (vhc runtime thread));
 ;;; - a wake value that is a Haskell value or the async marker, a
 ;;;   private record (Note [Delivery]);
-;;; - call/cc in deliver-pending! (Note [Delivery]): every other
+;;; - call/cc in deliver-pending! (Note [Delivery]) and
+;;;   restart-transaction! (Note [In-flight validation]): every other
 ;;;   capture is call/1cc;
-;;; - mvar-remove-hook and stm-remove-hook, set! by mvar and stm at
-;;;   load (both import sched);
+;;; - mvar-remove-hook, stm-remove-hook and stm-switch-in-hook, set!
+;;;   by mvar and stm at load (both import sched);
 ;;; - cond tests with an effect: the -K and allocation limit arms of
 ;;;   check-only! and slice-expired! raise, or reset the counter
 ;;;   (Note [The stack limit], Note [The allocation limit]);
@@ -75,6 +79,8 @@
           deliver-pending! throw-to-self! raise-async-self! queue-throwto!
           raise-in! async-marker interruptible-now? remove-blocked!
           set-mvar-remove-hook! set-stm-remove-hook!
+          ;; Transactions
+          set-stm-switch-in-hook! restart-transaction!
           ;; Threads
           fork! fork-on! thread-exit! run-main-thread! main-thread?
           ;; The tool rule
@@ -87,7 +93,7 @@
           set-alloc-limit-flags! alloc-limit-flags check-alloc-limit!
           ;; For the tests
           check-expiry-count thread-stack-words last-walk-hops
-          run-queue-length live-thread-count timer-counts
+          run-queue-length live-thread-count timer-counts restart-count
           scheduler-tick-rate next-tick-rate
           sleeper-count io-waiter-count waiter-rounds)
   (import (chezscheme)
@@ -99,7 +105,7 @@
           (only (vhc runtime rtsflags) default-quantum-ns)
           (only (vhc runtime stats) time->ns monotonic-ns)
           (only (vhc runtime exception) stack-overflow-name
-                allocation-limit-exceeded-name)
+                allocation-limit-exceeded-name atomically-frame-tag stm-rerun-mark)
           (only (vhc runtime prims) run-in-empty-continuation stack-walk prims-variant))
 
   #| Note [The switch]
@@ -220,7 +226,7 @@
     check-only!, the checks only (-K, the allocation limit), then the
     next part.
   - The marked spot. A pending async exception at mask 0, outside
-    atomically#: with a switch due (as below), the slice ends and
+    atomically# (until S03.T04b): with a switch due (as below), the slice ends and
     suspend!'s return delivers it. Else arm the timer, deliver (Note
     [Delivery]), and in a resumer enable and return. The arm comes
     first: the delivery escapes, and the timer is off in the handler,
@@ -236,11 +242,11 @@
     current one and suspend! it (count exactly 1), as yield#. So
     run-next! runs a round of the waiters (Note [Timers and IO]). The
     next thread's switch-in! arms.
-  - Else, or inside atomically#: arm again and return, no capture.
-    There is no in-flight validation yet (S03.T04a), so a switch
-    could leave a transaction running on values that never were
-    consistent. Until then a looping transaction keeps the CPU, and
-    sleepers wake late.
+  - Else: arm again and return, no capture.
+  - A switch inside a transaction is fine (the log, D286). When the
+    thread runs again, end-slice! calls the switch-in hook, which
+    validates the transaction (Note [In-flight validation]). A
+    check-only expiry makes no switch, so no hook.
   S04 (pending signals) adds its check at the marked spot, after the
   allocation limit and before the switch (end-slice!).
 
@@ -614,6 +620,66 @@
   of the same size).
   |#
 
+  #| Note [In-flight validation]
+
+  A port of GHC 9.14.1's schedulePostRunThread (rts/Schedule.c), Note
+  [STM Validation] (B) (rts/STM.c) and raiseAsync's
+  stop_at_atomically path (rts/RaiseAsync.c).
+
+  The timer switches inside a transaction (D288). Another thread may
+  then commit to a TVar the transaction read. The transaction goes on
+  with values that never were consistent: a zombie. It can loop
+  forever (Note [STM Validation]'s [a,b] with a /= b), so it must be
+  stopped before its commit.
+
+  - When. Right after suspend! returns in yield# and at a slice's end
+    (end-slice!), prim:yield^ and end-slice! call stm-switch-in-hook,
+    count 0. Not after a block (GHC validates only when why_blocked
+    is NotBlocked), and not after a check-only expiry (no switch).
+    GHC validates at every return to its scheduler; VHC at these two
+    points only, so a zombie runs up to one more slice. A zombie
+    after a block is stopped at its next yield#, slice end or commit
+    (§11).
+  - What. stm's validate-in-flight!: in one window, with a trec set,
+    check the whole nest (valid-nest?, stmValidateNestOfTransactions).
+    Invalid: restart-transaction!. Nothing is kept across a switch.
+  - The restart (restart-transaction!, count 1). Find the atomically
+    frame af. With call/cc take K, and freeze the update list from
+    the head down to af's head with one record whose resume calls K
+    with 'resume: the pure thunks forced inside the transaction.
+    Then cut the head to af's head, clear the trec, pop the handlers
+    to af's outer and write af's mask (a plain write: GHC replays the
+    mask frames it strips; a mask_ through unsafeIOToSTM must not
+    leak). Enable, and call af's escape with stm-rerun-mark. The
+    frames the body pushed between it and af (catch# ones too, head =
+    af's head) are dropped without running, as GHC drops the frames
+    right above the ATOMICALLY_FRAME.
+  - A frame pushed inside a thunk the transaction forced (head not
+    af's) makes the restart skip: restart-transaction! gives #f. That
+    frame would sit in the frozen run, and on resume its landing
+    would write its stale outer (the old af) into the handlers. GHC
+    keeps such frames inside the AP_STACK; VHC can't put them back
+    until S05's splice. So that zombie is caught at its next yield#,
+    slice end or commit; one that loops forever in that shape hangs
+    (§11). The human's decision, 2026-12-18.
+  - The landing tests stm-rerun-mark first and only runs
+    prim:atomically^ again, reading nothing it closed over (Note [STM
+    frames] in (vhc runtime stm)).
+  - A resumer of the frozen thunks continues K: restart-transaction!
+    gives 'resume, validate-in-flight! enables, and the old thunk's
+    code runs on to its update. The stm code below is never re-run.
+  - The hook reads (current-thread). In a resumer of a thunk frozen
+    at a delivery in yield# (K holds suspend!'s return, before the
+    hook), the hook runs in the resumer and checks the resumer's own
+    transaction. That is right: it is the resumer's.
+  - Fairness (D282): the switch has happened already and switch-in!
+    armed the slice. The restart arms nothing.
+
+  GHC condemns the trec and returns a dummy result into the
+  ATOMICALLY_FRAME, whose commit fails and re-runs. VHC escapes to
+  the frame with the marker instead; the result is the same.
+  |#
+
   ;;; State
 
   ;; The run queue: a list, first to run first. run-tail is its last
@@ -656,6 +722,14 @@
   ;; stm's remove-from-tvar-queues!, set by stm at load, as
   ;; mvar-remove-hook.
   (define stm-remove-hook (lambda (t) #f))
+
+  ;; stm's validate-in-flight!, set by stm at load. Called with no
+  ;; argument and the count at 0 (Note [In-flight validation]).
+  (define stm-switch-in-hook (lambda () (void)))
+
+  ;; The transactions restart-transaction! restarted so far. Never
+  ;; reset: the tests compare two reads.
+  (define restarts 0)
 
   ;;; The timer
   ;; See Note [The timer].
@@ -824,13 +898,16 @@
       [(raise-async-self! payload message) (enable-interrupts)]
       [else (end-slice! t)]))
 
-  ;; Does t's slice end switch to another thread? Not inside
-  ;; atomically#, and only with a thread runnable or a waiter.
+  ;; Does t's slice end switch to another thread? Only with a thread
+  ;; runnable or a waiter. Inside a transaction too (D288).
   (define (switch-due? t)
-    (not (or (thread-trec t) (and (null? run-head) (not (waiters?))))))
+    (not (and (null? run-head) (not (waiters?)))))
 
   ;; The end of t's slice, from timer-expired!'s window: switch to the
-  ;; next thread, or arm again (Note [The timer]).
+  ;; next thread, or arm again (Note [The timer]). After the switch,
+  ;; the switch-in hook (Note [In-flight validation]): so suspend! is
+  ;; not a tail call, and the handler's frame stays until the hook
+  ;; returns.
   (define (end-slice! t)
     (cond
       [(not (switch-due? t))
@@ -839,7 +916,8 @@
       [else
        (set! timer-switches (+ timer-switches 1))
        (enqueue! t)
-       (suspend! return-0)]))
+       (suspend! return-0)
+       (stm-switch-in-hook)]))
 
   ;; fork#: the parent keeps at most quick-switch-ticks of its slice.
   ;; Interrupts off.
@@ -1413,6 +1491,9 @@
   ;; For stm, at load.
   (define (set-stm-remove-hook! p) (set! stm-remove-hook p))
 
+  ;; For stm, at load (Note [In-flight validation]).
+  (define (set-stm-switch-in-hook! p) (set! stm-switch-in-hook p))
+
   ;; Takes the blocked thread t off what it waits on: GHC's
   ;; removeFromQueues. #t if it was there. Interrupts off. See Note
   ;; [Removing a blocked thread].
@@ -1501,6 +1582,60 @@
            [else
             (enable-interrupts)
             (thread-exit! status-died)])))))
+
+  ;; The atomically# frame on t's handlers, the innermost one. None is
+  ;; a Chez error named who.
+  (define (atomically-frame-of t who)
+    (let loop ([fs (thread-handlers t)])
+      (cond
+        [(null? fs)
+         (all-interrupts-on!)
+         (error who "no atomically# frame" (thread-id t))]
+        [(eq? (handler-frame-handler (car fs)) atomically-frame-tag) (car fs)]
+        [else (loop (cdr fs))])))
+
+  ;; Is there a frame above af on t's handlers that was pushed inside a
+  ;; thunk the transaction forced? Its head is not af's.
+  (define (frame-inside-thunk? t af)
+    (let loop ([fs (thread-handlers t)])
+      (and (not (eq? (car fs) af))
+           (or (not (eq? (handler-frame-head (car fs)) (handler-frame-head af)))
+               (loop (cdr fs))))))
+
+  ;; Runs the current thread's transaction again: stm's switch-in hook
+  ;; found it invalid. Count exactly 1 (a Chez error else). Never
+  ;; returns, except in a resumer of the thunks it froze: there it
+  ;; gives 'resume, count 1, and the caller enables. With a frame
+  ;; pushed inside a forced thunk it does nothing and gives #f, count
+  ;; 1. See Note [In-flight validation].
+  (define (restart-transaction!)
+    (let ([n (disable-interrupts)])
+      (enable-interrupts)
+      (unless (= n 2)
+        (all-interrupts-on!)
+        (error 'restart-transaction! "the disable count is not 1" (- n 1))))
+    (let* ([t (current-thread)]
+           [af (atomically-frame-of t 'restart-transaction!)]
+           [stop (handler-frame-head af)])
+      (cond
+        [(frame-inside-thunk? t af) #f]
+        [else
+         (set! restarts (+ restarts 1))
+         (restart-from! t af stop)])))
+
+  ;; restart-transaction!'s freeze and escape.
+  (define (restart-from! t af stop)
+    (call/cc
+     (lambda (k)
+       (freeze-update-list! (update-list-head) stop (lambda () (k 'resume))
+                            (thread-metacont t))
+       (set-update-list-head! stop)
+       (thread-trec-set! t #f)
+       (thread-handlers-set! t (handler-frame-outer af))
+       ;; A plain write: GHC replays the mask frames it strips.
+       (thread-mask-set! t (handler-frame-mask af))
+       (enable-interrupts)
+       ((handler-frame-escape af) stm-rerun-mark))))
 
   ;; killThread# on the current thread (GHC's stg_killMyself): raises
   ;; payload now, mask or not. Count 0. Gives 0, in a resumer only
@@ -1702,10 +1837,13 @@
 
   ;; yield# s: to the back of the run queue. Queued before suspend!
   ;; stores its cont: nothing runs in between, interrupts are off.
+  ;; Then the switch-in hook (Note [In-flight validation]).
   (define (prim:yield^)
     (disable-interrupts)
     (enqueue! (current-thread))
-    (suspend! return-0))
+    (let ([v (suspend! return-0)])
+      (stm-switch-in-hook)
+      v))
 
   ;; delay# us s: sleeps at least us microseconds (Note [Timers and
   ;; IO]).
@@ -1795,6 +1933,9 @@
 
   ;; Two values: the expiries and the switches they made, so far.
   (define (timer-counts) (values expiries timer-switches))
+
+  ;; The transactions restarted at a switch-in so far.
+  (define (restart-count) restarts)
 
   ;; The check-only expiries so far.
   (define (check-expiry-count) check-expiries)

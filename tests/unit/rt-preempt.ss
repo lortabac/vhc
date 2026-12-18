@@ -333,19 +333,31 @@
   (check-equal! "race: every thunk holds its value" 0 left-wrong))
 (check-clean! "race")
 
-;;; No switch inside atomically#
+;;; A switch inside atomically# (D288)
 
+;; The child runs during the transaction. It touches no TVar, so the
+;; switch-in validation finds the transaction valid: no restart, one
+;; run, and the commit.
 (let* ([ran? #f]
        [before (counts)]
+       [restarts (restart-count)]
        [t (fork-quiet! (lambda () (set! ran? #t)))]
+       [tv (prim:newTVar^ 0)]
+       [runs 0]
        [inside #f])
-  (prim:atomically^ (lambda (s) (timer-expired!) (set! inside ran?) 0))
+  (prim:atomically^ (lambda (s)
+                      (set! runs (+ runs 1))
+                      (prim:writeTVar^ tv 1)
+                      (timer-expired!)
+                      (set! inside ran?)
+                      0))
   (let ([after (counts)])
-    (check-equal! "atomically#: the child did not run" #f inside)
-    (check-equal! "atomically#: an expiry, no switch"
-                  (list (+ (car before) 1) (cadr before)) after))
-  (check! "atomically#: join" (join!))
-  (check! "atomically#: the child ran after" ran?))
+    (check-equal! "atomically#: the child ran inside" #t inside)
+    (check-equal! "atomically#: an expiry, a switch"
+                  (list (+ (car before) 1) (+ (cadr before) 1)) after))
+  (check-equal! "atomically#: one run, no restart, committed"
+                (list 1 restarts 1) (list runs (restart-count) (prim:readTVarIO^ tv)))
+  (check! "atomically#: join" (join!)))
 (check-clean! "atomically#")
 
 ;; No other thread sees an aborted transaction's writes, even at -C0.

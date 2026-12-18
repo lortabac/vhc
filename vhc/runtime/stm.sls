@@ -13,14 +13,19 @@
 ;;; the thread until a commit changes a TVar it read (Note [The
 ;;; wait]).
 ;;;
+;;; A thread switched in inside a transaction validates it, and an
+;;; invalid one runs again (validate-in-flight!, Note [In-flight
+;;; validation] in (vhc runtime sched)).
+;;;
 ;;; The thread's trec field holds the innermost trec level, or #f.
 ;;; See Note [STM frames] for the landings.
 ;;;
 ;;; The runtime is checked --no-types. So this library can break some
 ;;; STYLE rules, and does:
 ;;; - call/1cc, as catch# (control.sls);
-;;; - a value that is a thrown record, the retry marker or any Haskell
-;;;   value (r in the landings): the record tests tell them apart;
+;;; - a value that is a thrown record, the retry marker, the re-run
+;;;   marker or any Haskell value (r in the landings): the record
+;;;   tests tell them apart;
 ;;; - a handler-frame whose handler is an STM tag, not a function
 ;;;   (Note [STM frames]);
 ;;; - a value that is an entry, a trec or #f (the lookups);
@@ -28,7 +33,8 @@
 ;;;   transaction's result (Note [The wait]);
 ;;; - a watch node that is a pair (thread . trec), not a record: one
 ;;;   per wait, shared by all its queues;
-;;; - work at load: it gives sched remove-from-tvar-queues!;
+;;; - work at load: it gives sched remove-from-tvar-queues! and
+;;;   validate-in-flight!;
 ;;; - the primops have no comment each when primops.txt says it all;
 ;;; - names with `:` and `^` (Note [Primop names] in (vhc backend
 ;;;   names)).
@@ -46,7 +52,8 @@
           (vhc runtime thread)
           (vhc runtime apply)
           (vhc runtime control)
-          (only (vhc runtime sched) block! wake! set-stm-remove-hook!))
+          (only (vhc runtime sched) block! wake! set-stm-remove-hook!
+                set-stm-switch-in-hook! restart-transaction!))
 
   ;;; Records
 
@@ -115,12 +122,23 @@
     does. A plain catch# frame on the way (an IO catch# through
     unsafeIOToSTM) is a Chez error: GHC asserts there is none.
   - Every landing turns interrupts off first, then pops its frame,
-    and does its trec work in that window. While the trec is set the
-    timer does not switch and nothing is delivered (until T04). But
-    yield# and a blocking primop through unsafeIOToSTM do switch, and
-    the window makes the commit atomic whatever T04 changes.
+    and does its trec work in that window. The window makes the
+    commit atomic. A raise escapes at count 1 (the funnel's window
+    goes on into the landing); a retry, the re-run marker and a
+    normal return come at 0. The landing's first form leaves the
+    count at exactly 1 either way. While the trec is set nothing is delivered (until
+    T04b), but the timer, yield# and a blocking primop through
+    unsafeIOToSTM switch. After yield# and a slice's end the
+    transaction is validated, and an invalid one runs again (Note
+    [In-flight validation] in (vhc runtime sched)).
   - atomically# pushes the atomically frame. Only one of the escape
     or the normal return ever lands. The landing:
+    - the re-run marker (stm-rerun-mark), sent by sched's
+      restart-transaction!: tested first. It runs atomically# again
+      and nothing else. It reads nothing the landing closed over
+      (tr, outer, head, mask): the kernel already cleared the trec,
+      popped the handlers, cut the head and wrote the mask. So it is
+      right in any thread (GHC's stg_atomically closure, #5866);
     - normal return: validate. Valid: write the updates and clear the
       trec (GHC's stmCommitTransaction). Invalid: clear the trec and
       run the transaction again by a tail call (stg_atomically_frame's
@@ -137,11 +155,14 @@
       frame's head get the re-raise update, the head is cut back and
       the mask put back to the one at the push. GHC does the same:
       raiseExceptionHelper updates the thunks before stg_raisezh
-      looks at the frame. The walk runs at mask 1, as
-      handle-uncaught! does, so no delivery lands between two thunks
-      of the walk. The mask goes back after the walk, and at 0 that
-      may deliver a pending exception, to the frame outside: GHC's
-      async exception at the start of the re-run;
+      looks at the frame. The walk and the head cut stay in the
+      landing's window (re-raise-update-in-window!), so no switch or
+      delivery lands between two thunks of the walk. Between the
+      window and restore-mask! the mask is the raise point's (the
+      funnel writes none at an STM frame). restore-mask! then writes
+      the push's mask, and at 0 that may deliver a pending exception,
+      to the frame outside: GHC's async exception at the start of the
+      re-run;
     - a retry: abort the catchSTM# levels the retry passed, clear the
       trec, then wait (Note [The wait]). The wait validates first, as
       GHC's stmWait: invalid, the transaction runs again.
@@ -164,7 +185,9 @@
     - normal return: merge the level into the parent;
     - an exception: abort the level (its reads go to the parent), set
       the trec to the parent, then land like catch#: the re-raise
-      update, the head. But the handler is not masked: GHC's
+      update and the head cut, still in the landing's window (a
+      switch mid-walk could restart the transaction over thunks that
+      have the raise code). But the handler is not masked: GHC's
       CATCH_STM_FRAME branch leaves the mask alone. The mask is put
       back to the one at the push only if it differs (a mask primop
       inside unsafeIOToSTM raised), as Note [Mask frames] in
@@ -233,10 +256,10 @@
   - Validation (validate_and_acquire_ownership): a level is valid when
     it is not condemned and every entry's TVar holds the expected
     value, by eq? (GHC compares pointers). A nest is valid when every
-    level up to the top is. atomically#'s thrown branch uses the nest
-    (GHC's stmValidateNestOfTransactions, reused by T04a) and the
-    wait the level: after unwind-to! both check the top only, so
-    they agree.
+    level up to the top is. atomically#'s thrown branch and
+    validate-in-flight! use the nest (GHC's
+    stmValidateNestOfTransactions), and the wait the level: after
+    unwind-to! both check the top only, so they agree.
   - The commit (stmCommitTransaction) writes only the updates, and
     wakes their watchers (Note [The wait]). GHC writes back every
     entry: no one can tell.
@@ -247,8 +270,8 @@
 
   Not ported: the trec chunks (a list instead), num_updates (no
   version: eq? on the value), the TVar locks, the read phase, the
-  invariants (gone from GHC). Validation of a running transaction at
-  a switch (Note [STM Validation] (B)) is T04's.
+  invariants (gone from GHC). A running transaction is validated at
+  a switch-in (validate-in-flight!, Note [STM Validation] (B)).
 
   A TVar# made inside an aborted transaction is just garbage, as in
   GHC. Effects of unsafeIOToSTM are not undone (nor are they in GHC).
@@ -571,47 +594,58 @@
                     (cons (make-handler-frame atomically-frame-tag head mask k 0 outer)
                           outer))
                    (apply1 (whnf stm) 0)))])
-        ;; The landing: a normal return, an exception or a retry. One
-        ;; window from here to the trec's clear: the validation and
-        ;; the writes are atomic. The thread is read again, as
-        ;; catch#'s landing does (D278 (2)).
-        (disable-interrupts)
-        (let ([t (current-thread)])
-          (thread-handlers-set! t outer)
-          (cond
-            [(thrown? r)
-             (unwind-to! t tr)
-             (thread-trec-set! t #f)
-             (if (valid-nest? tr)
-                 (raise-haskell-exception-in-window (thrown-payload r) (thrown-message r))
-                 (begin
-                   ;; Mask 1 for the walk (Note [STM frames]).
-                   (thread-mask-set! t 1)
-                   (enable-interrupts)
-                   (re-raise-update! head (thrown-payload r) (thrown-message r))
-                   (set-update-list-head! head)
-                   (restore-mask! t mask)
-                   (prim:atomically^ stm)))]
-            [(eq? r retry-mark)
-             ;; back-to! may deliver: nothing is registered yet. The
-             ;; wait validates in its own window.
-             (unwind-to! t tr)
-             (thread-trec-set! t #f)
-             (enable-interrupts)
-             (back-to! t head mask)
-             (stm-wait! tr stm)]
-            [else
-             (check-level! t tr 'prim:atomically^)
-             (cond
-               [(valid-level? tr)
-                (commit! tr)
-                (thread-trec-set! t #f)
-                (enable-interrupts)
-                r]
-               [else
-                (thread-trec-set! t #f)
-                (enable-interrupts)
-                (prim:atomically^ stm)])])))))
+        ;; The landing: the re-run marker, a normal return, an
+        ;; exception or a retry. One window from here to the trec's
+        ;; clear: the validation and the writes are atomic. The thread
+        ;; is read again, as catch#'s landing does (D278 (2)).
+        (when (> (disable-interrupts) 1) (enable-interrupts))
+        (if (eq? r stm-rerun-mark)
+            ;; First, and reads only stm, not tr, outer, head or
+            ;; mask: it may run in a resumer (Note [STM frames]).
+            (begin
+              (enable-interrupts)
+              (prim:atomically^ stm))
+            (atomically-landing r stm tr outer head mask)))))
+
+  ;; prim:atomically^'s landing for all but the re-run marker. Count 1
+  ;; at entry. A procedure of its own, so the marker test comes before
+  ;; any read of the landing's state.
+  (define (atomically-landing r stm tr outer head mask)
+    (let ([t (current-thread)])
+      (thread-handlers-set! t outer)
+      (cond
+        [(thrown? r)
+         (unwind-to! t tr)
+         (thread-trec-set! t #f)
+         (if (valid-nest? tr)
+             (raise-haskell-exception-in-window (thrown-payload r) (thrown-message r))
+             (begin
+               ;; The walk and the head cut in this window (Note [STM
+               ;; frames]).
+               (re-raise-update-in-window! head (thrown-payload r) (thrown-message r))
+               (enable-interrupts)
+               (restore-mask! t mask)
+               (prim:atomically^ stm)))]
+        [(eq? r retry-mark)
+         ;; back-to! may deliver: nothing is registered yet. The
+         ;; wait validates in its own window.
+         (unwind-to! t tr)
+         (thread-trec-set! t #f)
+         (enable-interrupts)
+         (back-to! t head mask)
+         (stm-wait! tr stm)]
+        [else
+         (check-level! t tr 'prim:atomically^)
+         (cond
+           [(valid-level? tr)
+            (commit! tr)
+            (thread-trec-set! t #f)
+            (enable-interrupts)
+            r]
+           [else
+            (thread-trec-set! t #f)
+            (enable-interrupts)
+            (prim:atomically^ stm)])])))
 
   ;; retry# s. Calls the escape of the innermost catchRetry# or
   ;; atomically# frame, past catchSTM# frames (GHC's
@@ -650,7 +684,7 @@
                  (apply1 (whnf first) 0)))])
       ;; The landing, in a window up to the trec's reset. The thread
       ;; is read again, as catch#'s landing does.
-      (disable-interrupts)
+      (when (> (disable-interrupts) 1) (enable-interrupts))
       (let ([t (current-thread)])
         (thread-handlers-set! t outer)
         (cond
@@ -694,7 +728,7 @@
                  (apply1 (whnf code) 0)))])
       ;; The landing, in a window up to the trec's reset. The thread
       ;; is read again, as catch#'s landing does.
-      (disable-interrupts)
+      (when (> (disable-interrupts) 1) (enable-interrupts))
       (let ([t (current-thread)])
         (thread-handlers-set! t outer)
         (cond
@@ -702,12 +736,13 @@
            (unwind-to! t level)
            (abort-nested! level)
            (thread-trec-set! t parent)
-           (enable-interrupts)
            (let* ([frame (thrown-frame r)]
                   [stop (handler-frame-head frame)]
                   [saved (handler-frame-mask frame)])
-             (re-raise-update! stop (thrown-payload r) (thrown-message r))
-             (set-update-list-head! stop)
+             ;; The walk and the head cut in this window (Note [STM
+             ;; frames]).
+             (re-raise-update-in-window! stop (thrown-payload r) (thrown-message r))
+             (enable-interrupts)
              (unless (= (thread-mask t) saved) (restore-mask! t saved))
              (apply2 (whnf handler) (thrown-payload r) 0))]
           [else
@@ -748,6 +783,23 @@
           (let ([o (find-outer level tv)])
             (add-entry! level tv (if o (entry-expected o) (tvar-value tv)) v)))))
 
+  ;;; In-flight validation
+
+  ;; sched's switch-in hook, after yield# and a slice's end. Count 0.
+  ;; Inside a transaction, validates the whole nest in one window;
+  ;; invalid, the transaction runs again (restart-transaction!). Gives
+  ;; nothing. GHC's schedulePostRunThread (rts/Schedule.c). See Note
+  ;; [In-flight validation] in (vhc runtime sched).
+  (define (validate-in-flight!)
+    (disable-interrupts)
+    (let ([tr (thread-trec (current-thread))])
+      ;; restart-transaction! returns only in a resumer, or when it
+      ;; skips (a frame inside a forced thunk), count 1 both times.
+      (when (and tr (not (valid-nest? tr)))
+        (restart-transaction!))
+      (enable-interrupts)))
+
   ;;; At load
 
-  (set-stm-remove-hook! remove-from-tvar-queues!))
+  (set-stm-remove-hook! remove-from-tvar-queues!)
+  (set-stm-switch-in-hook! validate-in-flight!))

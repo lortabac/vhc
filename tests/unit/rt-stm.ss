@@ -69,6 +69,21 @@
     (prim:yield^)
     done?))
 
+;; Commits tv := v in another thread while the current one blocks
+;; on an MVar. There is no switch-in validation after a block (D288),
+;; so a transaction goes on to its commit, raise or retry, and that
+;; must find it invalid. The timer is off until main blocks, so the
+;; child runs only then.
+(define (commit-blocking! tv v)
+  (let ([m (prim:newMVar^)])
+    (disable-interrupts)
+    (prim:fork^ (act (lambda ()
+                       (atomically (lambda (s) (write! tv v)))
+                       (prim:putMVar^ m 0))))
+    (set-timer 0)
+    (enable-interrupts)
+    (prim:takeMVar^ m)))
+
 ;;; Threads
 
 ;; Chez errors seen in forked threads, as text.
@@ -770,20 +785,25 @@
 
 ;;; Validation: another thread commits between a read and the commit
 
-;; The child's commit lands while main yields inside the transaction:
-;; the commit fails and the transaction runs again, with the new
-;; value.
+;; The child's commit lands while main yields inside the transaction.
+;; The switch-in validation finds it invalid, and it runs again at
+;; once, with the new value (D288): the rest of run 1 never runs.
+;; rt-stm-async.ss has the commit-time case.
 (let* ([tv (prim:newTVar^ 0)]
        [runs 0]
-       [ran? #f]
+       [after-yield? #f]
+       [n (restart-count)]
        [r (atomically
            (lambda (s)
              (set! runs (+ runs 1))
              (let ([x (read-tv tv)])
-               (when (= runs 1) (set! ran? (commit-elsewhere! tv 10)))
+               (when (= runs 1)
+                 (commit-elsewhere! tv 10)
+                 (set! after-yield? #t))
                (write! tv (+ x 1))
                x)))])
-  (check! "re-run: the child ran" ran?)
+  (check-equal! "re-run: restarted at the yield" '(#f 1)
+                (list after-yield? (- (restart-count) n)))
   (check-equal! "re-run: two runs, the second saw 10" '(2 10) (list runs r))
   (check-equal! "re-run: no write lost" 11 (prim:readTVarIO^ tv))
   (check! "re-run: join" (join!))
@@ -797,15 +817,15 @@
    (lambda (s)
      (set! runs (+ runs 1))
      (write! tv 1)
-     (when (= runs 1) (commit-elsewhere! tv 10))
+     (when (= runs 1) (commit-blocking! tv 10))
      0))
   (check-equal! "blind write: two runs, ours wins" '(2 1)
                 (list runs (prim:readTVarIO^ tv)))
   (check! "blind write: join" (join!))
   (check-clean! "blind write"))
 
-;; 1000 forced re-runs: one frame each time, so the re-run is a tail
-;; call.
+;; 1000 forced re-runs at the commit: one frame each time, so the
+;; re-run is a tail call.
 (let* ([tv (prim:newTVar^ 0)]
        [runs 0]
        [most 0])
@@ -814,7 +834,7 @@
      (set! runs (+ runs 1))
      (set! most (max most (length (thread-handlers me))))
      (read-tv tv)
-     (when (<= runs 1000) (commit-elsewhere! tv runs))
+     (when (<= runs 1000) (commit-blocking! tv runs))
      0))
   (check-equal! "1000 re-runs: runs" 1001 runs)
   (check-equal! "1000 re-runs: one frame" 1 most)
@@ -987,7 +1007,7 @@
                     (lambda (s)
                       (set! runs (+ runs 1))
                       (let ([x (read-tv tv)])
-                        (when (= runs 1) (commit-elsewhere! tv 1))
+                        (when (= runs 1) (commit-blocking! tv 1))
                         (when (= x 0) (prim:raiseIO^ 'stale))
                         (write! tv 2)
                         'ok))))
@@ -1005,7 +1025,7 @@
        [code-runs 0]
        [boom (make-thunk1 (lambda (self fv1)
                             (set! code-runs (+ code-runs 1))
-                            (when (= runs 1) (commit-elsewhere! tv 1))
+                            (when (= runs 1) (commit-blocking! tv 1))
                             (prim:raise^ 'boom))
                           0)]
        [r (atomically
@@ -1030,7 +1050,7 @@
      (read-tv tv)
      (when (= (length masks) 1)
        (prim:maskAsyncExceptions^
-        (lambda (s) (commit-elsewhere! tv 1) (prim:raiseIO^ 'x))))
+        (lambda (s) (commit-blocking! tv 1) (prim:raiseIO^ 'x))))
      0))
   (check-equal! "invalid raise, mask_: the re-run at 0" '(0 0) masks)
   (check! "invalid raise, mask_: join" (join!))
@@ -1045,7 +1065,7 @@
         (set! masks (cons (thread-mask me) masks))
         (read-tv tv)
         (when (= (length masks) 1)
-          (commit-elsewhere! tv 1)
+          (commit-blocking! tv 1)
           (prim:raiseIO^ 'x))
         0))))
   (check-equal! "invalid raise, mask 1: the re-run at 1" '(1 1) masks)
@@ -1061,7 +1081,7 @@
                     (lambda (s)
                       (set! runs (+ runs 1))
                       (when (= (read-tv tv) 0)
-                        (when (= runs 1) (commit-elsewhere! tv 1))
+                        (when (= runs 1) (commit-blocking! tv 1))
                         (retry))
                       'ok)))
                  caught)])

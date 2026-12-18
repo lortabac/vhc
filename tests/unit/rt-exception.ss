@@ -26,7 +26,7 @@
                  make-haskell-panic haskell-panic? haskell-panic-message
                  raise-haskell-panic
                  atomically-frame-tag catch-stm-frame-tag catch-retry-frame-tag
-                 stm-frame?))
+                 stm-frame? stm-rerun-mark))
               (sort-symbols exports))
 
 (check-equal! "no export is a (chezscheme) name" '()
@@ -81,26 +81,29 @@
              (lambda (k)
                (thread-handlers-set!
                 t (list (make-handler-frame handler #f saved
+                                            ;; The funnel escapes at count 1.
                                             (lambda (th)
-                                              (k (list (thread-mask t) (thrown? th)
-                                                       (thrown-payload th))))
+                                              (let ([on? (interrupts-on?)])
+                                                (enable-interrupts)
+                                                (k (list (thread-mask t) (thrown? th)
+                                                         (thrown-payload th) on?))))
                                             0 '())))
                (raise-haskell-exception 'boom "boom")))])
     (thread-handlers-set! t '())
     (thread-mask-set! t 0)
     r))
 
-(check-equal! "raise: frame saved 0: mask 2 at the escape" '(2 #t boom)
+(check-equal! "raise: frame saved 0: mask 2 at the escape" '(2 #t boom #f)
               (mask-at-escape 'h 0))
-(check-equal! "raise: frame saved 2: mask 2 at the escape" '(2 #t boom)
+(check-equal! "raise: frame saved 2: mask 2 at the escape" '(2 #t boom #f)
               (mask-at-escape 'h 2))
-(check-equal! "raise: frame saved 1: mask 1 at the escape" '(1 #t boom)
+(check-equal! "raise: frame saved 1: mask 1 at the escape" '(1 #t boom #f)
               (mask-at-escape 'h 1))
-(check-equal! "raise: atomically#'s frame: mask kept" '(0 #t boom)
+(check-equal! "raise: atomically#'s frame: mask kept" '(0 #t boom #f)
               (mask-at-escape atomically-frame-tag 2))
-(check-equal! "raise: catchSTM#'s frame: mask kept" '(0 #t boom)
+(check-equal! "raise: catchSTM#'s frame: mask kept" '(0 #t boom #f)
               (mask-at-escape catch-stm-frame-tag 2))
-(check-equal! "raise: catchRetry#'s frame: mask kept" '(0 #t boom)
+(check-equal! "raise: catchRetry#'s frame: mask kept" '(0 #t boom #f)
               (mask-at-escape catch-retry-frame-tag 2))
 (check-clean! "raise with a frame")
 
@@ -118,6 +121,10 @@
         (not (or (eq? atomically-frame-tag catch-stm-frame-tag)
                  (eq? atomically-frame-tag catch-retry-frame-tag)
                  (eq? catch-stm-frame-tag catch-retry-frame-tag))))
+(check! "the re-run marker is no tag and no frame's handler"
+        (not (or (memq stm-rerun-mark (list atomically-frame-tag catch-stm-frame-tag
+                                            catch-retry-frame-tag))
+                 (stm-frame? (frame-with stm-rerun-mark)))))
 
 ;;; make-haskell-exception
 

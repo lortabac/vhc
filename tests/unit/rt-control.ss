@@ -17,7 +17,8 @@
 
 (check-equal! "exports"
               (sort-symbols '(prim:catch^ prim:raise^ prim:raiseIO^ reset-haskell-state!
-                              re-raise-update! restore-mask! display-exception-text
+                              re-raise-update! re-raise-update-in-window! restore-mask!
+                              display-exception-text
                               handle-uncaught!
                               prim:maskAsyncExceptions^ prim:maskUninterruptible^
                               prim:unmaskAsyncExceptions^ prim:getMaskingState^))
