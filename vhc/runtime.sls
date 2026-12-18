@@ -300,7 +300,8 @@
     sleeper-count io-waiter-count waiter-rounds
     deliver-pending! throw-to-self! raise-async-self! queue-throwto! raise-in!
     async-marker interruptible-now? remove-blocked! set-mvar-remove-hook!
-    set-stm-remove-hook! set-stm-switch-in-hook! restart-transaction! restart-count
+    set-stm-remove-hook! set-stm-switch-in-hook! set-stm-abort-hook! restart-transaction!
+    restart-count has-handler-frame?
     ;; (vhc runtime async)
     prim:killThread^
     ;; (vhc runtime control)

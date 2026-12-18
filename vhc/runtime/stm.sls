@@ -15,7 +15,8 @@
 ;;;
 ;;; A thread switched in inside a transaction validates it, and an
 ;;; invalid one runs again (validate-in-flight!, Note [In-flight
-;;; validation] in (vhc runtime sched)).
+;;; validation] in (vhc runtime sched)). An async exception aborts the
+;;; transaction (abort-transaction!, Note [Delivery] there).
 ;;;
 ;;; The thread's trec field holds the innermost trec level, or #f.
 ;;; See Note [STM frames] for the landings.
@@ -33,8 +34,8 @@
 ;;;   transaction's result (Note [The wait]);
 ;;; - a watch node that is a pair (thread . trec), not a record: one
 ;;;   per wait, shared by all its queues;
-;;; - work at load: it gives sched remove-from-tvar-queues! and
-;;;   validate-in-flight!;
+;;; - work at load: it gives sched remove-from-tvar-queues!,
+;;;   validate-in-flight! and abort-transaction!;
 ;;; - the primops have no comment each when primops.txt says it all;
 ;;; - names with `:` and `^` (Note [Primop names] in (vhc backend
 ;;;   names)).
@@ -53,7 +54,7 @@
           (vhc runtime apply)
           (vhc runtime control)
           (only (vhc runtime sched) block! wake! set-stm-remove-hook!
-                set-stm-switch-in-hook! restart-transaction!))
+                set-stm-switch-in-hook! set-stm-abort-hook! restart-transaction!))
 
   ;;; Records
 
@@ -123,22 +124,39 @@
     unsafeIOToSTM) is a Chez error: GHC asserts there is none.
   - Every landing turns interrupts off first, then pops its frame,
     and does its trec work in that window. The window makes the
-    commit atomic. A raise escapes at count 1 (the funnel's window
-    goes on into the landing); a retry, the re-run marker and a
-    normal return come at 0. The landing's first form leaves the
-    count at exactly 1 either way. While the trec is set nothing is delivered (until
-    T04b), but the timer, yield# and a blocking primop through
-    unsafeIOToSTM switch. After yield# and a slice's end the
-    transaction is validated, and an invalid one runs again (Note
-    [In-flight validation] in (vhc runtime sched)).
+    commit atomic. A raise and run 2's resume (below) escape at count
+    1 (their window goes on into the landing); a retry, the restart's
+    marker, a delivery and a normal return come at 0. The landing's
+    first form leaves the count at exactly 1 either way. The timer,
+    yield# and a blocking primop through unsafeIOToSTM switch inside
+    a transaction. After yield# and a slice's end the transaction is
+    validated, and an invalid one runs again (Note [In-flight
+    validation] in (vhc runtime sched)).
+  - An async exception aborts the transaction (D290, Note [Delivery]
+    in (vhc runtime sched)): it goes to the first frame that is not
+    an STM frame, so no STM landing sees it. sched's deliver-pending!
+    calls abort-transaction! (through its abort hook) for the STM
+    frames it passes: past the atomically# frame the trec is dropped;
+    else, for a catch# inside the transaction, the passed levels are
+    aborted. A thunk whose code called atomically# is frozen with a
+    resume that calls the atomically# escape with the re-run marker
+    (GHC's stg_atomically closure, #5866). The abort counts one
+    level per frame, so no interrupt check may sit between a
+    primop's trec store and its frame push. None does: the call/1cc
+    lambda does stores and record ops only (Note [No interrupt check
+    in the windows] in (vhc runtime thunk)). Before D290 nothing was
+    delivered inside a transaction, so it did not matter.
   - atomically# pushes the atomically frame. Only one of the escape
     or the normal return ever lands. The landing:
     - the re-run marker (stm-rerun-mark), sent by sched's
-      restart-transaction!: tested first. It runs atomically# again
-      and nothing else. It reads nothing the landing closed over
-      (tr, outer, head, mask): the kernel already cleared the trec,
-      popped the handlers, cut the head and wrote the mask. So it is
-      right in any thread (GHC's stg_atomically closure, #5866);
+      restart-transaction! in this thread, or by run 2's resume of a
+      delivery in a resumer (another thread, or this one later):
+      tested first. It runs atomically# again and nothing else. It
+      reads nothing the landing closed over (tr, outer, head, mask):
+      the restart already cleared the trec, popped the handlers, cut
+      the head and wrote the mask, and in a resumer they are the
+      resumer's, set by resume!. So it is right in any thread (GHC's
+      stg_atomically closure, #5866);
     - normal return: validate. Valid: write the updates and clear the
       trec (GHC's stmCommitTransaction). Invalid: clear the trec and
       run the transaction again by a tail call (stg_atomically_frame's
@@ -186,15 +204,18 @@
     - an exception: abort the level (its reads go to the parent), set
       the trec to the parent, then land like catch#: the re-raise
       update and the head cut, still in the landing's window (a
-      switch mid-walk could restart the transaction over thunks that
-      have the raise code). But the handler is not masked: GHC's
-      CATCH_STM_FRAME branch leaves the mask alone. The mask is put
-      back to the one at the push only if it differs (a mask primop
-      inside unsafeIOToSTM raised), as Note [Mask frames] in
-      control.sls asks of every writer. GHC's handler runs masked
-      then: its raise skips the unmask frame and CATCH_STM_FRAME
-      leaves the mask (§11, D285). The handler runs in the parent
-      level, in tail position.
+      switch or a delivery mid-walk would freeze thunks that have the
+      raise code). But the handler is not masked: GHC's
+      CATCH_STM_FRAME branch leaves the mask alone. After the window
+      restore-mask! puts back the mask at the push (it differs when a
+      mask primop inside unsafeIOToSTM raised), as Note [Mask frames]
+      in control.sls asks of every writer. Always, not only when it
+      differs: at 0 a pending async exception is delivered there and
+      aborts the transaction before the handler runs (GHC's
+      raiseAsync does not stop at a CATCH_STM_FRAME). GHC's handler
+      runs masked when the mask differed: its raise skips the unmask
+      frame and CATCH_STM_FRAME leaves the mask (§11, D285). The
+      handler runs in the parent level, in tail position.
   - A retry landing checks that the update-list head is the one at
     the push. A retry from inside a thunk under evaluation is a Chez
     error (unsupported). GHC doesn't expect update frames on that
@@ -743,7 +764,9 @@
              ;; frames]).
              (re-raise-update-in-window! stop (thrown-payload r) (thrown-message r))
              (enable-interrupts)
-             (unless (= (thread-mask t) saved) (restore-mask! t saved))
+             ;; Always: at 0 a pending async exception aborts the
+             ;; transaction here, before the handler runs.
+             (restore-mask! t saved)
              (apply2 (whnf handler) (thrown-payload r) 0))]
           [else
            (check-level! t level 'prim:catchSTM^)
@@ -799,7 +822,33 @@
         (restart-transaction!))
       (enable-interrupts)))
 
+  ;;; Async exceptions
+
+  ;; sched's abort hook: deliver-pending! passed STM frames on its way
+  ;; to the frame it raises at. whole?: it passed the atomically#
+  ;; frame, so the transaction goes (GHC's stmAbortTransaction at the
+  ;; top: nothing is merged). Else n catchSTM# and catchRetry# frames
+  ;; before a catch# inside the transaction: their n levels are
+  ;; aborted, innermost first, each merging its reads into its parent
+  ;; (GHC's CATCH_STM_FRAME and CATCH_RETRY_FRAME cases in
+  ;; raiseAsync). One level per frame, so counting is enough. A level
+  ;; with no parent is a Chez error. Interrupts off.
+  (define (abort-transaction! t whole? n)
+    (if whole?
+        (thread-trec-set! t #f)
+        (let loop ([i 0])
+          (when (< i n)
+            (let* ([cur (thread-trec t)]
+                   [parent (and cur (trec-parent cur))])
+              (unless parent
+                (all-interrupts-on!)
+                (error 'deliver-pending! "more STM frames than trec levels" n))
+              (abort-nested! cur)
+              (thread-trec-set! t parent)
+              (loop (+ i 1)))))))
+
   ;;; At load
 
   (set-stm-remove-hook! remove-from-tvar-queues!)
-  (set-stm-switch-in-hook! validate-in-flight!))
+  (set-stm-switch-in-hook! validate-in-flight!)
+  (set-stm-abort-hook! abort-transaction!))

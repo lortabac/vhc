@@ -337,16 +337,16 @@
   |#
 
   ;; Writes the mask on a return to an older state. t is the current
-  ;; thread. With m 0, outside atomically#, the allocation limit is
-  ;; checked (Note [The allocation limit] in (vhc runtime sched)), and
-  ;; a pending async exception is raised here (Note [Delivery]):
-  ;; inside a transaction it waits. stm.sls's landings use it too:
-  ;; atomically# calls it with the trec cleared, so a delivery there
-  ;; goes to the frame outside.
+  ;; thread. With m 0 the allocation limit is checked (Note [The
+  ;; allocation limit] in (vhc runtime sched)), and a pending async
+  ;; exception is raised here (Note [Delivery]): inside a transaction
+  ;; that aborts it. stm.sls's landings use it too: atomically# calls
+  ;; it with the trec cleared, so a delivery there goes to the frame
+  ;; outside; catchRetry# and catchSTM# with the trec at the parent.
   (define (restore-mask! t m)
     (disable-interrupts)
     (thread-mask-set! t m)
-    (when (and (= m 0) (not (thread-trec t)))
+    (when (= m 0)
       (check-alloc-limit! t)
       (when (pair? (thread-pending t))
         (deliver-pending!)))

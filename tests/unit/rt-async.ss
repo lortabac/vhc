@@ -28,7 +28,8 @@
         (vhc runtime mvar)
         (vhc runtime thunk)
         (vhc runtime thread)
-        (only (vhc runtime stm) prim:atomically^))
+        (only (vhc runtime stm) prim:atomically^ prim:newTVar^ prim:writeTVar^
+              prim:readTVarIO^))
 
 ;;; Helpers
 
@@ -133,9 +134,11 @@
   (check-equal! "interruptible-now?: mask 1, none" #f
                 (interruptible-now? t status-blocked-on-mvar))
   (thread-mask-set! t 0)
+  ;; A transaction changes nothing: the delivery aborts it (D290).
   (thread-trec-set! t 'tx)
-  (check-equal! "interruptible-now?: inside atomically#, none" #f
+  (check-equal! "interruptible-now?: inside atomically#, as outside" #t
                 (interruptible-now? t status-blocked-on-mvar))
+  (thread-trec-set! t #f)
   (disable-interrupts)
   (let ([r (remove-blocked! t)])
     (enable-interrupts)
@@ -730,16 +733,24 @@
 
 ;;; 13: atomically#
 
-(check! "self-throw inside atomically#: a Chez error naming S03"
-        (let ([text (error-text
-                     (lambda () (prim:atomically^ (lambda (s) (kill-self! 'p)))))])
-          (and text (contains? text "S03"))))
-(check! "self-throw inside atomically#: interrupts on" (interrupts-on?))
-(reset!)
+;; A self-throw inside a transaction aborts it, and the catch# outside
+;; gets it (GHC's stg_killMyself, D290).
+(let* ([tv (prim:newTVar^ 0)]
+       [after? #f]
+       [r (hcatch (lambda ()
+                    (prim:atomically^
+                     (lambda (s)
+                       (prim:writeTVar^ tv 1)
+                       (kill-self! 'p)
+                       (set! after? #t)))
+                    'body)
+                  (lambda (e) (list 'caught e)))])
+  (check-equal! "self-throw inside atomically#: aborted, caught outside"
+                '((caught p) #f 0) (list r after? (prim:readTVarIO^ tv))))
 (clean! "self-throw inside atomically#")
 
-;; Queued inside a transaction: restore-mask! and unmask don't deliver
-;; there. The next safe point after it does.
+;; Queued inside a transaction: the end of mask_ (restore-mask! to 0)
+;; delivers it there, and the transaction aborts (D290).
 (let* ([inside #f]
        [after-tx? #f]
        [after-restore? #f]
@@ -756,24 +767,23 @@
                     (set! after-restore? #t)
                     'body)
                   (lambda (e) e))])
-  (check-equal! "inside atomically#: still pending" 1 inside)
-  (check-equal! "inside atomically#: delivered after, at mask_'s end" '(late #t #f)
-                (list r after-tx? after-restore?))
+  (check-equal! "inside atomically#: delivered at mask_'s end, aborted" '(late #f #f #f)
+                (list r inside after-tx? after-restore?))
   (clean! "inside atomically#"))
 
 ;; An exception out of atomically# with an entry pending: the timer
-;; fires after k checks, for each k up to 100. The landing's re-raise
-;; must win: the entry comes only at the handler's end. A guard only:
-;; today Chez puts no check between the trec's clear and the funnel's
-;; window (the call's check sits above the clear), so the landing
-;; before S02.T02b passes too. The fires land in the transaction
-;; (k = 1) or in the funnel's window (k = 2 to 5, run at its
-;; enable-interrupts, mask 2 by then). The fork before each run sets
-;; context-switch?, so the early expiry gives no tick rate sample
-;; (Note [The timer]); its child is joined after.
-(let loop ([k 1] [bad '()])
+;; fires after k checks, for each k up to 100. A fire inside the
+;; transaction (k = 1) delivers there: the transaction aborts and the
+;; inner catch# gets the async one, the sync raise never happens
+;; (D290). Any later fire: the landing's re-raise must win, and the
+;; entry comes only at the handler's end. The fork before each run
+;; sets context-switch?, so the early expiry gives no tick rate
+;; sample (Note [The timer]); its child is joined after.
+(let loop ([k 1] [bad '()] [aborted 0])
   (if (> k 100)
-      (check-equal! "atomically# landing: the re-raise wins at every k" '() bad)
+      (begin
+        (check-equal! "atomically# landing: the re-raise wins, or the abort" '() bad)
+        (check! "atomically# landing: some fire aborted" (> aborted 0)))
       (let* ([inner #f]
              [outer (hcatch (lambda ()
                               (hcatch (lambda ()
@@ -784,11 +794,13 @@
                                       (lambda (e) (set! inner e) 'inner-done))
                               'body)
                             (lambda (e) (list 'outer e)))]
-             [ok? (and (equal? (list inner outer) '(sync (outer async)))
+             [abort? (equal? (list inner outer) '(async body))]
+             [ok? (and (or abort? (equal? (list inner outer) '(sync (outer async))))
                        (null? (thread-pending me)))])
         (unless ok? (thread-pending-set! me '()))
         (join!)
-        (loop (+ k 1) (if ok? bad (cons (list k inner outer) bad))))))
+        (loop (+ k 1) (if ok? bad (cons (list k inner outer) bad))
+              (if abort? (+ aborted 1) aborted)))))
 (quantum! long-quantum)
 (clean! "atomically# landing")
 

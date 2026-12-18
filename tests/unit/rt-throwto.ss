@@ -23,7 +23,8 @@
         (vhc runtime thunk)
         (vhc runtime thread)
         (only (vhc runtime ffi) foreign-call)
-        (only (vhc runtime stm) prim:atomically^))
+        (only (vhc runtime stm) prim:atomically^ prim:newTVar^ prim:writeTVar^
+              prim:readTVarIO^))
 
 ;;; Helpers
 
@@ -592,27 +593,31 @@
     (check-equal! "LIFO: p2 first" '(p2 p1) (logged seen))
     (clean! "LIFO")))
 
-;;; Inside atomically#: the thrower blocks even at mask 0
+;;; Inside atomically# at mask 0: the thrower does not block, and the
+;;; transaction aborts at A's next step (D290)
 
 (let* ([go? #f]
        [seen (new-log)]
        [after? #f]
        [b-got #f]
-       [tx (lambda (s) (wait-until (lambda () go?)) 'tx)]
+       [tv (prim:newTVar^ 0)]
+       [tx (lambda (s)
+             (prim:writeTVar^ tv 1)
+             (wait-until (lambda () go?))
+             'tx)]
        [a (spawn-logging seen
                          (lambda ()
                            (prim:atomically^ tx)
                            (prim:yield^)
                            (set! after? #t)))])
   (check! "atomically#: A inside" (wait-until (lambda () (thread-trec a))))
+  (check-equal! "atomically#: A at mask 0" 0 (thread-mask a))
   (let ([b (spawn (lambda () (set! b-got (kill a 'kill))))])
-    (check! "atomically#: the thrower blocks" (wait-until (throwing? b)))
-    (check-equal! "atomically#: A at mask 0" 0 (thread-mask a))
-    (set! go? #t)
     (check! "atomically#: join" (join!))
-    (check-equal! "atomically#: delivered after the transaction" '((kill) #f)
-                  (list (logged seen) after?))
-    (check-equal! "atomically#: the thrower got 0" 0 b-got)
+    (check-equal! "atomically#: the thrower got 0, no block" '(0 #f)
+                  (list b-got go?))
+    (check-equal! "atomically#: aborted, nothing committed" '((kill) #f 0 #f)
+                  (list (logged seen) after? (prim:readTVarIO^ tv) (thread-trec a)))
     (clean! "atomically#")))
 
 ;;; A frameless target with thunks under evaluation (a tool thread)

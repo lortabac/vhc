@@ -14,7 +14,7 @@
           (vhc runtime thread)
           (only (vhc runtime sched)
                 throw-to-self! raise-in! queue-throwto! block!
-                interruptible-now?))
+                interruptible-now? has-handler-frame?))
 
   #| Note [Throwing]
 
@@ -25,19 +25,20 @@
   2. It finished or died: 0.
   3. Its first entry is raised (Note [Delivery] in (vhc runtime
      sched)): GHC raised already, so the target is masked now, or dead
-     if it has no frame. No frame: 0. Else as 6.
+     if it has no frame. No frame (STM frames don't count: GHC's
+     raise aborted the transaction): 0. Else as 6.
   4. A status not handled yet: a Chez error. A C call (10, 11)
      blocks the thrower in GHC, and S06 must add it.
   5. It can take the exception now (sched's interruptible-now?: mask
-     0, or mask 2 and an interruptible block; never inside
-     atomically#): raise-in!, 0. A blackhole wait is interruptible at
-     mask 0 only (RaiseAsync.c: BlockedOnBlackHole). A retry wait
-     (6) is interruptible as an MVar op: stm's hook takes the thread
-     off its TVar queues.
-  6. Else (mask 1; mask 2 and runnable or on a blackhole; inside
-     atomically#): the entry goes in the target's pending, and the
-     thrower blocks on it with status 12 (blockedThrowTo,
-     stg_block_throwto). It is held only by that entry (D103).
+     0, or mask 2 and an interruptible block; inside a transaction
+     too, which the delivery aborts): raise-in!, 0. A blackhole wait
+     is interruptible at mask 0 only (RaiseAsync.c:
+     BlockedOnBlackHole). A retry wait (6) is interruptible as an
+     MVar op: stm's hook takes the thread off its TVar queues.
+  6. Else (mask 1; mask 2 and runnable or on a blackhole): the entry
+     goes in the target's pending, and the thrower blocks on it with
+     status 12 (blockedThrowTo, stg_block_throwto). It is held only
+     by that entry (D103).
 
   A blocked thrower wakes with 0 when the target takes its entry
   (deliver-pending!) or ends (thread-exit!). It can itself be killed
@@ -62,7 +63,7 @@
                (enable-interrupts)
                0]
               [(raised-first? target)
-               (if (null? (thread-handlers target))
+               (if (not (has-handler-frame? target))
                    (begin (enable-interrupts) 0)
                    (block-thrower! target e))]
               [(not (known-status? status))

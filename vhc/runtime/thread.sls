@@ -149,7 +149,8 @@
   ;;   the stored value minus them. sched's switch re-bases it
   ;;   (save-alloc-counter!, load-alloc-counter!);
   ;; - trec: #f outside a transaction. While atomically# runs, stm.sls's
-  ;;   transaction record. M4 replaces the record, not the field;
+  ;;   innermost trec level. sched's restart, its delivery (through
+  ;;   stm's abort hook) and raise-in!'s death clear it too;
   ;; - alloc-limit?: GHC's TSO_ALLOC_LIMIT flag. Set and cleared by the
   ;;   two rts_*ThreadAllocationLimit entries. sched reads it (Note
   ;;   [The allocation limit] in (vhc runtime sched));

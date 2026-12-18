@@ -374,29 +374,46 @@
   (check-equal! "allocLimit2: the exception through the MVar" payload (prim:takeMVar^ m)))
 (clean! "allocLimit2")
 
-;;; Inside atomically#: queued, raised after the commit
+;;; Inside atomically#: raised there, and the transaction aborts
+;;; (D290). Under mask_: queued, raised at the mask's end, which is
+;;; still inside: aborted there.
+
+;; atomically# around body, in a child with the limit on, under a
+;; catch#. Gives (committed e): what atomically# gave, or #f, and what
+;; the handler got.
+(define (alloc-in-tx body)
+  (in-child
+   (lambda ()
+     (limit-on! 10240)
+     (let* ([committed #f]
+            [e (hcatch (lambda ()
+                         (set! committed (prim:atomically^ (lambda (s) (body))))
+                         (alloc-kb cap-kb)
+                         'not-raised)
+                       (lambda (e) e))])
+       (limit-off!)
+       (list committed e)))))
 
 (let* ([notes #f]
-       [committed #f]
-       [e (in-child
-           (lambda ()
-             (limit-on! 10240)
-             (let ([e (hcatch (lambda ()
-                                (set! committed
-                                      (prim:atomically^
-                                       (lambda (s)
-                                         (alloc-slices 3)
-                                         (set! notes
-                                               (length (alloc-entries (current-thread))))
-                                         'ok)))
-                                (alloc-kb cap-kb)
-                                'not-raised)
-                              (lambda (e) e))])
-               (limit-off!)
-               e)))])
-  (check-equal! "atomically#: one entry inside, committed, then raised"
-                (list 1 'ok payload) (list notes committed e)))
+       [r (alloc-in-tx (lambda ()
+                         (alloc-slices 3)
+                         (set! notes (length (alloc-entries (current-thread))))
+                         'ok))])
+  (check-equal! "atomically#: raised inside, aborted" (list #f #f payload)
+                (cons notes r)))
 (clean! "atomically#")
+
+(let* ([notes #f]
+       [after? #f]
+       [r (alloc-in-tx (lambda ()
+                         (mask2 (lambda ()
+                                  (alloc-slices 3)
+                                  (set! notes (length (alloc-entries (current-thread))))))
+                         (set! after? #t)
+                         'ok))])
+  (check-equal! "atomically#, mask_: one entry, raised at its end, aborted"
+                (list 1 #f #f payload) (cons* notes after? r)))
+(clean! "atomically# mask_")
 
 ;;; A resumer, queued path: A gets it inside x at a slice's end with
 ;;; main runnable (queued, then suspend!'s return delivers it). B
