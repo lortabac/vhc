@@ -1255,7 +1255,9 @@ A safe and an unsafe call share one (before M4 all calls run as unsafe).
   `(lambda (f) (foreign-procedure f …))` are built by `eval` at the
   first call, both before either is set: `eval` can switch threads,
   and another caller must not see one set and the other not (D275).
-  Used by (vhc runtime weak).
+  The C call itself runs with interrupts off, so the timer never
+  switches threads inside a callback it makes (D289; see the weak
+  section). Used by (vhc runtime weak).
 
 ## (vhc runtime ffi): errno
 
@@ -3862,16 +3864,46 @@ D275): `mkWeak#`, `mkWeakNoFinalizer#`, `addCFinalizerToWeak#` (the
 whole body, so a C finalizer added with result 1 always runs),
 `deRefWeak#`, `finalizeWeak#` (the check, the unlink and the detach).
 The poll takes one window per cell. C finalizers run after the
-window, as GHC runs them after `unlockClosure`: a C call in a window
-would stop preemption. The cell's `keep` is cleared after the last C
-call, so the value lives through them (GHC #10904). For S04: the
-collect handler runs with interrupts off, so C finalizers run there
-would run any callback with interrupts off too; better run them in
-the finalizer thread, as GHC 9.x does. Two more M4 points:
+window, as GHC runs them after `unlockClosure`. The cell's `keep` is
+cleared after the last C call, so the value lives through them (GHC
+#10904).
+
+Each C finalizer call has its own window: `call-c-finalizer` runs
+the C call of each C finalizer with interrupts off (D289, Note [C finalizers run
+atomically]). Why:
+
+- a C finalizer may call back into Scheme (a `foreign-callable`).
+  Chez's callable wrapper has an event trap check at entry
+  (`s/syntax.ss`), so the timer can switch threads there, even when
+  the callback body is a leaf;
+- all green threads share one C stack, and Chez needs C frames to
+  return in LIFO order (`c/schlib.c`, `S_return`). Thread A is
+  switched out in its callback, B calls a C finalizer above it and is
+  switched out too, A returns first and drops B's frame, and B dies
+  with "attempt to return to stale foreign context";
+- GHC runs C finalizers inside the RTS with no Haskell scheduling
+  (`runCFinalizers`), so GHC never preempts one either.
+
+An explicit `yield#` or a block inside a callback still switches,
+and the other threads then run with interrupts off (the count leaks
+to them) until the callback's thread finishes its C call. That is
+S06's (D62: a callback runs its own nested scheduler loop).
+For S04: wherever C finalizers run (the collect handler or the
+finalizer thread), the C call must stay atomic: call them through
+`call-c-finalizer`, and keep its window if it gets a cache by
+`fptr`. Two more M4 points:
 
 - a C finalizer that raises (a bad address, a callback that raises)
-  leaves the rest of its cell and of the queue. GHC's C finalizers
-  can't raise. M4's handler guards each cell;
+  leaves the rest of its cell and of the queue, and the disable count
+  up: nothing is preempted in the whole process until the count is
+  reset, and a program exits through the internal-error path. GHC's C
+  finalizers can't raise. M4's handler guards each cell and restores
+  the count at the catch site: a catcher at count 0 (the finalizer
+  thread) calls `all-interrupts-on!`; a catcher at count n ≥ 1 (the
+  collect handler) keeps the count `disable-interrupts` gave before
+  the call and enables back down to n. No `guard` or `dynamic-wind`
+  in `call-c-finalizer` (the runtime never uses `dynamic-wind`,
+  §8.6);
 - `call-c-finalizer` builds a new foreign procedure per call. Fine
   while finalizers are rare; cache by `fptr` when they run in bulk.
 
@@ -3917,6 +3949,10 @@ the only C finalizers recorded are two locked `foreign-callable`s.
 The contract test checks the 7 primops' arity and result count; its
 `mkWeak#` uses a fixnum key and its `addCFinalizerToWeak#` a dead weak,
 so no garbage C finalizer is ever recorded.
+`tests/unit/rt-tables.ss` ("E. C finalizers in threads") checks
+D289 at `-C0`: two threads switched out inside callbacks, and a
+sweep that makes the timer expire at a leaf callback's entry. Both
+fail without the window.
 `tests/run/core/control/` runs `mkWeak#`, `deRefWeak#`,
 `finalizeWeak#` and `keepAlive#` (at an unboxed tuple) as compiled
 Core.

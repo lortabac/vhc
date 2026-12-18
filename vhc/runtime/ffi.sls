@@ -564,7 +564,10 @@
   ;; procedure: fine while finalizers are rare. M4 runs them in bulk:
   ;; cache by fptr then. Both makers are built before either set!, and
   ;; the test is on the second: eval has interrupt checks, so another
-  ;; thread can call in between.
+  ;; thread can call in between. The C call itself runs with
+  ;; interrupts off: the timer must not switch threads inside a
+  ;; callback (Note [C finalizers run atomically] in (vhc runtime
+  ;; weak), D289).
   (define (call-c-finalizer fptr ptr flag eptr)
     (unless c-finalizer-2
       (let ([m1 (eval '(lambda (f) (foreign-procedure f (uptr) void))
@@ -573,9 +576,10 @@
                       (scheme-environment))])
         (set! c-finalizer-1 m1)
         (set! c-finalizer-2 m2)))
-    (if (= flag 0)
-        ((c-finalizer-1 fptr) ptr)
-        ((c-finalizer-2 fptr) eptr ptr)))
+    (let ([f (if (= flag 0) (c-finalizer-1 fptr) (c-finalizer-2 fptr))])
+      (disable-interrupts)
+      (if (= flag 0) (f ptr) (f eptr ptr))
+      (enable-interrupts)))
 
   ;;; C strings
 

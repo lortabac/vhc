@@ -14,6 +14,9 @@
 ;;;    its broken copy. So the test can fail.
 ;;; C. A -C0 stress with 8 threads on the real libraries.
 ;;; D. The error paths leave interrupts on.
+;;; E. C finalizers in threads: the timer must not switch inside a
+;;;    callback (Note [C finalizers run atomically] in
+;;;    vhc/runtime/weak.sls).
 ;;;
 ;;; Every case also checks that interrupts are on after it: an
 ;;; unbalanced window would only show as a lack of preemption.
@@ -802,5 +805,75 @@
   (reset-spt-for-tests!)
   (reset-signals-for-tests!)
   (check! "stress: interrupts on" (interrupts-on?)))
+
+;;; E. C finalizers in threads
+;; At -C0, two threads each call a C finalizer that calls back into
+;; Scheme. If the timer switches both out inside their callbacks, the
+;; first to resume returns past the other's C frame, and the other
+;; dies with "attempt to return to stale foreign context". The C call
+;; runs with interrupts off, so it can't happen. Errors in a thread
+;; go to child-errors, as in C.
+
+;; Counts callback runs.
+(define cb-runs 0)
+
+;; Two C entry points. c-burn's body burns p ticks: longer than a
+;; slice, so without the window both threads are switched out in it.
+;; c-leaf's body has no check, but Chez's wrapper has one at entry.
+;; Locked for good.
+(define c-burn
+  (let ([c (foreign-callable
+            (lambda (p)
+              (let burn ([i p]) (unless (= i 0) (burn (- i 1))))
+              (set! cb-runs (+ cb-runs 1)))
+            (uptr) void)])
+    (lock-object c)
+    (foreign-callable-entry-point c)))
+
+(define c-leaf
+  (let ([c (foreign-callable (lambda (p) (set! cb-runs (+ cb-runs 1)))
+                             (uptr) void)])
+    (lock-object c)
+    (foreign-callable-entry-point c)))
+
+;; Forks two threads that each burn off ticks, then call the C
+;; finalizer fptr with ptr, and joins them. Returns how many finished.
+(define (two-callers fptr ptr off)
+  (let ([done 0])
+    (define (caller)
+      (let burn ([i off]) (unless (= i 0) (burn (- i 1))))
+      (call-c-finalizer fptr ptr 0 0)
+      (set! done (+ done 1)))
+    (prim:fork^ (act caller))
+    (prim:fork^ (act caller))
+    (join!)
+    done))
+
+(let ([old-quantum (scheduler-quantum)])
+  (set-scheduler-quantum! 0)
+  (set! child-errors '())
+  (set! cb-runs 0)
+  (check-equal! "C finalizers: two callbacks longer than a slice" 2
+                (two-callers c-burn 5000 0))
+  (check-equal! "C finalizers: both callbacks ran" 2 cb-runs)
+  (check-equal! "C finalizers: no error in a thread" '() child-errors)
+  ;; The reporter's probe shifted the stress by some ticks per thread.
+  ;; Here each thread gets a fresh 1000-tick slice, so some offset in
+  ;; 0..999 makes the slice end at the wrapper's check, in both
+  ;; threads. The pattern repeats every 1000 ticks, so the sweep
+  ;; finds it however the path to the check shifts.
+  (set! child-errors '())
+  (set! cb-runs 0)
+  (let ([short (let sweep ([off 0] [short 0])
+                 (if (= off 1000)
+                     short
+                     (sweep (+ off 1)
+                            (if (= (two-callers c-leaf 0 off) 2) short (+ short 1)))))])
+    (check-equal! "C finalizers: leaf callbacks, every offset: all finished" 0 short)
+    (check-equal! "C finalizers: leaf callbacks, every offset: all ran" 2000 cb-runs)
+    (check-equal! "C finalizers: leaf callbacks: no error in a thread" '() child-errors))
+  (set-scheduler-quantum! old-quantum)
+  (prim:yield^)
+  (check! "C finalizers: interrupts on" (interrupts-on?)))
 
 (base-exception-handler old-handler)
