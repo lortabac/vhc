@@ -38,10 +38,11 @@ They are GHC's, byte for byte.
 Rules:
 - Deterministic output only: no times, addresses, `StableName`
   hashes or environment from outside (the run has an empty one).
-- Concurrency programs go in `tests/run/ghc` (D269): no `forkIO`,
-  `MVar` blocking, `throwTo`, `System.Timeout`, STM, nothing that
-  needs a finalizer run by the collector or at exit. `finalize` runs
-  one at once, which is fine.
+- Vendored concurrency tests go in `tests/run/ghc` (D269). VHC's own
+  feature programs here may use concurrency (`forkIO`, `MVar`
+  blocking, `throwTo`, STM, as Stm, D291) when their output is
+  deterministic. Nothing that needs a finalizer run by the collector
+  or at exit; `finalize` runs one at once, which is fine.
 - Program names are unique across `tests/run/main` and
   `tests/run/ghc`.
 - No library call site in a `.stderr`. GHC prints
@@ -86,6 +87,7 @@ Rules:
 | `printf` to stdout and to a `String` | Printf |
 | `static`, `deRefStaticPtr`, `staticKey`, `unsafeLookupStaticPtr` | Static |
 | `mkWeakIORef`, `deRefWeak`, `finalize`, `StableName` | Weak |
+| STM: producer/consumer with `retry`, `orElse` rollback, `catchSTM`, `killThread` of a thread blocked in `retry`, `threadStatus` `BlockedOnSTM` (D291) | Stm |
 | `getCPUTime`, `getMonotonicTime` (prints "ok") | Time |
 | `setEnv`, `lookupEnv`, `unsetEnv` | Env |
 | `unsafePerformIO` sharing (`NOINLINE`), `unsafeInterleaveIO` | Unsafe |

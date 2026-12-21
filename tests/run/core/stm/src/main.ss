@@ -1,8 +1,9 @@
 ;;; The source of tests/run/core/stm/main.vcore: make
 ;;; gen-vcore-fixtures builds it with tools/vcore-build.ss. Edit this,
 ;;; not the .vcore. Module Main of the stm program: TVar#s,
-;;; atomically#, retry#, catchRetry# and catchSTM#, the undo log, and
-;;; the raises where GHC would block or for a nested atomically#.
+;;; atomically#, retry#, catchRetry# and catchSTM#, the log, a retry
+;;; that waits until another thread's commit wakes it, and the raise
+;;; for a nested atomically#.
 ;;;
 ;;; Serials go up in text order in each top: fresh! gives them, and
 ;;; the builders call it in that order (let*). Scheme evaluates args
@@ -101,6 +102,35 @@
        (tyarg zero-rr) (tyarg lifted-rr) (tyarg state-t) (tyarg res)
        s v))
 
+;; A forked thread's action: \s -> body s k, where k s1 ends it with
+;; (# s1, N 0# #).
+(define (child body)
+  (let* ([s (fresh!)])
+    (lam (list (id "s" s state-t 'zero))
+         (body (loc "s" s) (lambda (s1) (ret n-t s1 (nn 0)))))))
+
+;; case fork# @LiftedRep @N (action) s of t { (# s1, th #) -> k s1 }.
+;; action is a thunk: its serials come first.
+(define (fork action s ty k)
+  (let* ([a (action)] [t (fresh!)] [s1 (fresh!)] [th (fresh!)])
+    (case-of (app (gvar (prim-name "fork#")) (tyarg lifted-rr) (tyarg n-t) a s)
+             (id "t" t (utup2-t zero-rr unlifted-rr state-t thread-t)
+                 '(tuple zero unlifted))
+             ty
+      (list (alt-con (types-name "(#,#)")
+                     (list (id "s1" s1 state-t 'zero) (id "th" th thread-t 'unlifted))
+              (k (loc "s1" s1)))))))
+
+;; case x of x1 { N i -> case i of i1 { DEFAULT -> (# s, Ok x #);
+;; 0# -> retry# s } }, inside a transaction
+(define (ok-unless-zero x s)
+  (let* ([x1 (fresh!)] [i (fresh!)] [i1 (fresh!)])
+    (case-of x (id "x1" x1 n-t 'lifted) (res-of r-t)
+      (list (alt-con (lib "N") (list (id "i" i int-u 'int))
+              (case-of (loc "i" i) (id "i1" i1 int-u 'int) (res-of r-t)
+                (list (alt-default (ret r-t s (ok x)))
+                      (alt-int 0 (retry r-t s)))))))))
+
 ;; \s -> (body s)
 (define (io-lam body)
   (let* ([s (fresh!)])
@@ -124,7 +154,8 @@
   ,@(sorted-extids
      (append
       (ghc-extids '("catch#" "raiseIO#" "realWorld#" "(#,#)" "atomically#" "retry#"
-                    "catchRetry#" "catchSTM#" "readTVar#" "readTVarIO#" "writeTVar#"))
+                    "catchRetry#" "catchSTM#" "readTVar#" "readTVarIO#" "writeTVar#"
+                    "fork#"))
       (list (worker-extid (lib "N") (arr int-u n-t))
             (worker-extid (lib "Ok") (arr n-t r-t))
             (worker-extid (lib "Caught") (arr n-t r-t))
@@ -241,19 +272,34 @@
                             (read-tv "readTVarIO#" t s (res-of r-t)
                               (lambda (s x) (ret r-t s (ok x)))))))
                  s)))))))
-  ;; retryCaught = catch (atomically retry#) (\e s -> Dflt)
-  ,(top "retryCaught" r-t
+  ;; retryWoken: newT (N 0#); fork# a child that commits N 1# to it;
+  ;; then atomically (read it; retry# while N 0#). The retry waits
+  ;; until the child's commit wakes it.
+  ,(top "retryWoken" r-t
      (lambda ()
-       (result r-t
-         (lambda ()
-           (catch r-t
-             (lambda ()
-               (io-lam (lambda (s)
-                         (atomically r-t
-                           (lambda () (io-lam (lambda (s) (retry r-t s))))
-                           s))))
-             h-dflt
-             (rw))))))
+       (new-t (nn 0) (rw) r-t
+         (lambda (s t)
+           (fork (lambda ()
+                   (child (lambda (s k)
+                            (bind2 (lambda ()
+                                     (atomically n-t
+                                       (lambda ()
+                                         (io-lam (lambda (s)
+                                                   (write-tv t (nn 1) s (res-of n-t)
+                                                     (lambda (s) (ret n-t s (nn 0)))))))
+                                       s))
+                                   n-t 'lifted (res-of n-t)
+                                   (lambda (s x) (k s))))))
+                 s r-t
+             (lambda (s)
+               (result r-t
+                 (lambda ()
+                   (atomically r-t
+                     (lambda ()
+                       (io-lam (lambda (s)
+                                 (read-tv "readTVar#" t s (res-of r-t)
+                                   (lambda (s x) (ok-unless-zero x s))))))
+                     s)))))))))
   ;; nestedCaught = catch (atomically (atomically ...)) (\e s -> Dflt)
   ,(top "nestedCaught" r-t
      (lambda ()
@@ -272,12 +318,6 @@
                            s))))
              h-dflt
              (rw))))))
-  ;; retry: atomically retry#, not caught
-  ,(top "retry" r-t
-     (lambda ()
-       (result r-t
-         (lambda ()
-           (atomically r-t (lambda () (io-lam (lambda (s) (retry r-t s)))) (rw))))))
   ;; nested: atomically (atomically ...), not caught
   ,(top "nested" r-t
      (lambda ()

@@ -38,7 +38,9 @@
                  suspend! block! wake! remove-from-waiters!
                  deliver-pending! throw-to-self! raise-async-self! queue-throwto!
                  raise-in! async-marker interruptible-now? remove-blocked!
-                 set-mvar-remove-hook!
+                 set-mvar-remove-hook! set-stm-remove-hook!
+                 set-stm-switch-in-hook! set-stm-abort-hook! restart-transaction!
+                 restart-count has-handler-frame?
                  fork! fork-on! thread-exit! run-main-thread! main-thread?
                  reset-scheduler!
                  timer-expired! set-scheduler-quantum! scheduler-quantum

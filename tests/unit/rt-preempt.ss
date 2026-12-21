@@ -16,8 +16,8 @@
         (vhc runtime control)
         (vhc runtime thunk)
         (vhc runtime thread)
-        (only (vhc runtime stm) prim:atomically^ prim:retry^ prim:newTVar^
-              prim:writeTVar^ prim:readTVarIO^))
+        (only (vhc runtime stm) prim:atomically^ prim:retry^ prim:catchRetry^
+              prim:newTVar^ prim:writeTVar^ prim:readTVarIO^))
 
 ;;; Helpers
 
@@ -333,28 +333,39 @@
   (check-equal! "race: every thunk holds its value" 0 left-wrong))
 (check-clean! "race")
 
-;;; No switch inside atomically#
+;;; A switch inside atomically# (D288)
 
+;; The child runs during the transaction. It touches no TVar, so the
+;; switch-in validation finds the transaction valid: no restart, one
+;; run, and the commit.
 (let* ([ran? #f]
        [before (counts)]
+       [restarts (restart-count)]
        [t (fork-quiet! (lambda () (set! ran? #t)))]
+       [tv (prim:newTVar^ 0)]
+       [runs 0]
        [inside #f])
-  (prim:atomically^ (lambda (s) (timer-expired!) (set! inside ran?) 0))
+  (prim:atomically^ (lambda (s)
+                      (set! runs (+ runs 1))
+                      (prim:writeTVar^ tv 1)
+                      (timer-expired!)
+                      (set! inside ran?)
+                      0))
   (let ([after (counts)])
-    (check-equal! "atomically#: the child did not run" #f inside)
-    (check-equal! "atomically#: an expiry, no switch"
-                  (list (+ (car before) 1) (cadr before)) after))
-  (check! "atomically#: join" (join!))
-  (check! "atomically#: the child ran after" ran?))
+    (check-equal! "atomically#: the child ran inside" #t inside)
+    (check-equal! "atomically#: an expiry, a switch"
+                  (list (+ (car before) 1) (+ (cadr before) 1)) after))
+  (check-equal! "atomically#: one run, no restart, committed"
+                (list 1 restarts 1) (list runs (restart-count) (prim:readTVarIO^ tv)))
+  (check! "atomically#: join" (join!)))
 (check-clean! "atomically#")
 
-;; An aborted transaction rolls back before it leaves: no other
-;; thread sees its writes, even at -C0. The child writes 1 into tv
-;; 1000 times and ends the transaction with (stop), 200 times; each
-;; rollback is long enough for a 1000-tick slice to end in it. Main
-;; reads tv all along. stop raises, or retries (atomically# then
-;; raises BlockedIndefinitelyOnSTM): both roll back.
-(define (abort-unseen! label stop)
+;; No other thread sees an aborted transaction's writes, even at -C0.
+;; The child runs (run fill) 200 times: fill writes 1 into tv 1000
+;; times, and run aborts it, by a raise or by a retry to orElse's
+;; alt. Main reads tv all along. With the log (D286) the writes never
+;; reach tv, so this holds by design; it stays as a guard.
+(define (abort-unseen! label run)
   (quantum! 0)
   (let ([tv (prim:newTVar^ 0)]
         [done? #f]
@@ -367,11 +378,11 @@
                  (lambda (s)
                    (prim:atomically^
                     (lambda (s)
-                      (let fill ([j 0])
-                        (when (< j 1000)
-                          (prim:writeTVar^ tv 1)
-                          (fill (+ j 1))))
-                      (stop))))
+                      (run (lambda ()
+                             (let fill ([j 0])
+                               (when (< j 1000)
+                                 (prim:writeTVar^ tv 1)
+                                 (fill (+ j 1)))))))))
                  (lambda (e s) 0))
                 (loop (+ i 1))))
             (set! done? #t))))
@@ -385,8 +396,10 @@
   (check-clean! label)
   (quantum! long-quantum))
 
-(abort-unseen! "abort by a raise" (lambda () (prim:raise^ 'abort)))
-(abort-unseen! "abort by a retry" prim:retry^)
+(abort-unseen! "abort by a raise" (lambda (fill) (fill) (prim:raise^ 'abort)))
+(abort-unseen! "abort by a retry"
+               (lambda (fill)
+                 (prim:catchRetry^ (lambda (s) (fill) (prim:retry^)) (lambda (s) 0))))
 
 ;; A slice cut short by fork# gives no rate sample: its ticks are the
 ;; full slice's, its time only a part.

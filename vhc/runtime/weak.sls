@@ -20,11 +20,12 @@
 ;;; key-table does it in an interrupt window, where GHC takes
 ;;; LOCK_CLOSURE (Note [RTS state windows] in (vhc runtime rts)). The
 ;;; poll takes one window per cell. C finalizers run after the
-;;; window, as GHC runs them after unlockClosure: a C call in a window
-;;; would stop preemption, and a raise there would leave interrupts
-;;; off. A C finalizer that raises leaves the rest of its cell and of
-;;; the queue: the collect-request-handler that polls must guard each
-;;; cell.
+;;; window, as GHC runs them after unlockClosure, but each C call has
+;;; its own window, in call-c-finalizer: see Note [C finalizers run
+;;; atomically]. A C finalizer that raises leaves the rest of its cell
+;;; and of the queue, and the disable count up: the
+;;; collect-request-handler that polls must guard each cell and
+;;; restore the count (see the Note).
 ;;;
 ;;; Breaks of STYLE.md:
 ;;; - top-level shared state, made at load: the guardian and the key
@@ -95,6 +96,53 @@
   A fixnum, char or nullary-constructor key never dies: the guardian
   never hands it back, and the table and the ephemeron keep it
   (D122).
+  |#
+
+  #| Note [C finalizers run atomically]
+
+  call-c-finalizer (vhc runtime ffi) runs the C call with interrupts
+  off (D289). The timer can't switch threads until C returns.
+
+  Why: a C finalizer may call back into Scheme through a
+  foreign-callable. Chez's callable wrapper has an event trap check
+  at entry (s/syntax.ss, "ensure eventual ($event)"), so even a leaf
+  callback is a place where the timer can switch. All green threads
+  share one C stack, and Chez needs C frames to return in LIFO
+  order (c/schlib.c, S_return). So:
+
+  - thread A is switched out inside its callback; its C frame stays;
+  - thread B calls a C finalizer, pushes its C frame above A's, and
+    is switched out inside its callback;
+  - A runs first and returns: the longjmp to A's frame drops B's;
+  - B returns: "attempt to return to stale foreign context", and B
+    dies.
+
+  GHC runs C finalizers inside the RTS with no Haskell scheduling
+  (runCFinalizers), so nothing is lost: a C finalizer is never
+  preempted there either. The eval and the foreign-procedure build
+  stay outside the window.
+
+  The cost: a C finalizer that raises (a callback that raises, or a
+  bad address) leaves the disable count up. Then nothing is
+  preempted, in the whole process, until something resets the count,
+  and a program exits through the internal-error path. Only tests
+  make callbacks today, and none raises. No guard or dynamic-wind
+  in call-c-finalizer (the runtime never uses dynamic-wind, §8.6):
+  the catch site restores the count. For S04: a catcher at count 0
+  (the finalizer thread) calls all-interrupts-on!; a catcher at
+  count n >= 1 (the collect handler) keeps the count that
+  disable-interrupts gave before the call and enables back down to
+  n.
+
+  An explicit yield# or a block inside a callback still switches,
+  and the other threads then run with interrupts off (the count
+  leaks to them) until the callback's thread gets back and finishes
+  its C call. That is S06's (a callback needs its own nested
+  scheduler loop, D62). S04 may run C finalizers in the finalizer
+  thread, but only through call-c-finalizer: a cache by fptr must
+  keep the window.
+  tests/unit/rt-tables.ss ("E. C finalizers in threads") fails
+  without the window.
   |#
 
   ;; entry: ephemeron (key . value), or #f once dead (finalizeWeak#
@@ -177,8 +225,9 @@
       (values f cs)))
 
   ;; Runs the C finalizers cs of the dead cell c, newest first, after
-  ;; the window. Then clears keep: the value lives until the last C
-  ;; call is done (GHC #10904).
+  ;; the window. Each C call runs with interrupts off (Note [C
+  ;; finalizers run atomically]). Then clears keep: the value lives
+  ;; until the last C call is done (GHC #10904).
   (define (run-c-finalizers! c cs)
     (for-each (lambda (x)
                 (call-c-finalizer (c-finalizer-fptr x) (c-finalizer-ptr x)

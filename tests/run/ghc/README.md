@@ -55,7 +55,7 @@ Vendoring a test:
 |---|---|
 | 1 (M4/S01): fork, MVar, delay, status | AtomicPrimops, conc001, conc002, conc003, conc004, conc006, conc013, conc025, conc026, conc027, conc028, conc051, conc071, readMVar1, readMVar3, T5421, threadstatus-9333, tryReadMVar1, tryReadMVar2 |
 | 2 (M4/S02): async exceptions, `-K` | allocLimit1, allocLimit2, allocLimit3, allowinterrupt001, async001, conc007, conc008, conc009, conc010, conc012, conc014, conc015, conc015a, conc016, conc017, conc017a, conc020, conc022, conc029, conc030, conc032, conc035, conc058, conc064, conc065, conc066, conc067, conc068, conc073, mask001, readMVar2, stack001, T13330, T1980, T2910, T2910a, T3279, T3429, T367_letnoescape, T4811, T4813, T5238, throwto003 |
-| 3 (M4/S03): STM | (S03) |
+| 3 (M4/S03): STM | conc041, conc042, conc043, conc044, conc045, T9379, T8035, UnliftedTVar1, UnliftedTVar2 |
 | 4 (M4/S04): finalizers, deadlock | (S04); conc033 and mask002 from S02's list (they need deadlock detection) |
 | 5 (M4/S05): continuations | (S05) |
 | 6 (M4/S06): safe FFI, callbacks | (S06) |

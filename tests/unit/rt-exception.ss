@@ -16,6 +16,7 @@
               (sort-symbols
                '(make-haskell-exception haskell-exception? haskell-exception-payload
                  raise-haskell-exception raise-haskell-exception-in-window
+                 take-landing-window!
                  raise-base-exception raise-non-termination
                  raise-div-zero raise-overflow raise-underflow
                  raise-blocked-on-mvar raise-blocked-on-stm raise-nested-atomically
@@ -24,7 +25,9 @@
                  run-finalizer-batch-name run-handlers-ptr-name
                  no-matching-continuation-prompt-name
                  make-haskell-panic haskell-panic? haskell-panic-message
-                 raise-haskell-panic))
+                 raise-haskell-panic
+                 atomically-frame-tag catch-stm-frame-tag catch-retry-frame-tag
+                 stm-frame? stm-rerun-mark))
               (sort-symbols exports))
 
 (check-equal! "no export is a (chezscheme) name" '()
@@ -71,31 +74,77 @@
 
 ;; With a frame: the mask is written before the escape (D278 (4)),
 ;; 2 for a saved 0 or 2, 1 for a saved 1. The escape here records the
-;; mask it sees. Not for atomically#'s frame (handler #f).
+;; mask it sees. Not for an STM frame (a tag as handler, D285): the
+;; mask is kept.
 (define (mask-at-escape handler saved)
   (let* ([t (current-thread)]
          [r (call/1cc
              (lambda (k)
                (thread-handlers-set!
                 t (list (make-handler-frame handler #f saved
+                                            ;; The funnel escapes at count 1.
                                             (lambda (th)
-                                              (k (list (thread-mask t) (thrown? th)
-                                                       (thrown-payload th))))
+                                              (let ([on? (interrupts-on?)])
+                                                (enable-interrupts)
+                                                (k (list (thread-mask t) (thrown? th)
+                                                         (thrown-payload th) on?))))
                                             0 '())))
                (raise-haskell-exception 'boom "boom")))])
     (thread-handlers-set! t '())
     (thread-mask-set! t 0)
     r))
 
-(check-equal! "raise: frame saved 0: mask 2 at the escape" '(2 #t boom)
+(check-equal! "raise: frame saved 0: mask 2 at the escape" '(2 #t boom #f)
               (mask-at-escape 'h 0))
-(check-equal! "raise: frame saved 2: mask 2 at the escape" '(2 #t boom)
+(check-equal! "raise: frame saved 2: mask 2 at the escape" '(2 #t boom #f)
               (mask-at-escape 'h 2))
-(check-equal! "raise: frame saved 1: mask 1 at the escape" '(1 #t boom)
+(check-equal! "raise: frame saved 1: mask 1 at the escape" '(1 #t boom #f)
               (mask-at-escape 'h 1))
-(check-equal! "raise: atomically#'s frame: mask kept" '(0 #t boom)
-              (mask-at-escape #f 2))
+(check-equal! "raise: atomically#'s frame: mask kept" '(0 #t boom #f)
+              (mask-at-escape atomically-frame-tag 2))
+(check-equal! "raise: catchSTM#'s frame: mask kept" '(0 #t boom #f)
+              (mask-at-escape catch-stm-frame-tag 2))
+(check-equal! "raise: catchRetry#'s frame: mask kept" '(0 #t boom #f)
+              (mask-at-escape catch-retry-frame-tag 2))
 (check-clean! "raise with a frame")
+
+;;; take-landing-window!
+
+;; Opens open windows, calls it, gives the count it left and turns
+;; interrupts fully on again.
+(define (count-after-landing open)
+  (let loop ([i 0])
+    (when (< i open)
+      (disable-interrupts)
+      (loop (+ i 1))))
+  (take-landing-window!)
+  (let ([c (- (disable-interrupts) 1)])
+    (let loop ()
+      (when (> (enable-interrupts) 0) (loop)))
+    c))
+
+(check-equal! "take-landing-window!: count 1 from 0 and from 1" '(1 1)
+              (map count-after-landing '(0 1)))
+(check! "take-landing-window!: interrupts on after" (interrupts-on?))
+
+;;; stm-frame?
+
+(define (frame-with handler) (make-handler-frame handler #f 0 #f 0 '()))
+
+(check-equal! "stm-frame?: the tags" '(#t #t #t)
+              (map (lambda (h) (stm-frame? (frame-with h)))
+                   (list atomically-frame-tag catch-stm-frame-tag catch-retry-frame-tag)))
+(check-equal! "stm-frame?: other handlers" '(#f #f #f)
+              (map (lambda (h) (stm-frame? (frame-with h)))
+                   (list 'h (lambda (x s) x) #f)))
+(check! "the tags differ"
+        (not (or (eq? atomically-frame-tag catch-stm-frame-tag)
+                 (eq? atomically-frame-tag catch-retry-frame-tag)
+                 (eq? catch-stm-frame-tag catch-retry-frame-tag))))
+(check! "the re-run marker is no tag and no frame's handler"
+        (not (or (memq stm-rerun-mark (list atomically-frame-tag catch-stm-frame-tag
+                                            catch-retry-frame-tag))
+                 (stm-frame? (frame-with stm-rerun-mark)))))
 
 ;;; make-haskell-exception
 

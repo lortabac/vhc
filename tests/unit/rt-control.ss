@@ -17,7 +17,8 @@
 
 (check-equal! "exports"
               (sort-symbols '(prim:catch^ prim:raise^ prim:raiseIO^ reset-haskell-state!
-                              re-raise-update! restore-mask! display-exception-text
+                              re-raise-update! re-raise-update-in-window! restore-mask!
+                              display-exception-text
                               handle-uncaught!
                               prim:maskAsyncExceptions^ prim:maskUninterruptible^
                               prim:unmaskAsyncExceptions^ prim:getMaskingState^))
@@ -632,9 +633,13 @@
 
 ;;; Stack depth
 
-;; The depth of the current continuation.
+;; The depth of the current continuation. The let keeps a frame under
+;; the call/1cc: at a segment's base (after a split) a tail call/1cc
+;; makes an empty segment, and Chez counts it as a frame. The fixnum?
+;; test stops cp0 from making the let a tail call again.
 (define (stack-depth)
-  (call/1cc (lambda (k) ((inspect/object k) 'depth))))
+  (let ([d (call/1cc (lambda (k) ((inspect/object k) 'depth)))])
+    (if (fixnum? d) d (error 'stack-depth "not a fixnum" d))))
 
 ;; n calls to prim in tail position, then the depth at the bottom.
 (define (tail-loop prim n)
@@ -650,7 +655,8 @@
 ;; loops start at mask 0 with main current, and go past the first
 ;; call (the one that can push a frame, when the mask changes). On a
 ;; failure the label shows the state before, between and after the
-;; loops: a flake once gave 21 against 20 for umask.
+;; loops. A flake once gave 21 against 20: an empty stack segment
+;; counted as a frame, fixed in stack-depth.
 (for-each
  (lambda (name+prim)
    (let* ([name (car name+prim)]

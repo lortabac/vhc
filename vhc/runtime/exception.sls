@@ -28,6 +28,7 @@
 (library (vhc runtime exception)
   (export make-haskell-exception haskell-exception? haskell-exception-payload
           raise-haskell-exception raise-haskell-exception-in-window
+          take-landing-window!
           raise-base-exception raise-non-termination
           raise-div-zero raise-overflow raise-underflow
           raise-blocked-on-mvar raise-blocked-on-stm raise-nested-atomically
@@ -36,8 +37,42 @@
           run-finalizer-batch-name run-handlers-ptr-name
           no-matching-continuation-prompt-name
           make-haskell-panic haskell-panic? haskell-panic-message
-          raise-haskell-panic)
+          raise-haskell-panic
+          atomically-frame-tag catch-stm-frame-tag catch-retry-frame-tag stm-frame?
+          stm-rerun-mark)
   (import (chezscheme) (vhc runtime thread))
+
+  ;; The STM frame tags (stm.sls). atomically#, catchSTM# and
+  ;; catchRetry# push a handler-frame with one of these in the handler
+  ;; slot, as GHC has ATOMICALLY_FRAME, CATCH_STM_FRAME and
+  ;; CATCH_RETRY_FRAME. A private record, so no handler (a Haskell
+  ;; value, a tool's lambda or symbol) is eq? to a tag. name is for
+  ;; printing only.
+  (define-record-type stm-frame-tag
+    (fields name)
+    (nongenerative vhc:stm-frame-tag)
+    (sealed #t))
+
+  (define atomically-frame-tag (make-stm-frame-tag 'atomically))
+  (define catch-stm-frame-tag (make-stm-frame-tag 'catch-stm))
+  (define catch-retry-frame-tag (make-stm-frame-tag 'catch-retry))
+
+  ;; Is frame (a handler-frame) one of the STM frames?
+  (define (stm-frame? frame)
+    (stm-frame-tag? (handler-frame-handler frame)))
+
+  ;; The re-run marker's type. Private, as stm-frame-tag.
+  (define-record-type stm-rerun
+    (nongenerative vhc:stm-rerun)
+    (sealed #t))
+
+  ;; What sched's restart-transaction! passes to the atomically
+  ;; frame's escape: run the transaction again (GHC's stg_atomically
+  ;; closure, #5866). The landing tests it first and reads none of
+  ;; its own state (Note [STM frames] in (vhc runtime stm)). Here, not
+  ;; in stm or sched: sched sends it, stm tests it, and sched can't
+  ;; import stm.
+  (define stm-rerun-mark (make-stm-rerun))
 
   ;; &haskell-exception, a serious condition with a payload:
   ;; make-haskell-exception builds one, haskell-exception? tests for
@@ -55,21 +90,29 @@
   ;; in one window with the read of the frame, as GHC's stg_raisezh
   ;; does at a catch frame. Else an async exception could land
   ;; between catch#'s pop and handle's own write, at the old mask
-  ;; (D278 (4)). Not for atomically#'s frame (handler #f): it only
-  ;; passes the exception on, as GHC's ATOMICALLY_FRAME, so the mask
-  ;; stays as it is. catchSTM#'s frame gets the write too (it looks
-  ;; like catch#'s here), and its landing undoes it (restore-mask! to
-  ;; the saved mask) inside the transaction, so nothing can switch in
-  ;; between. GHC's CATCH_STM_FRAME leaves the mask alone.
+  ;; (D278 (4)). Not for an STM frame (stm-frame?): GHC's stg_raisezh
+  ;; only touches the mask at a CATCH_FRAME. ATOMICALLY_FRAME and
+  ;; CATCH_RETRY_FRAME pass the exception on, and CATCH_STM_FRAME runs
+  ;; its handler at the mask it has (D285).
+  ;;
+  ;; The escape happens at count 1: the window goes on into the
+  ;; landing, which takes it over (take-landing-window!). So nothing
+  ;; runs between the raise and the landing's walk: no delivery, and
+  ;; no restart of a transaction (D288), which ignores the mask.
+  ;; GHC's raise is atomic in the RTS. sched's deliver-pending!
+  ;; escapes at count 1 too. Count 0 at entry.
   (define (raise-haskell-exception payload message)
     (disable-interrupts)
     (raise-haskell-exception-in-window payload message))
 
   ;; raise-haskell-exception for a caller whose window is open already
   ;; (disable count 1): nothing can run between the caller's last
-  ;; write and the escape. stm.sls's atomically# landing uses it, so
-  ;; no async exception comes between the transaction's end and the
-  ;; re-raise (GHC's raise walks past the ATOMICALLY_FRAME in one go).
+  ;; write and the escape, nor between the escape and the landing.
+  ;; With no frame, interrupts go on before the Scheme raise.
+  ;; stm.sls's atomically# and catchRetry# landings use it, so no
+  ;; async exception comes between the transaction's end (or the
+  ;; level's abort) and the re-raise (GHC's raise walks past
+  ;; ATOMICALLY_FRAME and CATCH_RETRY_FRAME in one go).
   (define (raise-haskell-exception-in-window payload message)
     (let ([t (current-thread)])
       (let ([frames (thread-handlers t)])
@@ -79,10 +122,23 @@
               (raise (condition (make-haskell-exception payload)
                                 (make-message-condition message))))
             (let ([frame (car frames)])
-              (when (handler-frame-handler frame)
+              (unless (stm-frame? frame)
                 (thread-mask-set! t (if (= (handler-frame-mask frame) 1) 1 2)))
-              (enable-interrupts)
+              ;; Count 1: the landing takes the window over.
               ((handler-frame-escape frame) (make-thrown frame payload message)))))))
+
+  ;; The first form of every landing: catch#'s (control.sls),
+  ;; atomically#'s, catchRetry#'s and catchSTM#'s (stm.sls). The raise
+  ;; funnel and deliver-pending! escape at count 1 (their window goes
+  ;; on here); a retry, the restart's re-run marker and a normal
+  ;; return come at 0. Either way the count is exactly 1 after this,
+  ;; and the landing pops its frame and does its work in that window.
+  ;; Chez inlines this small procedure at each call (cp0, also across
+  ;; libraries), so no interrupt check comes before the disable. One
+  ;; there would run with the frame not popped yet and its escape
+  ;; shot.
+  (define (take-landing-window!)
+    (when (> (disable-interrupts) 1) (enable-interrupts)))
 
   ;; Raises base's value named name (a mangled symbol, Note [Mangled
   ;; names] in (vhc backend names)) when it is bound, else

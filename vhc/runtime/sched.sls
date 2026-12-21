@@ -30,8 +30,12 @@
 ;;; (Note [The timer]).
 ;;;
 ;;; Async exceptions are delivered here: the thread's pending list,
-;;; deliver-pending! and the safe points (Note [Delivery]).
-;;; (vhc runtime async) has killThread#.
+;;; deliver-pending! and the safe points (Note [Delivery]). Inside a
+;;; transaction a delivery aborts it. (vhc runtime async) has
+;;; killThread#.
+;;;
+;;; A thread switched in inside a transaction validates it, and
+;;; restarts it if it is invalid (Note [In-flight validation]).
 ;;;
 ;;; Later tasks (docs/spec.md §8.6, M4): deadlock detection (nothing
 ;;; to run and no waiter is a Chez error here).
@@ -53,9 +57,12 @@
 ;;;   header of (vhc runtime thread));
 ;;; - a wake value that is a Haskell value or the async marker, a
 ;;;   private record (Note [Delivery]);
-;;; - call/cc in deliver-pending! (Note [Delivery]): every other
+;;; - call/cc in deliver-pending!'s deliver-to! (Note [Delivery]) and
+;;;   restart-transaction! (Note [In-flight validation]): every other
 ;;;   capture is call/1cc;
-;;; - mvar-remove-hook, set! by mvar at load (mvar imports sched);
+;;; - mvar-remove-hook, stm-remove-hook, stm-switch-in-hook and
+;;;   stm-abort-hook, set! by mvar and stm at load (both import
+;;;   sched);
 ;;; - cond tests with an effect: the -K and allocation limit arms of
 ;;;   check-only! and slice-expired! raise, or reset the counter
 ;;;   (Note [The stack limit], Note [The allocation limit]);
@@ -73,7 +80,9 @@
           ;; Async exceptions
           deliver-pending! throw-to-self! raise-async-self! queue-throwto!
           raise-in! async-marker interruptible-now? remove-blocked!
-          set-mvar-remove-hook!
+          has-handler-frame? set-mvar-remove-hook! set-stm-remove-hook!
+          ;; Transactions
+          set-stm-switch-in-hook! set-stm-abort-hook! restart-transaction!
           ;; Threads
           fork! fork-on! thread-exit! run-main-thread! main-thread?
           ;; The tool rule
@@ -86,7 +95,7 @@
           set-alloc-limit-flags! alloc-limit-flags check-alloc-limit!
           ;; For the tests
           check-expiry-count thread-stack-words last-walk-hops
-          run-queue-length live-thread-count timer-counts
+          run-queue-length live-thread-count timer-counts restart-count
           scheduler-tick-rate next-tick-rate
           sleeper-count io-waiter-count waiter-rounds)
   (import (chezscheme)
@@ -98,7 +107,8 @@
           (only (vhc runtime rtsflags) default-quantum-ns)
           (only (vhc runtime stats) time->ns monotonic-ns)
           (only (vhc runtime exception) stack-overflow-name
-                allocation-limit-exceeded-name)
+                allocation-limit-exceeded-name atomically-frame-tag stm-rerun-mark
+                stm-frame?)
           (only (vhc runtime prims) run-in-empty-continuation stack-walk prims-variant))
 
   #| Note [The switch]
@@ -156,10 +166,11 @@
   windows open would leave the next thread with interrupts off.
 
   deliver-pending! runs with the count at exactly 1 (it checks). It
-  turns interrupts on before it escapes to the handler (count 0 at
-  the landing) or exits the thread. It returns only in a resumer (a
-  thread that forced a frozen thunk), with the count at 1 again: the
-  caller then enables, as if deliver-pending! had not run.
+  escapes to the handler at count 1, as the raise funnel: the
+  landing takes the window over. It turns interrupts on before it
+  exits the thread. It returns only in a resumer (a thread that
+  forced a frozen thunk), with the count at 1 again: the caller then
+  enables, as if deliver-pending! had not run.
 
   A round of the waiters and the idle loop (Note [Timers and IO]) run
   with the count at 1 and no current thread. A poll that failed with
@@ -218,13 +229,14 @@
   - A part's end with slice ticks left (a stack limit is set):
     check-only!, the checks only (-K, the allocation limit), then the
     next part.
-  - The marked spot. A pending async exception at mask 0, outside
-    atomically#: with a switch due (as below), the slice ends and
-    suspend!'s return delivers it. Else arm the timer, deliver (Note
-    [Delivery]), and in a resumer enable and return. The arm comes
-    first: the delivery escapes, and the timer is off in the handler,
-    so the thread would never be preempted again (spike S10, case
-    10b). So a delivery never gets a fresh slice past a switch.
+  - The marked spot. A pending async exception at mask 0 (inside a
+    transaction too: it aborts): with a switch due (as below), the
+    slice ends and suspend!'s return delivers it. Else arm the timer,
+    deliver (Note [Delivery]), and in a resumer enable and return.
+    The arm comes first: the delivery escapes, and the timer is off
+    in the handler, so the thread would never be preempted again
+    (spike S10, case 10b). So a delivery never gets a fresh slice
+    past a switch.
   - Then the -K check (Note [The stack limit]): over the limit, a
     StackOverflow to the thread itself. With another thread to run,
     queued, and the slice ends as below. Else raised now at mask 0
@@ -235,10 +247,11 @@
     current one and suspend! it (count exactly 1), as yield#. So
     run-next! runs a round of the waiters (Note [Timers and IO]). The
     next thread's switch-in! arms.
-  - Else, or inside atomically#: arm again and return, no capture.
-    STM writes TVars in place, so a switch inside a transaction would
-    break isolation. Until S03 a looping transaction keeps the CPU,
-    and sleepers wake late.
+  - Else: arm again and return, no capture.
+  - A switch inside a transaction is fine (the log, D286). When the
+    thread runs again, end-slice! calls the switch-in hook, which
+    validates the transaction (Note [In-flight validation]). A
+    check-only expiry makes no switch, so no hook.
   S04 (pending signals) adds its check at the marked spot, after the
   allocation limit and before the switch (end-slice!).
 
@@ -273,8 +286,8 @@
   slice too: with a limit, arm-chunk! arms the slice in parts of
   max(1000, limit) ticks (a tick pushes a word or two). At a part's
   end with ticks left, check-only! delivers an entry queued earlier
-  (as the marked spot does: a StackOverflow queued inside
-  atomically# comes at the next part after the commit), or runs the
+  (as the marked spot does: a StackOverflow queued under a mask comes
+  at the next part after the mask ends), or runs the
   checks (-K, and the allocation limit), then arms the next part:
   no rate sample, no switch. A raise there arms the rest of the
   slice, not a fresh one (raise-async-self!'s arm!). At the slice's
@@ -310,10 +323,10 @@
   mark.
 
   The value is base's stackOverflow by name, else the placeholder
-  StackOverflow; the message "stack overflow". At mask 0, outside
-  atomically#, it is raised now: the thunks under evaluation are
-  frozen and the handler lands, at a shallower depth. Masked (or in a
-  transaction) it is queued, and the thread goes on: its stack keeps
+  StackOverflow; the message "stack overflow". At mask 0 it is raised
+  now, inside a transaction too (which it aborts, D290): the thunks
+  under evaluation are frozen and the handler lands, at a shallower
+  depth. Masked it is queued, and the thread goes on: its stack keeps
   growing (Chez grows it) and the exception comes at a safe point,
   restore-mask! to 0 for one. GHC 9.14.1 hangs there instead (its
   throwToSelf blocks the thread on its own message): §11.
@@ -368,8 +381,8 @@
   - check-only! (only with a stack limit in the internal variant:
     Note [The stack limit]): raised with the rest of the slice, or
     queued;
-  - control's restore-mask! to 0, outside atomically#
-    (check-alloc-limit!): queued, and restore-mask! delivers it. So
+  - control's restore-mask! to 0 (check-alloc-limit!), inside a
+    transaction too: queued, and restore-mask! delivers it. So
     allocLimit3's mask_ gets it at its end, whether an expiry landed
     inside the mask or not (GHC: queued inside, raised at the
     unmask).
@@ -380,7 +393,8 @@
   thread over its limit stays blocked (GHC's throwToSelf takes it off
   its queue).
 
-  Masked or in a transaction: queued, delivered at a safe point. One
+  Masked: queued, delivered at a safe point. Inside a transaction at
+  mask 0 it is raised as outside and aborts the transaction. One
   queued AllocationLimitExceeded at a time (self-throw-queued?), but
   the counter is still reset at each hit. GHC queues one each block
   past the grace.
@@ -479,7 +493,9 @@
   - a throwto-msg (status 12, BlockedOnMsgThrowTo): the thread's own
     entry, in its target's pending: remove-from-pending-queue!, here
     (GHC's doneWithMsgThrowTo);
-  - a TVar list (status 6, BlockedOnSTM): S03 adds the case.
+  - the trec (status 6, BlockedOnSTM): remove-from-tvar-queues!, in
+    stm. It takes the thread off the watch queue of each TVar the
+    trec read.
 
   Each hook lives with the queue it unlinks from. All take the
   thread, run with interrupts off and give #t when they unlinked it.
@@ -494,8 +510,8 @@
   queued twice is switch-in!'s "no continuation" error. An MVar or
   blackhole waiter would stay in its queue as a stale waiter.
 
-  remove-blocked! does the dispatch: the four hooks, in turn (mvar's
-  through mvar-remove-hook).
+  remove-blocked! does the dispatch: the five hooks, in turn (mvar's
+  through mvar-remove-hook, stm's through stm-remove-hook).
 
   The landing: a woken thread goes on in suspend!'s return, so in
   block!'s too. The check for async exceptions is there, and raises
@@ -534,13 +550,17 @@
   in the run queue. GHC's raise leaves the target masked, or dead
   without a frame. So while the first entry is raised, throwTo treats
   the target as masked (the thrower blocks), or as dead if it has no
-  frame (0). A thread has at most one raised entry. Every runnable
+  frame (0). Here and below, "a frame" means one that is not an STM
+  frame (has-handler-frame?): STM frames don't catch an async
+  exception. A thread has at most one raised entry. Every runnable
   thread that is not current goes on at safe point (i) or (iv), so it
   takes the raised entry before any Haskell code.
 
   A target with no frame and nothing under evaluation (no saved head)
   dies at once, in the thrower's window (GHC's STOP_FRAME case): off
-  the run queue or its block queue, status died. Not main.
+  the run queue or its block queue, status died, its trec and STM
+  frames dropped (raiseAsync aborts at the ATOMICALLY_FRAME first).
+  Not main.
 
   thread-exit! wakes, with 0, every thrower still blocked on one of
   the thread's entries, and empties pending (GHC's
@@ -549,14 +569,39 @@
   deliver-pending! (count exactly 1) takes the first entry and:
   - wakes its source with 0, if the source is blocked on this entry
     (a blocked thrower, GHC's tryWakeupThread);
+  - finds the target f: the innermost frame that is not an STM frame.
+    The STM frames on the way are passed (GHC's raiseAsync at
+    ATOMICALLY_FRAME, CATCH_STM_FRAME and CATCH_RETRY_FRAME): past
+    the atomically# frame, the transaction is aborted, the trec just
+    dropped; else the levels of the n catchSTM# and catchRetry#
+    frames passed are aborted, their reads merged into the parent
+    (stmAbortTransaction). stm does that through stm-abort-hook. So a
+    catch# inside a transaction (through unsafeIOToSTM) is a target:
+    the exception lands there and the transaction goes on, as GHC
+    stops at a CATCH_FRAME;
   - takes the continuation K with call/cc, and freezes the update
-    list down to the innermost frame's head with one record (thunk's
+    list down to f's head with one record (thunk's
     freeze-update-list!, Note [Freezing] in (vhc runtime thunk)). Its
-    resume calls K with 'resume;
+    resume calls K with 'resume. Past an atomically# frame af, two
+    records (freeze-transaction!): run 1, from the head down to af's
+    head, resume K: the pure thunks forced inside the transaction;
+    run 2, from af's head down to f's head: the thunk whose code
+    called atomically# (unsafePerformIO (atomically ...)) and those
+    under it. Run 2's resume calls af's escape with stm-rerun-mark:
+    in the resumer the landing runs atomically# again, and its value
+    goes on into that thunk's code. This is GHC's stg_atomically
+    closure (#5866), which raiseAsync puts in place of the frames up
+    to the ATOMICALLY_FRAME. The escape was a call/1cc continuation:
+    the call/cc here promotes it, so it can be called after the
+    thread has moved past it, from another thread's stack. Run 2's
+    record is resumed at most once, so the escape is called at most
+    once more. With af's head = f's head there is no run 2: the
+    transaction is just gone, as GHC drops it with the stack;
   - cuts the head to the frame's head, writes the frame's mask (1
     stays 1, else 2, GHC's Note [Apply the handler directly in
-    raiseAsync]) and escapes to the frame with a thrown record. The
-    landing is catch#'s. With no frame the thread exits with status
+    raiseAsync]) and escapes to the frame with a thrown record, at
+    count 1 as the raise funnel. The landing is catch#'s; it takes
+    the window over. With no frame the thread exits with status
     died (GHC: ThreadKilled); in the main thread that is a Chez error
     (a program's main always has runMainIO's frame).
   A resumer (a thread that forces a frozen thunk, Note [Resuming] in
@@ -570,7 +615,7 @@
   (i) suspend!'s return. The async marker as the wake value means
     throwTo took the thread off the queue it waited on: deliver,
     then, in a resumer, call the caller's resume (the op runs
-    again). Any other value with mask 0 and no transaction: deliver,
+    again). Any other value with mask 0: deliver,
     and in a resumer return the value: the op was done before the
     exception came (GHC's woken.hs, spike S10 case 14). So throwTo
     must never write the marker over a value.
@@ -587,10 +632,21 @@
     before it ran dies with nothing run (no frame yet).
   (v) the marked spot in timer-expired!, at mask 0 (Note [The timer]).
 
-  A thread inside atomically# (trec set) is never delivered to: the
-  entry stays queued until a safe point after the transaction (until
-  S03, which aborts the transaction instead). A self-throw there is a
-  Chez error naming S03.
+  Inside a transaction every safe point delivers as outside (D290):
+  the delivery aborts the transaction. Frames left inside the frozen
+  runs: the STM frames passed (their landings never run; their
+  levels were aborted) and nothing else, since a catch# above af
+  would be f. The frames f's landing drops are popped by its own
+  restore of the list it closed over. The atomically# landing is the
+  one frame code that runs again, in a resumer of run 2: it tests
+  stm-rerun-mark first and reads none of its closed-over state (Note
+  [STM frames] in (vhc runtime stm)). So T04a's question (a frame
+  pushed inside a forced thunk, Note [In-flight validation]) does
+  not come up here: a catch# inside such a thunk is f itself and is
+  not frozen. A frame inside a thunk under evaluation that calls STM
+  primops (catchSTM# from unsafePerformIO code) stays unsupported:
+  the level count could be wrong (stm-abort-hook raises a Chez error
+  when it runs out of levels).
 
   The self-throws:
   - throw-to-self! (killThread# on the current thread,
@@ -608,6 +664,66 @@
   Memory: a frozen record holds K, so the whole Chez stack below the
   handler stays alive while a frozen thunk does (GHC keeps AP_STACKs
   of the same size).
+  |#
+
+  #| Note [In-flight validation]
+
+  A port of GHC 9.14.1's schedulePostRunThread (rts/Schedule.c), Note
+  [STM Validation] (B) (rts/STM.c) and raiseAsync's
+  stop_at_atomically path (rts/RaiseAsync.c).
+
+  The timer switches inside a transaction (D288). Another thread may
+  then commit to a TVar the transaction read. The transaction goes on
+  with values that never were consistent: a zombie. It can loop
+  forever (Note [STM Validation]'s [a,b] with a /= b), so it must be
+  stopped before its commit.
+
+  - When. Right after suspend! returns in yield# and at a slice's end
+    (end-slice!), prim:yield^ and end-slice! call stm-switch-in-hook,
+    count 0. Not after a block (GHC validates only when why_blocked
+    is NotBlocked), and not after a check-only expiry (no switch).
+    GHC validates at every return to its scheduler; VHC at these two
+    points only, so a zombie runs up to one more slice. A zombie
+    after a block is stopped at its next yield#, slice end or commit
+    (§11).
+  - What. stm's validate-in-flight!: in one window, with a trec set,
+    check the whole nest (valid-nest?, stmValidateNestOfTransactions).
+    Invalid: restart-transaction!. Nothing is kept across a switch.
+  - The restart (restart-transaction!, count 1). Find the atomically
+    frame af. With call/cc take K, and freeze the update list from
+    the head down to af's head with one record whose resume calls K
+    with 'resume: the pure thunks forced inside the transaction.
+    Then cut the head to af's head, clear the trec, pop the handlers
+    to af's outer and write af's mask (a plain write: GHC replays the
+    mask frames it strips; a mask_ through unsafeIOToSTM must not
+    leak). Enable, and call af's escape with stm-rerun-mark. The
+    frames the body pushed between it and af (catch# ones too, head =
+    af's head) are dropped without running, as GHC drops the frames
+    right above the ATOMICALLY_FRAME.
+  - A frame pushed inside a thunk the transaction forced (head not
+    af's) makes the restart skip: restart-transaction! gives #f. That
+    frame would sit in the frozen run, and on resume its landing
+    would write its stale outer (the old af) into the handlers. GHC
+    keeps such frames inside the AP_STACK; VHC can't put them back
+    until S05's splice. So that zombie is caught at its next yield#,
+    slice end or commit; one that loops forever in that shape hangs
+    (§11). The human's decision, 2026-12-18.
+  - The landing tests stm-rerun-mark first and only runs
+    prim:atomically^ again, reading nothing it closed over (Note [STM
+    frames] in (vhc runtime stm)).
+  - A resumer of the frozen thunks continues K: restart-transaction!
+    gives 'resume, validate-in-flight! enables, and the old thunk's
+    code runs on to its update. The stm code below is never re-run.
+  - The hook reads (current-thread). In a resumer of a thunk frozen
+    at a delivery in yield# (K holds suspend!'s return, before the
+    hook), the hook runs in the resumer and checks the resumer's own
+    transaction. That is right: it is the resumer's.
+  - Fairness (D282): the switch has happened already and switch-in!
+    armed the slice. The restart arms nothing.
+
+  GHC condemns the trec and returns a dummy result into the
+  ATOMICALLY_FRAME, whose commit fails and re-runs. VHC escapes to
+  the frame with the marker instead; the result is the same.
   |#
 
   ;;; State
@@ -648,6 +764,23 @@
   ;; sched, so sched can't import it. Until then nothing is an MVar
   ;; waiter.
   (define mvar-remove-hook (lambda (t) #f))
+
+  ;; stm's remove-from-tvar-queues!, set by stm at load, as
+  ;; mvar-remove-hook.
+  (define stm-remove-hook (lambda (t) #f))
+
+  ;; stm's validate-in-flight!, set by stm at load. Called with no
+  ;; argument and the count at 0 (Note [In-flight validation]).
+  (define stm-switch-in-hook (lambda () (void)))
+
+  ;; stm's abort-transaction!, set by stm at load. Called by
+  ;; deliver-pending! as (hook t whole? n), interrupts off (Note
+  ;; [Delivery]). Until then nothing is a transaction.
+  (define stm-abort-hook (lambda (t whole? n) (void)))
+
+  ;; The transactions restart-transaction! restarted so far. Never
+  ;; reset: the tests compare two reads.
+  (define restarts 0)
 
   ;;; The timer
   ;; See Note [The timer].
@@ -752,8 +885,8 @@
   (define (check-only! t)
     (set! check-expiries (+ check-expiries 1))
     (cond
-      ;; An entry queued earlier (a StackOverflow from inside
-      ;; atomically#, now committed): as at the marked spot.
+      ;; An entry queued earlier (a StackOverflow queued under a
+      ;; mask, now ended): as at the marked spot.
       [(deliverable? t)
        (arm-chunk! slice-left)
        (deliver-pending!)
@@ -816,13 +949,16 @@
       [(raise-async-self! payload message) (enable-interrupts)]
       [else (end-slice! t)]))
 
-  ;; Does t's slice end switch to another thread? Not inside
-  ;; atomically#, and only with a thread runnable or a waiter.
+  ;; Does t's slice end switch to another thread? Only with a thread
+  ;; runnable or a waiter. Inside a transaction too (D288).
   (define (switch-due? t)
-    (not (or (thread-trec t) (and (null? run-head) (not (waiters?))))))
+    (not (and (null? run-head) (not (waiters?)))))
 
   ;; The end of t's slice, from timer-expired!'s window: switch to the
-  ;; next thread, or arm again (Note [The timer]).
+  ;; next thread, or arm again (Note [The timer]). After the switch,
+  ;; the switch-in hook (Note [In-flight validation]): so suspend! is
+  ;; not a tail call, and the handler's frame stays until the hook
+  ;; returns.
   (define (end-slice! t)
     (cond
       [(not (switch-due? t))
@@ -831,7 +967,8 @@
       [else
        (set! timer-switches (+ timer-switches 1))
        (enqueue! t)
-       (suspend! return-0)]))
+       (suspend! return-0)
+       (stm-switch-in-hook)]))
 
   ;; fork#: the parent keeps at most quick-switch-ticks of its slice.
   ;; Interrupts off.
@@ -976,7 +1113,7 @@
             (rts:rts_disableThreadAllocationLimit t)
             #f])))
 
-  ;; The check at control's restore-mask! to 0, outside atomically#:
+  ;; The check at control's restore-mask! to 0:
   ;; queues the entry, and the caller delivers it. t is current.
   ;; Interrupts off.
   (define (check-alloc-limit! t)
@@ -1146,7 +1283,7 @@
       (let ([me (current-thread)])
         (cond
           [(eq? v async-marker)
-           (when (and (pair? (thread-pending me)) (not (thread-trec me)))
+           (when (pair? (thread-pending me))
              (deliver-pending!))
            (enable-interrupts)
            (resume)]
@@ -1402,6 +1539,15 @@
   ;; For mvar, at load.
   (define (set-mvar-remove-hook! p) (set! mvar-remove-hook p))
 
+  ;; For stm, at load.
+  (define (set-stm-remove-hook! p) (set! stm-remove-hook p))
+
+  ;; For stm, at load (Note [In-flight validation]).
+  (define (set-stm-switch-in-hook! p) (set! stm-switch-in-hook p))
+
+  ;; For stm, at load (Note [Delivery]).
+  (define (set-stm-abort-hook! p) (set! stm-abort-hook p))
+
   ;; Takes the blocked thread t off what it waits on: GHC's
   ;; removeFromQueues. #t if it was there. Interrupts off. See Note
   ;; [Removing a blocked thread].
@@ -1409,7 +1555,8 @@
     (or (remove-from-blackhole-queue! t)
         (remove-from-waiters! t)
         (remove-from-pending-queue! t)
-        (mvar-remove-hook t)))
+        (mvar-remove-hook t)
+        (stm-remove-hook t)))
 
   ;; GHC's doneWithMsgThrowTo (rts/RaiseAsync.c, from removeFromQueues):
   ;; if t is blocked in throwTo, takes its entry out of its target's
@@ -1423,36 +1570,42 @@
              #t))))
 
   ;; Can a block with status be interrupted? GHC's interruptible()
-  ;; (rts/RaiseAsync.h): the MVar ops, read, write, delay, throwTo.
-  ;; Not a blackhole. STM (6) is S03's.
+  ;; (rts/RaiseAsync.h): the MVar ops, read, write, delay, STM,
+  ;; throwTo. Not a blackhole.
   (define (interruptible-status? status)
     (or (= status status-blocked-on-mvar)
         (= status status-blocked-on-mvar-read)
         (= status status-blocked-on-read)
         (= status status-blocked-on-write)
         (= status status-blocked-on-delay)
+        (= status status-blocked-on-stm)
         (= status status-blocked-on-msg-throw-to)))
 
   ;; Can an async exception interrupt t in a block with status? Mask
-  ;; 0, or mask 2 and an interruptible block; never inside
-  ;; atomically#.
+  ;; 0, or mask 2 and an interruptible block. Inside a transaction
+  ;; too: the delivery aborts it (GHC's interruptible() has no trec
+  ;; test either).
   (define (interruptible-now? t status)
-    (and (not (thread-trec t))
-         (let ([m (thread-mask t)])
-           (or (= m 0)
-               (and (= m 2) (interruptible-status? status))))))
+    (let ([m (thread-mask t)])
+      (or (= m 0)
+          (and (= m 2) (interruptible-status? status)))))
 
   ;; Does t take a pending exception at a plain safe point? Something
-  ;; pending, mask 0, not inside atomically#.
+  ;; pending, mask 0.
   (define (deliverable? t)
     (and (pair? (thread-pending t))
-         (= (thread-mask t) 0)
-         (not (thread-trec t))))
+         (= (thread-mask t) 0)))
+
+  ;; Has t a frame that is not an STM frame? Without one an async
+  ;; exception kills t (raise-in!, async's throwTo).
+  (define (has-handler-frame? t)
+    (exists (lambda (f) (not (stm-frame? f))) (thread-handlers t)))
 
   ;; Raises the first pending exception in the current thread. Count
   ;; exactly 1 (a Chez error else: a wrong count would hang later).
   ;; Never returns, except in a resumer (a thread that forced a
-  ;; frozen thunk): there it gives 'resume, with the count at 1. See
+  ;; frozen thunk): there it gives 'resume, with the count at 1. Past
+  ;; STM frames it aborts the transaction, or the levels passed. See
   ;; Note [Delivery].
   (define (deliver-pending!)
     (let ([n (disable-interrupts)])
@@ -1462,23 +1615,40 @@
         (error 'deliver-pending! "the disable count is not 1" (- n 1))))
     (let* ([t (current-thread)]
            [entry (car (thread-pending t))]
-           [frames (thread-handlers t)]
-           [f (and (pair? frames) (car frames))]
-           [stop (and f (handler-frame-head f))]
            [source (throwto-msg-source entry)])
       (thread-pending-set! t (cdr (thread-pending t)))
       ;; GHC's maybePerformBlockedException wakes the thrower.
       (when (and source (eq? (thread-blocked-on source) entry))
         (wake! source 0))
+      ;; f: the first frame that is not an STM frame, or #f. af: the
+      ;; atomically# frame on the way, or #f. n: the catchSTM# and
+      ;; catchRetry# frames on the way.
+      (let loop ([fs (thread-handlers t)] [af #f] [n 0])
+        (cond
+          [(and (pair? fs) (stm-frame? (car fs)))
+           (if (eq? (handler-frame-handler (car fs)) atomically-frame-tag)
+               (loop (cdr fs) (car fs) n)
+               (loop (cdr fs) af (+ n 1)))]
+          [else
+           (when (or af (> n 0)) (stm-abort-hook t (and af #t) n))
+           (deliver-to! t entry (and (pair? fs) (car fs)) af)]))))
+
+  ;; deliver-pending!'s freeze and escape to frame f (#f: none), past
+  ;; the atomically# frame af (#f: none). See Note [Delivery].
+  (define (deliver-to! t entry f af)
+    (let ([stop (and f (handler-frame-head f))])
       (call/cc
        (lambda (k)
-         (freeze-update-list! (update-list-head) stop (lambda () (k 'resume))
-                              (thread-metacont t))
+         (if af
+             (freeze-transaction! t af stop (lambda () (k 'resume)))
+             (freeze-update-list! (update-list-head) stop (lambda () (k 'resume))
+                                  (thread-metacont t)))
          (set-update-list-head! stop)
          (cond
            [f
             (thread-mask-set! t (if (= (handler-frame-mask f) 1) 1 2))
-            (enable-interrupts)
+            ;; Count 1, as the raise funnel: the landing takes the
+            ;; window over.
             ((handler-frame-escape f)
              (make-thrown f (throwto-msg-payload entry) (throwto-msg-message entry)))]
            [(main-thread? t)
@@ -1486,20 +1656,88 @@
             (error 'deliver-pending! "no handler frame in the main thread"
                    (throwto-msg-message entry))]
            [else
+            ;; A dead thread keeps no STM frame (as raise-in!).
+            ;; thread-exit! opens its own window: count 0 at entry.
+            (thread-handlers-set! t '())
             (enable-interrupts)
             (thread-exit! status-died)])))))
 
+  ;; A delivery past af freezes two runs. Run 1, the head down to
+  ;; af's head: thunks forced inside the transaction; resume K. Run 2,
+  ;; af's head down to stop: the thunk that called atomically# and
+  ;; those under it; resume = af's escape with the re-run marker, so
+  ;; the resumer runs the transaction again (GHC's stg_atomically,
+  ;; #5866). The escape goes at count 1; the landing takes the window
+  ;; over. Count 1. See Note [Delivery].
+  (define (freeze-transaction! t af stop resume)
+    (let ([ha (handler-frame-head af)]
+          [mc (thread-metacont t)])
+      (freeze-update-list! (update-list-head) ha resume mc)
+      (freeze-update-list! ha stop
+                           (lambda () ((handler-frame-escape af) stm-rerun-mark))
+                           mc)))
+
+  ;; The atomically# frame on t's handlers, the innermost one. None is
+  ;; a Chez error named who.
+  (define (atomically-frame-of t who)
+    (let loop ([fs (thread-handlers t)])
+      (cond
+        [(null? fs)
+         (all-interrupts-on!)
+         (error who "no atomically# frame" (thread-id t))]
+        [(eq? (handler-frame-handler (car fs)) atomically-frame-tag) (car fs)]
+        [else (loop (cdr fs))])))
+
+  ;; Is there a frame above af on t's handlers that was pushed inside a
+  ;; thunk the transaction forced? Its head is not af's.
+  (define (frame-inside-thunk? t af)
+    (let loop ([fs (thread-handlers t)])
+      (and (not (eq? (car fs) af))
+           (or (not (eq? (handler-frame-head (car fs)) (handler-frame-head af)))
+               (loop (cdr fs))))))
+
+  ;; Runs the current thread's transaction again: stm's switch-in hook
+  ;; found it invalid. Count exactly 1 (a Chez error else). Never
+  ;; returns, except in a resumer of the thunks it froze: there it
+  ;; gives 'resume, count 1, and the caller enables. With a frame
+  ;; pushed inside a forced thunk it does nothing and gives #f, count
+  ;; 1. See Note [In-flight validation].
+  (define (restart-transaction!)
+    (let ([n (disable-interrupts)])
+      (enable-interrupts)
+      (unless (= n 2)
+        (all-interrupts-on!)
+        (error 'restart-transaction! "the disable count is not 1" (- n 1))))
+    (let* ([t (current-thread)]
+           [af (atomically-frame-of t 'restart-transaction!)]
+           [stop (handler-frame-head af)])
+      (cond
+        [(frame-inside-thunk? t af) #f]
+        [else
+         (set! restarts (+ restarts 1))
+         (restart-from! t af stop)])))
+
+  ;; restart-transaction!'s freeze and escape.
+  (define (restart-from! t af stop)
+    (call/cc
+     (lambda (k)
+       (freeze-update-list! (update-list-head) stop (lambda () (k 'resume))
+                            (thread-metacont t))
+       (set-update-list-head! stop)
+       (thread-trec-set! t #f)
+       (thread-handlers-set! t (handler-frame-outer af))
+       ;; A plain write: GHC replays the mask frames it strips.
+       (thread-mask-set! t (handler-frame-mask af))
+       (enable-interrupts)
+       ((handler-frame-escape af) stm-rerun-mark))))
+
   ;; killThread# on the current thread (GHC's stg_killMyself): raises
-  ;; payload now, mask or not. Count 0. Gives 0, in a resumer only
-  ;; (killThread# returns as if it had returned). Inside atomically#
-  ;; a Chez error.
+  ;; payload now, mask or not, inside a transaction too (it aborts).
+  ;; Count 0. Gives 0, in a resumer only (killThread# returns as if it
+  ;; had returned).
   (define (throw-to-self! payload message)
     (disable-interrupts)
     (let ([t (current-thread)])
-      (when (thread-trec t)
-        (all-interrupts-on!)
-        (error 'prim:killThread^ "throwTo the current thread inside atomically#: S03"
-               (thread-id t)))
       ;; The front: this one is raised now, the others wait.
       (thread-pending-set! t (cons (make-throwto-msg t t payload message #f)
                                    (thread-pending t)))
@@ -1509,10 +1747,11 @@
 
   ;; The runtime's own async exception for the current thread (-K,
   ;; the allocation limit; GHC's throwToSelf). Count 1, from the
-  ;; timer's handler. Mask 0 outside atomically#: raised now, the
-  ;; timer armed first by (arm!) (Note [The timer]; a fresh slice by
-  ;; default, the rest of the slice from a check-only expiry); it
-  ;; returns only in a resumer, and gives #t: raised. Else queued as
+  ;; timer's handler. Mask 0: raised now (inside a transaction too:
+  ;; it aborts), the timer armed first by (arm!) (Note [The timer]; a
+  ;; fresh slice by default, the rest of the slice from a check-only
+  ;; expiry); it returns only in a resumer, and gives #t: raised.
+  ;; Else queued as
   ;; any other entry (insert-entry!), source #f, and gives #f. The
   ;; count is 1 at the return.
   (define raise-async-self!
@@ -1522,7 +1761,7 @@
        (let* ([t (current-thread)]
               [entry (make-throwto-msg #f t payload message #f)])
          (cond
-           [(and (= (thread-mask t) 0) (not (thread-trec t)))
+           [(= (thread-mask t) 0)
             (thread-pending-set! t (cons entry (thread-pending t)))
             (arm!)
             (deliver-pending!)
@@ -1555,8 +1794,9 @@
   ;; The effect of GHC's raiseAsync for throwTo (rts/RaiseAsync.c), on
   ;; target, which is not the current thread and can take the
   ;; exception now. Count 1, the caller's window. See Note [Delivery]:
-  ;; - no frame, nothing under evaluation, not main: it dies now
-  ;;   (raiseAsync's STOP_FRAME case);
+  ;; - no frame but STM ones, nothing under evaluation, not main: it
+  ;;   dies now (raiseAsync's STOP_FRAME case, after the
+  ;;   ATOMICALLY_FRAME's abort: the trec is cleared);
   ;; - blocked: off its queue (a Chez error if it is not there), the
   ;;   raised entry first, woken with the async marker (to the back,
   ;;   as GHC's raiseAsync at done:);
@@ -1569,9 +1809,11 @@
           (error 'raise-in! "the thread is not on the queue it blocks on"
                  (thread-id target))))
       (cond
-        [(and (null? (thread-handlers target))
+        [(and (not (has-handler-frame? target))
               (not (thread-saved-head target))
               (not (main-thread? target)))
+         (thread-trec-set! target #f)
+         (thread-handlers-set! target '())
          (if blocked?
              (begin
                (thread-blocked-on-set! target #f)
@@ -1689,10 +1931,13 @@
 
   ;; yield# s: to the back of the run queue. Queued before suspend!
   ;; stores its cont: nothing runs in between, interrupts are off.
+  ;; Then the switch-in hook (Note [In-flight validation]).
   (define (prim:yield^)
     (disable-interrupts)
     (enqueue! (current-thread))
-    (suspend! return-0))
+    (let ([v (suspend! return-0)])
+      (stm-switch-in-hook)
+      v))
 
   ;; delay# us s: sleeps at least us microseconds (Note [Timers and
   ;; IO]).
@@ -1783,6 +2028,9 @@
   ;; Two values: the expiries and the switches they made, so far.
   (define (timer-counts) (values expiries timer-switches))
 
+  ;; The transactions restarted at a switch-in so far.
+  (define (restart-count) restarts)
+
   ;; The check-only expiries so far.
   (define (check-expiry-count) check-expiries)
 
@@ -1807,7 +2055,7 @@
   ;;; At load
 
   (set-blackhole-hooks! block-on-blackhole! wake!)
-  ;; mvar sets mvar-remove-hook when it loads.
+  ;; mvar and stm set their remove hooks when they load.
   ;; A thread parameter, not bound in a continuation: the empty
   ;; continuation keeps it.
   (timer-interrupt-handler timer-expired!))

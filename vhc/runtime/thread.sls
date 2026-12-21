@@ -54,7 +54,8 @@
 ;;;   the registry (Note [RTS state windows] in (vhc runtime rts));
 ;;; - fields that hold #f or a value (label, saved-head, trec, cont,
 ;;;   blocked-on, wake-at, fd, a blackhole's owner, a throwto-msg's
-;;;   source), and a handler-frame whose handler is #f (atomically#'s);
+;;;   source), and a handler-frame whose handler is an STM tag
+;;;   ((vhc runtime exception), stm.sls), not a function;
 ;;; - symbol tags in blocked-on ('delay, 'read, 'write, 'foreign) next
 ;;;   to MVar and blackhole waiters and threads: it is GHC's
 ;;;   block_info and why_blocked in one field, and a sealed record per
@@ -107,7 +108,7 @@
           status-running status-blocked-on-mvar status-blocked-on-black-hole
           status-blocked-on-mvar-read status-blocked-on-read
           status-blocked-on-write status-blocked-on-delay
-          status-blocked-on-msg-throw-to
+          status-blocked-on-stm status-blocked-on-msg-throw-to
           status-finished status-died
           ;; The current thread
           current-thread set-current-thread!
@@ -148,7 +149,8 @@
   ;;   the stored value minus them. sched's switch re-bases it
   ;;   (save-alloc-counter!, load-alloc-counter!);
   ;; - trec: #f outside a transaction. While atomically# runs, stm.sls's
-  ;;   transaction record. M4 replaces the record, not the field;
+  ;;   innermost trec level. sched's restart, its delivery (through
+  ;;   stm's abort hook) and raise-in!'s death clear it too;
   ;; - alloc-limit?: GHC's TSO_ALLOC_LIMIT flag. Set and cleared by the
   ;;   two rts_*ThreadAllocationLimit entries. sched reads it (Note
   ;;   [The allocation limit] in (vhc runtime sched));
@@ -158,7 +160,7 @@
   ;; - blocked-on: #f, or what the thread waits on (GHC's block_info
   ;;   and why_blocked): the thread's waiter record in an MVar's queue
   ;;   (it points to the MVar: GHC's block_info and _link) or in a
-  ;;   thunk's blackhole-waiters (thunk.sls), a TVar list, a
+  ;;   thunk's blackhole-waiters (thunk.sls), the trec (STM, status 6), a
   ;;   throwto-msg (throwTo), 'delay, 'read, 'write or 'foreign;
   ;; - wake-value: what the waker hands over, 0 when none. sched's
   ;;   switch passes it to cont and clears it;
@@ -248,10 +250,11 @@
   ;;; The handler stack
 
   ;; A catch# frame (control.sls): the handler (a function value:
-  ;; Haskell's, or a Scheme lambda of two params from a tool; #f for
-  ;; atomically#'s frame, which only passes exceptions on, stm.sls), the
-  ;; update-list head and the mask at the push, and the call/1cc
-  ;; escape of the catch# call, and the metacontinuation depth (D57).
+  ;; Haskell's, or a Scheme lambda of two params from a tool; an STM
+  ;; tag for the frames of atomically#, catchSTM# and catchRetry#,
+  ;; stm.sls, D285), the update-list head and the mask at the push,
+  ;; and the call/1cc escape of the catch# call, and the
+  ;; metacontinuation depth (D57).
   ;; Every frame has depth 0: there is no metacontinuation yet.
   ;; outer: the handler list under this frame (thread-handlers at the
   ;; push). The landings still restore the list they closed over; S05
@@ -311,6 +314,11 @@
 
   ;; Blocked in delay# (BlockedOnDelay).
   (define status-blocked-on-delay 5)
+
+  ;; Blocked in a retry# that reached atomically#, until a commit
+  ;; changes a TVar it read (BlockedOnSTM). blocked-on is the trec.
+  ;; Set by (vhc runtime stm).
+  (define status-blocked-on-stm 6)
 
   ;; Blocked in throwTo, until the target takes the exception
   ;; (BlockedOnMsgThrowTo). blocked-on is the throwto-msg. Set by

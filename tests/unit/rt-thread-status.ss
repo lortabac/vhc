@@ -11,8 +11,8 @@
 ;;;
 ;;; The codes and the order were checked with GHC 9.14.1 (threadStatus#
 ;;; of a child that takes, reads, sleeps, waits on a pipe, blocks on a
-;;; thunk; forkOn# gives locked 1; listThreads# newest first before any
-;;; collection, finished threads included).
+;;; thunk, waits in retry; forkOn# gives locked 1; listThreads# newest
+;;; first before any collection, finished threads included).
 (import (chezscheme) (tests harness) (tests rt-util)
         (vhc runtime sched)
         (vhc runtime async)
@@ -20,6 +20,8 @@
         (vhc runtime thunk)
         (vhc runtime thread)
         (vhc runtime mvar)
+        (only (vhc runtime stm) prim:atomically^ prim:retry^ prim:newTVar^
+              prim:readTVar^ prim:writeTVar^)
         (only (vhc runtime ffi) foreign-call))
 
 ;;; Helpers
@@ -123,6 +125,19 @@
   (check-equal! "5: delay#" '(5 0 0) (status-of t))
   (rescue! t)
   (check! "5: join" (join!)))
+
+;; A retry that reaches atomically#: 6 until main's commit wakes it.
+(let* ([tv (prim:newTVar^ 0)]
+       [t (prim:fork^ (act (lambda ()
+                             (prim:atomically^
+                              (lambda (s)
+                                (when (eqv? 0 (prim:readTVar^ tv)) (prim:retry^))
+                                0)))))])
+  (prim:yield^)
+  (check-equal! "6: retry#" '(6 0 0) (status-of t))
+  (prim:atomically^ (lambda (s) (prim:writeTVar^ tv 1)))
+  (check! "6: join" (join!))
+  (check-equal! "6: finished" '(16 0 0) (status-of t)))
 
 ;; Nothing is written to the pipe, and its read end is never writable
 ;; (Linux), so both wait until main wakes them.

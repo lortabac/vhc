@@ -3,12 +3,17 @@
 ;;; return, so their result is a free variable, like error's.
 ;;; Format: Note [Signature tables] in (checker sigs).
 (signatures (vhc runtime exception)
+  ;; The STM frame tags: a handler-frame's handler slot (stm.sls).
+  (opaque stm-frame-tag)
+  ;; The re-run marker's type (stm.sls, sched.sls).
+  (opaque stm-rerun)
   (make-haskell-exception (a) -> condition)
   (haskell-exception? (condition) -> bool)
   ;; partial: test haskell-exception? first
   (haskell-exception-payload (condition) -> any)
   (raise-haskell-exception (a string) -> b)
   (raise-haskell-exception-in-window (a string) -> b)
+  (take-landing-window! () -> void)
   (raise-base-exception (symbol symbol string) -> a)
   (raise-non-termination () -> a)
   (raise-div-zero () -> a)
@@ -30,4 +35,9 @@
   (haskell-panic? (condition) -> bool)
   ;; partial: test haskell-panic? first
   (haskell-panic-message (condition) -> string)
-  (raise-haskell-panic (string) -> a))
+  (raise-haskell-panic (string) -> a)
+  (atomically-frame-tag : stm-frame-tag)
+  (catch-stm-frame-tag : stm-frame-tag)
+  (catch-retry-frame-tag : stm-frame-tag)
+  (stm-frame? (any) -> bool)
+  (stm-rerun-mark : stm-rerun))

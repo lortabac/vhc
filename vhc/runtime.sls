@@ -22,11 +22,13 @@
     haskell-panic-message haskell-panic? make-haskell-exception make-haskell-panic
     raise-base-exception
     raise-blocked-on-mvar raise-blocked-on-stm raise-div-zero raise-haskell-exception
-    raise-haskell-exception-in-window
+    raise-haskell-exception-in-window take-landing-window!
     raise-haskell-panic raise-nested-atomically raise-non-termination raise-overflow
     raise-underflow runtime-roots some-exception-dict-name
     stack-overflow-name allocation-limit-exceeded-name run-finalizer-batch-name
     run-handlers-ptr-name no-matching-continuation-prompt-name
+    atomically-frame-tag catch-stm-frame-tag catch-retry-frame-tag stm-frame?
+    stm-rerun-mark
     ;; (vhc runtime thunk)
     force-thunk make-thunk1 make-thunk2 make-thunk3 make-thunk4 make-thunk5
     make-thunk6 make-thunk7 make-thunk8 make-thunkv set-update-list-head!
@@ -283,7 +285,7 @@
     thread-saved-head-set! thread-status thread-status-set! thread-trec thread-trec-set!
     thrown-frame thrown-message thrown-payload thrown?
     handler-frame-outer handler-frame-outer-set! handler-frame-mask-set!
-    status-blocked-on-msg-throw-to
+    status-blocked-on-msg-throw-to status-blocked-on-stm
     make-throwto-msg throwto-msg? throwto-msg-source throwto-msg-target
     throwto-msg-payload throwto-msg-message throwto-msg-raised?
     ;; (vhc runtime sched)
@@ -298,12 +300,15 @@
     sleeper-count io-waiter-count waiter-rounds
     deliver-pending! throw-to-self! raise-async-self! queue-throwto! raise-in!
     async-marker interruptible-now? remove-blocked! set-mvar-remove-hook!
+    set-stm-remove-hook! set-stm-switch-in-hook! set-stm-abort-hook! restart-transaction!
+    restart-count has-handler-frame?
     ;; (vhc runtime async)
     prim:killThread^
     ;; (vhc runtime control)
     display-exception-text prim:catch^ prim:getMaskingState^ prim:maskAsyncExceptions^
     prim:maskUninterruptible^ prim:raiseIO^ prim:raise^ prim:unmaskAsyncExceptions^
-    re-raise-update! reset-haskell-state! restore-mask! handle-uncaught!
+    re-raise-update! re-raise-update-in-window! reset-haskell-state! restore-mask!
+    handle-uncaught!
     ;; (vhc runtime mvar)
     prim:isEmptyMVar^ prim:newMVar^ prim:putMVar^ prim:readMVar^ prim:takeMVar^
     prim:tryPutMVar^ prim:tryReadMVar^ prim:tryTakeMVar^
@@ -314,6 +319,7 @@
     ;; (vhc runtime stm)
     prim:atomically^ prim:catchRetry^ prim:catchSTM^ prim:newTVar^ prim:readTVarIO^
     prim:readTVar^ prim:retry^ prim:writeTVar^
+    remove-from-tvar-queues! tvar-watcher-count
     ;; (vhc runtime weak)
     haskell-weak? prim:addCFinalizerToWeak^ prim:deRefWeak^ prim:finalizeWeak^
     prim:keepAlive^ prim:mkWeakNoFinalizer^ prim:mkWeak^ prim:touch^

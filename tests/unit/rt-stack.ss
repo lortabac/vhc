@@ -356,32 +356,42 @@
                   '(#t (5 #t)) (list got b))))
 (clean! "raise-async-self! resumed")
 
-;;; Inside atomically#: queued, raised after the commit
+;;; Inside atomically#: raised there, and the transaction aborts
+;;; (D290). Under mask_: queued, raised at the mask's end, which is
+;;; still inside: aborted there.
 
-(when internal?
+;; atomically# around body, in a child under a catch#, with the
+;; limit. Gives (committed e): what atomically# gave, or #f, and what
+;; the handler got.
+(define (so-in-tx body)
   (limit! limit)
-  (let* ([notes #f]
-         [committed #f]
+  (let* ([committed #f]
          [e (in-child
              (lambda ()
                (hcatch (lambda ()
-                         (set! committed
-                               (prim:atomically^
-                                (lambda (s)
-                                  (down 0 cap
-                                        (lambda ()
-                                          (set! notes
-                                                (length (so-entries (current-thread))))
-                                          0)))))
-                         ;; Shallow now: the next expiry raises.
-                         (let spin ([i 0])
-                           (when (< i 300000) (spin (+ (down 0 3 (lambda () 1)) i))))
+                         (set! committed (prim:atomically^ (lambda (s) (body))))
                          'not-raised)
                        (lambda (e) e))))])
-    (check-equal! "atomically#: one entry at the bottom, committed, then raised"
-                  (list 1 cap so-payload) (list notes committed e)))
-  (unlimit!)
-  (clean! "atomically#"))
+    (unlimit!)
+    (list committed e)))
+
+(when internal?
+  (let* ([notes #f]
+         [note! (lambda () (set! notes (length (so-entries (current-thread)))) 0)]
+         [r (so-in-tx (lambda () (down 0 cap note!)))])
+    (check-equal! "atomically#: raised inside, aborted" (list #f #f so-payload)
+                  (cons notes r)))
+  (clean! "atomically#")
+  (let* ([notes #f]
+         [after? #f]
+         [note! (lambda () (set! notes (length (so-entries (current-thread)))) 0)]
+         [r (so-in-tx (lambda ()
+                        (mask2 (lambda () (down 0 cap note!)))
+                        (set! after? #t)
+                        0))])
+    (check-equal! "atomically#, mask_: one entry, raised at the mask's end, aborted"
+                  (list 1 #f #f so-payload) (cons* notes after? r)))
+  (clean! "atomically# mask_"))
 
 ;;; The dedupe clears: masked and raised at the unmask, then two more
 ;;; overflows, each raised
@@ -576,27 +586,25 @@
   (unlimit!)
   (clean! "fairness"))
 
-;;; A StackOverflow queued inside atomically# is raised at the next
-;;; part after the commit, not at the slice's end
+;;; A StackOverflow inside atomically#, in a long slice: raised at the
+;;; first part that sees the limit, not at the slice's end. The
+;;; transaction aborts (D290)
 
 (when internal?
   (set-stack-limit-words! (expt 2 17))
   (set-scheduler-quantum! long-quantum)
-  (let* ([turns 0]
+  (let* ([bottom? #f]
+         [committed #f]
+         [bottom! (lambda () (set! bottom? #t) 0)]
          [r (in-child-blocked
              (lambda ()
                (hcatch (lambda ()
-                         (prim:atomically^ (lambda (s) (down 0 cap (lambda () 0))))
-                         (let spin ([i 0])
-                           (when (< i 3000000)
-                             (set! turns (+ (down 0 1 (lambda () 1)) turns))
-                             (spin (+ i 1))))
+                         (set! committed
+                               (prim:atomically^ (lambda (s) (down 0 cap bottom!))))
                          'not-raised)
                        (lambda (e) e))))])
-    (check-equal! "atomically#, long slice: raised" so-payload r)
-    (check! (format "atomically#, long slice: within one part after the commit (~a turns)"
-                    turns)
-            (<= turns (+ (expt 2 17) 1000))))
+    (check-equal! "atomically#, long slice: raised before the bottom, aborted"
+                  (list so-payload #f #f) (list r bottom? committed)))
   (unlimit!)
   (clean! "atomically# long slice"))
 
