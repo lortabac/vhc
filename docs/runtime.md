@@ -1669,9 +1669,14 @@ then `<prog>: no threads to run: infinite loop or deadlock?`
 means that flush blocked (a Handle's MVar held by a blocked thread):
 then it writes the message and exits 1 with no flush
 (`exit-without-flush!`: the C finalizers and the `-s` report still
-run). A flag
+run; it calls `stats-exit-start!` again, so the EXIT time starts
+over there and leaves out the blocked flush). A flag
 (`no-threads-exiting?`) tells the two apart. GHC 9.14.1 crashes
 there (§11).
+
+`(reset-exit-for-tests!)` sets the exit's C finalizer hook back to the
+no-op and clears the deadlock exit's flag; `(exit-state)` gives
+`(hook-set? deadlock-exit-started?)`. For the tests only.
 
 ### Signals
 
@@ -2662,7 +2667,12 @@ shares one prints the exception again, not `<<loop>>`. It does not
 wrap the NAME in `prim:catch^`: the handler gets only the payload,
 and without `base` the message is all there is to print. Then it
 calls `(reset-haskell-state!)`. A Chez error or a panic gets the
-reset only. `tests/run.ss` resets after each test file.
+reset only. `tests/run.ss` resets after each test file. It also
+calls gc's `reset-gc-for-tests!` (no pending C work, the deadlock
+hooks off) and rts's `reset-exit-for-tests!` (the exit's C finalizer
+hook back to the no-op, the deadlock exit not started): a file that
+crashed could leave them set. `reset-haskell-state!` doesn't clear
+them: `hs-main` runs Haskell code after it (the exit's flush).
 
 `(reset-haskell-state!)` resets the scheduler first
 (`reset-scheduler!`): the main thread is current again, the run queue
@@ -2852,7 +2862,7 @@ don't parameterize it: the empty continuation undoes a parameterize).
 | | `block!`, `wake!` | mvar, stm (a retry's wait), thunk (through `set-blackhole-hooks!`) and async (`throwTo`) use them |
 | | the marked spots | `timer-expired!` (async exceptions, `-K` and the allocation limit; no signal check: the Chez signal handler starts the handler threads, D296), `poll-waiters!` on `EINTR` (the Chez signal handlers start their threads there, D296), the deadlock loop (D297), when the hooks are set |
 | The tool rule | `(reset-scheduler!)` | back to one thread, below |
-| Tests only | `run-queue-length`, `live-thread-count`, `timer-counts`, `restart-count` (the in-flight restarts so far, never reset), `scheduler-tick-rate`, `next-tick-rate`, `sleeper-count`, `io-waiter-count`, `waiter-rounds`, `check-expiry-count`, `slice-state` (the slice's ticks, `slice-left`, `context-switch?` and its start, as a list) | read the state |
+| Tests only | `run-queue-length`, `live-thread-count`, `timer-counts`, `restart-count` (the in-flight restarts so far, never reset), `scheduler-tick-rate`, `next-tick-rate`, `sleeper-count`, `io-waiter-count`, `waiter-rounds`, `deadlock-hooks` (the two hooks, `#f` when unset), `check-expiry-count`, `slice-state` (the slice's ticks, `slice-left`, `context-switch?` and its start, as a list) | read the state |
 | | `(thread-stack-words t limit)`, `(last-walk-hops)` | the `-K` walk of the current thread `t`, with its marks (above); the links the last one visited |
 
 Who uses the kernel exports today: mvar and thunk call `block!` and
@@ -4345,6 +4355,7 @@ same in both variants.
 | `(run-exit-c-finalizers!)` | the C finalizers at exit, below. `hs-main` hands it to rts |
 | `rts:performGC`, `rts:performMajorGC`, `rts:performBlockingMajorGC` | the step with generation 0 or the oldest, in a window. See (vhc runtime rts)'s entries table |
 | `(pending-c-finalizer-count)`, `(run-finalizers-fallback n arr)` | for the tests: the C work waiting for the next collection, and the batch's fallback loop |
+| `(reset-gc-for-tests!)` | for the tests (`tests/run.ss`, after each file): drops the pending C work and takes sched's deadlock hooks off |
 
 The step, in order (Note [The collection step]):
 
@@ -4446,7 +4457,8 @@ resurrections with such dead weaks cost one more full collection.
 That stays bounded by the resurrections. On the `perform*GC`
 route it goes through `stats-collect!`, so `-s` counts it as one
 more collection; on the handler route it is a plain `(collect)`
-inside the handler, timed with it.
+inside the handler, timed with it: one sample, so `-s` reports one
+collection where two ran.
 
 ### Differences from GHC
 

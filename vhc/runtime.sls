@@ -304,7 +304,7 @@
     bring-check-forward!
     scheduler-tick-rate next-tick-rate
     prim:delay^ prim:waitRead^ prim:waitWrite^ remove-from-waiters!
-    sleeper-count io-waiter-count waiter-rounds
+    sleeper-count io-waiter-count waiter-rounds deadlock-hooks
     deliver-pending! throw-to-self! raise-async-self! queue-throwto! raise-in!
     async-marker interruptible-now? remove-blocked! set-mvar-remove-hook!
     set-stm-remove-hook! set-stm-switch-in-hook! set-stm-abort-hook! restart-transaction!
@@ -357,7 +357,7 @@
     cmdline->argv reset-argv-for-tests! sync-prog-name-to-c!
     write-stderr-line! error-belch! rts:reportStackOverflow rts:reportHeapOverflow
     rts:setNumCapabilities physical-memory-bytes flush-std-handles!
-    set-exit-c-finalizers! no-threads-exit!
+    set-exit-c-finalizers! no-threads-exit! reset-exit-for-tests! exit-state
     rts:shutdownHaskellAndExit
     rts:shutdownHaskellAndSignal rts:stg_sig_install install-default-signal-handlers!
     reset-signals-for-tests! any-user-handlers? install-signal-handlers?
@@ -378,6 +378,7 @@
     gc-collect! gc-request-handler run-exit-c-finalizers! deadlock-step!
     rts:performGC rts:performMajorGC
     rts:performBlockingMajorGC pending-c-finalizer-count run-finalizers-fallback
+    reset-gc-for-tests!
     ;; (vhc runtime entry)
     hs-main)
   (import (vhc runtime exception)

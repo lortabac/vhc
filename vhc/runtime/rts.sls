@@ -25,8 +25,9 @@
 ;;; - unset values: the fds start at -1, the main Weak# and the argv
 ;;;   images at #f, as in the C RTS;
 ;;; - reset-stores-for-tests!, reset-argv-for-tests!,
-;;;   reset-signals-for-tests!, reset-locks-for-tests! and
-;;;   cmdline->argv, exports only the tests use;
+;;;   reset-signals-for-tests!, reset-locks-for-tests!,
+;;;   reset-exit-for-tests!, exit-state and cmdline->argv, exports
+;;;   only the tests use;
 ;;; - guard, in read-cmdline: no /proc means the fallback;
 ;;; - the C constants (signal numbers, SIG_UNBLOCK, the sigset_t and
 ;;;   siginfo_t sizes, STG_SIG_*) come from (vhc runtime platform),
@@ -74,6 +75,7 @@
     physical-memory-bytes
     ;; Exit
     flush-std-handles! set-exit-c-finalizers! no-threads-exit!
+    reset-exit-for-tests! exit-state
     rts:shutdownHaskellAndExit rts:shutdownHaskellAndSignal
     ;; Signals
     rts:stg_sig_install install-default-signal-handlers! reset-signals-for-tests!
@@ -584,7 +586,8 @@
   ;; library, so it can't be imported here). A no-op until then.
   ;; It is a lambda, not a (define (f) ...): set-exit-c-finalizers!
   ;; sets it.
-  (define exit-c-finalizers (lambda () (void)))
+  (define no-exit-c-finalizers (lambda () (void)))
+  (define exit-c-finalizers no-exit-c-finalizers)
 
   ;; Sets what exit runs after the flush (see above).
   (define (set-exit-c-finalizers! proc)
@@ -618,6 +621,8 @@
 
   ;; exit-flush!'s work without the other threads' turn and the
   ;; flush, then exit with code: the C finalizers and the -s report.
+  ;; After a blocked exit-flush!, stats-exit-start! runs again: the
+  ;; EXIT time starts over here.
   (define (exit-without-flush! code)
     (stats-exit-start!)
     (set-timer 0)
@@ -650,6 +655,16 @@
                         (error-belch! no-threads-message)
                         (rts:shutdownHaskellAndExit 1 0)))
        (void)]))
+
+  ;; For the tests (tests/run.ss, after each file): exit's C
+  ;; finalizers back to the no-op, the deadlock exit not started.
+  (define (reset-exit-for-tests!)
+    (set! exit-c-finalizers no-exit-c-finalizers)
+    (set! no-threads-exiting? #f))
+
+  ;; For the tests: (exit-hook-set? deadlock-exit-started?).
+  (define (exit-state)
+    (list (not (eq? exit-c-finalizers no-exit-c-finalizers)) no-threads-exiting?))
 
   ;; The deadlock exit's message. GHC's (the Deadlock exception's
   ;; text) has two spaces after the colon. We print one, the text the

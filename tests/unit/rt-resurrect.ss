@@ -24,7 +24,6 @@
 ;;; entries. Main is held by rt-util, so main's own resurrection is
 ;;; tested in a child process.
 (import (chezscheme) (tests harness) (tests rt-util)
-        (only (tests unit-util) run-capture scheme-command)
         (vhc runtime gc)
         (vhc runtime weak)
         (vhc runtime sched)
@@ -39,38 +38,13 @@
 
 ;;; Setup
 
-(define child-errors '())
-
-(define old-handler (base-exception-handler))
-
-(define (text-of c)
-  (call-with-string-output-port
-   (lambda (p) (if (condition? c) (display-condition c p) (write c p)))))
-
-;; A Chez error in a forked thread is recorded and ends the thread.
-(define (report c)
-  (let ([t (current-thread)])
-    (if (and t (not (main-thread? t)))
-        (begin
-          (set! child-errors (cons (text-of c) child-errors))
-          (thread-exit! status-died))
-        (old-handler c))))
-
-(base-exception-handler (lambda (c) (handle-uncaught! c report)))
-
-(define old-quantum (scheduler-quantum))
-(set-scheduler-quantum! long-quantum)
+(catch-forked-errors!)
+(set-long-quantum!)
 
 (define old-collect-handler (collect-request-handler))
 (collect-request-handler void)
 
 (define full (collect-maximum-generation))
-
-;; One step in a window, as the perform*GC entries.
-(define (step! g)
-  (disable-interrupts)
-  (gc-collect! g)
-  (enable-interrupts))
 
 ;; What happened, oldest first.
 (define events '())
@@ -213,17 +187,7 @@
 
 ;;; 6. The same with a C finalizer
 
-;; A C entry point that logs its arg. Locked for good: a later step
-;; in this process may call it.
-(define c-log '())
-(define c-one
-  (let ([c (foreign-callable (lambda (p) (set! c-log (cons p c-log))) (uptr) void)])
-    (lock-object c)
-    (foreign-callable-entry-point c)))
-
-(define (runs p) (length (filter (lambda (x) (= x p)) c-log)))
-
-;; As thread-reaches-key, with C finalizer c-one(p) and no Haskell
+;; As thread-reaches-key, with C finalizer c-logger(p) and no Haskell
 ;; one.
 (define (thread-reaches-c-key p)
   (let ([k (make-bytevector 8)])
@@ -231,7 +195,7 @@
                       (prim:takeMVar^ (prim:newMVar^))
                       (keep-live k)))
     (let ([w (prim:mkWeakNoFinalizer^ k 0)])
-      (prim:addCFinalizerToWeak^ c-one p 0 0 w)
+      (prim:addCFinalizerToWeak^ c-logger p 0 0 w)
       w)))
 
 (clear!)
@@ -241,14 +205,14 @@
   ;; would run at the start of the second.
   (step! full)
   (step! full)
-  (check-equal! "C finalizer: not run while the thread holds the key" 0 (runs 6001))
+  (check-equal! "C finalizer: not run while the thread holds the key" 0 (c-logger-runs 6001))
   (check-equal! "C finalizer: the weak lives" 1 (car (deref w)))
   (check! "C finalizer: joined" (join!))
   (check-equal! "C finalizer: the thread caught" (list (list 'c 'caught mvar-payload))
                 (events-now))
   (step! full)
   (step! full)
-  (check-equal! "C finalizer: run once after the key died" 1 (runs 6001)))
+  (check-equal! "C finalizer: run once after the key died" 1 (c-logger-runs 6001)))
 
 ;;; 7. No dead cell is held across the re-decision
 
@@ -555,35 +519,24 @@
 
 ;;; 20. Main, held only by sched's weak main-cell, in a child process
 
-(define child-dir "build/test-resurrect-child")
-(define child-script (string-append child-dir "/t.ss"))
-(define child-status (string-append child-dir "/status"))
+(child-start!
+ "resurrect"
+ '((import (chezscheme) (vhc runtime))
+   ;; Main blocks on an MVar only it holds, under catch#. A child
+   ;; then runs the step, and main prints what it caught.
+   (define-top-level-value 'gc-test-main
+     (lambda (s)
+       (prim:fork^ (lambda (s) (prim:yield^) (rts:performMajorGC) 0))
+       (prim:catch^ (lambda (s) (prim:takeMVar^ (prim:newMVar^)) (display "woke") 0)
+                    (lambda (e s) (display e) 0))
+       (flush-output-port)
+       0))
+   (hs-main '() '("t.ss") 'gc-test-main "t.ss")))
 
-(system (string-append "rm -rf " child-dir " && mkdir -p " child-dir))
-(with-output-to-file child-script
-  (lambda ()
-    (for-each
-     write
-     '((import (chezscheme) (vhc runtime))
-       ;; Main blocks on an MVar only it holds, under catch#. A child
-       ;; then runs the step, and main prints what it caught.
-       (define-top-level-value 'gc-test-main
-         (lambda (s)
-           (prim:fork^ (lambda (s) (prim:yield^) (rts:performMajorGC) 0))
-           (prim:catch^ (lambda (s) (prim:takeMVar^ (prim:newMVar^)) (display "woke") 0)
-                        (lambda (e s) (display e) 0))
-           (flush-output-port)
-           0))
-       (hs-main '() '("t.ss") 'gc-test-main "t.ss"))))
-  'replace)
-
-(let-values ([(status out err)
-              (run-capture (string-append "timeout -s KILL 60 " (scheme-command)
-                                          " --script " child-script
-                                          "; echo $? >" child-status))])
-  (check-equal! "main: resurrected, caught BlockedIndefinitelyOnMVar"
-                (list 0 "BlockedIndefinitelyOnMVar" "")
-                (list (with-input-from-file child-status read) out err)))
+(check-equal! "main: resurrected, caught BlockedIndefinitelyOnMVar"
+              (list 0 "BlockedIndefinitelyOnMVar" "")
+              (child-run "resurrect" "" 60))
+(child-end! "resurrect")
 
 ;;; 21. A weak keyed on a finished thread, with a resurrection in the
 ;;; same step
@@ -777,9 +730,8 @@
 
 ;;; The end
 
-(set-scheduler-quantum! old-quantum)
+(restore-quantum!)
 (collect-request-handler old-collect-handler)
-(base-exception-handler old-handler)
-(check-equal! "no Chez error in a forked thread" '() child-errors)
+(check-equal! "no Chez error in a forked thread" '() (end-forked-errors!))
 (check-equal! "the end: main is the only live thread" 1 (live-thread-count))
 (reset!)

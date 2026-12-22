@@ -378,7 +378,8 @@
   (check! "tryTake from a putter: join" (join!)))
 
 ;;; The shape of withHandle': mask (take, act, put). A re-entrant take
-;;; inside act blocks for good (the deadlock is S04's).
+;;; inside act blocks for good (the thread guardian or the deadlock
+;;; loop sees it: D295, D297).
 
 (define (with-handle m use)
   (prim:maskAsyncExceptions^

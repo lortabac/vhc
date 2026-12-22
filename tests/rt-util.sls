@@ -1,20 +1,27 @@
 ;;; Helpers shared by the rt- tests (tests/unit/rt-*.ss): the export
 ;;; check's sort, raises, the handler stack's clean state, resets, the
-;;; interrupt check, joining forked threads, and in-memory copies of a
-;;; runtime library.
+;;; interrupt check, joining forked threads, forked threads' Chez
+;;; errors, the long quantum, the gc step, a logging C finalizer,
+;;; child processes, and in-memory copies of a runtime library.
 ;;; All tests/unit files share one process: the state here is the
 ;;; main thread's.
 (library (tests rt-util)
   (export sort-symbols raised catch vals gc! me base-head check-clean! reset!
           thread-gone? chez-error? through-catch? interrupts-on? join! act
-          long-quantum
+          long-quantum set-long-quantum! restore-quantum!
+          catch-forked-errors! end-forked-errors!
+          step! c-logger c-logger-runs c-logger-log
+          child-start! child-run child-run-with child-end! words
           build-level check-build-level! replace compile-copy)
   (import (chezscheme) (tests harness)
+          (only (tests unit-util) run-capture scheme-command)
           (vhc runtime control)
           (vhc runtime exception)
           (vhc runtime thunk)
           (vhc runtime thread)
-          (only (vhc runtime sched) prim:yield^ live-thread-count))
+          (only (vhc runtime sched) prim:yield^ live-thread-count main-thread?
+                thread-exit! scheduler-quantum set-scheduler-quantum!)
+          (only (vhc runtime gc) gc-collect!))
 
   (define (sort-symbols xs)
     (list-sort (lambda (a b) (string<? (symbol->string a) (symbol->string b)))
@@ -108,6 +115,126 @@
   ;; the switch, not the timer, set it with set-scheduler-quantum!.
   ;; fork#'s quick switch still runs a child after a few ticks.
   (define long-quantum 10000000000)
+
+  ;; The quantum before set-long-quantum!.
+  (define saved-quantum #f)
+
+  ;; Sets the quantum to long-quantum. restore-quantum! puts the old
+  ;; one back.
+  (define (set-long-quantum!)
+    (set! saved-quantum (scheduler-quantum))
+    (set-scheduler-quantum! long-quantum))
+
+  (define (restore-quantum!)
+    (set-scheduler-quantum! saved-quantum))
+
+  ;;; Chez errors in forked threads
+
+  ;; The handler before catch-forked-errors!, and the errors since,
+  ;; newest first.
+  (define saved-handler #f)
+  (define forked-errors '())
+
+  (define (text-of c)
+    (call-with-string-output-port
+     (lambda (p) (if (condition? c) (display-condition c p) (write c p)))))
+
+  ;; A Chez error in a forked thread is recorded and ends the thread.
+  ;; Main's go to the old handler.
+  (define (report c)
+    (let ([t (current-thread)])
+      (if (and t (not (main-thread? t)))
+          (begin
+            (set! forked-errors (cons (text-of c) forked-errors))
+            (thread-exit! status-died))
+          (saved-handler c))))
+
+  ;; Sets base-exception-handler, as rt-sched.ss: a Chez error in a
+  ;; forked thread is recorded (see report).
+  (define (catch-forked-errors!)
+    (set! forked-errors '())
+    (set! saved-handler (base-exception-handler))
+    (base-exception-handler (lambda (c) (handle-uncaught! c report))))
+
+  ;; Puts the old handler back. Returns the errors recorded, as text.
+  (define (end-forked-errors!)
+    (base-exception-handler saved-handler)
+    forked-errors)
+
+  ;;; gc
+
+  ;; One step in a window, as the perform*GC entries.
+  (define (step! g)
+    (disable-interrupts)
+    (gc-collect! g)
+    (enable-interrupts))
+
+  ;; What c-logger got, newest first.
+  (define c-log '())
+
+  ;; A C entry point that logs its arg: a C finalizer. Locked for
+  ;; good: a later step in this process may call it. The log is
+  ;; shared by every file, so each file uses its own args.
+  (define c-logger
+    (let ([c (foreign-callable (lambda (p) (set! c-log (cons p c-log))) (uptr) void)])
+      (lock-object c)
+      (foreign-callable-entry-point c)))
+
+  ;; How many times c-logger got p.
+  (define (c-logger-runs p) (length (filter (lambda (x) (= x p)) c-log)))
+
+  ;; What c-logger got, oldest first.
+  (define (c-logger-log) (reverse c-log))
+
+  ;;; Child processes
+  ;;; A file whose cases must not run in this process (an exit, a
+  ;;; signal, a hang) runs them in a child: a Scheme script. Its files
+  ;;; are under build/test-<name>-child: the script dir/t.ss and the
+  ;;; exit status.
+
+  (define (child-base name) (string-append "build/test-" name "-child"))
+  (define (child-script name) (string-append (child-base name) "/dir/t.ss"))
+  (define (child-status name) (string-append (child-base name) "/status"))
+
+  ;; A fresh build/test-<name>-child, with forms written as the
+  ;; script.
+  (define (child-start! name forms)
+    (system (string-append "rm -rf " (child-base name)
+                           " && mkdir -p " (child-base name) "/dir"))
+    (with-output-to-file (child-script name)
+      (lambda () (for-each write forms))
+      'replace))
+
+  ;; Runs the script with args (shell words), killed after secs: a
+  ;; hang or a stopped child fails, it doesn't hang the run. stdin: a
+  ;; shell command piped into the child, or #f (none). With merge?,
+  ;; stderr goes to stdout. The list of its exit status (from the
+  ;; shell: 128 + n for signal n), stdout and stderr.
+  (define (child-run-with name args secs stdin merge?)
+    (let-values ([(status out err)
+                  (run-capture (string-append (if stdin (string-append stdin " | ") "")
+                                              "timeout -s KILL " (number->string secs)
+                                              " " (scheme-command)
+                                              " --script " (child-script name) " " args
+                                              (if merge? " 2>&1" "")
+                                              "; echo $? >" (child-status name)))])
+      (list (with-input-from-file (child-status name) read) out err)))
+
+  (define (child-run name args secs) (child-run-with name args secs #f #f))
+
+  ;; Removes build/test-<name>-child.
+  (define (child-end! name)
+    (system (string-append "rm -rf " (child-base name)))
+    (void))
+
+  ;; str split at newlines and spaces, empty parts dropped.
+  (define (words str)
+    (let loop ([cs (string->list str)] [cur '()] [acc '()])
+      (define (flush) (if (null? cur) acc (cons (list->string (reverse cur)) acc)))
+      (cond
+        [(null? cs) (reverse (flush))]
+        [(memv (car cs) '(#\space #\newline)) (loop (cdr cs) '() (flush))]
+        [else (loop (cdr cs) (cons (car cs) cur) acc)])))
 
   ;;; In-memory copies of a runtime library (rt-window.ss,
   ;;; rt-tables.ss)

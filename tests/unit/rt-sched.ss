@@ -51,7 +51,7 @@
                  bring-check-forward!
                  run-queue-length live-thread-count timer-counts
                  scheduler-tick-rate next-tick-rate
-                 sleeper-count io-waiter-count waiter-rounds))
+                 sleeper-count io-waiter-count waiter-rounds deadlock-hooks))
               (sort-symbols exports))
 
 (check-equal! "no export is a (chezscheme) name" '()

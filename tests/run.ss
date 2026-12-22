@@ -3,7 +3,9 @@
 ;;; Exit status is 1 if any check failed or any file crashed.
 (import (chezscheme) (tests harness)
         (only (vhc runtime control) reset-haskell-state!)
-        (only (vhc runtime sched) scheduler-quantum set-scheduler-quantum!))
+        (only (vhc runtime sched) scheduler-quantum set-scheduler-quantum!)
+        (only (vhc runtime gc) reset-gc-for-tests!)
+        (only (vhc runtime rts) reset-exit-for-tests!))
 
 (define (ends-with? str suffix)
   (let ([n (string-length str)] [m (string-length suffix)])
@@ -27,7 +29,9 @@
 ;; the Haskell state is reset (the tool rule, docs/runtime.md): a
 ;; crash can leave a catch# frame, and the next file's first raise
 ;; would resume it. The scheduler's quantum goes back to the default
-;; too: a crash can leave a test's -C0.
+;; too: a crash can leave a test's -C0. So do gc's pending C work,
+;; the deadlock hooks and the exit's state: a crash can leave them
+;; set too.
 (define (run-file path)
   (printf "-- ~a\n" path)
   (let ([r (guard (e [else
@@ -38,6 +42,8 @@
                (load-program path))
              0)])
     (reset-haskell-state!)
+    (reset-gc-for-tests!)
+    (reset-exit-for-tests!)
     (set-scheduler-quantum! default-quantum)
     r))
 

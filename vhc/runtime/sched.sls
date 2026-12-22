@@ -101,7 +101,7 @@
           check-expiry-count slice-state thread-stack-words last-walk-hops
           run-queue-length live-thread-count timer-counts restart-count
           scheduler-tick-rate next-tick-rate
-          sleeper-count io-waiter-count waiter-rounds)
+          sleeper-count io-waiter-count waiter-rounds deadlock-hooks)
   (import (chezscheme)
           (vhc runtime thread)
           (vhc runtime thunk)
@@ -2190,6 +2190,9 @@
 
   ;; The number of threads in the run queue.
   (define (run-queue-length) (length run-head))
+
+  ;; The deadlock hooks: (step give-up), #f when unset.
+  (define (deadlock-hooks) (list deadlock-step deadlock-give-up))
 
   ;; Two values: the expiries and the switches they made, so far.
   (define (timer-counts) (values expiries timer-switches))

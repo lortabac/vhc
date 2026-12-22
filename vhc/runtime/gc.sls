@@ -29,7 +29,7 @@
   (export gc-collect! gc-request-handler run-exit-c-finalizers! deadlock-step!
           rts:performGC rts:performMajorGC rts:performBlockingMajorGC
           ;; For the tests
-          pending-c-finalizer-count run-finalizers-fallback)
+          pending-c-finalizer-count run-finalizers-fallback reset-gc-for-tests!)
   (import (chezscheme)
           (only (vhc runtime thunk) whnf)
           (only (vhc runtime apply) apply1 apply3)
@@ -43,7 +43,8 @@
                 blocked-on-stm-value blocked-on-stm-message
                 non-termination-value non-termination-message)
           (only (vhc runtime control) prim:catch^)
-          (only (vhc runtime sched) spawn-thread! bring-check-forward! raise-in!)
+          (only (vhc runtime sched) spawn-thread! bring-check-forward! raise-in!
+                set-deadlock-hooks!)
           (only (vhc runtime weak) drain-dead-cells! kill-dead-cells! run-c-work!
                 detach-live-c-work! cells-undecided? reregister-cells!)
           (only (vhc runtime ffi) call-c-finalizer)
@@ -168,7 +169,12 @@
     thread, later. A C finalizer may call back into Haskell (S06):
     then that code runs here, with interrupts off. GHC stops the
     program there ("a C finalizer called back into Haskell"); we
-    don't (§11).
+    don't (§11). With no current thread (above, and the exit with no
+    flush), a thunk the callback leaves under evaluation is
+    blackholed with no owner: a later forcer gets <<loop>>. A block
+    there is a Chez error: the guard reports it. finalizeWeak# and
+    take-dead-weaks! run their C finalizers with no such guard
+    (Note [C finalizers run atomically] in (vhc runtime weak)).
   |#
 
   #| Note [C finalizers at the next collection]
@@ -202,6 +208,15 @@
 
   ;; How many entries are in pending. For the tests.
   (define (pending-c-finalizer-count) (length pending))
+
+  ;; For the tests (tests/run.ss, after each file): drops the pending
+  ;; C work and takes sched's deadlock hooks off. Only hs-main sets
+  ;; the hooks: a file that set them and crashed would leave them on
+  ;; for the next files. The tool reset (reset-haskell-state!) keeps
+  ;; both: hs-main runs Haskell code after it (the exit's flush).
+  (define (reset-gc-for-tests!)
+    (set! pending '())
+    (set-deadlock-hooks! #f #f))
 
   ;;; The step
 

@@ -1420,8 +1420,9 @@
   (check-equal! "own resumer: ran again when woken, the value" '(2 5) (list runs res))
   (check-clean! "own resumer"))
 
-;; An empty read set waits too (forever, until S04's deadlock
-;; detection). The hook gives #t with no node, so a kill works.
+;; An empty read set waits too: for good, unless the thread is found
+;; unreachable (D295). The hook gives #t with no node, so a kill
+;; works.
 (let* ([l (new-log)]
        [c (spawn-tx l (lambda (s) (retry)))])
   (check! "empty read set: waits" (waits? c))

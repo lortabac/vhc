@@ -56,6 +56,7 @@
                  rts:setNumCapabilities
                  physical-memory-bytes
                  flush-std-handles! set-exit-c-finalizers! no-threads-exit!
+                 reset-exit-for-tests! exit-state
                  rts:shutdownHaskellAndExit
                  rts:shutdownHaskellAndSignal
                  rts:stg_sig_install install-default-signal-handlers!
