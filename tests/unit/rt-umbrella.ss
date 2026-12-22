@@ -12,7 +12,7 @@
     (vhc runtime sched) (vhc runtime async) (vhc runtime control)
     (vhc runtime mvar) (vhc runtime mutvar) (vhc runtime stm)
     (vhc runtime weak) (vhc runtime stable) (vhc runtime spt) (vhc runtime rtsflags)
-    (vhc runtime stats) (vhc runtime rts) (vhc runtime entry)))
+    (vhc runtime stats) (vhc runtime rts) (vhc runtime gc) (vhc runtime entry)))
 
 ;; library-exports needs the library loaded.
 (define (exports-of lib)

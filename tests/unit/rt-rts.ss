@@ -34,8 +34,7 @@
                '(rts:rtsSupportsBoundThreads rts:rts_isThreaded rts:getRTSStatsEnabled
                  rts:getNumberOfProcessors
                  rts:rts_setMainThread rts:setAllocLimitKill rts:forkOS_createThread
-                 rts:getMonotonicNSec rts:performGC rts:performMajorGC
-                 rts:performBlockingMajorGC rts:getRTSStats
+                 rts:getMonotonicNSec rts:getRTSStats
                  rts:getOrSetGHCConcSignalSignalHandlerStore
                  rts:getOrSetSystemEventThreadEventManagerStore
                  rts:getOrSetSystemEventThreadIOManagerThreadStore

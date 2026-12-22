@@ -84,7 +84,7 @@
           ;; Transactions
           set-stm-switch-in-hook! set-stm-abort-hook! restart-transaction!
           ;; Threads
-          fork! fork-on! thread-exit! run-main-thread! main-thread?
+          fork! fork-on! spawn-thread! thread-exit! run-main-thread! main-thread?
           ;; The tool rule
           reset-scheduler!
           ;; The timer
@@ -1837,7 +1837,7 @@
   ;; queued: it runs at a later switch, at the latest after
   ;; quick-switch-ticks (Note [The timer]).
   (define (fork! action)
-    (let ([t (new-child action)])
+    (let ([t (new-child action (inherited-mask))])
       (disable-interrupts)
       (launch! t)
       (quick-switch!)
@@ -1847,7 +1847,7 @@
   ;; fork! for forkOn#: the thread is locked (GHC's TSO_LOCKED). The
   ;; current slice goes on.
   (define (fork-on! action)
-    (let ([t (new-child action)])
+    (let ([t (new-child action (inherited-mask))])
       (thread-locked?-set! t #t)
       (disable-interrupts)
       (launch! t)
@@ -1855,11 +1855,28 @@
       (enable-interrupts)
       t))
 
-  ;; A thread for fork!, not queued yet: only listThreads# sees it.
-  (define (new-child action)
-    (let* ([parent (current-thread)]
-           [mask (if parent (thread-mask parent) 0)]
-           [t (new-thread!)])
+  ;; A thread the runtime starts (the finalizer batch, S04's signal
+  ;; handlers): it runs (action s), then exits. Unmasked, as GHC's
+  ;; createIOThread. Queued at the back, with no quick-switch!: it
+  ;; runs at a later switch. Works with no current thread, at any
+  ;; disable count (the collect handler is at 1 or more).
+  (define (spawn-thread! action)
+    (let ([t (new-child action 0)])
+      (disable-interrupts)
+      (launch! t)
+      (enable-interrupts)
+      t))
+
+  ;; The current thread's mask, or 0 with no current thread: what a
+  ;; forked thread starts with (GHC).
+  (define (inherited-mask)
+    (let ([parent (current-thread)])
+      (if parent (thread-mask parent) 0)))
+
+  ;; A thread with mask mask, not queued yet: only listThreads# sees
+  ;; it.
+  (define (new-child action mask)
+    (let ([t (new-thread!)])
       (thread-mask-set! t mask)
       (thread-cont-set! t (lambda (v)
                             (run-in-empty-continuation

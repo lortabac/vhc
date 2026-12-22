@@ -22,7 +22,8 @@
 (define exports (environment-symbols (environment '(vhc runtime weak))))
 
 (check-equal! "exports"
-              (sort-symbols '(haskell-weak? take-dead-weaks! prim:mkWeak^
+              (sort-symbols '(haskell-weak? take-dead-weaks! drain-dead-cells!
+                              kill-dead-cells! run-c-work! prim:mkWeak^
                               prim:mkWeakNoFinalizer^ prim:addCFinalizerToWeak^
                               prim:deRefWeak^ prim:finalizeWeak^ prim:touch^
                               prim:keepAlive^))
@@ -112,8 +113,9 @@
 
 (define-values (w6 f6-pair) (weak-finalizer-refs-key))
 (gc!)
-;; M3 only: the cell keeps the key until a poll marks it dead. GHC
-;; gives 0 here.
+;; With no collection step (a plain collect): the cell keeps the key
+;; until a poll marks it dead. GHC gives 0 here, and so does gc's step
+;; (rt-gc.ss).
 (check! "finalizer refers to key: still alive before the poll" (alive? w6))
 (check! "finalizer refers to key: the poll finds the key dead"
         (has? (car f6-pair) (poll!)))

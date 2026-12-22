@@ -290,7 +290,7 @@
     throwto-msg-payload throwto-msg-message throwto-msg-raised?
     ;; (vhc runtime sched)
     prim:fork^ prim:forkOn^ prim:yield^ enqueue! switch-out! switch-in! run-next!
-    suspend! block! wake! fork! fork-on! thread-exit! run-main-thread!
+    suspend! block! wake! fork! fork-on! spawn-thread! thread-exit! run-main-thread!
     reset-scheduler! run-queue-length live-thread-count main-thread?
     timer-expired! set-scheduler-quantum! scheduler-quantum timer-counts
     set-stack-limit-words! stack-limit-words check-expiry-count thread-stack-words
@@ -323,7 +323,7 @@
     ;; (vhc runtime weak)
     haskell-weak? prim:addCFinalizerToWeak^ prim:deRefWeak^ prim:finalizeWeak^
     prim:keepAlive^ prim:mkWeakNoFinalizer^ prim:mkWeak^ prim:touch^
-    take-dead-weaks!
+    take-dead-weaks! drain-dead-cells! kill-dead-cells! run-c-work!
     ;; (vhc runtime stable)
     prim:addrToAny^ prim:anyToAddr^ prim:deRefStablePtr^ prim:eqStablePtr^
     prim:makeStableName^ prim:makeStablePtr^ prim:stableNameToInt^ rts:hs_free_stable_ptr
@@ -339,7 +339,7 @@
     rts:getOrSetSystemTimerThreadIOManagerThreadStore rts:getRTSStats
     rts:getRTSStatsEnabled rts:libdwGetBacktrace rts:libdwLookupLocation
     rts:libdwPoolClear rts:libdwPoolRelease rts:libdwPoolTake rts:lookupIPE
-    rts:performBlockingMajorGC rts:performGC rts:performMajorGC rts:requestHeapCensus
+    rts:requestHeapCensus
     rts:requestTickyCounterSamples rts:rtsSupportsBoundThreads rts:rts_isThreaded
     rts:rts_setMainThread rts:setAllocLimitKill rts:setIOManagerControlFd
     rts:setIOManagerWakeupFd rts:setTimerManagerControlFd rts:startHeapProfTimer
@@ -363,6 +363,9 @@
     stats-start! stats-init-done! stats-exit-start! stats-report! stats-collect!
     make-stats-snapshot snapshots->summary make-stats-summary stats-text
     time->ns monotonic-ns
+    ;; (vhc runtime gc)
+    gc-collect! gc-request-handler rts:performGC rts:performMajorGC
+    rts:performBlockingMajorGC pending-c-finalizer-count run-finalizers-fallback
     ;; (vhc runtime entry)
     hs-main)
   (import (vhc runtime exception)
@@ -390,4 +393,5 @@
           (vhc runtime rtsflags)
           (vhc runtime stats)
           (vhc runtime rts)
+          (vhc runtime gc)
           (vhc runtime entry)))

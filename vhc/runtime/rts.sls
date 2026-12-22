@@ -45,8 +45,7 @@
     ;; Threads
     rts:rts_setMainThread rts:setAllocLimitKill rts:forkOS_createThread
     ;; Clock and GC
-    rts:getMonotonicNSec rts:performGC rts:performMajorGC rts:performBlockingMajorGC
-    rts:getRTSStats
+    rts:getMonotonicNSec rts:getRTSStats
     ;; Stores
     rts:getOrSetGHCConcSignalSignalHandlerStore
     rts:getOrSetSystemEventThreadEventManagerStore
@@ -93,8 +92,7 @@
                 set-alloc-limit-flags!)
           (only (vhc runtime ffi) foreign-procedure-for c-string->bytevector write-fd!)
           (only (vhc runtime rtsflags) split-rts-args)
-          (only (vhc runtime stats) stats-exit-start! stats-report! stats-collect!
-                monotonic-ns)
+          (only (vhc runtime stats) stats-exit-start! stats-report! monotonic-ns)
           (vhc runtime platform))
 
   #| Note [RTS state windows]
@@ -177,22 +175,7 @@
   ;; CLOCK_MONOTONIC). The same clock as delay#.
   (define (rts:getMonotonicNSec) (monotonic-ns))
 
-  ;; The GC entries call collect through stats-collect!: with
-  ;; +RTS -s it times the collection and takes a residency sample. M4:
-  ;; route them through the collect-request-handler's poll of dead
-  ;; weaks (take-dead-weaks! in (vhc runtime weak)), so finalizers get
-  ;; scheduled as after GHC's performGC.
-
-  ;; performGC: a minor collection.
-  (define (rts:performGC)
-    (stats-collect! 0))
-
-  ;; performMajorGC, performBlockingMajorGC: a full collection.
-  (define (rts:performMajorGC)
-    (stats-collect! (collect-maximum-generation)))
-
-  (define (rts:performBlockingMajorGC)
-    (stats-collect! (collect-maximum-generation)))
+  ;; The GC entries (performGC and friends) are in (vhc runtime gc).
 
   ;; sizeof(RTSStats) (rts/include/RtsAPI.h).
   (define rts-stats-size 376)

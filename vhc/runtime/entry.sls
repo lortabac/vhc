@@ -32,12 +32,16 @@
                 rts-info-text rts-usage-lines stats-header-line
                 default-stack-limit-words)
           (only (vhc runtime stats) stats-start! stats-init-done!)
+          (only (vhc runtime gc) gc-request-handler)
           (only (vhc runtime platform) lc-ctype))
 
   #| Note [Program start]
 
   hs-main does what GHC's hs_main and hs_init_ghc do, in this order:
 
+  0. The collect-request-handler becomes gc's collection step
+     (gc-request-handler, Note [The collection step] in (vhc runtime
+     gc)). Before step 1: -s wraps the handler it finds.
   1. The args:
      - set-program-arguments! with argv, when given. #f keeps
        (command-line), which is right under `scheme --script EXE`.
@@ -69,7 +73,7 @@
      main as GHC writes it. No catch# frame of our own, as GHC's
      rts_evalLazyIO.
 
-  Any other raise in steps 1 to 5 is "WHO: internal error: TEXT",
+  Any other raise in steps 0 to 5 is "WHO: internal error: TEXT",
   exit 2, so a caller needs no guard of its own. Step 6's own check
   (run-main-thread!'s "not the main thread") is not guarded: it would
   reach the caller. It can't happen with the two callers, which run
@@ -166,8 +170,9 @@
           (rts:shutdownHaskellAndExit 250 0))
         (internal-error! c who)))
 
-  ;; Note [Program start], steps 1 to 5.
+  ;; Note [Program start], steps 0 to 5.
   (define (start! natives argv who)
+    (collect-request-handler gc-request-handler)
     (when argv
       (set-program-arguments! argv))
     (let-values ([(prog rts) (split-program-arguments!)])

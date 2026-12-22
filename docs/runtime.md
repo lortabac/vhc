@@ -11,7 +11,7 @@ The checker runs `--no-types` on them
 module starts with `(import (vhc runtime))` (spec §9.1). It
 re-exports exception, thunk, apply, data, ffi, thread, sched, async,
 control, mvar, mutvar, stm, weak, stable, spt, rtsflags, stats, rts,
-entry and every primops- library. Not prims (Chez internals, for the runtime only), not
+gc, entry and every primops- library. Not prims (Chez internals, for the runtime only), not
 version and not platform (the C constants, generated under
 build/gen; see (vhc runtime platform)). R6RS has no "export all",
 so its export list is written out: `tests/unit/rt-umbrella.ss`
@@ -1442,8 +1442,8 @@ The RTS entry table:
 | `setAllocLimitKill` | `void (bool, bool)` (rts/storage/GC.h) | AllocationLimitHandler.hs | sets sched's two flags, GHC's `allocLimitKill` (on by default) and `allocLimitRunHook` (`set-alloc-limit-flags!`). The hook flag is not read |
 | `forkOS_createThread` | `int (HsStablePtr)` (rts/OSThreads.h) | Conc/Bound.hs | -1, as GHC's non-threaded RTS. Unreachable: `forkOS` checks `rtsSupportsBoundThreads` first. So `forkOS_entry` (Conc/Sync.hs, the ccall re-import of a `foreign export`) has no entry: it is unreachable too |
 | `getMonotonicNSec` | `StgWord64 (void)` (rts/GetTime.h) | Clock.hsc | stats's `monotonic-ns`: `(current-time 'time-monotonic)` in ns. GHC uses `CLOCK_MONOTONIC`; `delay#` uses the same procedure |
-| `performGC` | `void (void)` (rts/storage/GC.h) | System/Mem.hs (`performMinorGC`) | `(collect 0)` |
-| `performMajorGC`, `performBlockingMajorGC` | `void (void)` (rts/storage/GC.h) | System/Mem.hs | `(collect (collect-maximum-generation))` |
+| `performGC` | `void (void)` (rts/storage/GC.h) | System/Mem.hs (`performMinorGC`) | gc's `gc-collect!` with generation 0, in a window (in (vhc runtime gc)) |
+| `performMajorGC`, `performBlockingMajorGC` | `void (void)` (rts/storage/GC.h) | System/Mem.hs | gc's `gc-collect!` with `(collect-maximum-generation)`, in a window (in (vhc runtime gc)) |
 | `getRTSStats` | `void (RTSStats*)` (RtsAPI.h) | Stats.hsc | writes 376 zero bytes (`sizeof(RTSStats)`). Unreachable while `getRTSStatsEnabled` is 0 |
 | `getOrSetGHCConcSignalSignalHandlerStore` | `StgStablePtr (StgStablePtr)` (rts/Globals.h) | Conc/Signal.hs | a slot, see below |
 | `getOrSetSystemEventThreadEventManagerStore` | the same | Event/Thread.hs | a slot |
@@ -1511,11 +1511,9 @@ gets another back.
 `(reset-stores-for-tests!)` empties the five slots. It is for the
 tests only: one that fills the slots resets them before and after.
 
-The GC entries call `collect` through `stats-collect!`: with
-`+RTS -s` it times the collection and takes a residency sample. M4
-routes them through the
-`collect-request-handler`'s poll of dead weaks (`take-dead-weaks!`),
-so finalizers get scheduled as after GHC's `performGC`.
+The three GC entries live in (vhc runtime gc), not here: they run
+the collection step. `foreign-call` finds them through the umbrella
+all the same.
 
 ### Program arguments
 
@@ -1768,7 +1766,9 @@ program's argv, or `#f` for `(command-line)`. `main-sym`:
 `:Main.main`'s mangled name. `who`: the prefix of its own messages
 (`vhc-run`, or the exe's name).
 
-The start, in order (Note [Program start]): `set-program-arguments!`,
+The start, in order (Note [Program start]): the
+`collect-request-handler` becomes gc's `gc-request-handler` (first,
+so `-s` wraps it), `set-program-arguments!`,
 `split-program-arguments!` and the RTS options (below),
 `setlocale(LC_CTYPE, "")` as `hs_init_ghc`, the default signal
 handlers, `load-shared-object` of each native (a failure is `WHO:
@@ -1918,7 +1918,7 @@ the struct sizes in (vhc runtime rts).
   `fclose`) or to fd 2 with `write-fd!` and no prefix (GHC's
   `debugBelch`). Write errors are dropped.
 - `(stats-collect! g)`: `(collect g)`, timed and sampled when `-s` is
-  on. The `perform*GC` entries use it.
+  on. gc's step uses it for the `perform*GC` entries.
 - `(stats-text summary)`: the text, pure; `make-stats-summary` builds
   the record (exact integers: bytes, counts, ns), and
   `snapshots->summary` builds it from three snapshots
@@ -1929,10 +1929,11 @@ the struct sizes in (vhc runtime rts).
 
 The `collect-request-handler` is a global parameter: one for all
 threads. `stats-start!` wraps the one installed when it runs (it calls
-it, then takes the sample). So S04's handler (the poll of dead weaks,
-the unreachable threads) must be installed before it, in `hs-main`,
-or wrap it in turn. `tests/unit/rt-rts.ss` checks the wrap in a child
-process.
+it, then takes the sample). gc's handler is installed before it, in
+`hs-main`, so a handler collection is one sample, and its pause
+includes the handler's C finalizers and the weak drain (GHC times
+only the collection). `tests/unit/rt-rts.ss` checks the wrap in a
+child process, and `tests/unit/rt-gc.ss` one sample per collection.
 
 The samples change in an interrupt window: `performGC` can run from
 any thread, and so can the collect handler. The pause and the
@@ -2690,6 +2691,7 @@ don't parameterize it: the empty continuation undoes a parameterize).
 | | `(block! reason status resume)` | the current thread waits on `reason` (what `blocked-on` holds) with status code `status`, until `wake!`. `resume` is `suspend!`'s. The entry is safe point (ii) |
 | | `(wake! t v)` | `t` runnable again, at the back; its `block!` gives `v`. A Chez error if `t` is not blocked |
 | | `(fork! action)`, `(fork-on! action)` | a new queued thread that runs `(action s)`, then exits. `fork-on!`'s is locked |
+| | `(spawn-thread! action)` | a thread the runtime starts (gc's finalizer batch; S04's signal handlers): runs `(action s)`, then exits. Mask 0 (GHC's `createIOThread`), at the back of the run queue, no `quick-switch!`. Works at any count and with no current thread |
 | | `(thread-exit! status)` | ends the current thread with status 16 or 17, runs the next. Never returns. Wakes with 0 every thrower blocked on one of its entries and empties `pending` (GHC's `awakenBlockedExceptionQueue`) |
 | | `(run-main-thread! body)` | for `hs-main`: runs `body` as the main thread, in an empty continuation. Never returns |
 | | `(main-thread? t)` | is `t` the main thread? control's `handle-uncaught!` uses it |
@@ -2720,7 +2722,8 @@ don't parameterize it: the empty continuation undoes a parameterize).
 | | `(thread-stack-words t limit)`, `(last-walk-hops)` | the `-K` walk of the current thread `t`, with its marks (above); the links the last one visited |
 
 Who uses the kernel exports today: mvar and thunk call `block!` and
-`wake!`; entry calls `run-main-thread!`; control calls `main-thread?`.
+`wake!`; entry calls `run-main-thread!`; control calls `main-thread?`;
+gc calls `spawn-thread!`.
 `enqueue!`, `switch-out!`, `switch-in!`, `run-next!` and `suspend!` are
 internal API: no runtime library calls them now, only the tests
 (through the umbrella). Later stages may build on them (S06's nested
@@ -3893,8 +3896,8 @@ result count; it runs `catchRetry#`, `catchSTM#`, `retry#`,
 ## (vhc runtime weak)
 
 `vhc/runtime/weak.sls` holds the `Weak#` primops, `touch#` and
-`keepAlive#`: 7 primops. It imports thunk, apply and ffi
-(`call-c-finalizer`). The source is the same in both variants. Only
+`keepAlive#`: 7 primops, and the poll's three steps for gc. It
+imports thunk, apply and ffi (`call-c-finalizer`). The source is the same in both variants. Only
 documented Chez is used: `ephemeron-cons`, `bwp-object?`,
 `make-guardian`, `make-ephemeron-eq-hashtable`, `keep-live`.
 `sameWeak#` is not in the table (`base` defines it): `eq?` on the
@@ -3950,24 +3953,33 @@ GHC's `stg_finalizzeWeakzh`.
 
 ### The poll
 
-`(take-dead-weaks!)` drains the guardian. For each cell not already
-dead it kills it, runs its C finalizers, and collects its Haskell
-finalizer. It returns the list. A cell that `finalizeWeak#` killed is
-skipped, so a finalizer is handed out once. This is GHC's
-`scheduleFinalizers`.
+The poll is three steps, for gc's collection step (D292):
 
-**In M3 nothing calls it** (D231). Dead keys with finalizers stay in
-the guardian queue with what they hold, and nothing runs at exit.
-Only the tests poll, by hand. M4's `collect-request-handler` calls
-`(collect)`, then `take-dead-weaks!`, then forks one thread that runs
-`runFinalizerBatch` over the list (§8.6, D103).
+- `(drain-dead-cells!)`: the cells the guardian handed back since the
+  last call, in its order. One window per guardian read. It kills
+  nothing.
+- `(kill-dead-cells! cells)`: kills each cell and every weak on its
+  key (a weak with no cell too: the cell keeps the key, so their
+  ephemerons are still intact), one window per cell, and gives two lists, in the cells' order: the Haskell
+  finalizers, and the C work, `(cell . C finalizers)` for each cell
+  that has some. A cell that `finalizeWeak#` killed is skipped, so a
+  finalizer is handed out once. This is GHC's `scheduleFinalizers`.
+- `(run-c-work! entry call)`: runs one piece of C work, newest first,
+  each through `(call fptr ptr flag eptr)`, then clears the cell's
+  `keep`. `call` is `call-c-finalizer`, or gc's guarded version.
+
+The collection step in (vhc runtime gc) drains the guardian after
+each collection. It kills each cell and its weak, keeps the C
+finalizers for the next collection, and starts one batch thread.
+`(take-dead-weaks!)` does the same steps for the tests, and runs the
+C finalizers at once. It returns the Haskell finalizers.
 
 Every weak primop that reads and then writes a weak, a cell or the
 key table does it in an interrupt window (GHC's `LOCK_CLOSURE`,
 D275): `mkWeak#`, `mkWeakNoFinalizer#`, `addCFinalizerToWeak#` (the
 whole body, so a C finalizer added with result 1 always runs),
 `deRefWeak#`, `finalizeWeak#` (the check, the unlink and the detach).
-The poll takes one window per cell. C finalizers run after the
+The drain takes one window per read, the kill one per cell. C finalizers run after the
 window, as GHC runs them after `unlockClosure`. The cell's `keep` is
 cleared after the last C call, so the value lives through them (GHC
 #10904).
@@ -3992,36 +4004,22 @@ An explicit `yield#` or a block inside a callback still switches,
 and the other threads then run with interrupts off (the count leaks
 to them) until the callback's thread finishes its C call. That is
 S06's (D62: a callback runs its own nested scheduler loop).
-For S04: wherever C finalizers run (the collect handler or the
-finalizer thread), the C call must stay atomic: call them through
-`call-c-finalizer`, and keep its window if it gets a cache by
-`fptr`. Two more M4 points:
+Wherever C finalizers run, the C call must stay atomic: call them
+through `call-c-finalizer`, and keep its window if it gets a cache by
+`fptr`. Two more points:
 
 - a C finalizer that raises (a bad address, a callback that raises)
-  leaves the rest of its cell and of the queue, and the disable count
-  up: nothing is preempted in the whole process until the count is
-  reset, and a program exits through the internal-error path. GHC's C
-  finalizers can't raise. M4's handler guards each cell and restores
-  the count at the catch site: a catcher at count 0 (the finalizer
-  thread) calls `all-interrupts-on!`; a catcher at count n ≥ 1 (the
-  collect handler) keeps the count `disable-interrupts` gave before
-  the call and enables back down to n. No `guard` or `dynamic-wind`
-  in `call-c-finalizer` (the runtime never uses `dynamic-wind`,
-  §8.6);
+  leaves the disable count up. GHC's C finalizers can't raise. gc
+  guards each call and restores the count. `finalizeWeak#` and
+  `take-dead-weaks!` don't: there a raise leaves the count up, and a
+  program exits through the internal-error path. No `guard` or
+  `dynamic-wind` in `call-c-finalizer` (the runtime never uses
+  `dynamic-wind`, §8.6);
 - `call-c-finalizer` builds a new foreign procedure per call. Fine
   while finalizers are rare; cache by `fptr` when they run in bulk.
 
 ### Differences from GHC
 
-- **A finalizer that refers to its key** (M3 only): the handed-back
-  cell keeps the key alive, so `deRefWeak#` still gives 1 after the
-  key died, until a poll marks the cell dead. M3 never polls, so it
-  keeps giving 1. GHC gives 0 after the collection. The same when the
-  value kept for C finalizers refers to the key. Without such a
-  reference the answer is right in M3 too.
-- Several weaks on one key, one with a finalizer that reaches the
-  key: the others die one collection after the poll, later than in
-  GHC. M4 too.
 - Keys that never die (D122): a fixnum, char or nullary constructor
   key (`Int`, `Char`, `()` …) is never collected, so its finalizer
   never runs, and its weaks stay in the table for good. A CAF key
@@ -4029,7 +4027,8 @@ finalizer thread), the C call must stay atomic: call them through
   early after write-back.
 - `deRefWeak#` and `finalizeWeak#` give the filler 0 where GHC gives
   `w` or `NO_FINALIZER`. Not observable.
-- No C finalizers run at exit (GHC's `runAllCFinalizers`; D231).
+- No C finalizers run at exit (GHC's `runAllCFinalizers`; D231),
+  until T01b.
 - M4: a weak `ThreadId` to a thread the thread guardian handed back
   still dereferences; GHC decides weak pointers before threads, so
   it is dead there. M4 must decide this.
@@ -4053,6 +4052,8 @@ the only C finalizers recorded are two locked `foreign-callable`s.
 The contract test checks the 7 primops' arity and result count; its
 `mkWeak#` uses a fixnum key and its `addCFinalizerToWeak#` a dead weak,
 so no garbage C finalizer is ever recorded.
+`tests/unit/rt-gc.ss` covers the poll through gc's step (see (vhc
+runtime gc)).
 `tests/unit/rt-tables.ss` ("E. C finalizers in threads") checks
 D289 at `-C0`: two threads switched out inside callbacks, and a
 sweep that makes the timer expire at a leaf callback's entry. Both
@@ -4060,6 +4061,98 @@ fail without the window.
 `tests/run/core/control/` runs `mkWeak#`, `deRefWeak#`,
 `finalizeWeak#` and `keepAlive#` (at an unboxed tuple) as compiled
 Core.
+
+## (vhc runtime gc)
+
+`vhc/runtime/gc.sls` is the collection step (spec §8.6, D292): what
+runs after each collection. A port of GHC 9.14.1's
+`scheduleFinalizers` and `runSomeFinalizers` (`rts/Weak.c`) and the
+order in `scheduleDoGC` (`rts/Schedule.c`). It imports thunk, apply,
+thread, exception (`run-finalizer-batch-name`), control (`catch#`),
+sched (`spawn-thread!`), weak (the poll's steps), ffi
+(`call-c-finalizer`), stats (`stats-collect!`) and rts
+(`error-belch!`). Nothing it imports imports it. The source is the
+same in both variants.
+
+| Export | What it does |
+|---|---|
+| `(gc-collect! g)` | the step, below. `g` a generation, or `#f` for a plain `(collect)` |
+| `(gc-request-handler)` | `(gc-collect! #f)`: the `collect-request-handler` that `hs-main` installs |
+| `rts:performGC`, `rts:performMajorGC`, `rts:performBlockingMajorGC` | the step with generation 0 or the oldest, in a window. See (vhc runtime rts)'s entries table |
+| `(pending-c-finalizer-count)`, `(run-finalizers-fallback n arr)` | for the tests: the C work waiting for the next collection, and the batch's fallback loop |
+
+The step, in order (Note [The collection step]):
+
+1. Run the C finalizers the last collection found (GHC's
+   `doIdleGCWork`, before `GarbageCollect`). Each entry leaves the
+   pending list before it runs.
+2. Collect: `(collect g)` through `stats-collect!`, or a plain
+   `(collect)` for the handler (`-s` already wraps the handler).
+3. Drain the weak guardian (`drain-dead-cells!`).
+4. Kill each dead cell and the weaks on its key (`kill-dead-cells!`). Their C work
+   goes at the end of the pending list, GHC's `finalizer_list` order.
+5. If there are Haskell finalizers, start one thread
+   (`spawn-thread!`: mask 0, at the back of the run queue, no
+   `quick-switch!`) that runs `runFinalizerBatch n arr`: `n` a
+   fixnum, `arr` a vector in the guardian's order. It looks the name
+   up when it runs. With no binding (tools, tests) a loop runs the
+   finalizers from n-1 down to 0, each under `catch#`, and drops
+   their exceptions (base calls `getFinalizerExceptionHandler`; we
+   skip it).
+
+The handler context (Note [The handler context]):
+
+- the step runs at count 1 or more: Chez runs the handler at 1, and
+  the `perform*GC` entries open a window. So no switch can happen in
+  it;
+- it may run with no current thread (`poll-waiters!`'s `EINTR`
+  window): nothing in it needs one;
+- it always collects and never raises: the handler can't be returned
+  to after an escape;
+- it never runs Haskell code: the batch runs later, in its thread. A
+  C finalizer that calls back into Haskell (S06) runs that code here,
+  with interrupts off. GHC stops the program there (§11).
+
+C finalizers (Note [C finalizers at the next collection]): each call
+goes through `call-c-finalizer`, so the C call is atomic (D289), and
+is guarded. A raise (a callback that raises, a bad `fptr`) prints
+`PROG: a C finalizer raised an exception: TEXT` and the others still
+run. The guard puts the disable count back to the step's `n`,
+whatever the raise left: one up (inside the C window) or not (before
+it). During step 1 the current thread's handler list is empty, so a
+Haskell raise in a callback is a plain Scheme raise that the guard
+catches, not an escape to the interrupted thread's `catch#`.
+
+Later tasks hook in here: T02's `bring-check-forward!` after step 5,
+T03's thread guardian between 2 and 3 and its `raise-in!` after 5,
+M5's selector sweep (§8.2).
+
+### Differences from GHC
+
+- A raising C finalizer is printed and the others still run. GHC's
+  can't raise.
+- A C finalizer that calls back into Haskell runs the callback. GHC
+  exits 1 (§11).
+- The fallback loop skips `getFinalizerExceptionHandler` (tools only).
+- `-s` times the whole handler, C finalizers and drain included.
+
+### Tests
+
+`tests/unit/rt-gc.ss`: a Haskell finalizer through each `perform*GC`
+entry (not run in the step, run after a yield); the handler route
+(allocation until the batch is queued); a C finalizer runs at the
+next collection, once; a weak with both kinds of finalizer;
+two weaks on one key, both dead after the step; `mkWeakIORef`'s
+shape (the key dies even before a step); a finalizer that refers to its key (`deRefWeak#`
+gives 0 right after the step); raising C finalizers (a callback, a
+bad `fptr`) through both routes, with the count back; a Haskell raise
+in a callback while main is in `catch#`; the batch thread unmasked
+under a masked caller; the fallback's order and `catch#`, and a thunk finalizer; main's
+handlers back after a step that ran C work; `spawn-thread!` doesn't
+switch; no current thread; `finalizeWeak#` before the step. In a child process: a
+`runFinalizerBatch` binding gets a fixnum and a vector; the raise
+message; `hs-main` installs the handler, before `-s` wraps it (a
+`+RTS -s` run has samples); with `-s`, one sample per collection.
 
 ## (vhc runtime stable)
 
@@ -4713,7 +4806,8 @@ Index only. Each line points to the section that has the detail.
 
 - STM is done (D285-D288, D290): "(vhc runtime stm)". A deadlocked retry
   and the MVar deadlock wait for S04.T03.
-- The guardian poll: "(vhc runtime weak)", "The poll".
+- The guardian poll is done (D292): "(vhc runtime gc)". C finalizers
+  at exit wait for T01b.
 - The weak `ThreadId` question (an open decision for M4): "(vhc
   runtime weak)", "Differences from GHC".
 - The thread record field not used yet (`metacont`): "(vhc runtime
@@ -4731,7 +4825,6 @@ Index only. Each line points to the section that has the detail.
   frozen thunk is done (D281): "(vhc runtime thunk)".
 - `re-raise-update!` in `vhc-run`: "(vhc runtime control)",
   "Printing an uncaught exception".
-- The `collect-request-handler` order: "(vhc runtime stats)".
 - `$continuation-link`: "(vhc runtime prims)".
 - The three primops marked M4: "Not in the runtime" above.
 - The rest of sched (deadlock, signals, the status codes 10, 11):

@@ -8,10 +8,13 @@
 ;;; An ephemeron table from each key to its weaks keeps them while the
 ;;; key lives. See Note [Weak liveness].
 ;;;
-;;; Nothing polls the guardian in M3 (D231): finalizers of dead keys
-;;; are kept, never run, and nothing runs at exit. take-dead-weaks! is
-;;; the poll. M4's collect-request-handler calls it; in M3 only the
-;;; tests do.
+;;; The poll is in three steps, for (vhc runtime gc)'s collection
+;;; step: drain-dead-cells! takes the cells the guardian handed back,
+;;; kill-dead-cells! kills them and their weaks and gives the Haskell
+;;; finalizers and the C work, and run-c-work! runs one piece of C
+;;; work. gc runs the C work at the next collection, as GHC.
+;;; take-dead-weaks! does the three at once, for the tests. Nothing
+;;; runs at exit yet (T01b).
 ;;;
 ;;; finalizeWeak# runs the C finalizers at once and hands back the
 ;;; Haskell one, as GHC's stg_finalizzeWeakzh.
@@ -19,13 +22,12 @@
 ;;; Every primop here that reads and then writes a weak, a cell or
 ;;; key-table does it in an interrupt window, where GHC takes
 ;;; LOCK_CLOSURE (Note [RTS state windows] in (vhc runtime rts)). The
-;;; poll takes one window per cell. C finalizers run after the
-;;; window, as GHC runs them after unlockClosure, but each C call has
-;;; its own window, in call-c-finalizer: see Note [C finalizers run
-;;; atomically]. A C finalizer that raises leaves the rest of its cell
-;;; and of the queue, and the disable count up: the
-;;; collect-request-handler that polls must guard each cell and
-;;; restore the count (see the Note).
+;;; drain takes one window per guardian read, the kill one per cell.
+;;; C finalizers run after the window, as GHC runs them after
+;;; unlockClosure, but each C call has its own window, in
+;;; call-c-finalizer: see Note [C finalizers run atomically]. A C
+;;; finalizer that raises leaves the rest of its work, and the
+;;; disable count up: gc guards each call and restores the count.
 ;;;
 ;;; Breaks of STYLE.md:
 ;;; - top-level shared state, made at load: the guardian and the key
@@ -42,6 +44,7 @@
 ;;; The source is the same in both variants.
 (library (vhc runtime weak)
   (export haskell-weak? take-dead-weaks!
+          drain-dead-cells! kill-dead-cells! run-c-work!
           prim:mkWeak^ prim:mkWeakNoFinalizer^ prim:addCFinalizerToWeak^
           prim:deRefWeak^ prim:finalizeWeak^ prim:touch^ prim:keepAlive^)
   (import (chezscheme)
@@ -88,7 +91,12 @@
   When a finalizer refers to the key, the handed-back cell keeps the
   key alive, so the two ephemerons stay intact until the cell is
   dropped. Until a poll marks the cell dead, deRefWeak# still gives 1.
-  GHC gives 0. M3 never polls, so in M3 such a weak keeps giving 1.
+  GHC gives 0. gc's collection step kills the cell right after the
+  collection that hands it back. The kill also kills every other weak
+  on that key, a weak with no cell too: their ephemerons stay intact
+  while the cell keeps the key. So a program sees 0 for all the weaks
+  on a dead key, as GHC. The kill only runs on cells found dead, so
+  this holds after T03's re-decision too.
 
   One guardian, unordered, as GHC: a key reachable only from another
   dead weak's finalizer dies in the same collection (D108).
@@ -123,16 +131,13 @@
   stay outside the window.
 
   The cost: a C finalizer that raises (a callback that raises, or a
-  bad address) leaves the disable count up. Then nothing is
-  preempted, in the whole process, until something resets the count,
-  and a program exits through the internal-error path. Only tests
-  make callbacks today, and none raises. No guard or dynamic-wind
+  bad address) leaves the disable count up. No guard or dynamic-wind
   in call-c-finalizer (the runtime never uses dynamic-wind, §8.6):
-  the catch site restores the count. For S04: a catcher at count 0
-  (the finalizer thread) calls all-interrupts-on!; a catcher at
-  count n >= 1 (the collect handler) keeps the count that
-  disable-interrupts gave before the call and enables back down to
-  n.
+  the catch site restores the count. gc guards each call and
+  restores the count (Note [C finalizers at the next collection] in
+  (vhc runtime gc)). finalizeWeak# and take-dead-weaks! don't: a
+  raise there leaves the count up, and a program exits through the
+  internal-error path.
 
   An explicit yield# or a block inside a callback still switches,
   and the other threads then run with interrupts off (the count
@@ -159,7 +164,7 @@
   ;; - finalizer: the Haskell IO action (maybe a thunk), or #f;
   ;; - c-finalizers: c-finalizer records, newest first;
   ;; - keep: the value while there are C finalizers, else #f;
-  ;; - dead?: set by finalizeWeak# or take-dead-weaks!.
+  ;; - dead?: set by finalizeWeak# or kill-dead-cells!.
   (define-record-type weak-cell
     (fields (mutable weak) (mutable finalizer) (mutable c-finalizers) (mutable keep)
             (mutable dead?))
@@ -213,7 +218,7 @@
              (or (not c) (not (weak-cell-dead? c)))))))
 
   ;; Kills cell c: marks it dead and clears it. Returns its Haskell
-  ;; finalizer (or #f) and its C finalizers, for run-c-finalizers!.
+  ;; finalizer (or #f) and its C finalizers, for run-c-work!.
   ;; Call it in a window. The order is GHC's: dead first, then C.
   (define (detach-cell! c)
     (let ([f (weak-cell-finalizer c)]
@@ -224,36 +229,77 @@
       (weak-cell-c-finalizers-set! c '())
       (values f cs)))
 
-  ;; Runs the C finalizers cs of the dead cell c, newest first, after
-  ;; the window. Each C call runs with interrupts off (Note [C
-  ;; finalizers run atomically]). Then clears keep: the value lives
-  ;; until the last C call is done (GHC #10904).
-  (define (run-c-finalizers! c cs)
-    (for-each (lambda (x)
-                (call-c-finalizer (c-finalizer-fptr x) (c-finalizer-ptr x)
-                                  (c-finalizer-flag x) (c-finalizer-eptr x)))
-              cs)
-    (weak-cell-keep-set! c #f))
+  ;; Runs one piece of C work, (c . cs) from kill-dead-cells!: the C
+  ;; finalizers cs of the dead cell c, newest first, each through
+  ;; (call fptr ptr flag eptr). call is call-c-finalizer, or gc's
+  ;; guarded version. Then clears keep: the value lives until the
+  ;; last C call is done (GHC #10904). Outside any window: each C
+  ;; call has its own (Note [C finalizers run atomically]).
+  (define (run-c-work! entry call)
+    (let ([c (car entry)])
+      (for-each (lambda (x)
+                  (call (c-finalizer-fptr x) (c-finalizer-ptr x)
+                        (c-finalizer-flag x) (c-finalizer-eptr x)))
+                (cdr entry))
+      (weak-cell-keep-set! c #f)))
 
-  ;; The Haskell finalizers of the keys found dead since the last
-  ;; call, in the order the guardian gives them. Kills their weaks and
-  ;; runs their C finalizers. A cell that finalizeWeak# killed is
-  ;; skipped, so a finalizer is handed out once. One window per cell,
-  ;; its C finalizers after it. GHC's scheduleFinalizers: M4 runs the
-  ;; list in one thread (runFinalizerBatch).
-  (define (take-dead-weaks!)
+  ;; The cells the guardian handed back since the last call, in its
+  ;; order. One window per read: two drains must not interleave inside
+  ;; the guardian. Kills nothing. A cell that is dead already
+  ;; (finalizeWeak#) comes back too: kill-dead-cells! skips it.
+  (define (drain-dead-cells!)
     (let loop ([acc '()])
       (disable-interrupts)
       (let ([c (the-guardian)])
-        (cond
-          [(not c) (enable-interrupts) (reverse acc)]
-          [(weak-cell-dead? c) (enable-interrupts) (loop acc)]
-          [else
-           (unlink-weak! (weak-cell-weak c))
-           (let-values ([(f cs) (detach-cell! c)])
-             (enable-interrupts)
-             (run-c-finalizers! c cs)
-             (loop (if f (cons f acc) acc)))]))))
+        (enable-interrupts)
+        (if c
+            (loop (cons c acc))
+            (reverse acc)))))
+
+  ;; Kills w and every other weak on its key, when the key is still
+  ;; there (the cell keeps it). Their cells, if any, are left to the
+  ;; caller: they were handed back too. In a window.
+  (define (kill-key-weaks! w)
+    (let ([e (weak-entry w)])
+      (when (and e (not (bwp-object? (car e))))
+        (for-each unlink-weak! (hashtable-ref key-table (car e) '())))
+      (unlink-weak! w)))
+
+  ;; Kills the cells of drain-dead-cells! and their weaks, one window
+  ;; per cell. A cell that is dead already is skipped, so a finalizer
+  ;; is handed out once. The other weaks on the cell's key die too
+  ;; (Note [Weak liveness]). Returns two lists, in the cells' order:
+  ;; the Haskell finalizers, and the C work, (cell . C finalizers) for
+  ;; each cell that has some, for run-c-work!. GHC's
+  ;; scheduleFinalizers: gc runs the Haskell ones in one thread
+  ;; (runFinalizerBatch).
+  (define (kill-dead-cells! cells)
+    (let loop ([cells cells] [fs '()] [work '()])
+      (cond
+        [(null? cells) (values (reverse fs) (reverse work))]
+        [else
+         (let ([c (car cells)])
+           (disable-interrupts)
+           (cond
+             [(weak-cell-dead? c)
+              (enable-interrupts)
+              (loop (cdr cells) fs work)]
+             [else
+              (kill-key-weaks! (weak-cell-weak c))
+              (let-values ([(f cs) (detach-cell! c)])
+                (enable-interrupts)
+                (loop (cdr cells)
+                      (if f (cons f fs) fs)
+                      (if (pair? cs) (cons (cons c cs) work) work)))]))])))
+
+  ;; The Haskell finalizers of the keys found dead since the last
+  ;; call, in the order the guardian gives them. Kills their weaks and
+  ;; runs their C finalizers right away (not at the next collection).
+  ;; For the tests: a program polls through gc's collection step.
+  (define (take-dead-weaks!)
+    (let-values ([(fs work) (kill-dead-cells! (drain-dead-cells!))])
+      (for-each (lambda (entry) (run-c-work! entry call-c-finalizer)) work)
+      fs))
 
   ;; A new cell of w with Haskell finalizer f (or #f). Registers k.
   (define (new-cell! k w f)
@@ -319,7 +365,7 @@
          (unlink-weak! w)
          (let-values ([(f cs) (detach-cell! c)])
            (enable-interrupts)
-           (run-c-finalizers! c cs)
+           (run-c-work! (cons c cs) call-c-finalizer)
            (if f (values 1 f) (values 0 0)))])))
 
   ;;; touch#, keepAlive#
