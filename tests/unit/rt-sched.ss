@@ -44,9 +44,10 @@
                  fork! fork-on! spawn-thread! thread-exit! run-main-thread! main-thread?
                  reset-scheduler!
                  timer-expired! set-scheduler-quantum! scheduler-quantum
-                 set-stack-limit-words! stack-limit-words check-expiry-count
+                 set-stack-limit-words! stack-limit-words check-expiry-count slice-state
                  thread-stack-words last-walk-hops
                  set-alloc-limit-flags! alloc-limit-flags check-alloc-limit!
+                 bring-check-forward!
                  run-queue-length live-thread-count timer-counts
                  scheduler-tick-rate next-tick-rate
                  sleeper-count io-waiter-count waiter-rounds))

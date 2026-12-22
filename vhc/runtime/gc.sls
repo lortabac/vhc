@@ -8,8 +8,9 @@
 ;;; hs-main installs, and the three perform*GC entries (base's
 ;;; performGC and friends, by ccall).
 ;;;
-;;; Later tasks hook in here (docs/runtime.md): the allocation limit
-;;; (T02), unreachable threads (T03), selector thunks (M5).
+;;; The handler also brings the allocation-limit check forward
+;;; (D294). Later tasks hook in here (docs/runtime.md): unreachable
+;;; threads (T03), selector thunks (M5).
 ;;;
 ;;; The runtime is checked --no-types. So this library can break some
 ;;; STYLE rules, and does:
@@ -32,7 +33,7 @@
           (only (vhc runtime thread) current-thread thread-handlers thread-handlers-set!)
           (only (vhc runtime exception) run-finalizer-batch-name)
           (only (vhc runtime control) prim:catch^)
-          (only (vhc runtime sched) spawn-thread!)
+          (only (vhc runtime sched) spawn-thread! bring-check-forward!)
           (only (vhc runtime weak) drain-dead-cells! kill-dead-cells! run-c-work!
                 detach-live-c-work!)
           (only (vhc runtime ffi) call-c-finalizer)
@@ -59,8 +60,11 @@
      (Int, §8.1), arr a vector (Array#) in the guardian's order.
 
   T03 adds its thread guardian between 2 and 3, and raise-in! after
-  5. T02 adds bring-check-forward! after 5. M5's selector sweep goes
-  here too (§8.2).
+  5. M5's selector sweep goes here too (§8.2).
+
+  After the step, gc-request-handler calls sched's
+  bring-check-forward! (D294; Note [The allocation limit] in (vhc
+  runtime sched)).
 
   The batch thread comes from sched's spawn-thread!: mask 0, at the
   back of the run queue, no quick-switch!. It looks up
@@ -197,9 +201,11 @@
     (enable-interrupts)
     (void))
 
-  ;; The collect-request-handler: hs-main installs it.
+  ;; The collect-request-handler: hs-main installs it. See Note [The
+  ;; allocation limit] in (vhc runtime sched) for the second call.
   (define (gc-request-handler)
-    (gc-collect! #f))
+    (gc-collect! #f)
+    (bring-check-forward!))
 
   ;;; The batch thread
 

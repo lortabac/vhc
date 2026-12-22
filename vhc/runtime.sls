@@ -294,8 +294,9 @@
     suspend! block! wake! fork! fork-on! spawn-thread! thread-exit! run-main-thread!
     reset-scheduler! run-queue-length live-thread-count main-thread?
     timer-expired! set-scheduler-quantum! scheduler-quantum timer-counts
-    set-stack-limit-words! stack-limit-words check-expiry-count thread-stack-words
+    set-stack-limit-words! stack-limit-words check-expiry-count slice-state thread-stack-words
     last-walk-hops set-alloc-limit-flags! alloc-limit-flags check-alloc-limit!
+    bring-check-forward!
     scheduler-tick-rate next-tick-rate
     prim:delay^ prim:waitRead^ prim:waitWrite^ remove-from-waiters!
     sleeper-count io-waiter-count waiter-rounds

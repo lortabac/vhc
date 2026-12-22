@@ -2713,6 +2713,7 @@ don't parameterize it: the empty continuation undoes a parameterize).
 | The stack limit | `(set-stack-limit-words! n)`, `(stack-limit-words)` | `-K`, in words; 0 is no limit (tools and tests, unless they set it; `reset-scheduler!` sets 0). Below, "The stack limit" |
 | The allocation limit | `(set-alloc-limit-flags! kill hook)`, `(alloc-limit-flags)` | GHC's `allocLimitKill` and `allocLimitRunHook`: `setAllocLimitKill`'s two args (0 is false), and the two as two values. Defaults `#t`, `#f`; `reset-scheduler!` puts them back |
 | | `(check-alloc-limit! t)` | control's `restore-mask!` to 0 calls it, interrupts off, `t` current: queues `AllocationLimitExceeded` if `t` is over its limit. Below, "The allocation limit" |
+| | `(bring-check-forward!)` | gc's `gc-request-handler` calls it after its collection, count 1 or more: a current thread over its limit gets a check-only expiry at the next tick (D294). Never raises. Below, "The allocation limit" |
 | Async exceptions | `(deliver-pending!)` | raises the first pending entry in the current thread: count exactly 1, never returns but in a resumer (below) |
 | | `(throw-to-self! payload message)` | `killThread#` on the current thread: the entry at the front, delivered at once, mask or not; inside a transaction too, which it aborts |
 | | `(raise-async-self! payload message)` | the runtime's own (`-K`, the allocation limit), count 1: at mask 0 raised at once (the timer armed first; inside a transaction too, which it aborts), and returns only in a resumer, giving `#t` (raised); else queued as `queue-throwto!` does, with source `#f`, and gives `#f` |
@@ -2731,7 +2732,7 @@ don't parameterize it: the empty continuation undoes a parameterize).
 | | `block!`, `wake!` | mvar, stm (a retry's wait), thunk (through `set-blackhole-hooks!`) and async (`throwTo`) use them |
 | | the marked spots | `timer-expired!` (async exceptions, `-K` and the allocation limit now; S04: pending signals), `poll-waiters!` on `EINTR` (S04: the signal handler threads), `no-runnable!` (S04.T03: deadlock) |
 | The tool rule | `(reset-scheduler!)` | back to one thread, below |
-| Tests only | `run-queue-length`, `live-thread-count`, `timer-counts`, `restart-count` (the in-flight restarts so far, never reset), `scheduler-tick-rate`, `next-tick-rate`, `sleeper-count`, `io-waiter-count`, `waiter-rounds`, `check-expiry-count` | read the state |
+| Tests only | `run-queue-length`, `live-thread-count`, `timer-counts`, `restart-count` (the in-flight restarts so far, never reset), `scheduler-tick-rate`, `next-tick-rate`, `sleeper-count`, `io-waiter-count`, `waiter-rounds`, `check-expiry-count`, `slice-state` (the slice's ticks, `slice-left`, `context-switch?` and its start, as a list) | read the state |
 | | `(thread-stack-words t limit)`, `(last-walk-hops)` | the `-K` walk of the current thread `t`, with its marks (above); the links the last one visited |
 
 Who uses the kernel exports today: mvar and thunk call `block!` and
@@ -2923,7 +2924,7 @@ get another one (GHC raises only when the stack must grow).
 
 ### The allocation limit
 
-Note [The allocation limit] (D265, D283). A port of GHC 9.14.1's
+Note [The allocation limit] (D265, D283, D294). A port of GHC 9.14.1's
 check in `schedulePostRunThread` (rts/Schedule.c). A thread with its
 `alloc-limit?` on and its counter below 0:
 - kill on (GHC's `allocLimitKill`, the default): it gets
@@ -2940,17 +2941,31 @@ base's handler in a new thread (spec §11). base never calls
 Where: `timer-expired!`'s marked spot after `-K`, the same way
 (another thread to run: queued and the slice ends; else raised now
 with a fresh slice, or queued if masked); `check-only!` (only with a
-stack limit, in the internal variant), raised with the rest of the
-slice; and control's
+stack limit, in the internal variant, or right after a collection),
+raised with the rest of the slice, or queued if masked; and control's
 `restore-mask!` to 0 (`check-alloc-limit!`), inside a transaction
 too, queued and raised there. The counter is reset before the raise: the
 raise does not return in the thread, and in a resumer the current
 thread is another one. One queued entry at a time (source `#f`, the
 message `eq?`), as `-K`; the counter is still reset at each hit.
 
-Limits (spec §11): checked once per slice and at unmasks, not each 4
-KiB block, so a thread can go a slice's allocation past its limit
-(D283 has the numbers); a thread blocked over its limit is not woken;
+After a collection (D294): gc's `gc-request-handler` calls
+`bring-check-forward!`. With a current thread, its flag on, its
+counter below 0 and `(set-timer 1)` giving more than 1, it adds
+`left - 1` to `slice-left`. Else it puts the timer back. So the next
+tick is a `check-only!` expiry: no rate sample, no switch, the slice
+keeps its ticks. `arm-chunk!` splits only with a stack limit, so this
+credit is the only way to get one otherwise. The handler never
+raises: the check-only expiry does, in the thread. Inside
+`atomically#` at mask 0 it raises and aborts the transaction (D290).
+After `quick-switch!` it works the same: `context-switch?` stays, so
+the slice's end takes no sample. Not called from the `perform*GC`
+entries (they run in the thread's own window).
+
+Limits (spec §11): checked once per slice, after each collection and
+at unmasks, not each 4 KiB block, so a thread can go about
+`collect-trip-bytes` (8 MiB) past its limit (D294 has the numbers);
+a thread blocked over its limit is not woken;
 the bytes are Chez's; one queued copy under a mask, where GHC queues
 one per block.
 
@@ -4092,7 +4107,7 @@ runs after each collection. A port of GHC 9.14.1's
 `scheduleFinalizers` and `runSomeFinalizers` (`rts/Weak.c`) and the
 order in `scheduleDoGC` (`rts/Schedule.c`). It imports thunk, apply,
 thread, exception (`run-finalizer-batch-name`), control (`catch#`),
-sched (`spawn-thread!`), weak (the poll's steps), ffi
+sched (`spawn-thread!`, `bring-check-forward!`), weak (the poll's steps), ffi
 (`call-c-finalizer`), stats (`stats-collect!`) and rts
 (`error-belch!`). Nothing it imports imports it. The source is the
 same in both variants.
@@ -4100,7 +4115,7 @@ same in both variants.
 | Export | What it does |
 |---|---|
 | `(gc-collect! g)` | the step, below. `g` a generation, or `#f` for a plain `(collect)` |
-| `(gc-request-handler)` | `(gc-collect! #f)`: the `collect-request-handler` that `hs-main` installs |
+| `(gc-request-handler)` | `(gc-collect! #f)`, then sched's `bring-check-forward!` (D294): the `collect-request-handler` that `hs-main` installs |
 | `(run-exit-c-finalizers!)` | the C finalizers at exit, below. `hs-main` hands it to rts |
 | `rts:performGC`, `rts:performMajorGC`, `rts:performBlockingMajorGC` | the step with generation 0 or the oldest, in a window. See (vhc runtime rts)'s entries table |
 | `(pending-c-finalizer-count)`, `(run-finalizers-fallback n arr)` | for the tests: the C work waiting for the next collection, and the batch's fallback loop |
@@ -4152,8 +4167,12 @@ work first, then `detach-live-c-work!`'s, each piece through the same
 guarded call, so each runs once. The Haskell finalizers don't run.
 rts calls it after the flush, unless the exit is fast.
 
-Later tasks hook in here: T02's `bring-check-forward!` after step 5,
-T03's thread guardian between 2 and 3 and its `raise-in!` after 5,
+After the step, the handler (not the `perform*GC` entries) calls
+sched's `bring-check-forward!` (D294): a thread over its allocation
+limit gets its check at the next tick, so it goes at most about 8
+MiB past. It only moves the timer and never raises.
+
+Later tasks hook in here: T03's thread guardian between 2 and 3 and its `raise-in!` after 5,
 M5's selector sweep (§8.2).
 
 ### Differences from GHC

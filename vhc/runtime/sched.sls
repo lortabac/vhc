@@ -89,12 +89,13 @@
           reset-scheduler!
           ;; The timer
           timer-expired! set-scheduler-quantum! scheduler-quantum
+          bring-check-forward!
           ;; The stack limit
           set-stack-limit-words! stack-limit-words
           ;; The allocation limit
           set-alloc-limit-flags! alloc-limit-flags check-alloc-limit!
           ;; For the tests
-          check-expiry-count thread-stack-words last-walk-hops
+          check-expiry-count slice-state thread-stack-words last-walk-hops
           run-queue-length live-thread-count timer-counts restart-count
           scheduler-tick-rate next-tick-rate
           sleeper-count io-waiter-count waiter-rounds)
@@ -226,9 +227,9 @@
     thunk windows have no check either). Its own work is one window.
   - No current thread (the scheduler itself): nothing. The next
     switch-in! arms.
-  - A part's end with slice ticks left (a stack limit is set):
-    check-only!, the checks only (-K, the allocation limit), then the
-    next part.
+  - A part's end with slice ticks left (a stack limit is set, or
+    bring-check-forward! ran): check-only!, the checks only (-K, the
+    allocation limit), then the next part.
   - The marked spot. A pending async exception at mask 0 (inside a
     transaction too: it aborts): with a switch due (as below), the
     slice ends and suspend!'s return delivers it. Else arm the timer,
@@ -263,10 +264,12 @@
   fork# is GHC's context_switch: the parent goes on for at most
   quick-switch-ticks (GHC: the rest of its nursery block), then the
   expiry puts it at the back of the queue. That slice gives no rate
-  sample (context-switch?), and it has no parts left. forkOn# keeps
-  the slice (GHC's stg_forkOnzh sets no context_switch), but arms the
-  timer if it was off. A child never runs at once: main/fork-noyield
-  (checked with GHC) prints main first.
+  sample (context-switch?), and it has no parts left, or one if
+  bring-check-forward! runs in it (Note [The allocation limit]).
+  forkOn# keeps the slice (GHC's stg_forkOnzh sets no
+  context_switch), but arms the timer if it was off. A child never
+  runs at once: main/fork-noyield (checked with GHC) prints main
+  first.
 
   reset-scheduler!, the exit (rts) and the idle loop turn the timer
   off. The handler does nothing in the idle loop anyway (no current
@@ -378,20 +381,29 @@
   - the timer's marked spot, after -K, the same way (Note [The
     timer]): with another thread to run, queued and the slice ends;
     else raised now with a fresh slice, or queued (masked);
-  - check-only! (only with a stack limit in the internal variant:
-    Note [The stack limit]): raised with the rest of the slice, or
-    queued;
+  - check-only! (with a stack limit in the internal variant: Note
+    [The stack limit]; or right after a collection, below): raised
+    with the rest of the slice, or queued;
   - control's restore-mask! to 0 (check-alloc-limit!), inside a
     transaction too: queued, and restore-mask! delivers it. So
     allocLimit3's mask_ gets it at its end, whether an expiry landed
     inside the mask or not (GHC: queued inside, raised at the
     unmask).
+  After a collection (D294), gc's collect-request handler calls
+  bring-check-forward!. For a thread over its limit, it sets the
+  timer to 1 and moves the rest of the timer to slice-left. So the
+  next tick is a check-only! expiry, and the slice keeps its ticks:
+  no rate sample, no switch. The handler itself can't raise, so it
+  only moves the timer. A fork# slice keeps its context-switch?, so
+  its end still takes no sample. The perform*GC entries don't call
+  it: they run in the thread's own window.
+
   GHC checks at each return to the scheduler: each 4 KiB block, each
   yield, block or switch. So a thread here can go past its limit by
-  a slice's allocation (D283 has the numbers), and a thread that
-  blocks before each expiry is checked only at its unmasks. A blocked
-  thread over its limit stays blocked (GHC's throwToSelf takes it off
-  its queue).
+  about collect-trip-bytes (8 MiB; D294 has the numbers), and a
+  thread that blocks before each expiry is checked only at its
+  unmasks. A blocked thread over its limit stays blocked (GHC's
+  throwToSelf takes it off its queue).
 
   Masked: queued, delivered at a safe point. Inside a transaction at
   mask 0 it is raised as outside and aborts the transaction. One
@@ -878,7 +890,8 @@
           (check-only! t)
           (slice-expired! t))))
 
-  ;; A check-only expiry: slice ticks are left (arm-chunk!). Only the
+  ;; A check-only expiry: slice ticks are left (arm-chunk!, or
+  ;; bring-check-forward!'s credit). Only the
   ;; checks run, and a delivery; no rate sample, no switch. The slice
   ;; goes on: the next part is armed, also before a raise. Count 1 at
   ;; entry.
@@ -977,6 +990,20 @@
       (when (< 0 left quick-switch-ticks) (set-timer left)))
     (set! slice-left 0)
     (set! context-switch? #t))
+
+  ;; After a collection: a current thread over its allocation limit
+  ;; gets a check-only expiry at the next tick. A timer at 1 or off
+  ;; is left as it was. Interrupts off. See Note [The allocation
+  ;; limit].
+  (define (bring-check-forward!)
+    (let ([t (current-thread)])
+      (when (and t
+                 (thread-alloc-limit? t)
+                 (< (rts:stg_getThreadAllocationCounterzh) 0))
+        (let ([left (set-timer 1)])
+          (if (> left 1)
+              (set! slice-left (+ slice-left (- left 1)))
+              (set-timer left))))))
 
   ;; forkOn#: the slice goes on, but the timer runs. Interrupts off.
   (define (ensure-armed!)
@@ -2050,6 +2077,12 @@
 
   ;; The check-only expiries so far.
   (define (check-expiry-count) check-expiries)
+
+  ;; The current slice as a list: its ticks, the ticks not armed yet
+  ;; (slice-left), the fork# flag (context-switch?) and its start in
+  ;; ns.
+  (define (slice-state)
+    (list slice-ticks slice-left context-switch? slice-start-ns))
 
   ;; The tick rate now, in ticks per ms.
   (define (scheduler-tick-rate) tick-rate)
