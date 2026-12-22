@@ -701,8 +701,8 @@
   - HAN and RST: Chez's register-signal-handler with signal-arrived!.
     Chez's C handler (no SA_RESTART, as GHC's) queues the signal, and
     signal-arrived! runs at the next event check, at count 0. That
-    may be inside poll-waiters!'s EINTR window, with no current
-    thread;
+    may be inside poll-waiters!'s EINTR window or the idle loop's
+    window before poll, with no current thread;
   - DFL and IGN: signal(2) with SIG_DFL or SIG_IGN.
   The disposition, the table, GHC's n_haskell_handlers
   (user-handler-count) and reset-signals change in one window, as

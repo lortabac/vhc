@@ -187,6 +187,27 @@
               (call "ualarm" '(word32 word32) 'word32 200000 0)
               (let ([v (prim:takeMVar^ m)])
                 (write (list v (< (- (rts:getMonotonicNSec) t0) 1500000000))))))]
+         [(string=? mode "before-idle")
+          ;; A signal Chez defers before the idle loop's poll: main
+          ;; sends it with interrupts off, then blocks at once, with
+          ;; no window, and a sleeper makes the idle poll wait 2 s.
+          ;; The window before the poll starts the handler thread,
+          ;; which wakes main.
+          (let ([main (current-thread)])
+            (define-top-level-value run-handlers-ptr-name
+              (lambda (p sig s)
+                (call "free" '(addr) 'void p)
+                (wake! main sig)
+                0))
+            (sig-install 10 han)
+            (prim:fork^ (lambda (s) (prim:delay^ 2000000) 0))
+            (prim:yield^)
+            (let ([t0 (rts:getMonotonicNSec)])
+              (disable-interrupts)
+              (send! 10)
+              (let ([v (block! 'mvar 1 (lambda () 0))])
+                (write (list v (sleeper-count)
+                             (< (- (rts:getMonotonicNSec) t0) 500000000))))))]
          [(string=? mode "two")
           ;; Two signals at one event check: two threads, arrival order.
           (stand-in!)
@@ -327,6 +348,10 @@
 (check-equal! "EINTR in the idle loop starts the thread"
               '(0 "(14 #t)" "")
               (run-child "eintr"))
+
+(check-equal! "a signal deferred before the idle poll: the thread starts at once"
+              '(0 "(10 1 #t)" "")
+              (run-child "before-idle"))
 
 (check-equal! "two signals at one event check: two threads, arrival order"
               '(0 "(10 12)" "")

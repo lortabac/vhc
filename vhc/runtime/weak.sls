@@ -173,9 +173,10 @@
   and the other threads then run with interrupts off (the count
   leaks to them) until the callback's thread gets back and finishes
   its C call. That is S06's (a callback needs its own nested
-  scheduler loop, D62). S04 may run C finalizers in the finalizer
-  thread, but only through call-c-finalizer: a cache by fptr must
-  keep the window.
+  scheduler loop, D62). C finalizers run from gc's collection step
+  (at the next collection, D292) and at exit (D293), always through
+  call-c-finalizer; its fptr cache keeps the C call alone in the
+  window (D293).
   tests/unit/rt-tables.ss ("E. C finalizers in threads") fails
   without the window.
   |#

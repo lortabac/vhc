@@ -1700,7 +1700,8 @@ and `startSignalHandlers`:
   (GHC's `sig_mutex`). The C procedures are looked up before it.
 - Chez's C handler queues the signal (no `SA_RESTART`, as GHC).
   `signal-arrived!` runs at the next event check, at count 0, maybe
-  with no current thread (`poll-waiters!`'s `EINTR` window). It does
+  with no current thread (`poll-waiters!`'s `EINTR` window, or the
+  idle loop's window before `poll`). It does
   everything in one window:
   - `RST`: `signal(sig, SIG_DFL)`, and sig goes in the reset set. The
     table keeps `RST`, as GHC. If sig was in the set already, this is
@@ -2212,7 +2213,10 @@ the signal and a zero buffer with `si_signo`; RST resets the
 disposition and keeps the table entry; a second RST signal queued
 before the reset kills (138); IGN and DFL; DFL set before the handler
 ran starts nothing; the flag off starts nothing, RST still resets;
-`EINTR` in the idle loop starts the thread (`ualarm`); two signals at
+`EINTR` in the idle loop starts the thread (`ualarm`); a signal sent
+with interrupts off right before main blocks (a 2 s sleeper) starts
+its thread at once, in the idle loop's window before `poll`
+(D298; fails without the window); two signals at
 one event check run in arrival order; no binding: the thread ends;
 program start: SIGINT not caught, then RST, one thread, the second
 SIGINT gives 130; RST installed again after its reset runs the
@@ -3225,7 +3229,12 @@ has the detail.
 - The idle loop: nothing runnable, but waiters. The timer goes off
   and `idle-loop!` runs in an empty continuation (D271), so the last
   blocked thread's frames are not held. No thread is current; the
-  disable count stays 1. `poll` waits until the first sleeper's
+  disable count stays 1. Each round first opens one window, so Chez
+  runs the signal handlers it deferred while interrupts were off
+  (the primop's window, the switch, the round); if one queued a
+  thread, no `poll` (D298, found by trunk-check: UserInterrupt's
+  `raise(SIGINT)` right before `threadDelay` waited the whole delay).
+  Else `poll` waits until the first sleeper's
   `wake-at` (rounded up to a ms, at most 2^31-1 ms), or with no
   timeout when only IO waiters are left. It loops until a thread is
   runnable. With nothing runnable and no waiter, the deadlock loop
@@ -3234,12 +3243,10 @@ has the detail.
   Chez runs the signal handlers it deferred. They see
   `(current-thread)` `#f`, and queue the handler threads (D296).
   Then the sleepers are checked again; the loop ends since a thread
-  is runnable. A signal Chez queued while interrupts were off, from
-  the last window to `poll`, gives no `EINTR`: its handler runs at the
-  timeout or the next `EINTR` (GHC's `select` too). The deadlock
-  wait opens a window right before its `poll`: that takes the
-  signals deferred during the step, but the race from that window to
-  `poll` stays (below, "Deadlock").
+  is runnable. A signal Chez queues from the window before `poll` to
+  `poll` gives no `EINTR`: its handler runs at the timeout or the
+  next `EINTR` (GHC's `select` too). The deadlock wait has the same
+  window and the same race (below, "Deadlock").
   Any other `poll` error turns interrupts on and is a Chez error.
 - errno: the scheduler's `poll` is a `foreign-call`, so it writes the
   errno cache. It runs only with no thread current (`switch-out!`
@@ -3299,6 +3306,12 @@ the source has the detail.
   deadlock?` and exits 1. Called again (the flush blocked), it writes
   the message and exits 1 with no flush. GHC 9.14.1 crashes there
   (spec §11).
+- A deadlock among threads a CAF holds (above, "What the scheduler
+  holds") is never found: the step resurrects nobody. base's
+  `runMainIO` installs SIGINT's `RST`, so `any-user-handlers?` is
+  true and the loop waits for a signal: the program can hang until it
+  gets one (conc034 at `-O1`, where GHC floats its knot to CAFs;
+  D298, §11). GHC resurrects the threads.
 - The race: a signal that Chez queues after the last window and
   before `poll` gives no `EINTR`. It is seen at the next signal. GHC's
   `pause` has the same race.
@@ -3341,7 +3354,8 @@ capability), and locked 1 for a `forkOn#` thread, else 0. So
 ### What the scheduler holds
 
 D103: a thread blocked on an `MVar#` or a thunk must be collectable
-when nothing else reaches it (S04 finds such threads). So:
+when nothing else reaches it (gc's step finds such threads, D295).
+So:
 
 - strongly: the run queue, the sleepers, the IO waiters (as GHC's
   run queue, `sleeping_queue` and `blocked_queue`), and the running
@@ -3354,6 +3368,12 @@ when nothing else reaches it (S04 finds such threads). So:
   target, and what holds the target). `the-blackhole` is the
   no-thread one while sched runs, and a thread's `cont` is cleared
   when it runs or ends.
+
+One more strong path, not in sched: a top-level CAF is a root, so
+the thread evaluating it (the owner of its blackhole) and the threads
+blocked on it stay reachable. They never get `BlockedIndefinitely*`
+or `NonTermination` (spec §11 "CAFs never collected", D298). GHC
+collects CAFs and resurrects them.
 
 The live count (`live-thread-count`) counts threads that have not
 exited, collected ones included, until the reset.
@@ -3403,7 +3423,8 @@ and a stale errno. Main's `pending` is emptied too.
   order).
 - With nothing to run and no waiter, the deadlock loop (D297, above)
   where GHC runs `scheduleDetectDeadlock`. Where GHC 9.14.1 crashes
-  (nothing to wait for), we print "no threads to run" and exit 1.
+  (nothing to wait for), we print "no threads to run" and exit 1. A
+  deadlock among threads a CAF holds waits for a signal (above).
 - The slice is a tick count, not GHC's 10 ms ticks; a loop that never
   allocates is preempted, also under `-C0` (spec §11, D274).
 - After `fork#` the parent runs at most 1000 more ticks (GHC: to the
@@ -3425,8 +3446,9 @@ and a stale errno. Main's `pending` is emptied too.
   `poll`; a flush that blocks gives the message once; SIGINT and
   SIGPIPE after `init-signal-handlers!` and hs-main with `=no`. In
   the process: a tool with no hooks keeps the Chez error. The
-  `tests/run/core/main` cases `deadlock-*` and
-  `tests/run/main/DeadlockSignal.hs` run whole programs.
+  `tests/run/core/main` cases `deadlock-*`,
+  `tests/run/main/DeadlockSignal.hs` and `tests/run/ghc` batch 4
+  (D298, see (vhc runtime gc)'s Tests) run whole programs.
 - `tests/unit/rt-sched.ss`: fork and join, ids, the inherited mask,
   an uncaught raise in a child, the switch of head, errno and
   counter, `block!`/`wake!` and the status they set, the errors, the
@@ -4289,6 +4311,9 @@ The contract test checks the 7 primops' arity and result count; its
 so no garbage C finalizer is ever recorded.
 `tests/unit/rt-gc.ss` covers the poll through gc's step (see (vhc
 runtime gc)); `tests/unit/rt-resurrect.ss` the re-decision.
+`tests/run/main/Finalizers.hs` (D298) runs `addFinalizer`, `deRefWeak`
+after `performMajorGC` and `newForeignPtr finalizerFree` as a whole
+program; conc031 and T7970 (`tests/run/ghc` batch 4) the order.
 `tests/unit/rt-tables.ss` ("E. C finalizers in threads") checks
 D289 at `-C0`: two threads switched out inside callbacks, and a
 sweep that makes the timer expire at a leaf callback's entry. Both
@@ -4354,8 +4379,10 @@ The handler context (Note [The handler context]):
 - the step runs at count 1 or more: Chez runs the handler at 1, and
   the `perform*GC` entries open a window. So no switch can happen in
   it;
-- it may run with no current thread (`poll-waiters!`'s `EINTR`
-  window): nothing in it needs one;
+- it may run with no current thread: the idle loop's window before
+  `poll` (the most common: a request deferred on the way into the
+  idle loop, D298), `poll-waiters!`'s `EINTR` window and the deadlock
+  step. Nothing in it needs one;
 - it always collects and never raises: the handler can't be returned
   to after an escape;
 - it never runs Haskell code: the batch runs later, in its thread. A
@@ -4473,6 +4500,11 @@ finished threads and a thread that dies in the step are not
 registered again; a `finalizeWeak#`'d cell in the re-decision; no
 current thread; the reset rule; the handler route; in a child
 process, main held only by `main-cell`.
+
+`tests/run/ghc` batch 4 (D298: conc018, conc019, conc024, conc031,
+conc033, conc034 at `-O0` only, mask002, T4030, T5866, T7636, T7970)
+and `tests/run/main/Finalizers.hs` run whole programs through `make
+trunk-check`.
 
 ## (vhc runtime stable)
 
@@ -5126,9 +5158,11 @@ Index only. Each line points to the section that has the detail.
 
 - STM is done (D285-D288, D290): "(vhc runtime stm)". Unreachable
   threads and the idle step are done (D295, D297): "(vhc runtime
-  gc)", "(vhc runtime sched)", "Deadlock".
+  gc)", "(vhc runtime sched)", "Deadlock". A deadlock among threads
+  a CAF holds is never found (D298, §11): "What the scheduler holds".
 - The guardian poll and the C finalizers at exit are done (D292,
-  D293): "(vhc runtime gc)".
+  D293): "(vhc runtime gc)". `tests/run/ghc` batch 4 and the
+  Finalizers program run them as whole programs (D298).
 - The thread record field not used yet (`metacont`): "(vhc runtime
   thread)", "The record".
 - `errno` on a context switch: "(vhc runtime ffi): errno".

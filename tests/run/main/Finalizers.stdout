@@ -1,0 +1,5 @@
+weak alive: 2
+42
+finalizer ran
+weak dead after the GC
+end

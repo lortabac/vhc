@@ -157,8 +157,10 @@
   - runs at count 1 or more. The perform*GC entries open a window
     first. No thread switch can happen during the step, so the guard
     around each C call is safe;
-  - may run with no current thread: poll-waiters!'s EINTR window in
-    the idle loop, and the deadlock step. Nothing here needs one;
+  - may run with no current thread: the idle loop's window before
+    poll (the most common: a request deferred on the way into the
+    idle loop, D298), poll-waiters!'s EINTR window, and the deadlock
+    step. Nothing here needs one;
   - must always collect, and must never raise: the handler can't be
     returned to after an escape (s/7.ss, $collect-rendezvous). So each
     C call is guarded, and the report of a raise is guarded too;

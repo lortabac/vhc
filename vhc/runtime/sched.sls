@@ -177,11 +177,12 @@
   enables, as if deliver-pending! had not run.
 
   A round of the waiters and the idle loop (Note [Timers and IO]) run
-  with the count at 1 and no current thread. A poll that failed with
-  EINTR opens one window, in any round (poll-waiters!):
-  enable-interrupts then disable-interrupts, so Chez runs the signal
-  handlers it deferred. In practice only the idle wait gets EINTR: a
-  poll with timeout 0 does not on Linux.
+  with the count at 1 and no current thread. Each idle round opens
+  one window before its poll (wait-for-waiters!, D298), and a poll
+  that failed with EINTR opens one too, in any round (poll-waiters!):
+  enable-interrupts then disable-interrupts, so Chez runs the
+  handlers it deferred (signals, a collect request). In practice only
+  the idle wait gets EINTR: a poll with timeout 0 does not on Linux.
 
   The errors (nothing to run, a thread with no continuation, a poll
   that failed) turn interrupts on first. wake!'s error ("not
@@ -465,16 +466,22 @@
   with no timeout when only IO waiters are left. It loops until a
   thread is runnable.
 
+  The window before poll: each round of the idle loop first opens one
+  window (enable-interrupts then disable-interrupts), so Chez runs the
+  signal handlers it deferred while interrupts were off (the
+  primop's window, the switch, the round). They see (current-thread)
+  #f and queue the handler threads (D296). If one queued a thread,
+  the round doesn't poll. Without it, a signal sent just before a
+  block (UserInterrupt: an unsafe raise(SIGINT), then threadDelay)
+  waited for the whole delay: no EINTR, since it came before poll
+  (D298, found by trunk-check). The deadlock wait does the same
+  (Note [Deadlock]). The race from that window to poll stays: a
+  signal Chez queues there makes no EINTR and runs only at the
+  timeout or at the next EINTR (GHC's select has the same race).
+
   EINTR: one window (Note [Windows in sched]), so the deferred Chez
-  signal handlers run. They see (current-thread) #f, and queue the
-  handler threads (D296). Then the sleepers are checked again. A
-  signal that Chez queues while interrupts are off, anywhere from
-  the last window to poll (the primop's window, the switch, the
-  round), makes no EINTR: its handler runs only at the timeout or at
-  the next EINTR (GHC's select has the same race). The deadlock
-  wait opens a window right before its poll: that takes the signals
-  deferred during the step, but the race from that window to poll
-  stays (Note [Deadlock]). Any other poll error turns interrupts on
+  signal handlers run, as above. Then the sleepers are checked
+  again. Any other poll error turns interrupts on
   and is a Chez error.
 
   errno: the round's poll is a foreign-call, so it writes the errno
@@ -491,8 +498,9 @@
   wait for a signal, Note [Deadlock]) only runs when the run queue,
   the sleepers and the IO waiters are all empty. Threads blocked on
   an unreachable MVar are still found at every major collection,
-  sleepers or not (GHC's resurrectThreads). Nothing collects while idle (GHC's
-  non-threaded RTS neither).
+  sleepers or not (GHC's resurrectThreads). Idling starts no
+  collection (GHC's non-threaded RTS neither), but a collect request
+  Chez deferred runs in the idle window before poll (D298).
 
   remove-from-waiters! is S02's hook (throwTo, killThread of a thread
   in threadDelay): GHC's syncDelayCancel and syncIOCancel. See Note
@@ -1537,15 +1545,19 @@
     (unless (wake-sleepers! (monotonic-ns))
       (when (pair? io-waiters) (poll-waiters! 0))))
 
-  ;; The idle loop's rounds: each waits in poll until the first
-  ;; sleeper's time or an IO waiter is ready. Returns when a thread
-  ;; is runnable, or no waiter is left. Interrupts off, no current
-  ;; thread.
+  ;; The idle loop's rounds: each opens one window, so the signals
+  ;; Chez deferred start their threads (D298), then, if none did,
+  ;; waits in poll until the first sleeper's time or an IO waiter is
+  ;; ready. Returns when a thread is runnable, or no waiter is left.
+  ;; Interrupts off, no current thread.
   (define (wait-for-waiters!)
     (set! rounds (+ rounds 1))
     (let loop ()
       (unless (wake-sleepers! (monotonic-ns))
-        (poll-waiters! (idle-timeout))
+        (enable-interrupts)
+        (disable-interrupts)
+        (when (null? run-head)
+          (poll-waiters! (idle-timeout)))
         (when (and (null? run-head) (waiters?)) (loop)))))
 
   ;; Polls the IO waiters (maybe none) with timeout ms, and wakes the
