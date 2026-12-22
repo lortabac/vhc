@@ -17,9 +17,10 @@ forms), and for main/: Exception.Type, Control.Exception.Base,
 IO.Exception (the names the runtime looks up, with a closed
 SomeException = ErrorMsg Addr# | ExitOk | ExitFail Int#),
 TopHandler (runMainIO, topHandler, a block-buffered stdout through
-putBuf and flushStdHandles), and Conc.Signal and Weak.Finalize (one
-stub IO () each: runHandlersPtr and runFinalizerBatch are runtime
-roots, so they must be there). Every runtime root needs a binder
+putBuf and flushStdHandles), Conc.Signal (a stub IO (): runHandlersPtr
+is a runtime root, so it must be there) and Weak.Finalize
+(runFinalizerBatch, GHC's loop: n-1 down to 0, each finalizer of the
+Array# under catch#). Every runtime root needs a binder
 here, or the main/ cases fail to plan. It is compiled once, at level 3 only.
 StaticPtr.Internal (makeStatic) is needed only for its interface at
 compile time: the float replaces every call.
@@ -65,6 +66,10 @@ exe with `-s<file>` and `--info`.
 | fork-raise | forks a child that writes and raises with no `catch#`: the child dies silently, main writes and returns | 0 |
 | delay | forks three children that `delay#` 10, 20, 30 ms then write; main sleeps 100 ms in C (usleep), so one round wakes all three to the front: "30 20 10", then `delay#` 0 and "done" | 0 |
 | hog-waiters | every wait under a hog that never allocates: a sleeper fills an MVar#, a reader blocks in `waitRead#` on a pipe another thread writes after a `delay#`, two threads force one CAF (written once), a late sleeper sleeps 10 s. main takes the four results in a fixed order, writes them and returns with the hog and the late sleeper alive | 0 |
+| weak-exit | a weak on `()` with a Haskell and a C finalizer (`weak_exit_fin` of the native library: `write(1, "C finalizer\n")`); main returns: the flush, then the C finalizer; the Haskell one never runs (native) | 0 |
+| weak-exit-fast | the same, but main ends with `shutdownHaskellAndExit 0 1#`: a fast exit, no flush, no C finalizer (native) | 0 |
+| weak-exit-killed | the same, but main has no `runMainIO` and ends with an exception: the 250 path. The message first, then the flush, then the C finalizer (native; stderr-first) | 250 |
+| weak-finalizer | a weak on a fresh byte array with a Haskell finalizer; `performGC`, `yield#`: the batch thread runs the fixture's `runFinalizerBatch` loop and the finalizer writes before main's last line | 0 |
 
 Each NAME.vcore is built from src/NAME.ss by `make
 gen-vcore-fixtures`; edit the .ss. The sources import (tests

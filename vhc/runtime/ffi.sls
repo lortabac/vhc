@@ -23,12 +23,13 @@
 ;;; The runtime is checked --no-types, so this library can break a
 ;;; checker-only STYLE rule, and does:
 ;;; - top-level mutable variables: the literal registry, the foreign
-;;;   procedure caches, the libc flag, the C finalizer makers, the
-;;;   (vhc runtime) environment of the rts: lookup (with its flag),
-;;;   the errno cache and the errno address. The two caches change in
-;;;   interrupt windows (Note [Foreign calls]). M12 needs a lock on them,
-;;;   one errno address per OS thread and one errno cache per
-;;;   capability;
+;;;   procedure caches, the C finalizer procedure caches (two eqv
+;;;   tables by fptr, filled through cache!), the libc flag, the C
+;;;   finalizer makers, the (vhc runtime) environment of the rts:
+;;;   lookup (with its flag), the errno cache and the errno address.
+;;;   The caches change in interrupt windows (Note [Foreign
+;;;   calls]). M12 needs a lock on them, one errno address per OS
+;;;   thread and one errno cache per capability;
 ;;; - guard in rts-value, so a missing (vhc runtime) leaves the C path
 ;;;   (Note [RTS dispatch]);
 ;;; - eval, to build a foreign-procedure form (Note [Foreign calls]);
@@ -46,6 +47,8 @@
     make-string-literal string-literal-address
     ;; Foreign calls
     foreign-call foreign-procedure-for call-c-finalizer
+    ;; For the tests
+    c-finalizer-cache-count
     ;; errno
     current-errno set-current-errno!
     ;; Label literals
@@ -557,17 +560,32 @@
   (define c-finalizer-1 #f)
   (define c-finalizer-2 #f)
 
+  ;; The procedures call-c-finalizer made, by fptr: one table for
+  ;; fptr(ptr), one for fptr(eptr, ptr).
+  (define c-finalizer-procs-1 (make-eqv-hashtable))
+  (define c-finalizer-procs-2 (make-eqv-hashtable))
+
+  ;; How many procedures are cached. For the tests.
+  (define (c-finalizer-cache-count)
+    (+ (hashtable-size c-finalizer-procs-1) (hashtable-size c-finalizer-procs-2)))
+
+  ;; The procedure for fptr in table, made by maker on a miss. The
+  ;; lookup and the make are outside any window, the insert is in
+  ;; one (cache!, Note [Foreign calls]).
+  (define (c-finalizer-proc table maker fptr)
+    (or (hashtable-ref table fptr #f)
+        (cache! table fptr (maker fptr))))
+
   ;; Calls the C finalizer fptr as GHC's runCFinalizers: flag 0 is
   ;; fptr(ptr), else fptr(eptr, ptr). For (vhc runtime weak). The
   ;; makers are built by eval, as in Note [Foreign calls]. The call is
-  ;; unsafe, like every M3 call. Each call builds a new foreign
-  ;; procedure: fine while finalizers are rare. M4 runs them in bulk:
-  ;; cache by fptr then. Both makers are built before either set!, and
-  ;; the test is on the second: eval has interrupt checks, so another
-  ;; thread can call in between. The C call itself runs with
-  ;; interrupts off: the timer must not switch threads inside a
-  ;; callback (Note [C finalizers run atomically] in (vhc runtime
-  ;; weak), D289).
+  ;; unsafe, like every M3 call. The procedure is cached by fptr: a
+  ;; finalizer batch calls the same function many times. Both makers
+  ;; are built before either set!, and the test is on the second:
+  ;; eval has interrupt checks, so another thread can call in
+  ;; between. The C call itself runs with interrupts off: the timer
+  ;; must not switch threads inside a callback (Note [C finalizers
+  ;; run atomically] in (vhc runtime weak), D289).
   (define (call-c-finalizer fptr ptr flag eptr)
     (unless c-finalizer-2
       (let ([m1 (eval '(lambda (f) (foreign-procedure f (uptr) void))
@@ -576,7 +594,9 @@
                       (scheme-environment))])
         (set! c-finalizer-1 m1)
         (set! c-finalizer-2 m2)))
-    (let ([f (if (= flag 0) (c-finalizer-1 fptr) (c-finalizer-2 fptr))])
+    (let ([f (if (= flag 0)
+                 (c-finalizer-proc c-finalizer-procs-1 c-finalizer-1 fptr)
+                 (c-finalizer-proc c-finalizer-procs-2 c-finalizer-2 fptr))])
       (disable-interrupts)
       (if (= flag 0) (f ptr) (f eptr ptr))
       (enable-interrupts)))

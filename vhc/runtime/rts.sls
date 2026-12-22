@@ -15,8 +15,8 @@
 ;;; The runtime is checked --no-types. So this library can break some
 ;;; STYLE rules, and does:
 ;;; - top-level variables that are set! (the main thread's Weak#, the
-;;;   IO manager fds, the argv images and their source, the last
-;;;   arena id), a top-level mutable vector
+;;;   exit hook for the C finalizers, the IO manager fds, the argv
+;;;   images and their source, the last arena id), a top-level mutable vector
 ;;;   (the five stores) and top-level hashtables (signal actions,
 ;;;   file locks, arenas). They are the RTS's own globals. They change
 ;;;   in interrupt windows (Note [RTS state windows]); M12 needs a
@@ -71,7 +71,8 @@
     ;; Memory
     physical-memory-bytes
     ;; Exit
-    flush-std-handles! rts:shutdownHaskellAndExit rts:shutdownHaskellAndSignal
+    flush-std-handles! set-exit-c-finalizers!
+    rts:shutdownHaskellAndExit rts:shutdownHaskellAndSignal
     ;; Signals
     rts:stg_sig_install install-default-signal-handlers! reset-signals-for-tests!
     ;; File locks
@@ -568,14 +569,27 @@
       (prim:catch^ (top-level-value flush-std-handles-name) (lambda (e s) (void)))
       (void)))
 
-  ;; Unless fast: the other threads' turn and the flush, with the -s
-  ;; report around them.
+  ;; What exit runs after the flush: the C finalizers. hs-main sets
+  ;; it to (vhc runtime gc)'s run-exit-c-finalizers! (gc imports this
+  ;; library, so it can't be imported here). A no-op until then.
+  ;; It is a lambda, not a (define (f) ...): set-exit-c-finalizers!
+  ;; sets it.
+  (define exit-c-finalizers (lambda () (void)))
+
+  ;; Sets what exit runs after the flush (see above).
+  (define (set-exit-c-finalizers! proc)
+    (set! exit-c-finalizers proc))
+
+  ;; Unless fast: the other threads' turn, the flush, the C
+  ;; finalizers (GHC's hs_exit_ runs runAllCFinalizers there), with
+  ;; the -s report around them. Fast: none of it.
   (define (exit-flush! fast)
     (when (= fast 0)
       (stats-exit-start!)
       (exit-turn!)
       (flush-std-handles!)
       (set-timer 0)
+      (exit-c-finalizers)
       (stats-report!)))
 
   ;; GHC's hs_exit runs the flush in a new thread at the back of the

@@ -470,7 +470,7 @@
     bad))
 
 (define broken-weak
-  (broken-copy "vhc/runtime/weak.sls" '(tests broken weak) 7 10 '()))
+  (broken-copy "vhc/runtime/weak.sls" '(tests broken weak) 8 11 '()))
 
 (check-case! "weak" weaks (lib '(vhc runtime weak)) broken-weak)
 

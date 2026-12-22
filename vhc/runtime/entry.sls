@@ -24,7 +24,8 @@
           (only (vhc runtime ffi) foreign-procedure-for write-fd!)
           (only (vhc runtime rts) set-program-arguments! split-program-arguments!
                 sync-prog-name-to-c! rts:getProgArgv install-default-signal-handlers!
-                flush-std-handles! rts:shutdownHaskellAndExit error-belch!
+                flush-std-handles! set-exit-c-finalizers! rts:shutdownHaskellAndExit
+                error-belch!
                 write-stderr-line! physical-memory-bytes)
           (only (vhc runtime rtsflags) parse-rts-options rts-options-messages
                 rts-options-error? rts-options-info? rts-options-stats
@@ -32,7 +33,7 @@
                 rts-info-text rts-usage-lines stats-header-line
                 default-stack-limit-words)
           (only (vhc runtime stats) stats-start! stats-init-done!)
-          (only (vhc runtime gc) gc-request-handler)
+          (only (vhc runtime gc) gc-request-handler run-exit-c-finalizers!)
           (only (vhc runtime platform) lc-ctype))
 
   #| Note [Program start]
@@ -41,7 +42,8 @@
 
   0. The collect-request-handler becomes gc's collection step
      (gc-request-handler, Note [The collection step] in (vhc runtime
-     gc)). Before step 1: -s wraps the handler it finds.
+     gc)). Before step 1: -s wraps the handler it finds. Then it
+     hands run-exit-c-finalizers! to rts (set-exit-c-finalizers!).
   1. The args:
      - set-program-arguments! with argv, when given. #f keeps
        (command-line), which is right under `scheme --script EXE`.
@@ -99,8 +101,11 @@
     thread, unmasked. That flushes, then exits 0, in hs_exit's order.
     Before the flush the other runnable threads get one turn, as
     GHC's hs_exit (exit-turn! in (vhc runtime rts)); then they are
-    dropped, not waited for (GHC's exitScheduler). No C finalizers
-    at exit (D234 (10)).
+    dropped, not waited for (GHC's exitScheduler). After the flush
+    the C finalizers run: the pending ones, then those of every live
+    weak, once each (runAllCFinalizers, D293). Haskell finalizers
+    don't run. A fast exit skips the flush and the C finalizers
+    (GHC's hs_exit_, fast).
   - ExitFailure n, ExitSuccess, any other uncaught Haskell exception:
     base's topHandler handles them, in Haskell, through the rts:
     entries. It flushes (the other threads get their turn first),
@@ -173,6 +178,7 @@
   ;; Note [Program start], steps 0 to 5.
   (define (start! natives argv who)
     (collect-request-handler gc-request-handler)
+    (set-exit-c-finalizers! run-exit-c-finalizers!)
     (when argv
       (set-program-arguments! argv))
     (let-values ([(prog rts) (split-program-arguments!)])

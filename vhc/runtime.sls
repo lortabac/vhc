@@ -55,7 +55,8 @@
     data->tag force-car! force-cdr! force-field! make-con-rtd register-tag-table!
     value->number
     ;; (vhc runtime ffi)
-    c-string->bytevector call-c-finalizer current-errno foreign-call foreign-label
+    c-string->bytevector call-c-finalizer c-finalizer-cache-count current-errno
+    foreign-call foreign-label
     foreign-procedure-for make-string-literal rts:__hscore_get_errno
     rts:__hscore_set_errno rts:stg_absentErrorzh rts:stg_paniczh set-current-errno!
     string-literal-address write-fd!
@@ -323,7 +324,7 @@
     ;; (vhc runtime weak)
     haskell-weak? prim:addCFinalizerToWeak^ prim:deRefWeak^ prim:finalizeWeak^
     prim:keepAlive^ prim:mkWeakNoFinalizer^ prim:mkWeak^ prim:touch^
-    take-dead-weaks! drain-dead-cells! kill-dead-cells! run-c-work!
+    take-dead-weaks! drain-dead-cells! kill-dead-cells! run-c-work! detach-live-c-work!
     ;; (vhc runtime stable)
     prim:addrToAny^ prim:anyToAddr^ prim:deRefStablePtr^ prim:eqStablePtr^
     prim:makeStableName^ prim:makeStablePtr^ prim:stableNameToInt^ rts:hs_free_stable_ptr
@@ -349,6 +350,7 @@
     cmdline->argv reset-argv-for-tests! sync-prog-name-to-c!
     write-stderr-line! error-belch! rts:reportStackOverflow rts:reportHeapOverflow
     rts:setNumCapabilities physical-memory-bytes flush-std-handles!
+    set-exit-c-finalizers!
     rts:shutdownHaskellAndExit
     rts:shutdownHaskellAndSignal rts:stg_sig_install install-default-signal-handlers!
     reset-signals-for-tests! rts:lockFile rts:unlockFile reset-locks-for-tests!
@@ -364,7 +366,7 @@
     make-stats-snapshot snapshots->summary make-stats-summary stats-text
     time->ns monotonic-ns
     ;; (vhc runtime gc)
-    gc-collect! gc-request-handler rts:performGC rts:performMajorGC
+    gc-collect! gc-request-handler run-exit-c-finalizers! rts:performGC rts:performMajorGC
     rts:performBlockingMajorGC pending-c-finalizer-count run-finalizers-fallback
     ;; (vhc runtime entry)
     hs-main)

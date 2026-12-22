@@ -32,6 +32,7 @@
         (vhc runtime control)
         (vhc runtime thread)
         (only (vhc runtime thunk) make-thunk1)
+        (only (vhc runtime ffi) call-c-finalizer c-finalizer-cache-count)
         (only (vhc runtime exception) run-finalizer-batch-name))
 
 ;;; Exports
@@ -39,7 +40,8 @@
 (define exports (environment-symbols (environment '(vhc runtime gc))))
 
 (check-equal! "exports"
-              (sort-symbols '(gc-collect! gc-request-handler rts:performGC
+              (sort-symbols '(gc-collect! gc-request-handler run-exit-c-finalizers!
+                              rts:performGC
                               rts:performMajorGC rts:performBlockingMajorGC
                               pending-c-finalizer-count run-finalizers-fallback))
               (sort-symbols exports))
@@ -178,6 +180,97 @@
 (step! full)
 (check-equal! "C finalizer: not run again" 1 (runs 31))
 (check! "C finalizer: interrupts on" (interrupts-on?))
+
+;;; The C finalizers at exit: the pending ones first, then every live
+;;; weak's, once each. The Haskell finalizers are dropped.
+
+(define ran-exit 0)
+(define exit-key (make-bytevector 8))
+(define exit-weak
+  (prim:mkWeak^ exit-key 0 (lambda (s) (set! ran-exit (+ ran-exit 1)) 0)))
+(prim:addCFinalizerToWeak^ c-one 41 0 0 exit-weak)
+(dead-c! c-one 40)
+(step! full)
+(check-equal! "exit: the dead one is pending" 0 (runs 40))
+(check-equal! "exit: the live one has not run" 0 (runs 41))
+(run-exit-c-finalizers!)
+(check-equal! "exit: the dead one ran once" 1 (runs 40))
+(check-equal! "exit: the live one ran once" 1 (runs 41))
+(check-equal! "exit: pending first, then the live weaks" '(40 41)
+              (filter (lambda (x) (memv x '(40 41))) (reverse c-log)))
+(check-equal! "exit: nothing pending after" 0 (pending-c-finalizer-count))
+(check-equal! "exit: the Haskell finalizer did not run" 0 ran-exit)
+(run-exit-c-finalizers!)
+(check-equal! "exit: run once (dead)" 1 (runs 40))
+(check-equal! "exit: run once (live)" 1 (runs 41))
+(check! "exit: interrupts on" (interrupts-on?))
+(check-equal! "exit: the key is still alive" 8 (bytevector-length exit-key))
+
+;;; finalizeWeak# and the exit: a timer tick that lands anywhere in the
+;;; primop, then an exit that never goes back (as the 250 path, which
+;;; drops the run queue). The C finalizer must have run once, not zero:
+;;; the detach and the C call are one window. The handler runs the exit
+;;; work, then escapes out of the primop.
+
+(define (finalize-tick! k)
+  (let* ([key (make-bytevector 8)]
+         [w (prim:mkWeakNoFinalizer^ key 0)]
+         [old (timer-interrupt-handler)])
+    (prim:addCFinalizerToWeak^ c-one (+ 5000 k) 0 0 w)
+    (call/cc
+     (lambda (esc)
+       (timer-interrupt-handler (lambda () (run-exit-c-finalizers!) (esc #f)))
+       (set-timer k)
+       (prim:finalizeWeak^ w)
+       (set-timer 0)))
+    (set-timer 0)
+    (timer-interrupt-handler old)
+    (keep-live key)))
+
+(define tick-bad 0)
+(do ([k 1 (+ k 1)]) ((> k 400))
+  (finalize-tick! k)
+  (let ([n (runs (+ 5000 k))])
+    (unless (= n 1) (set! tick-bad (+ tick-bad 1)))))
+(check-equal! "finalizeWeak# with a tick at each offset: the C finalizer ran once"
+              0 tick-bad)
+(check! "finalizeWeak# ticks: interrupts on" (interrupts-on?))
+
+;;; The fptr cache: one procedure per fptr and flag kind
+
+(define c-log2 '())
+(define c-two
+  (let ([c (foreign-callable (lambda (p) (set! c-log2 (cons p c-log2))) (uptr) void)])
+    (lock-object c)
+    (foreign-callable-entry-point c)))
+(define c-two-e
+  (let ([c (foreign-callable (lambda (e p) (set! c-log2 (cons p c-log2)))
+                             (uptr uptr) void)])
+    (lock-object c)
+    (foreign-callable-entry-point c)))
+
+(let ([n0 (c-finalizer-cache-count)])
+  (call-c-finalizer c-two 51 0 0)
+  (check-equal! "cache: a miss adds one" (+ n0 1) (c-finalizer-cache-count))
+  (call-c-finalizer c-two 52 0 0)
+  (check-equal! "cache: a hit adds none" (+ n0 1) (c-finalizer-cache-count))
+  (call-c-finalizer c-two-e 53 1 7)
+  (check-equal! "cache: the flag-1 kind has its own table" (+ n0 2)
+                (c-finalizer-cache-count))
+  (call-c-finalizer c-two-e 54 1 7)
+  (check-equal! "cache: a flag-1 hit adds none" (+ n0 2) (c-finalizer-cache-count))
+  (check-equal! "cache: the calls ran" '(51 52 53 54) (reverse c-log2))
+  (check! "cache: interrupts on" (interrupts-on?)))
+
+;; One fptr with both flags: each call gets a procedure of its arity.
+;; (A one-arg callable: f(eptr, ptr) gives it eptr.)
+(let ([c (foreign-callable (lambda (p) (set! c-log2 (cons p c-log2))) (uptr) void)])
+  (lock-object c)
+  (let ([f (foreign-callable-entry-point c)])
+    (set! c-log2 '())
+    (call-c-finalizer f 61 0 0)
+    (call-c-finalizer f 62 1 7)
+    (check-equal! "cache: one fptr, both flags" '(61 7) (reverse c-log2))))
 
 ;;; mkWeakIORef's shape: the key is r, the value a box holding it
 
@@ -450,6 +543,38 @@
             (rts:performMajorGC)
             (rts:performMajorGC)
             (display "done"))]
+         [(string=? mode "exit-raise")
+          ;; A live weak with two C finalizers. The newest raises and
+          ;; runs first: the other must still run at exit, and the
+          ;; message goes to stderr.
+          (let ([ok (foreign-callable
+                     (lambda (p) (display "second ran") (flush-output-port))
+                     (uptr) void)]
+                [bad (foreign-callable (lambda (p) (error 'cb "boom")) (uptr) void)]
+                [key (make-bytevector 8)])
+            (lock-object ok)
+            (lock-object bad)
+            (define-top-level-value 'gc-test-key key)
+            (let ([w (prim:mkWeakNoFinalizer^ key 0)])
+              (prim:addCFinalizerToWeak^ (foreign-callable-entry-point ok) 0 0 0 w)
+              (prim:addCFinalizerToWeak^ (foreign-callable-entry-point bad) 0 0 0 w))
+            (define-top-level-value 'gc-test-main (lambda (s) 0))
+            (hs-main '() '("t.ss") 'gc-test-main "t.ss"))]
+         [(string=? mode "exit-stats")
+          ;; -s on stderr, and a C finalizer that writes "C-FINAL" there:
+          ;; it must come before the report.
+          (let ([c (foreign-callable
+                    (lambda (p)
+                      (display "C-FINAL\n" (current-error-port))
+                      (flush-output-port (current-error-port)))
+                    (uptr) void)]
+                [key (make-bytevector 8)])
+            (lock-object c)
+            (define-top-level-value 'gc-test-key key)
+            (let ([w (prim:mkWeakNoFinalizer^ key 0)])
+              (prim:addCFinalizerToWeak^ (foreign-callable-entry-point c) 0 0 0 w))
+            (define-top-level-value 'gc-test-main (lambda (s) 0))
+            (hs-main '() '("t.ss" "+RTS" "-s" "-RTS") 'gc-test-main "t.ss"))]
          [(string=? mode "stats")
           ;; Each collection is one sample: the handler is timed by
           ;; the -s wrapper only.
@@ -495,6 +620,33 @@
               (list 0 "done"
                     "t.ss: a C finalizer raised an exception: Exception in cb: boom\n")
               (run-child "raise"))
+
+;; The index of the first place str has sub, or #f.
+(define (index-of str sub)
+  (let ([n (string-length str)] [m (string-length sub)])
+    (let loop ([i 0])
+      (cond
+        [(> (+ i m) n) #f]
+        [(string=? (substring str i (+ i m)) sub) i]
+        [else (loop (+ i 1))]))))
+
+(let ([r (run-child "exit-raise")])
+  (check-equal! "child exit: a raising live C finalizer: status" 0 (car r))
+  (check-equal! "child exit: the next C finalizer still ran" "second ran" (cadr r))
+  (check! "child exit: the message is printed"
+          (and (index-of (caddr r)
+                         "a C finalizer raised an exception: Exception in cb: boom")
+               #t)))
+
+(let* ([r (run-child "exit-stats")]
+       [err (caddr r)]
+       [fin (index-of err "C-FINAL")]
+       [report (index-of err "Total")])
+  (check-equal! "child exit -s: status" 0 (car r))
+  (check! "child exit -s: the C finalizer ran" (and fin #t))
+  (check! "child exit -s: the report is there" (and report #t))
+  (check! "child exit -s: the C finalizer comes before the report"
+          (and fin report (< fin report))))
 
 ;; The number right after key in text, or #f.
 (define (number-after text key)

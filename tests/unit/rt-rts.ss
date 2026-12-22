@@ -55,7 +55,7 @@
                  rts:reportHeapOverflow
                  rts:setNumCapabilities
                  physical-memory-bytes
-                 flush-std-handles! rts:shutdownHaskellAndExit
+                 flush-std-handles! set-exit-c-finalizers! rts:shutdownHaskellAndExit
                  rts:shutdownHaskellAndSignal
                  rts:stg_sig_install install-default-signal-handlers!
                  reset-signals-for-tests!
@@ -556,6 +556,32 @@
 (check-equal! "shutdownHaskellAndExit fast: the code" 4
               (exit-code (lambda () (shutdown 4 1))))
 (check-equal! "shutdownHaskellAndExit fast: no flush" '() events)
+
+;; The C finalizers at exit: a hook (gc's, after hs-main sets it) that
+;; runs after the flush, on every exit entry, unless fast.
+(define shutdown-signal (foreign-call "shutdownHaskellAndSignal" '(int32 int32) 'void))
+(set-exit-c-finalizers! (lambda () (note! 'c-finalizers)))
+
+(set! events '())
+(exit-code (lambda () (shutdown 3 0)))
+(check-equal! "exit hook: after the flush" '(flush c-finalizers) (reverse events))
+
+(set! events '())
+(exit-code (lambda () (shutdown 3 1)))
+(check-equal! "exit hook: not when fast" '() events)
+
+;; SIGTSTP (20) can't kill us, so the entry ends in (exit 255).
+(set! events '())
+(check-equal! "exit hook: shutdownHaskellAndSignal exits" 255
+              (exit-code (lambda () (shutdown-signal 20 0))))
+(check-equal! "exit hook: shutdownHaskellAndSignal runs it after the flush"
+              '(flush c-finalizers) (reverse events))
+
+(set! events '())
+(exit-code (lambda () (shutdown-signal 20 1)))
+(check-equal! "exit hook: shutdownHaskellAndSignal fast: not run" '() events)
+
+(set-exit-c-finalizers! (lambda () (void)))
 
 (set! events '())
 (check-equal! "flush-std-handles!: one value" 1 (length (vals flush-std-handles!)))

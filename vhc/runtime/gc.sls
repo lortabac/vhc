@@ -22,7 +22,7 @@
 ;;; - the rts: names are not kebab-case: they are the RTS labels.
 ;;; The source is the same in both variants.
 (library (vhc runtime gc)
-  (export gc-collect! gc-request-handler
+  (export gc-collect! gc-request-handler run-exit-c-finalizers!
           rts:performGC rts:performMajorGC rts:performBlockingMajorGC
           ;; For the tests
           pending-c-finalizer-count run-finalizers-fallback)
@@ -33,7 +33,8 @@
           (only (vhc runtime exception) run-finalizer-batch-name)
           (only (vhc runtime control) prim:catch^)
           (only (vhc runtime sched) spawn-thread!)
-          (only (vhc runtime weak) drain-dead-cells! kill-dead-cells! run-c-work!)
+          (only (vhc runtime weak) drain-dead-cells! kill-dead-cells! run-c-work!
+                detach-live-c-work!)
           (only (vhc runtime ffi) call-c-finalizer)
           (only (vhc runtime stats) stats-collect!)
           (only (vhc runtime rts) error-belch!))
@@ -180,6 +181,21 @@
         (set! pending (append pending work))
         (when (pair? fs)
           (spawn-batch! (length fs) (list->vector fs))))))
+
+  ;; The C finalizers at exit, GHC's hs_exit_ (runAllCFinalizers):
+  ;; first the pending ones, then those of every live weak, each
+  ;; cell detached so it runs once. Haskell finalizers don't run.
+  ;; rts's exit calls it, unless fast (Note [Program exit] in
+  ;; (vhc runtime entry)). Runs in a window, like the perform*GC
+  ;; entries, with the same guard per call.
+  (define (run-exit-c-finalizers!)
+    (disable-interrupts)
+    (let ([n (disable-count)])
+      (run-pending! n)
+      (set! pending (detach-live-c-work!))
+      (run-pending! n))
+    (enable-interrupts)
+    (void))
 
   ;; The collect-request-handler: hs-main installs it.
   (define (gc-request-handler)

@@ -13,8 +13,9 @@
 ;;; kill-dead-cells! kills them and their weaks and gives the Haskell
 ;;; finalizers and the C work, and run-c-work! runs one piece of C
 ;;; work. gc runs the C work at the next collection, as GHC.
-;;; take-dead-weaks! does the three at once, for the tests. Nothing
-;;; runs at exit yet (T01b).
+;;; take-dead-weaks! does the three at once, for the tests. At exit,
+;;; detach-live-c-work! gives the C work of every live weak (GHC's
+;;; runAllCFinalizers): gc runs it.
 ;;;
 ;;; finalizeWeak# runs the C finalizers at once and hands back the
 ;;; Haskell one, as GHC's stg_finalizzeWeakzh.
@@ -23,8 +24,10 @@
 ;;; key-table does it in an interrupt window, where GHC takes
 ;;; LOCK_CLOSURE (Note [RTS state windows] in (vhc runtime rts)). The
 ;;; drain takes one window per guardian read, the kill one per cell.
-;;; C finalizers run after the window, as GHC runs them after
-;;; unlockClosure, but each C call has its own window, in
+;;; C finalizers of the poll run after the window, as GHC runs them
+;;; after unlockClosure. finalizeWeak#'s run inside it, as
+;;; stg_finalizzeWeakzh: a switch between the detach and the call
+;;; would lose them at exit. Each C call has its own window too, in
 ;;; call-c-finalizer: see Note [C finalizers run atomically]. A C
 ;;; finalizer that raises leaves the rest of its work, and the
 ;;; disable count up: gc guards each call and restores the count.
@@ -44,7 +47,7 @@
 ;;; The source is the same in both variants.
 (library (vhc runtime weak)
   (export haskell-weak? take-dead-weaks!
-          drain-dead-cells! kill-dead-cells! run-c-work!
+          drain-dead-cells! kill-dead-cells! run-c-work! detach-live-c-work!
           prim:mkWeak^ prim:mkWeakNoFinalizer^ prim:addCFinalizerToWeak^
           prim:deRefWeak^ prim:finalizeWeak^ prim:touch^ prim:keepAlive^)
   (import (chezscheme)
@@ -110,6 +113,10 @@
 
   call-c-finalizer (vhc runtime ffi) runs the C call with interrupts
   off (D289). The timer can't switch threads until C returns.
+
+  finalizeWeak# calls its C finalizers inside the window that detached
+  the cell (windows nest). A switch between the detach and the call
+  would lose them: the cell is out of every list the exit reads.
 
   Why: a C finalizer may call back into Scheme through a
   foreign-callable. Chez's callable wrapper has an event trap check
@@ -292,6 +299,32 @@
                       (if f (cons f fs) fs)
                       (if (pair? cs) (cons (cons c cs) work) work)))]))])))
 
+  ;; The C work of every live weak, for exit (GHC's runAllCFinalizers):
+  ;; (cell . C finalizers) as in kill-dead-cells!, for each live cell
+  ;; that has C finalizers. Each cell is detached, so its finalizers
+  ;; never run twice. Its Haskell finalizer is dropped: it doesn't run
+  ;; at exit. The order is the table's, not GHC's (D293). One window:
+  ;; no thread changes the table meanwhile.
+  (define (detach-live-c-work!)
+    (disable-interrupts)
+    (let-values ([(ks vss) (hashtable-entries key-table)])
+      (let ([work
+             (let entries ([vss (vector->list vss)] [work '()])
+               (if (null? vss)
+                   work
+                   (entries (cdr vss)
+                            (let weaks ([ws (car vss)] [work work])
+                              (if (null? ws)
+                                  work
+                                  (let ([c (and (alive? (car ws)) (cell-of (car ws)))])
+                                    (weaks (cdr ws)
+                                           (if (and c (pair? (weak-cell-c-finalizers c)))
+                                               (let-values ([(f cs) (detach-cell! c)])
+                                                 (cons (cons c cs) work))
+                                               work))))))))])
+        (enable-interrupts)
+        work)))
+
   ;; The Haskell finalizers of the keys found dead since the last
   ;; call, in the order the guardian gives them. Kills their weaks and
   ;; runs their C finalizers right away (not at the next collection).
@@ -364,8 +397,11 @@
         [else
          (unlink-weak! w)
          (let-values ([(f cs) (detach-cell! c)])
-           (enable-interrupts)
+           ;; The C work is inside the window (they nest), as GHC's
+           ;; stg_finalizzeWeakzh: no switch between the detach and the
+           ;; call, so the exit can't miss the finalizers.
            (run-c-work! (cons c cs) call-c-finalizer)
+           (enable-interrupts)
            (if f (values 1 f) (values 0 0)))])))
 
   ;;; touch#, keepAlive#

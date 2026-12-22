@@ -44,7 +44,8 @@
 (check-equal! "ffi exports"
               (sort-symbols
                '(make-string-literal string-literal-address foreign-call
-                 foreign-procedure-for call-c-finalizer foreign-label c-string->bytevector
+                 foreign-procedure-for call-c-finalizer c-finalizer-cache-count
+                 foreign-label c-string->bytevector
                  write-fd! current-errno set-current-errno!
                  rts:stg_paniczh rts:stg_absentErrorzh
                  rts:__hscore_get_errno rts:__hscore_set_errno))
