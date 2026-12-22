@@ -55,11 +55,13 @@
                  rts:reportHeapOverflow
                  rts:setNumCapabilities
                  physical-memory-bytes
-                 flush-std-handles! set-exit-c-finalizers! rts:shutdownHaskellAndExit
+                 flush-std-handles! set-exit-c-finalizers! no-threads-exit!
+                 rts:shutdownHaskellAndExit
                  rts:shutdownHaskellAndSignal
                  rts:stg_sig_install install-default-signal-handlers!
                  reset-signals-for-tests! any-user-handlers? install-signal-handlers?
-                 set-install-signal-handlers!
+                 set-install-signal-handlers! reset-default-signal-handlers!
+                 init-signal-handlers!
                  rts:lockFile rts:unlockFile reset-locks-for-tests!
                  rts:newArena rts:arenaAlloc rts:arenaFree
                  rts:freeHaskellFunctionPtr

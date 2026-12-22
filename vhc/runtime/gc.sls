@@ -6,13 +6,14 @@
 ;;; nothing reaches (D295). See Note [The collection step] and Note
 ;;; [Unreachable threads].
 ;;;
-;;; Two callers: gc-request-handler, the collect-request-handler that
-;;; hs-main installs, and the three perform*GC entries (base's
-;;; performGC and friends, by ccall).
+;;; Three callers: gc-request-handler, the collect-request-handler
+;;; that hs-main installs, the three perform*GC entries (base's
+;;; performGC and friends, by ccall), and deadlock-step!, sched's
+;;; deadlock loop (D297, Note [Deadlock] in (vhc runtime sched)).
 ;;;
 ;;; The handler also brings the allocation-limit check forward
-;;; (D294). Later work hooks in here (docs/runtime.md): the idle
-;;; deadlock step (S04), selector thunks (M5).
+;;; (D294). Later work hooks in here (docs/runtime.md): selector
+;;; thunks (M5).
 ;;;
 ;;; The runtime is checked --no-types. So this library can break some
 ;;; STYLE rules, and does:
@@ -25,7 +26,7 @@
 ;;; - the rts: names are not kebab-case: they are the RTS labels.
 ;;; The source is the same in both variants.
 (library (vhc runtime gc)
-  (export gc-collect! gc-request-handler run-exit-c-finalizers!
+  (export gc-collect! gc-request-handler run-exit-c-finalizers! deadlock-step!
           rts:performGC rts:performMajorGC rts:performBlockingMajorGC
           ;; For the tests
           pending-c-finalizer-count run-finalizers-fallback)
@@ -47,7 +48,8 @@
                 detach-live-c-work! cells-undecided? reregister-cells!)
           (only (vhc runtime ffi) call-c-finalizer)
           (only (vhc runtime stats) stats-collect!)
-          (only (vhc runtime rts) error-belch!))
+          (only (vhc runtime rts) error-belch! install-signal-handlers?
+                any-user-handlers?))
 
   #| Note [The collection step]
 
@@ -143,8 +145,8 @@
   nonTermination: the owner freezes at its own next step.
 
   Finished threads (status-finished 16, status-died 17) come back
-  once and are dropped. Nothing here needs a current thread, so the
-  idle deadlock step can call it.
+  once and are dropped. Nothing here needs a current thread, so
+  sched's deadlock loop runs it (deadlock-step!).
   |#
 
   #| Note [The handler context]
@@ -156,7 +158,7 @@
     first. No thread switch can happen during the step, so the guard
     around each C call is safe;
   - may run with no current thread: poll-waiters!'s EINTR window in
-    the idle loop. Nothing here needs one;
+    the idle loop, and the deadlock step. Nothing here needs one;
   - must always collect, and must never raise: the handler can't be
     returned to after an escape (s/7.ss, $collect-rendezvous). So each
     C call is guarded, and the report of a raise is guarded too;
@@ -326,6 +328,15 @@
       (run-pending! n))
     (enable-interrupts)
     (void))
+
+  ;; sched's deadlock step (Note [Deadlock] in (vhc runtime sched)),
+  ;; GHC's scheduleDetectDeadlock: the step with a full collection.
+  ;; Returns #t when the loop should wait for a signal: the flag is on
+  ;; and some signal has a Haskell handler. Count 1, no current
+  ;; thread.
+  (define (deadlock-step!)
+    (gc-collect! (collect-maximum-generation))
+    (and (install-signal-handlers?) (any-user-handlers?)))
 
   ;; The collect-request-handler: hs-main installs it. See Note [The
   ;; allocation limit] in (vhc runtime sched) for the second call.

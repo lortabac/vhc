@@ -37,8 +37,8 @@
 ;;; A thread switched in inside a transaction validates it, and
 ;;; restarts it if it is invalid (Note [In-flight validation]).
 ;;;
-;;; Later tasks (docs/spec.md §8.6, M4): deadlock detection (nothing
-;;; to run and no waiter is a Chez error here).
+;;; Nothing to run and no waiter: the deadlock loop, when hs-main set
+;;; the hooks; else (tools) a Chez error (Note [Deadlock]).
 ;;;
 ;;; The runtime is checked --no-types. So this library can break some
 ;;; STYLE rules, and does:
@@ -62,7 +62,8 @@
 ;;;   capture is call/1cc;
 ;;; - mvar-remove-hook, stm-remove-hook, stm-switch-in-hook and
 ;;;   stm-abort-hook, set! by mvar and stm at load (both import
-;;;   sched);
+;;;   sched); deadlock-step and deadlock-give-up, set! by hs-main
+;;;   (Note [Deadlock]);
 ;;; - cond tests with an effect: the -K and allocation limit arms of
 ;;;   check-only! and slice-expired! raise, or reset the counter
 ;;;   (Note [The stack limit], Note [The allocation limit]);
@@ -85,6 +86,8 @@
           set-stm-switch-in-hook! set-stm-abort-hook! restart-transaction!
           ;; Threads
           fork! fork-on! spawn-thread! thread-exit! run-main-thread! main-thread?
+          ;; Deadlock
+          set-deadlock-hooks!
           ;; The tool rule
           reset-scheduler!
           ;; The timer
@@ -468,9 +471,11 @@
   signal that Chez queues while interrupts are off, anywhere from
   the last window to poll (the primop's window, the switch, the
   round), makes no EINTR: its handler runs only at the timeout or at
-  the next EINTR (GHC's select has the same race). T05's window
-  right before poll closes it for the deadlock wait. Any
-  other poll error turns interrupts on and is a Chez error.
+  the next EINTR (GHC's select has the same race). The deadlock
+  wait opens a window right before its poll: that takes the signals
+  deferred during the step, but the race from that window to poll
+  stays (Note [Deadlock]). Any other poll error turns interrupts on
+  and is a Chez error.
 
   errno: the round's poll is a foreign-call, so it writes the errno
   cache. A round runs only with no current thread: switch-out! saved
@@ -482,16 +487,68 @@
 
   D103: sleepers and io-waiters hold their threads strongly, as GHC's
   sleeping_queue and blocked_queue (roots). Such a thread is never
-  BlockedIndefinitely. Deadlock detection (S04: a collection, then a
-  wait for a signal) only runs when the run queue, the sleepers and
-  the IO waiters are all empty. Threads blocked on an unreachable
-  MVar are still found at every major collection, sleepers or not
-  (GHC's resurrectThreads). Nothing collects while idle (GHC's
+  BlockedIndefinitely. The deadlock loop (a collection, then maybe a
+  wait for a signal, Note [Deadlock]) only runs when the run queue,
+  the sleepers and the IO waiters are all empty. Threads blocked on
+  an unreachable MVar are still found at every major collection,
+  sleepers or not (GHC's resurrectThreads). Nothing collects while idle (GHC's
   non-threaded RTS neither).
 
   remove-from-waiters! is S02's hook (throwTo, killThread of a thread
   in threadDelay): GHC's syncDelayCancel and syncIOCancel. See Note
   [Removing a blocked thread].
+  |#
+
+  #| Note [Deadlock]
+
+  D297. A port of GHC 9.14.1's scheduleDetectDeadlock (rts/Schedule.c)
+  and awaitUserSignals (rts/posix/Signals.c).
+
+  run-next! with nothing queued and no waiter runs deadlock-loop!, if
+  hs-main set the hooks (set-deadlock-hooks!). It runs in an empty
+  continuation, so the frames of the thread that blocked last are not
+  held. The timer is off, the count is 1 and no thread is current.
+  The loop:
+  0. One window first. The Chez handlers of signals deferred before
+     the loop run there and queue their threads (D296). If one is
+     queued, it runs, with no step. GHC's schedule() also starts the
+     pending handlers before scheduleDetectDeadlock.
+  1. The step: gc's deadlock-step!. A full collection step (Note [The
+     collection step] in (vhc runtime gc)). It may queue the finalizer
+     thread and the threads nothing reaches (they get their
+     BlockedIndefinitely). It says whether to wait: the
+     --install-signal-handlers flag is on and some signal has a
+     Haskell handler (GHC's anyUserHandlers).
+  2. A thread is queued: it runs.
+  3. Else, to wait: one window, then poll with no fd and no timeout,
+     while nothing is queued. A signal that came during the step was
+     deferred by Chez. Its handler runs in the window and queues its
+     thread (D296). Each EINTR opens one window too (poll-waiters!).
+  4. Else the give-up: rts's no-threads-exit!. It queues a thread
+     that flushes, writes "no threads to run" and exits 1. If it is
+     called again (that flush blocked), it writes the message and
+     exits 1 with no flush.
+
+  We loop on the wait, not on the step: an EINTR that queues no
+  thread polls again, with no new collection. GHC goes back to the
+  scheduler, which runs the detection again. An EINTR with no thread
+  does happen: SIGPIPE's handler does nothing, and a signal whose
+  action was set back to the default before its handler ran starts
+  nothing. But such a wake can't make a
+  thread unreachable, nor make a finalizer due: no Haskell code ran.
+  So the step would find nothing new, and waiting again is right.
+
+  The race: a signal that Chez queues after the last window and
+  before poll makes no EINTR. It is seen at the next signal only.
+  GHC's pause has the same race. The window before poll only takes
+  the signals deferred during the step.
+
+  Tools (vhc-run's NAMEs, the tests) don't set the hooks. There a
+  deadlock stays no-runnable!'s Chez error, raised in the stack of
+  the thread that blocked last, where the tool's guard is. The loop
+  runs in an empty continuation, so there a Chez error (the
+  give-up's, or a raise in the step) would go to
+  base-exception-handler and miss the tool's guard.
   |#
 
   #| Note [Removing a blocked thread]
@@ -1262,8 +1319,8 @@
 
   ;; Runs the next thread of the queue, after a round of the waiters.
   ;; Interrupts off, no current thread. Never returns. With nothing
-  ;; to run but waiters, the idle loop. With nothing at all, a Chez
-  ;; error.
+  ;; to run but waiters, the idle loop. With nothing at all, the
+  ;; deadlock loop, or a Chez error with no hooks (Note [Deadlock]).
   (define (run-next!)
     (when (waiters?) (check-waiters!))
     (let ([t (dequeue!)])
@@ -1272,6 +1329,9 @@
         [(waiters?)
          (set-timer 0)
          (run-in-empty-continuation idle-loop!)]
+        [deadlock-step
+         (set-timer 0)
+         (run-in-empty-continuation deadlock-loop!)]
         [else (no-runnable!)])))
 
   ;; Waits for a waiter to wake, then runs it. In an empty
@@ -1279,9 +1339,55 @@
   (define (idle-loop!)
     (wait-for-waiters!)
     (let ([t (dequeue!)])
-      (if t
-          (switch-in! t)
-          (no-runnable!))))
+      (cond
+        [t (switch-in! t)]
+        [deadlock-step (deadlock-loop!)]
+        [else (no-runnable!)])))
+
+  ;;; Deadlock
+  ;;; See Note [Deadlock].
+
+  ;; gc's deadlock-step! and rts's no-threads-exit!, or #f (tools).
+  (define deadlock-step #f)
+  (define deadlock-give-up #f)
+
+  ;; Sets the deadlock hooks: step is gc's deadlock-step!, give-up
+  ;; rts's no-threads-exit!. #f for both takes them off. Call it
+  ;; outside any window.
+  (define (set-deadlock-hooks! step give-up)
+    (when step (ensure-poll!))
+    (set! deadlock-step step)
+    (set! deadlock-give-up give-up))
+
+  ;; The deadlock loop. In an empty continuation, timer off, count 1,
+  ;; no current thread. Never returns.
+  (define (deadlock-loop!)
+    ;; First the signals Chez deferred: their threads run, no step.
+    (enable-interrupts)
+    (disable-interrupts)
+    (if (pair? run-head)
+        (switch-in! (dequeue!))
+        (let ([wait? (deadlock-step)])
+          (cond
+            [(pair? run-head) (switch-in! (dequeue!))]
+            [wait?
+             (wait-for-signal!)
+             (switch-in! (dequeue!))]
+            [else
+             (deadlock-give-up)
+             (let ([t (dequeue!)])
+               (if t (switch-in! t) (no-runnable!)))]))))
+
+  ;; Waits until a signal handler queues a thread: one window, then
+  ;; poll with no fd and no timeout, until the queue is not empty.
+  ;; poll-waiters! opens a window on each EINTR. Count 1.
+  (define (wait-for-signal!)
+    (enable-interrupts)
+    (disable-interrupts)
+    (let loop ()
+      (when (null? run-head)
+        (poll-waiters! -1)
+        (loop))))
 
   ;; Nothing to run: a Chez error, interrupts on.
   (define (no-runnable!)

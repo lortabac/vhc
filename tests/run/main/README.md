@@ -91,6 +91,7 @@ Rules:
 | `mkWeakIORef`, `deRefWeak`, `finalize`, `StableName` | Weak |
 | STM: producer/consumer with `retry`, `orElse` rollback, `catchSTM`, `killThread` of a thread blocked in `retry`, `threadStatus` `BlockedOnSTM` (D291) | Stm |
 | a SIGINT while main sleeps: `UserInterrupt` caught; the second SIGINT kills, exit 130 (D296) | UserInterrupt |
+| main blocked on an MVar a `StablePtr` keeps alive, a SIGALRM handler: the runtime waits for the signal, the handler wakes main (D297) | DeadlockSignal |
 | `getCPUTime`, `getMonotonicTime` (prints "ok") | Time |
 | `setEnv`, `lookupEnv`, `unsetEnv` | Env |
 | `unsafePerformIO` sharing (`NOINLINE`), `unsafeInterleaveIO` | Unsafe |

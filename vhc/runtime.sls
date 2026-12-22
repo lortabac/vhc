@@ -296,6 +296,7 @@
     ;; (vhc runtime sched)
     prim:fork^ prim:forkOn^ prim:yield^ enqueue! switch-out! switch-in! run-next!
     suspend! block! wake! fork! fork-on! spawn-thread! thread-exit! run-main-thread!
+    set-deadlock-hooks!
     reset-scheduler! run-queue-length live-thread-count main-thread?
     timer-expired! set-scheduler-quantum! scheduler-quantum timer-counts
     set-stack-limit-words! stack-limit-words check-expiry-count slice-state thread-stack-words
@@ -356,25 +357,26 @@
     cmdline->argv reset-argv-for-tests! sync-prog-name-to-c!
     write-stderr-line! error-belch! rts:reportStackOverflow rts:reportHeapOverflow
     rts:setNumCapabilities physical-memory-bytes flush-std-handles!
-    set-exit-c-finalizers!
+    set-exit-c-finalizers! no-threads-exit!
     rts:shutdownHaskellAndExit
     rts:shutdownHaskellAndSignal rts:stg_sig_install install-default-signal-handlers!
     reset-signals-for-tests! any-user-handlers? install-signal-handlers?
-    set-install-signal-handlers!
+    set-install-signal-handlers! reset-default-signal-handlers! init-signal-handlers!
     rts:lockFile rts:unlockFile reset-locks-for-tests!
     rts:newArena rts:arenaAlloc rts:arenaFree rts:freeHaskellFunctionPtr
     rts:RtsFlags rts:enabled_capabilities
     ;; (vhc runtime rtsflags)
     split-rts-args parse-rts-options rts-options-messages rts-options-error?
     rts-options-info? rts-options-stats rts-options-quantum rts-options-stack-limit
-    rts-options-fatal? rts-info-text
+    rts-options-fatal? rts-options-install-signal-handlers? rts-info-text
     rts-usage-lines stats-header-line default-quantum-ns default-stack-limit-words
     ;; (vhc runtime stats)
     stats-start! stats-init-done! stats-exit-start! stats-report! stats-collect!
     make-stats-snapshot snapshots->summary make-stats-summary stats-text
     time->ns monotonic-ns
     ;; (vhc runtime gc)
-    gc-collect! gc-request-handler run-exit-c-finalizers! rts:performGC rts:performMajorGC
+    gc-collect! gc-request-handler run-exit-c-finalizers! deadlock-step!
+    rts:performGC rts:performMajorGC
     rts:performBlockingMajorGC pending-c-finalizer-count run-finalizers-fallback
     ;; (vhc runtime entry)
     hs-main)

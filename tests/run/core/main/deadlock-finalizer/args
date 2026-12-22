@@ -1,0 +1,1 @@
++RTS --install-signal-handlers=no -RTS

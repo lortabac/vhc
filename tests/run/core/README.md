@@ -70,6 +70,10 @@ exe with `-s<file>` and `--info`.
 | weak-exit-fast | the same, but main ends with `shutdownHaskellAndExit 0 1#`: a fast exit, no flush, no C finalizer (native) | 0 |
 | weak-exit-killed | the same, but main has no `runMainIO` and ends with an exception: the 250 path. The message first, then the flush, then the C finalizer (native; stderr-first) | 250 |
 | weak-finalizer | a weak on a fresh byte array with a Haskell finalizer; `performGC`, `yield#`: the batch thread runs the fixture's `runFinalizerBatch` loop and the finalizer writes before main's last line | 0 |
+| deadlock-mvar | `takeMVar#` on a fresh `MVar#`, no `catch#`: the deadlock step throws main `blockedIndefinitelyOnMVar`, the top handler prints it (native; D297) | 1 |
+| deadlock-caught | three deadlocks under `catch#`: a take on an empty `MVar#`, a second put on a full one, `atomically# retry#`; each handler writes a line, then "done" | 0 |
+| deadlock-finalizer | `+RTS --install-signal-handlers=no -RTS`; main takes an `MVar#` a `StablePtr` keeps alive; the step finds a weak's dead key and its finalizer fills the `MVar#` | 0 |
+| deadlock-exit | `+RTS --install-signal-handlers=no -RTS`; main writes "before" into the buffer, then takes an `MVar#` a `StablePtr` keeps alive: nothing to wait for, so the flush, `main: no threads to run: infinite loop or deadlock?`, exit 1 | 1 |
 
 Each NAME.vcore is built from src/NAME.ss by `make
 gen-vcore-fixtures`; edit the .ss. The sources import (tests

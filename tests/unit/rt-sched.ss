@@ -42,6 +42,7 @@
                  set-stm-switch-in-hook! set-stm-abort-hook! restart-transaction!
                  restart-count has-handler-frame?
                  fork! fork-on! spawn-thread! thread-exit! run-main-thread! main-thread?
+                 set-deadlock-hooks!
                  reset-scheduler!
                  timer-expired! set-scheduler-quantum! scheduler-quantum
                  set-stack-limit-words! stack-limit-words check-expiry-count slice-state

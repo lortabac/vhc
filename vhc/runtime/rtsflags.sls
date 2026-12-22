@@ -19,7 +19,7 @@
   (export split-rts-args
           parse-rts-options rts-options-messages rts-options-error? rts-options-info?
           rts-options-stats rts-options-quantum
-          rts-options-stack-limit rts-options-fatal?
+          rts-options-stack-limit rts-options-fatal? rts-options-install-signal-handlers?
           rts-info-text rts-usage-lines stats-header-line
           default-quantum-ns default-stack-limit-words)
   (import (chezscheme))
@@ -37,7 +37,7 @@
 
   A `+RTS` with no `-RTS` runs to the end.
 
-  Then procRtsOpts parses the RTS args, in order. We know five
+  Then procRtsOpts parses the RTS args, in order. We know six
   options:
 
   - `-s`, `-sstderr`: the -s report on stderr. `-s<file>`: in that
@@ -65,6 +65,10 @@
   - `--info`: print the info text and exit 0. Later args are never
     looked at; messages from earlier ones are printed first.
   - `-?`: an error with no message of its own: the usage, exit 1.
+  - `--install-signal-handlers=yes` or `=no`: GHC's exact strings
+    (D297). Any other text after `--install-signal-handlers` is
+    "unknown RTS option". The last one wins. No -rtsopts needed, as
+    -K.
 
   An arg that doesn't start with `-` is "unexpected RTS argument: X".
   Any other option is "unknown RTS option: X" (GHC's default branch).
@@ -118,9 +122,11 @@
   ;; #f (no -s), #t (stderr) or the file's name (a bytevector).
   ;; quantum: -C in ns, an exact integer >= 0. stack-limit: -K in
   ;; bytes, or #f (none: the default). fatal?: a bad -K stopped the
-  ;; parse: exit 1, no usage.
+  ;; parse: exit 1, no usage. install-signal-handlers?:
+  ;; --install-signal-handlers, #t (yes, the default) or #f (no).
   (define-record-type rts-options
-    (fields messages error? info? stats quantum stack-limit fatal?)
+    (fields messages error? info? stats quantum stack-limit fatal?
+            install-signal-handlers?)
     (sealed #t))
 
   ;; The default quantum: 20 ms, as GHC. sched uses it too.
@@ -276,13 +282,14 @@
   ;; as UTF-8 (bad bytes as U+FFFD).
   (define (parse-rts-options args)
     (let loop ([xs args] [msgs '()] [failed? #f] [stats #f] [quantum default-quantum-ns]
-               [stack #f])
+               [stack #f] [install? #t])
       ;; The result, with --info and a bad -K as given.
       (define (done msgs info? fatal?)
-        (make-rts-options (reverse msgs) failed? info? stats quantum stack fatal?))
+        (make-rts-options (reverse msgs) failed? info? stats quantum stack fatal?
+                          install?))
       ;; The next arg, with one message more and failed.
       (define (bad msg)
-        (loop (cdr xs) (cons msg msgs) #t stats quantum stack))
+        (loop (cdr xs) (cons msg msgs) #t stats quantum stack install?))
       (cond
         [(null? xs) (done msgs #f #f)]
         [else
@@ -296,20 +303,25 @@
                       (if (or (= (bytevector-length file) 0) (bytes=? file "stderr"))
                           #t
                           file)
-                      quantum stack))]
-             [(bytes=? a "-C") (loop (cdr xs) msgs failed? stats 0 stack)]
+                      quantum stack install?))]
+             [(bytes=? a "-C") (loop (cdr xs) msgs failed? stats 0 stack install?)]
              [(starts-with-bytes? a "-C")
               (let ([ns (parse-quantum (bytes-from a 2))])
                 (if ns
-                    (loop (cdr xs) msgs failed? stats ns stack)
+                    (loop (cdr xs) msgs failed? stats ns stack install?)
                     (bad "bad value for -C")))]
              [(starts-with-bytes? a "-K")
               (let ([size (parse-stack-size a)])
                 (if (string? size)
                     (done (cons size msgs) #f #t)
-                    (loop (cdr xs) msgs failed? stats quantum size)))]
+                    (loop (cdr xs) msgs failed? stats quantum size install?)))]
              [(bytes=? a "--info") (done msgs #t #f)]
-             [(starts-with-bytes? a "-?") (loop (cdr xs) msgs #t stats quantum stack)]
+             [(starts-with-bytes? a "-?")
+              (loop (cdr xs) msgs #t stats quantum stack install?)]
+             [(bytes=? a "--install-signal-handlers=yes")
+              (loop (cdr xs) msgs failed? stats quantum stack #t)]
+             [(bytes=? a "--install-signal-handlers=no")
+              (loop (cdr xs) msgs failed? stats quantum stack #f)]
              [else (bad (string-append "unknown RTS option: " (utf8->string a)))]))])))
 
   ;; GHC's printRtsInfo (rts/RtsUtils.c) text, for x86_64 Linux. The
@@ -352,6 +364,8 @@
       "  -C<secs>  Context-switch interval in seconds."
       "            0 or no argument means switch as often as possible."
       "            Default: 0.02 sec."
+      "  --install-signal-handlers=<yes|no>"
+      "             Install signal handlers (default: yes)"
       ""))
 
   ;; GHC's initStatsFile line: each program arg as 'ARG' and a space

@@ -17,4 +17,6 @@ main:   -s[<file>] Summary  GC statistics (if <file> omitted, uses stderr)
 main:   -C<secs>  Context-switch interval in seconds.
 main:             0 or no argument means switch as often as possible.
 main:             Default: 0.02 sec.
+main:   --install-signal-handlers=<yes|no>
+main:              Install signal handlers (default: yes)
 main: 

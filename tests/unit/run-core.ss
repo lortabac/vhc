@@ -528,6 +528,8 @@
                 "  -C<secs>  Context-switch interval in seconds."
                 "            0 or no argument means switch as often as possible."
                 "            Default: 0.02 sec."
+                "  --install-signal-handlers=<yes|no>"
+                "             Install signal handlers (default: yes)"
                 ""))))
 
 (let-values ([(st o e) (run-case "args" " +RTS -? -RTS")])

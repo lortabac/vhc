@@ -41,6 +41,7 @@
 
 (check-equal! "exports"
               (sort-symbols '(gc-collect! gc-request-handler run-exit-c-finalizers!
+                              deadlock-step!
                               rts:performGC
                               rts:performMajorGC rts:performBlockingMajorGC
                               pending-c-finalizer-count run-finalizers-fallback))

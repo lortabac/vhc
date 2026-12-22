@@ -17,11 +17,11 @@
 ;;; - top-level variables that are set! (the main thread's Weak#, the
 ;;;   exit hook for the C finalizers, the IO manager fds, the argv
 ;;;   images and their source, the last arena id, the user handler
-;;;   count, the install-signal-handlers flag), a top-level mutable
-;;;   vector (the five stores) and top-level hashtables (signal
-;;;   actions, reset signals, file locks, arenas). They are the RTS's
-;;;   own globals. They change in interrupt windows (Note [RTS state
-;;;   windows]); M12 needs a lock;
+;;;   count, the install-signal-handlers flag, the deadlock exit's
+;;;   flag), a top-level mutable vector (the five stores) and
+;;;   top-level hashtables (signal actions, reset signals, file locks,
+;;;   arenas). They are the RTS's own globals. They change in
+;;;   interrupt windows (Note [RTS state windows]); M12 needs a lock;
 ;;; - unset values: the fds start at -1, the main Weak# and the argv
 ;;;   images at #f, as in the C RTS;
 ;;; - reset-stores-for-tests!, reset-argv-for-tests!,
@@ -73,11 +73,12 @@
     ;; Memory
     physical-memory-bytes
     ;; Exit
-    flush-std-handles! set-exit-c-finalizers!
+    flush-std-handles! set-exit-c-finalizers! no-threads-exit!
     rts:shutdownHaskellAndExit rts:shutdownHaskellAndSignal
     ;; Signals
     rts:stg_sig_install install-default-signal-handlers! reset-signals-for-tests!
     any-user-handlers? install-signal-handlers? set-install-signal-handlers!
+    reset-default-signal-handlers! init-signal-handlers!
     ;; File locks
     rts:lockFile rts:unlockFile reset-locks-for-tests!
     ;; Arenas
@@ -159,7 +160,9 @@
   ;;; Threads
 
   ;; The main thread's Weak#, from rts_setMainThread (GHC's
-  ;; topHandlerPtr, rts/TopHandler.c). M4's deadlock check reads it.
+  ;; topHandlerPtr, rts/TopHandler.c). GHC reads it to throw
+  ;; HeapOverflow to main (-M). Nothing reads it yet: the deadlock
+  ;; step doesn't (D297).
   (define main-thread-weak #f)
 
   ;; rts_setMainThread: keeps w, an unlifted Weak#.
@@ -613,6 +616,46 @@
     (set-timer 0)
     (exit code))
 
+  ;; exit-flush!'s work without the other threads' turn and the
+  ;; flush, then exit with code: the C finalizers and the -s report.
+  (define (exit-without-flush! code)
+    (stats-exit-start!)
+    (set-timer 0)
+    (exit-c-finalizers)
+    (stats-report!)
+    (exit code))
+
+  ;; Has the deadlock exit started? See no-threads-exit!.
+  (define no-threads-exiting? #f)
+
+  ;; The give-up of sched's deadlock loop (D297, Note [Deadlock] in
+  ;; (vhc runtime sched)): nothing can run and there is no signal to
+  ;; wait for. Queues a thread that does what base's topHandler does
+  ;; for an uncaught exception: flush, then
+  ;; "PROG: no threads to run: infinite loop or deadlock?", then exit
+  ;; 1. A second call means that flush blocked (a Handle's MVar held
+  ;; by a blocked thread): the message, then the exit with no flush
+  ;; (the C finalizers and the -s report still run), exit 1. GHC
+  ;; 9.14.1 segfaults here instead (D297). Count 1, no current
+  ;; thread.
+  (define (no-threads-exit!)
+    (cond
+      [no-threads-exiting?
+       (error-belch! no-threads-message)
+       (exit-without-flush! 1)]
+      [else
+       (set! no-threads-exiting? #t)
+       (spawn-thread! (lambda (s)
+                        (flush-std-handles!)
+                        (error-belch! no-threads-message)
+                        (rts:shutdownHaskellAndExit 1 0)))
+       (void)]))
+
+  ;; The deadlock exit's message. GHC's (the Deadlock exception's
+  ;; text) has two spaces after the colon. We print one, the text the
+  ;; human chose (D297).
+  (define no-threads-message "no threads to run: infinite loop or deadlock?")
+
   ;; The signals we can't die by, as they stop or continue the
   ;; process.
   (define no-die-signals (list sigstop sigtstp sigttin sigttou sigcont))
@@ -866,6 +909,23 @@
     (register-signal-handler sigpipe (lambda (sig) (void)))
     ((c-signal) const-sigint sig-dfl)
     (void))
+
+  ;; GHC's resetDefaultHandlers, for --install-signal-handlers=no:
+  ;; SIGINT and SIGPIPE to SIG_DFL. GHC leaves them as they were at
+  ;; exec, but Chez changed both at boot (SIGINT caught, SIGPIPE
+  ;; ignored), so we set them (D297).
+  (define (reset-default-signal-handlers!)
+    ((c-signal) const-sigint sig-dfl)
+    ((c-signal) sigpipe sig-dfl)
+    (void))
+
+  ;; hs_init_ghc's part: the defaults when install-signal-handlers? is
+  ;; on, else SIGINT and SIGPIPE to SIG_DFL. hs-main calls it after
+  ;; the RTS args.
+  (define (init-signal-handlers!)
+    (if install-handlers?
+        (install-default-signal-handlers!)
+        (reset-default-signal-handlers!)))
 
   ;;; File locks
   ;;; GHC's rts/FileLock.c: base locks a file on open, as Haskell
