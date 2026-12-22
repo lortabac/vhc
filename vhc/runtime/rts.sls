@@ -16,20 +16,22 @@
 ;;; STYLE rules, and does:
 ;;; - top-level variables that are set! (the main thread's Weak#, the
 ;;;   exit hook for the C finalizers, the IO manager fds, the argv
-;;;   images and their source, the last arena id), a top-level mutable vector
-;;;   (the five stores) and top-level hashtables (signal actions,
-;;;   file locks, arenas). They are the RTS's own globals. They change
-;;;   in interrupt windows (Note [RTS state windows]); M12 needs a
-;;;   lock;
+;;;   images and their source, the last arena id, the user handler
+;;;   count, the install-signal-handlers flag), a top-level mutable
+;;;   vector (the five stores) and top-level hashtables (signal
+;;;   actions, reset signals, file locks, arenas). They are the RTS's
+;;;   own globals. They change in interrupt windows (Note [RTS state
+;;;   windows]); M12 needs a lock;
 ;;; - unset values: the fds start at -1, the main Weak# and the argv
 ;;;   images at #f, as in the C RTS;
 ;;; - reset-stores-for-tests!, reset-argv-for-tests!,
 ;;;   reset-signals-for-tests!, reset-locks-for-tests! and
 ;;;   cmdline->argv, exports only the tests use;
 ;;; - guard, in read-cmdline: no /proc means the fallback;
-;;; - the C constants (signal numbers, SIG_UNBLOCK, the sigset_t
-;;;   size, STG_SIG_*) come from (vhc runtime platform), generated
-;;;   into build/gen by tools/rts-platform.sh (spec §14 item 26);
+;;; - the C constants (signal numbers, SIG_UNBLOCK, the sigset_t and
+;;;   siginfo_t sizes, STG_SIG_*) come from (vhc runtime platform),
+;;;   generated into build/gen by tools/rts-platform.sh (spec §14
+;;;   item 26);
 ;;; - the RTS_FLAGS size, the RTSStats size and the arena block size,
 ;;;   fixed for GHC 9.14.1 on x86_64: they change only with the
 ;;;   pinned GHC;
@@ -75,6 +77,7 @@
     rts:shutdownHaskellAndExit rts:shutdownHaskellAndSignal
     ;; Signals
     rts:stg_sig_install install-default-signal-handlers! reset-signals-for-tests!
+    any-user-handlers? install-signal-handlers? set-install-signal-handlers!
     ;; File locks
     rts:lockFile rts:unlockFile reset-locks-for-tests!
     ;; Arenas
@@ -86,11 +89,14 @@
   (import (chezscheme)
           (only (vhc runtime prims) make-pinned-bytevector pinned-bytevector-address
                 exact-stack-words)
-          (only (vhc runtime exception) flush-std-handles-name raise-haskell-panic)
+          (only (vhc runtime exception) flush-std-handles-name raise-haskell-panic
+                run-handlers-ptr-name)
           (only (vhc runtime control) prim:catch^)
-          (only (vhc runtime thread) current-thread)
+          (only (vhc runtime thunk) whnf)
+          (only (vhc runtime apply) apply3)
+          (only (vhc runtime thread) current-thread thread-label-set!)
           (only (vhc runtime sched) prim:yield^ run-queue-length
-                set-alloc-limit-flags!)
+                set-alloc-limit-flags! spawn-thread!)
           (only (vhc runtime ffi) foreign-procedure-for c-string->bytevector write-fd!)
           (only (vhc runtime rtsflags) split-rts-args)
           (only (vhc runtime stats) stats-exit-start! stats-report! monotonic-ns)
@@ -125,7 +131,8 @@
   table (spt), weak pointers (weak), the foreign procedure caches
   (ffi), the portable pinned-table (prims), the -s samples (stats),
   and here: the stores, the signal actions, the file locks, the
-  arenas and the lazy build of the argv images.
+  arenas and the lazy build of the argv images. The signal windows
+  make C calls (signal(2), sigaction): Note [Signals] says why.
 
   No window:
   - tables written only at load, before main: data's tags, ffi's
@@ -611,46 +618,154 @@
   (define no-die-signals (list sigstop sigtstp sigttin sigttou sigcont))
 
   ;; shutdownHaskellAndSignal: flush unless fast, then die by signal
-  ;; sig, as GHC's exitBySignal: default action, unblocked, kill
-  ;; ourselves. Stop/continue signals can't kill us: exit 255. Same
-  ;; if kill returns (the default action is ignore). Chez's console
-  ;; port is flushed first: kill skips Chez's own exit. The -s file is
-  ;; closed before the kill.
+  ;; sig, as GHC's exitBySignal (die-by-signal!). Stop/continue
+  ;; signals can't kill us: exit 255. Same if kill returns (the
+  ;; default action is ignore). Chez's console port is flushed first:
+  ;; kill skips Chez's own exit. The -s file is closed before the
+  ;; kill.
   (define (rts:shutdownHaskellAndSignal sig fast)
     (exit-flush! fast)
     (set-timer 0)
     (unless (memv sig no-die-signals)
-      (let ([sigset (make-bytevector sizeof-sigset 0)]
-            [c-signal (foreign-procedure-for "signal" '(int32 addr) 'addr)]
-            [c-sigemptyset (foreign-procedure-for "sigemptyset" '(unlifted) 'int32)]
-            [c-sigaddset (foreign-procedure-for "sigaddset" '(unlifted int32) 'int32)]
-            [c-sigprocmask
-             (foreign-procedure-for "sigprocmask" '(int32 unlifted addr) 'int32)]
-            [c-getpid (foreign-procedure-for "getpid" '() 'int32)]
-            [c-kill (foreign-procedure-for "kill" '(int32 int32) 'int32)])
-        (c-signal sig sig-dfl)
-        (c-sigemptyset sigset)
-        (c-sigaddset sigset sig)
-        (c-sigprocmask sig-unblock sigset 0)
-        (flush-output-port (console-output-port))
-        (c-kill (c-getpid) sig)))
+      (warm-signal-procs!)
+      (flush-output-port (console-output-port))
+      (die-by-signal! sig))
     (exit 255))
 
+  ;; Dies by signal sig: default action, unblocked, kill ourselves.
+  ;; Returns if the default action is ignore (or stop, then
+  ;; continue), as the kernel would. No flush and no eval: the signal
+  ;; handler calls it in a window (Note [Signals]). The C procedures
+  ;; must be warm (warm-signal-procs!).
+  (define (die-by-signal! sig)
+    (let ([sigset (make-bytevector sizeof-sigset 0)])
+      ((c-signal) sig sig-dfl)
+      ((c-sigemptyset) sigset)
+      ((c-sigaddset) sigset sig)
+      ((c-sigprocmask) sig-unblock sigset 0)
+      ((c-kill) ((c-getpid)) sig)
+      (void)))
+
   ;;; Signals
-  ;;; stg_sig_install (rts/posix/Signals.c) only records the action:
-  ;;; nothing is delivered and no OS disposition changes until M4
-  ;;; (D243). So installHandler has no effect yet. base's own call
-  ;;; is runMainIO's `stg_sig_install SIGINT STG_SIG_RST NULL`.
+  ;;; A port of GHC 9.14.1's rts/posix/Signals.c (non-threaded):
+  ;;; stg_sig_install, generic_handler and startSignalHandlers. See
+  ;;; Note [Signals]. base's own call is runMainIO's
+  ;;; `stg_sig_install SIGINT STG_SIG_RST NULL`.
+
+  #| Note [Signals]
+
+  D296. stg_sig_install sets the OS disposition and the action:
+  - HAN and RST: Chez's register-signal-handler with signal-arrived!.
+    Chez's C handler (no SA_RESTART, as GHC's) queues the signal, and
+    signal-arrived! runs at the next event check, at count 0. That
+    may be inside poll-waiters!'s EINTR window, with no current
+    thread;
+  - DFL and IGN: signal(2) with SIG_DFL or SIG_IGN.
+  The disposition, the table, GHC's n_haskell_handlers
+  (user-handler-count) and reset-signals change in one window, as
+  GHC's sig_mutex. So this window makes C calls, against Note [RTS
+  state windows]. That is on purpose. signal(2) and sigaction don't
+  block. register-signal-handler does its C call in a
+  critical-section itself. The C procedures are looked up before the
+  window (warm-signal-procs!), so nothing evals inside it.
+
+  signal-arrived! sig does what GHC's startSignalHandlers does for
+  one signal, in one window:
+  1. RST: GHC's SA_RESETHAND resets at delivery. Here we reset at the
+     handler: signal(sig, SIG_DFL). The table keeps RST, as GHC. sig
+     goes into reset-signals. If sig was in it already, this is a
+     second signal that Chez queued before the reset: GHC would have
+     died at delivery, so we die by the signal now (die-by-signal!).
+     A new install of sig takes it out of reset-signals.
+  2. Unless the action is now DFL (GHC skips only DFL, so IGN still
+     starts one) or install-signal-handlers? is #f: calloc a zero
+     siginfo_t with only si_signo (offset 0 on Linux and macOS), and
+     start a thread with sched's spawn-thread! (mask 0, at the back,
+     no switch), labelled "signal handler thread". It runs
+     runHandlersPtr p sig. base's ForeignPtr frees p. With no
+     runHandlersPtr binding (tools) it frees p and ends.
+  With the flag off the signal is dropped. GHC keeps it pending and
+  never starts it. The flag can't change at run time, so nobody can
+  see the difference.
+
+  One window per signal, not per batch. Chez runs all the queued
+  signals of one event check in a row, each at count 0. So no switch
+  and no async exception lands inside one signal's work. But the
+  timer handler can switch between two signals of one event (the
+  enable-interrupts at the end of the window runs it). The rest of
+  the batch then runs when the thread comes back. An async exception
+  delivered there can drop the rest of the batch. This is rare (a
+  probe saw 4 switches in 3000 batches, and no loss). Nothing may run
+  at count 0 before signal-arrived!'s disable-interrupts: a probe
+  that did lost a third of its signals.
+
+  The run order. GHC's generic_handler interrupts the capability. The
+  running thread t returns to the scheduler at its next heap check,
+  and goes to the back of the queue (scheduleHandleHeapOverflow).
+  Then startSignalHandlers appends the handler thread H. So GHC's
+  queue is [others, t, H]. Here the Chez event check queues H at
+  once, and t finishes its slice: [others, H, t].
+
+  Differences from GHC (spec §11):
+  - the siginfo_t has only si_signo;
+  - RST resets at the next safe point, not at delivery;
+  - the run order above, and a switch can come inside a batch;
+  - two signals handled at one event check start in arrival order
+    (GHC: newest first);
+  - no "too many pending signals" exit: Chez drops signals past 63
+    pending;
+  - a failed calloc drops the signal (GHC: out of memory).
+  |#
 
   ;; The action of each signal that has one: signal -> STG_SIG_*.
   ;; A signal not in it has STG_SIG_DFL, as in GHC.
   (define signal-actions (make-eqv-hashtable))
 
-  ;; stg_sig_install: sets sig's action to spi and returns the old
-  ;; one. A sig that sigaddset refuses (< 1, glibc's 32 and 33, > 64)
-  ;; gives STG_SIG_ERR, as GHC's check. So do SIGKILL and SIGSTOP:
-  ;; GHC's sigaction fails on them. Then a bad spi is a panic: GHC
-  ;; barfs. mask is ignored: there is no handler to block it in.
+  ;; GHC's n_haskell_handlers: the signals whose action is HAN or
+  ;; RST.
+  (define user-handler-count 0)
+
+  ;; The RST signals that were reset to SIG_DFL by their handler since
+  ;; their last install: signal -> #t.
+  (define reset-signals (make-eqv-hashtable))
+
+  ;; GHC's RtsFlags.MiscFlags.install_signal_handlers. Off: no
+  ;; handler thread starts. signal-arrived! reads it.
+  (define install-handlers? #t)
+
+  ;; Does some signal have a Haskell handler? GHC's anyUserHandlers.
+  (define (any-user-handlers?) (> user-handler-count 0))
+
+  ;; Do signals start handler threads? #t by default.
+  (define (install-signal-handlers?) install-handlers?)
+
+  ;; Turns the flag above on (#t) or off (#f).
+  (define (set-install-signal-handlers! on?)
+    (set! install-handlers? on?))
+
+  ;; The C procedures of the signal code. foreign-procedure-for
+  ;; caches them, so after warm-signal-procs! they never eval.
+  (define (c-signal) (foreign-procedure-for "signal" '(int32 addr) 'addr))
+  (define (c-sigemptyset) (foreign-procedure-for "sigemptyset" '(unlifted) 'int32))
+  (define (c-sigaddset) (foreign-procedure-for "sigaddset" '(unlifted int32) 'int32))
+  (define (c-sigprocmask)
+    (foreign-procedure-for "sigprocmask" '(int32 unlifted addr) 'int32))
+  (define (c-getpid) (foreign-procedure-for "getpid" '() 'int32))
+  (define (c-kill) (foreign-procedure-for "kill" '(int32 int32) 'int32))
+  (define (c-calloc) (foreign-procedure-for "calloc" '(word64 word64) 'addr))
+  (define (c-free) (foreign-procedure-for "free" '(addr) 'void))
+
+  ;; Looks up every C procedure above once.
+  (define (warm-signal-procs!)
+    (c-signal) (c-sigemptyset) (c-sigaddset) (c-sigprocmask) (c-getpid) (c-kill)
+    (c-calloc) (c-free)
+    (void))
+
+  ;; stg_sig_install: sets sig's disposition and action to spi and
+  ;; returns the old action. A sig that sigaddset refuses (< 1,
+  ;; glibc's 32 and 33, > 64) gives STG_SIG_ERR, as GHC's check. So do
+  ;; SIGKILL and SIGSTOP: GHC's sigaction fails on them. Then a bad
+  ;; spi is a panic: GHC barfs. mask is ignored. See Note [Signals].
   (define (rts:stg_sig_install sig spi mask)
     (cond
       ;; sig < 0 first, as GHC: sigaddset also refuses it.
@@ -659,35 +774,98 @@
       [else
        (unless (memv spi (list stg-sig-dfl stg-sig-ign stg-sig-han stg-sig-rst))
          (raise-haskell-panic "stg_sig_install: bad spi"))
+       (warm-signal-procs!)
        ;; The checks are above: GHC blocks the signals here.
        (disable-interrupts)
        (let ([old (hashtable-ref signal-actions sig stg-sig-dfl)])
+         (cond
+           [(handler-action? spi) (register-signal-handler sig signal-arrived!)]
+           [(= spi stg-sig-ign) ((c-signal) sig sig-ign)]
+           [else ((c-signal) sig sig-dfl)])
          (hashtable-set! signal-actions sig spi)
+         (cond
+           [(and (handler-action? spi) (not (handler-action? old)))
+            (set! user-handler-count (+ user-handler-count 1))]
+           [(and (handler-action? old) (not (handler-action? spi)))
+            (set! user-handler-count (- user-handler-count 1))]
+           [else (void)])
+         (hashtable-delete! reset-signals sig)
          (enable-interrupts)
          old)]))
 
+  ;; HAN or RST: a Haskell handler.
+  (define (handler-action? spi)
+    (or (= spi stg-sig-han) (= spi stg-sig-rst)))
+
   ;; True if libc takes sig in a sigset_t.
   (define (valid-signal? sig)
-    (let ([set (make-bytevector sizeof-sigset 0)]
-          [c-sigemptyset (foreign-procedure-for "sigemptyset" '(unlifted) 'int32)]
-          [c-sigaddset (foreign-procedure-for "sigaddset" '(unlifted int32) 'int32)])
-      (and (= (c-sigemptyset set) 0)
-           (= (c-sigaddset set sig) 0))))
+    (let ([set (make-bytevector sizeof-sigset 0)])
+      (and (= ((c-sigemptyset) set) 0)
+           (= ((c-sigaddset) set sig) 0))))
 
-  ;; Test only: forgets every action.
+  ;; The Scheme handler of the HAN and RST signals. Count 0, maybe no
+  ;; current thread. Never raises. See Note [Signals].
+  ;; Nothing may run before the disable-interrupts: at count 0 the
+  ;; timer can switch, and the rest of the batch waits or is lost.
+  (define (signal-arrived! sig)
+    (disable-interrupts)
+    (let ([action (hashtable-ref signal-actions sig stg-sig-dfl)])
+      (cond
+        [(and (= action stg-sig-rst) (hashtable-contains? reset-signals sig))
+         (die-by-signal! sig)]
+        [else
+         (when (= action stg-sig-rst)
+           (hashtable-set! reset-signals sig #t)
+           ((c-signal) sig sig-dfl))
+         (when (and install-handlers? (not (= action stg-sig-dfl)))
+           (start-handler-thread! sig))]))
+    (enable-interrupts))
+
+  ;; Queues a thread that runs runHandlersPtr p sig. A failed calloc
+  ;; drops the signal (GHC: out of memory). Interrupts off.
+  (define (start-handler-thread! sig)
+    (let ([p ((c-calloc) 1 sizeof-siginfo)])
+      (unless (= p 0)
+        ;; si_signo
+        (foreign-set! 'int p 0 sig)
+        (let ([t (spawn-thread! (lambda (s) (run-handlers! p sig) 0))])
+          (thread-label-set! t (string->utf8 "signal handler thread"))))))
+
+  ;; The body of a handler thread: base's runHandlersPtr, looked up
+  ;; here, not in the handler. With no binding (tools) it frees p.
+  (define (run-handlers! p sig)
+    (if (top-level-bound? run-handlers-ptr-name)
+        (apply3 (whnf (top-level-value run-handlers-ptr-name)) p sig 0)
+        ((c-free) p)))
+
+  ;; Test only: sets every signal with an action back to SIG_DFL, then
+  ;; forgets the actions, the count and the resets, and turns the
+  ;; flag back on.
   (define (reset-signals-for-tests!)
-    (hashtable-clear! signal-actions))
+    (warm-signal-procs!)
+    (vector-for-each (lambda (sig) ((c-signal) sig sig-dfl))
+                     (hashtable-keys signal-actions))
+    (hashtable-clear! signal-actions)
+    (set! user-handler-count 0)
+    (hashtable-clear! reset-signals)
+    (set! install-handlers? #t))
 
-  ;; The SIGPIPE part of GHC's initDefaultHandlers: a handler that
+  ;; GHC's initDefaultHandlers, two parts. SIGPIPE: a handler that
   ;; does nothing. A write to a closed pipe then returns EPIPE and
   ;; doesn't kill us. Chez boots with SIGPIPE ignored, which does the
   ;; same, but SIG_IGN survives exec: a program we start would get it.
   ;; A handler is reset on exec, so the child gets the default, as
-  ;; with GHC. Not run at load: hs-main ((vhc runtime entry)) calls
-  ;; it at program start, as hs_init. Safe to call twice. M4
-  ;; adds SIGINT here.
+  ;; with GHC. SIGINT: SIG_DFL, in place of Chez's keyboard handler
+  ;; (exit 255). So a SIGINT before runMainIO installs its RST kills
+  ;; us by the signal (D268, D296; GHC's shutdown_handler exits 252
+  ;; there). GHC's SIGQUIT and SIGTSTP handlers are not ported: Chez
+  ;; keeps its SIGQUIT exit, and SIGTSTP is the default. Not run at
+  ;; load: hs-main ((vhc runtime entry)) calls it at program start,
+  ;; as hs_init. Safe to call twice.
   (define (install-default-signal-handlers!)
-    (register-signal-handler sigpipe (lambda (sig) (void))))
+    (register-signal-handler sigpipe (lambda (sig) (void)))
+    ((c-signal) const-sigint sig-dfl)
+    (void))
 
   ;;; File locks
   ;;; GHC's rts/FileLock.c: base locks a file on open, as Haskell

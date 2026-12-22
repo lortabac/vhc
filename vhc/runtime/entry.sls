@@ -60,7 +60,8 @@
      so nothing is buffered yet.
   2. setlocale(LC_CTYPE, ""), as hs_init_ghc. Else C code (base's
      locale encoding) sees the "C" locale.
-  3. The default signal handlers: SIGPIPE. SIGINT is M4.
+  3. The default signal handlers: SIGPIPE, and SIGINT to SIG_DFL
+     (D296).
   4. load-shared-object of each native library, in order. A failure
      is "WHO: LIB: load failed: TEXT", exit 2. The program has not
      started, so there is no flush.

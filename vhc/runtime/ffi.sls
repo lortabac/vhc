@@ -48,7 +48,7 @@
     ;; Foreign calls
     foreign-call foreign-procedure-for call-c-finalizer
     ;; For the tests
-    c-finalizer-cache-count
+    c-finalizer-cache-count foreign-procedure-cache-count
     ;; errno
     current-errno set-current-errno!
     ;; Label literals
@@ -207,6 +207,10 @@
 
   ;; Signature (name res . types) -> foreign procedure.
   (define foreign-procedures (make-hashtable equal-hash equal?))
+
+  ;; How many procedures foreign-procedure-for has built. For the
+  ;; tests.
+  (define (foreign-procedure-cache-count) (hashtable-size foreign-procedures))
 
   ;; Is the C symbol name there? If not, loads libc's symbols (once
   ;; per process) and checks again.

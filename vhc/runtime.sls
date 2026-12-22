@@ -57,7 +57,8 @@
     data->tag force-car! force-cdr! force-field! make-con-rtd register-tag-table!
     value->number
     ;; (vhc runtime ffi)
-    c-string->bytevector call-c-finalizer c-finalizer-cache-count current-errno
+    c-string->bytevector call-c-finalizer c-finalizer-cache-count
+    foreign-procedure-cache-count current-errno
     foreign-call foreign-label
     foreign-procedure-for make-string-literal rts:__hscore_get_errno
     rts:__hscore_set_errno rts:stg_absentErrorzh rts:stg_paniczh set-current-errno!
@@ -358,7 +359,9 @@
     set-exit-c-finalizers!
     rts:shutdownHaskellAndExit
     rts:shutdownHaskellAndSignal rts:stg_sig_install install-default-signal-handlers!
-    reset-signals-for-tests! rts:lockFile rts:unlockFile reset-locks-for-tests!
+    reset-signals-for-tests! any-user-handlers? install-signal-handlers?
+    set-install-signal-handlers!
+    rts:lockFile rts:unlockFile reset-locks-for-tests!
     rts:newArena rts:arenaAlloc rts:arenaFree rts:freeHaskellFunctionPtr
     rts:RtsFlags rts:enabled_capabilities
     ;; (vhc runtime rtsflags)

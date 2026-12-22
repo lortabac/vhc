@@ -264,7 +264,7 @@
 (define (fake-free! a) (set! fake-frees (+ fake-frees 1)))
 
 (define broken-rts
-  (broken-copy "vhc/runtime/rts.sls" '(tests broken rts) 9 11
+  (broken-copy "vhc/runtime/rts.sls" '(tests broken rts) 10 12
                (list (cons '(for-each foreign-free blocks)
                            `(for-each (quote ,fake-free!) blocks)))))
 

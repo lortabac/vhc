@@ -90,6 +90,7 @@ Rules:
 | `static`, `deRefStaticPtr`, `staticKey`, `unsafeLookupStaticPtr` | Static |
 | `mkWeakIORef`, `deRefWeak`, `finalize`, `StableName` | Weak |
 | STM: producer/consumer with `retry`, `orElse` rollback, `catchSTM`, `killThread` of a thread blocked in `retry`, `threadStatus` `BlockedOnSTM` (D291) | Stm |
+| a SIGINT while main sleeps: `UserInterrupt` caught; the second SIGINT kills, exit 130 (D296) | UserInterrupt |
 | `getCPUTime`, `getMonotonicTime` (prints "ok") | Time |
 | `setEnv`, `lookupEnv`, `unsetEnv` | Env |
 | `unsafePerformIO` sharing (`NOINLINE`), `unsafeInterleaveIO` | Unsafe |

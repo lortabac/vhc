@@ -72,7 +72,7 @@ cat > "$tmp" <<EOF || exit 1
     const-sigint const-eintr
     stg-sig-dfl stg-sig-ign stg-sig-err stg-sig-han stg-sig-rst
     sigpipe sigkill sigstop sigtstp sigttin sigttou sigcont
-    sig-dfl sig-unblock sizeof-sigset
+    sig-dfl sig-ign sig-unblock sizeof-sigset sizeof-siginfo
     pollin pollout
     lc-ctype
     sc-phys-pages sc-pagesize)
@@ -98,9 +98,12 @@ cat > "$tmp" <<EOF || exit 1
   (define sigttou 22)
   (define sigcont 18)
   (define sig-dfl 0)
+  (define sig-ign 1)
   (define sig-unblock 1)
   ;; sizeof(sigset_t)
   (define sizeof-sigset 128)
+  ;; sizeof(siginfo_t)
+  (define sizeof-siginfo 128)
 
   ;; <poll.h>
   (define pollin 1)

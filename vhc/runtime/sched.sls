@@ -253,8 +253,9 @@
     thread runs again, end-slice! calls the switch-in hook, which
     validates the transaction (Note [In-flight validation]). A
     check-only expiry makes no switch, so no hook.
-  S04 (pending signals) adds its check at the marked spot, after the
-  allocation limit and before the switch (end-slice!).
+  Signals need no check here: the Chez signal handler starts the
+  handler thread itself, at the back of the queue (D296, Note
+  [Signals] in (vhc runtime rts)). It runs at the next switch.
 
   -C0 (quantum 0): slices of quick-switch-ticks while another thread
   is runnable or a thread sleeps or waits on IO, else the default 20
@@ -462,12 +463,14 @@
   thread is runnable.
 
   EINTR: one window (Note [Windows in sched]), so the deferred Chez
-  signal handlers run. They see (current-thread) #f. Then the
-  sleepers are checked again. S04 starts the handler threads for
-  pending signals at the marked spot. A signal that comes after the
-  window and before the next poll is only seen at the timeout (GHC's
-  select has the same race). Any other poll error turns interrupts
-  on and is a Chez error.
+  signal handlers run. They see (current-thread) #f, and queue the
+  handler threads (D296). Then the sleepers are checked again. A
+  signal that Chez queues while interrupts are off, anywhere from
+  the last window to poll (the primop's window, the switch, the
+  round), makes no EINTR: its handler runs only at the timeout or at
+  the next EINTR (GHC's select has the same race). T05's window
+  right before poll closes it for the deadlock wait. Any
+  other poll error turns interrupts on and is a Chez error.
 
   errno: the round's poll is a foreign-call, so it writes the errno
   cache. A round runs only with no current thread: switch-out! saved
@@ -929,8 +932,7 @@
           (set! tick-rate
                 (next-tick-rate tick-rate slice-ticks
                                 (- (- now slice-start-ns) (- gc slice-gc-ns)))))))
-    ;; The marked spot: S04 adds its check here, for a current t
-    ;; (Note [The timer]).
+    ;; The marked spot (Note [The timer]).
     (cond
       [(not t) (enable-interrupts)]
       ;; A switch due: suspend!'s return delivers. Else arm, deliver.
@@ -1450,8 +1452,8 @@
         [(> r 0) (wake-ready-io!)]
         [(= r 0) (void)]
         [(= (current-errno) const-eintr)
-         ;; The deferred Chez signal handlers run here. S04 starts the
-         ;; handler threads of pending signals here.
+         ;; The deferred Chez signal handlers run here, and queue the
+         ;; handler threads (D296).
          (enable-interrupts)
          (disable-interrupts)
          (wake-sleepers! (monotonic-ns))
@@ -1884,7 +1886,7 @@
       (enable-interrupts)
       t))
 
-  ;; A thread the runtime starts (the finalizer batch, S04's signal
+  ;; A thread the runtime starts (the finalizer batch, the signal
   ;; handlers): it runs (action s), then exits. Unmasked, as GHC's
   ;; createIOThread. Queued at the back, with no quick-switch!: it
   ;; runs at a later switch. Works with no current thread, at any

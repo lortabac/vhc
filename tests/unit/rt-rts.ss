@@ -58,7 +58,8 @@
                  flush-std-handles! set-exit-c-finalizers! rts:shutdownHaskellAndExit
                  rts:shutdownHaskellAndSignal
                  rts:stg_sig_install install-default-signal-handlers!
-                 reset-signals-for-tests!
+                 reset-signals-for-tests! any-user-handlers? install-signal-handlers?
+                 set-install-signal-handlers!
                  rts:lockFile rts:unlockFile reset-locks-for-tests!
                  rts:newArena rts:arenaAlloc rts:arenaFree
                  rts:freeHaskellFunctionPtr
@@ -358,20 +359,24 @@
 
 ;;; Signals
 ;;; STG_SIG_DFL -1, IGN -2, ERR -3, HAN -4, RST -5. The reps are
-;;; base's: int stg_sig_install(int, int, void *).
+;;; base's: int stg_sig_install(int, int, void *). stg_sig_install
+;;; changes the OS disposition (D296). So in this process it only
+;;; changes SIGUSR1 (10), SIGUSR2 (12) and 34 (a real-time signal),
+;;; and no signal is sent. The other numbers here give ERR before
+;;; any OS call. The rest is in a child, here and in rt-signals.ss.
 
 (define sig-install (foreign-call "stg_sig_install" '(int32 int32 addr) 'int32))
 
 (reset-signals-for-tests!)
-(check-equal! "stg_sig_install: the first call gets DFL" -1 (sig-install 2 -5 0))
+(check-equal! "stg_sig_install: the first call gets DFL" -1 (sig-install 10 -5 0))
 (reset-signals-for-tests!)
 (check-equal! "stg_sig_install: each call gets the old action"
               '(-1 -2 -4 -5 -1)
-              (let* ([a (sig-install 2 -2 0)]
-                     [b (sig-install 2 -4 0)]
-                     [c (sig-install 2 -5 0)]
-                     [d (sig-install 2 -1 0)]
-                     [e (sig-install 2 -1 0)])
+              (let* ([a (sig-install 10 -2 0)]
+                     [b (sig-install 10 -4 0)]
+                     [c (sig-install 10 -5 0)]
+                     [d (sig-install 10 -1 0)]
+                     [e (sig-install 10 -1 0)])
                 (list a b c d e)))
 (check-equal! "stg_sig_install: two signals are apart" '(-1 -1 -2 -4)
               (let* ([a (sig-install 10 -2 0)]
@@ -379,9 +384,6 @@
                      [c (sig-install 10 -1 0)]
                      [d (sig-install 12 -1 0)])
                 (list a b c d)))
-(check-equal! "stg_sig_install: 1 and 64 are signals" '(-1 -1)
-              (let* ([a (sig-install 1 -2 0)] [b (sig-install 64 -2 0)])
-                (list a b)))
 ;; map has no order, but ERR records nothing, so it doesn't matter.
 (check-equal! "stg_sig_install: -1, 0, 32, 33 and 65 give ERR" '(-3 -3 -3 -3 -3)
               (map (lambda (sig) (sig-install sig -2 0)) '(-1 0 32 33 65)))
@@ -395,14 +397,38 @@
                      [d (sig-install 19 -1 0)])
                 (list a b c d)))
 (check! "stg_sig_install: a bad spi is a panic, not a Haskell exception"
-        (haskell-panic? (raised (lambda () (sig-install 3 7 0)))))
-(check-equal! "stg_sig_install: a bad spi records nothing" -1 (sig-install 3 -1 0))
+        (haskell-panic? (raised (lambda () (sig-install 12 7 0)))))
+(check-equal! "stg_sig_install: a bad spi records nothing" -1 (sig-install 12 -1 0))
 (check-equal! "stg_sig_install: a bad signal comes before a bad spi" -3
               (sig-install 0 7 0))
-(check-equal! "stg_sig_install: the mask is ignored" -1 (sig-install 4 -2 12345))
+(check-equal! "stg_sig_install: the mask is ignored" -1 (sig-install 34 -2 12345))
 (reset-signals-for-tests!)
 (check-equal! "reset-signals-for-tests!: back to DFL" -1 (sig-install 10 -1 0))
 (reset-signals-for-tests!)
+
+;; GHC's n_haskell_handlers: HAN and RST count once per signal.
+(check! "any-user-handlers?: none at first" (not (any-user-handlers?)))
+(sig-install 10 -4 0)
+(check! "any-user-handlers?: HAN" (any-user-handlers?))
+(sig-install 10 -5 0)
+(sig-install 10 -4 0)
+(sig-install 10 -1 0)
+(check! "any-user-handlers?: HAN, RST, HAN, then DFL: none" (not (any-user-handlers?)))
+(sig-install 10 -4 0)
+(sig-install 12 -5 0)
+(sig-install 10 -2 0)
+(check! "any-user-handlers?: one of two left" (any-user-handlers?))
+(sig-install 12 -1 0)
+(check! "any-user-handlers?: IGN and DFL don't count" (not (any-user-handlers?)))
+(sig-install 10 -4 0)
+(reset-signals-for-tests!)
+(check! "reset-signals-for-tests!: no handler" (not (any-user-handlers?)))
+
+(check! "install-signal-handlers?: on by default" (install-signal-handlers?))
+(set-install-signal-handlers! #f)
+(check! "set-install-signal-handlers!: off" (not (install-signal-handlers?)))
+(reset-signals-for-tests!)
+(check! "reset-signals-for-tests!: the flag back on" (install-signal-handlers?))
 
 ;;; File locks
 ;;; base: lockFile(fd, dev, ino, for_writing), unlockFile(fd).
@@ -725,10 +751,18 @@
           (stats-init-done!)
           (call "shutdownHaskellAndExit" '(int32 int32) 'void 3 1)]
          [(string=? mode "sig-install")
-          (let* ([before (masks)]
-                 [r (call "stg_sig_install" '(int32 int32 addr) 'int32 2 -5 0)]
-                 [after (masks)])
-            (write (list r (equal? before after))))]
+          ;; Ignore SIGINT first. RST then makes it caught, not
+          ;; ignored.
+          (call "signal" '(int32 addr) 'addr 2 1)
+          (let* ([r (call "stg_sig_install" '(int32 int32 addr) 'int32 2 -5 0)]
+                 [m (masks)])
+            (write (list r (logbit? 1 (car m)) (logbit? 1 (cadr m)))))]
+         [(string=? mode "sig-edges")
+          ;; 1 and 64 are signals: IGN works on both.
+          (let* ([a (call "stg_sig_install" '(int32 int32 addr) 'int32 1 -2 0)]
+                 [b (call "stg_sig_install" '(int32 int32 addr) 'int32 64 -2 0)]
+                 [m (masks)])
+            (write (list a b (logbit? 0 (car m)) (logbit? 63 (car m)))))]
          [(string=? mode "pipe") (write (pipe-report))]
          [(string=? mode "pipe-handler")
           (install-default-signal-handlers!)
@@ -840,9 +874,14 @@
 (check-equal! "child shutdownHaskellAndSignal: SIGSTOP, exit 255" '(255 "" "")
               (run-child "signal 19 1"))
 
-;; stg_sig_install only records: the OS dispositions stay.
-(check-equal! "child stg_sig_install: SigIgn and SigCgt unchanged" '(0 "(-1 #t)" "")
+;; stg_sig_install sets the OS disposition (D296). The child ignores
+;; SIGINT first, so the RST shows as ignored -> caught.
+(check-equal! "child stg_sig_install: RST on SIGINT, caught, not ignored"
+              '(0 "(-1 #f #t)" "")
               (run-child "sig-install"))
+(check-equal! "child stg_sig_install: 1 and 64 are signals, IGN sets them"
+              '(0 "(-1 -1 #t #t)" "")
+              (run-child "sig-edges"))
 
 ;; stats-start! wraps the collect-request-handler it finds.
 (check-equal! "child stats-start!: the old handler runs inside the new one" '(0 "1" "")

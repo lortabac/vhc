@@ -45,6 +45,7 @@
               (sort-symbols
                '(make-string-literal string-literal-address foreign-call
                  foreign-procedure-for call-c-finalizer c-finalizer-cache-count
+                 foreign-procedure-cache-count
                  foreign-label c-string->bytevector
                  write-fd! current-errno set-current-errno!
                  rts:stg_paniczh rts:stg_absentErrorzh

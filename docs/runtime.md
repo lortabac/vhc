@@ -191,7 +191,7 @@ uses nothing from prims, so it is the same in both variants.
 | `display-exception-name`, `some-exception-dict-name` | values: the mangled names of the class op `displayException` (its selector) and of the `Exception SomeException` dictionary. control's `display-exception-text` calls them |
 | `flush-std-handles-name` | a value: the mangled name of `base`'s `flushStdHandles`. rts's `flush-std-handles!` runs it at exit |
 | `stack-overflow-name`, `allocation-limit-exceeded-name` | values: the mangled names of `stackOverflow` and `allocationLimitExceeded` (`GHC.Internal.IO.Exception`). The payloads of the runtime's own async exceptions (S02.T05, T06), thrown to the thread itself through sched's `raise-async-self!`: no raise helper |
-| `run-finalizer-batch-name`, `run-handlers-ptr-name`, `no-matching-continuation-prompt-name` | values: the mangled names of `runFinalizerBatch` (`GHC.Internal.Weak.Finalize`), `runHandlersPtr` (`GHC.Internal.Conc.Signal`), `noMatchingContinuationPrompt` (`GHC.Internal.Control.Exception.Base`). Unused until S04 (finalizers, signals) and S05 (`control0#`); roots now, so those stages don't touch the list |
+| `run-finalizer-batch-name`, `run-handlers-ptr-name`, `no-matching-continuation-prompt-name` | values: the mangled names of `runFinalizerBatch` (`GHC.Internal.Weak.Finalize`), `runHandlersPtr` (`GHC.Internal.Conc.Signal`), `noMatchingContinuationPrompt` (`GHC.Internal.Control.Exception.Base`). Used by gc (D292) and rts's signal handler threads (D296); the third is unused until S05 (`control0#`). Roots, so those stages don't touch the list |
 | `runtime-roots` | a value: the 15 mangled names above, sorted, for the roots (D99, S05.T06). In load order: the closure loads their modules in this order (D247 (2)). Every root needs a binder in the program's closure, so `tests/run/core/ghc-internal/` has a small module or binder for each |
 | `(make-haskell-panic message)`, `(haskell-panic? c)`, `(haskell-panic-message c)` | `&haskell-panic`: parent `&serious`, a message string. Not a `&haskell-exception` |
 | `(raise-haskell-panic message)` | raises `&haskell-panic` and `&message`. A plain Scheme `raise`: never looks at the frames, so `catch#` never catches it. Never returns |
@@ -1167,6 +1167,7 @@ A safe and an unsafe call share one (before M4 all calls run as unsafe).
 |---|---|
 | `(foreign-call name arg-reps res-rep)` | a procedure that calls label `name` (a string): one arg per rep of `arg-reps`, the result as `res-rep`. The reps are checked now. At the first call it finds `rts:name` in `(vhc runtime)`, else the C function |
 | `(foreign-procedure-for name arg-reps res-rep)` | the raw Chez foreign procedure of that signature, made once per process. No errno: for the runtime's own C calls |
+| `(foreign-procedure-cache-count)` | how many procedures `foreign-procedure-for` has built. For the tests (rt-signals: the signal handler builds none, D296) |
 | `(current-errno)`, `(set-current-errno! e)` | read and write the running thread's errno, the cache (see errno below) |
 | `(c-string->bytevector addr)` | the bytes of the NUL-terminated C string at `addr`, without the NUL, in a new bytevector. No bound: a bad address kills the process |
 | `(write-fd! fd bv)` | writes all of bytevector `bv` to `fd` with `write(2)`, looping on a short write; an error stops it quietly. The runtime's own messages, `--info` and the `-s` report on stderr use it |
@@ -1478,7 +1479,7 @@ The RTS entry table:
 | `setNumCapabilities` | `void (uint32_t)` (rts/Threads.h) | Conc/Sync.hs | 1: nothing. Else GHC's non-threaded message on stderr: `<prog>: setNumCapabilities: not supported in the non-threaded RTS` |
 | `shutdownHaskellAndExit` | `void (int, int)` (RtsAPI.h) | TopHandler.hs | flushes unless fast, then `(exit code)`, see below |
 | `shutdownHaskellAndSignal` | `void (int, int)` (RtsAPI.h) | TopHandler.hs | flushes unless fast, then dies by the signal, see below |
-| `stg_sig_install` | `int (int, int, void*)` (Rts.h) | TopHandler.hs (`runMainIO`) | records the action, returns the old one. Nothing else until M4, see Signals |
+| `stg_sig_install` | `int (int, int, void*)` (Rts.h) | TopHandler.hs (`runMainIO`) | sets the disposition and the action, returns the old action, see Signals |
 | `lockFile` | `int (StgWord64, StgWord64, StgWord64, int)` (rts/FileLock.h) | IO/FD.hs | GHC's reader/writer lock per (dev, ino): 0 or -1, see File locks |
 | `unlockFile` | `int (StgWord64)` (rts/FileLock.h) | IO/FD.hs (every close) | drops the id's newest lock: 0, or 1 if it has none |
 | `newArena` | `Arena* (void)` (Arena.h, in `rts/`) | Foreign/Marshal/Pool.hs | a new arena, see Arenas |
@@ -1674,9 +1675,50 @@ rts/include/rts/Signals.h, through platform).
 - Then a bad spi (not DFL, IGN, HAN or RST) is a `&haskell-panic`
   "stg_sig_install: bad spi": GHC `barf`s. Nothing is recorded.
 - `mask` is ignored.
-- Nothing is delivered and no OS disposition changes until M4
-  (D243). So `installHandler` has no effect yet. `base`'s own call is
-  `runMainIO`'s `stg_sig_install SIGINT STG_SIG_RST NULL`.
+- `base`'s own call is `runMainIO`'s `stg_sig_install SIGINT
+  STG_SIG_RST NULL`.
+
+Delivery (D296, Note [Signals]), a port of GHC's `generic_handler`
+and `startSignalHandlers`:
+- `stg_sig_install` sets the OS disposition. `HAN` and `RST`:
+  `register-signal-handler` with `signal-arrived!`. `DFL` and `IGN`:
+  `signal(2)` with `SIG_DFL` or `SIG_IGN`. The disposition, the
+  table, the handler count and the reset set change in one window
+  (GHC's `sig_mutex`). The C procedures are looked up before it.
+- Chez's C handler queues the signal (no `SA_RESTART`, as GHC).
+  `signal-arrived!` runs at the next event check, at count 0, maybe
+  with no current thread (`poll-waiters!`'s `EINTR` window). It does
+  everything in one window:
+  - `RST`: `signal(sig, SIG_DFL)`, and sig goes in the reset set. The
+    table keeps `RST`, as GHC. If sig was in the set already, this is
+    a second signal Chez queued before the reset: die by it
+    (`die-by-signal!`, also used by `shutdownHaskellAndSignal`).
+  - Unless the action is now `DFL` (GHC skips only `DFL`) or
+    `install-signal-handlers?` is `#f`: `calloc` a zero `siginfo_t`
+    (`sizeof-siginfo`), set `si_signo` (offset 0), and start a thread
+    with sched's `spawn-thread!` (mask 0, at the back, no switch),
+    labelled "signal handler thread". A failed `calloc` drops the
+    signal.
+- The thread runs `runHandlersPtr p sig` (`p` an integer, `sig` a
+  fixnum). base's `ForeignPtr` frees `p`. With no binding (tools) it
+  frees `p` and ends. It looks the name up when it runs.
+- So the current thread t keeps its slice, and the handler thread H
+  runs at the next switch: the queue is [others, H, t]. GHC's is
+  [others, t, H]: t goes to the back at its next heap check
+  (`scheduleHandleHeapOverflow`), then `startSignalHandlers` appends
+  H (§11). Two signals at one event check start in arrival order
+  (GHC: newest first, §11).
+- One window per signal, not per batch: the timer can switch between
+  two signals Chez runs at one event check, and an async exception
+  delivered there can drop the rest of the batch (rare, §11). Nothing
+  may run at count 0 before `signal-arrived!`'s window.
+- With `install-signal-handlers?` off a signal is dropped (GHC keeps
+  it pending and never starts it; not visible, the flag doesn't
+  change at run time).
+- `(any-user-handlers?)`: some signal has `HAN` or `RST` (GHC's
+  `n_haskell_handlers`). `(install-signal-handlers?)` and
+  `(set-install-signal-handlers! on?)`: GHC's
+  `install_signal_handlers`, `#t` by default. T05 uses all three.
 
 `(install-default-signal-handlers!)` is the SIGPIPE part of GHC's
 `initDefaultHandlers`: a SIGPIPE handler that does nothing
@@ -1686,9 +1728,15 @@ rts/include/rts/Signals.h, through platform).
 across `exec`, so a program we start would get it too. A handler is
 not kept, so the child gets the default back, as with GHC. It is not
 run at load: `hs-main` calls it at program start, as `hs_init`
-does. Calling it twice is fine. M4 adds SIGINT.
+does. Calling it twice is fine. It also sets SIGINT to `SIG_DFL`
+(D296), in place of Chez's keyboard handler (exit 255): a SIGINT
+before `runMainIO` installs `RST` kills by the signal. GHC's SIGQUIT
+handler (a message, then go on) and its SIGTSTP terminal handling
+are not ported: Chez's SIGQUIT handler exits (§11).
 
-`(reset-signals-for-tests!)` empties the table, for the tests only.
+`(reset-signals-for-tests!)`, for the tests only: sets every signal
+in the table back to `SIG_DFL`, empties the table, the count and the
+reset set, and turns the flag on.
 
 ### File locks
 
@@ -1753,8 +1801,10 @@ each read-then-write runs in an interrupt window, with checks, C
 calls and errors outside it (Note [RTS state windows], D275):
 
 - the stores: the test and the set (GHC's `globalStoreLock`);
-- `stg_sig_install`: the ref and the set, after the checks and the
-  panic (GHC blocks the signals there);
+- `stg_sig_install`: the ref, the OS disposition and the set, after
+  the checks and the panic (GHC's `sig_mutex`). A C call in a window
+  on purpose (Note [Signals]);
+- `signal-arrived!`: the whole handler;
 - `lockFile`, `unlockFile`: the whole body (GHC's
   `file_lock_mutex`);
 - `newArena`: the id and the insert, after `foreign-alloc`.
@@ -2031,14 +2081,15 @@ with the store it runs.
 
 | Names | Value (x86_64 Linux) | From | Used by |
 |---|---|---|---|
-| `const-sigint` | 2 | HsBaseConfig.h `CONST_SIGINT` | M4's SIGINT handler. Nothing reads it in M3 |
+| `const-sigint` | 2 | HsBaseConfig.h `CONST_SIGINT` | `install-default-signal-handlers!` |
 | `const-eintr` | 4 | HsBaseConfig.h `CONST_EINTR` | sched's poll |
 | `stg-sig-dfl`, `-ign`, `-err`, `-han`, `-rst` | -1 to -5 | GHC's rts/include/rts/Signals.h | `stg_sig_install` |
 | `sigpipe` | 13 | `<signal.h>` | `install-default-signal-handlers!` |
 | `sigkill` | 9 | `<signal.h>` | `stg_sig_install` |
 | `sigstop`, `sigtstp`, `sigttin`, `sigttou`, `sigcont` | 19, 20, 21, 22, 18 | `<signal.h>` | `shutdownHaskellAndSignal`; `sigstop` also `stg_sig_install` |
-| `sig-dfl`, `sig-unblock` | 0, 1 | `<signal.h>` | `shutdownHaskellAndSignal` |
+| `sig-dfl`, `sig-ign`, `sig-unblock` | 0, 1, 1 | `<signal.h>` | `stg_sig_install`, `shutdownHaskellAndSignal` |
 | `sizeof-sigset` | 128 | `sizeof(sigset_t)` | `shutdownHaskellAndSignal`, `stg_sig_install` |
+| `sizeof-siginfo` | 128 | `sizeof(siginfo_t)` | the signal handler's buffer |
 | `pollin`, `pollout` | 1, 4 | `<poll.h>` | sched's poll |
 | `lc-ctype` | 0 | `<locale.h>` (glibc) | `hs-main`'s `setlocale` |
 
@@ -2111,15 +2162,34 @@ three messages; exit with no `flushStdHandles`, exit 3 after the
 flush; SIGTERM gives status 143 (flushed or fast), SIGTSTP and
 SIGSTOP give 255.
 
-Signals: the first call gets DFL, each call gets the old action, two
-signals are apart, 1 and 64 are signals, -1, 0, 32, 33 and 65 give
-ERR, SIGKILL and SIGSTOP give ERR for IGN and DFL, a bad spi is a panic and records nothing, a bad signal comes
-before a bad spi, the mask is ignored, and the reset. In a child:
-`stg_sig_install` leaves `SigIgn`/`SigCgt` in `/proc/self/status`
-as they were; at start SIGPIPE is ignored and a write to a closed
+Signals, on SIGUSR1, SIGUSR2 and 34 only (no signal is sent): the
+first call gets DFL, each call gets the old action, two signals are
+apart, -1, 0, 32, 33 and 65 give ERR, SIGKILL and SIGSTOP give ERR
+for IGN and DFL, a bad spi is a panic and records nothing, a bad
+signal comes before a bad spi, the mask is ignored, the reset,
+`any-user-handlers?` (one count per signal, IGN and DFL don't count)
+and the flag. In a child: RST on SIGINT makes it caught (it was
+ignored); IGN on 1 and 64 sets them ignored; at start SIGPIPE is ignored and a write to a closed
 pipe gives -1 and `EPIPE`; after `install-default-signal-handlers!`
 (twice) SIGPIPE is caught, the write still gives `EPIPE`, and an
 exec'd `grep` sees SIGPIPE not ignored.
+
+`tests/unit/rt-signals.ss` (D296) sends signals, so every case runs
+in a child process, with a stand-in `runHandlersPtr`: HAN queues one
+thread and doesn't run it (no switch); it is unmasked, labelled, gets
+the signal and a zero buffer with `si_signo`; RST resets the
+disposition and keeps the table entry; a second RST signal queued
+before the reset kills (138); IGN and DFL; DFL set before the handler
+ran starts nothing; the flag off starts nothing, RST still resets;
+`EINTR` in the idle loop starts the thread (`ualarm`); two signals at
+one event check run in arrival order; no binding: the thread ends;
+program start: SIGINT not caught, then RST, one thread, the second
+SIGINT gives 130; RST installed again after its reset runs the
+handler again; the handler builds no foreign procedure
+(`foreign-procedure-cache-count`); IGN set after the signal came
+still starts the thread; `reset-signals-for-tests!` puts the
+dispositions back; `shutdownHaskellAndSignal` kills by a blocked
+signal and flushes Chez's console port first.
 
 Locks: two readers then a writer refused; unlock both, then a writer
 gets it and readers don't; other inodes and devices are apart; an id
@@ -2718,7 +2788,7 @@ don't parameterize it: the empty continuation undoes a parameterize).
 | | `(block! reason status resume)` | the current thread waits on `reason` (what `blocked-on` holds) with status code `status`, until `wake!`. `resume` is `suspend!`'s. The entry is safe point (ii) |
 | | `(wake! t v)` | `t` runnable again, at the back; its `block!` gives `v`. A Chez error if `t` is not blocked |
 | | `(fork! action)`, `(fork-on! action)` | a new queued thread that runs `(action s)`, then exits. `fork-on!`'s is locked |
-| | `(spawn-thread! action)` | a thread the runtime starts (gc's finalizer batch; S04's signal handlers): runs `(action s)`, then exits. Mask 0 (GHC's `createIOThread`), at the back of the run queue, no `quick-switch!`. Works at any count and with no current thread |
+| | `(spawn-thread! action)` | a thread the runtime starts (gc's finalizer batch; rts's signal handler threads, D296): runs `(action s)`, then exits. Mask 0 (GHC's `createIOThread`), at the back of the run queue, no `quick-switch!`. Works at any count and with no current thread |
 | | `(thread-exit! status)` | ends the current thread with status 16 or 17, runs the next. Never returns. Wakes with 0 every thrower blocked on one of its entries and empties `pending` (GHC's `awakenBlockedExceptionQueue`) |
 | | `(run-main-thread! body)` | for `hs-main`: runs `body` as the main thread, in an empty continuation. Never returns |
 | | `(main-thread? t)` | is `t` the main thread? control's `handle-uncaught!` uses it |
@@ -2744,7 +2814,7 @@ don't parameterize it: the empty continuation undoes a parameterize).
 | | `(restart-transaction!)` | runs the current thread's transaction again, count exactly 1: freezes the thunks forced inside it, cuts the head, clears the trec, pops the handlers and writes the mask of the atomically frame, then escapes to it with `stm-rerun-mark`. Never returns but in a resumer (`'resume`, count 1). With a frame pushed inside a forced thunk it does nothing and gives `#f` (count 1). No atomically frame: a Chez error |
 | Hooks for later stages | `(remove-from-waiters! t)` | `throwTo` and `block!`'s entry on a sleeper or IO waiter (below). With mvar's `remove-from-mvar-queue!` and thunk's `remove-from-blackhole-queue!`, the five `blocked-on` cases of Note [Removing a blocked thread]: MVar waiter (status 1, 14) in mvar; blackhole waiter (2) in thunk; `'delay`, `'read`, `'write` (5, 3, 4) here; the thread's own `throwto-msg` (12) here, unexported (`remove-from-pending-queue!`, GHC's `doneWithMsgThrowTo`: the entry leaves its target's `pending`); the trec (6) in stm (`remove-from-tvar-queues!`: the thread leaves the watch queue of each TVar its trec read). Protocol: interrupts off, the hook, then `wake!` (or deliver). Never `wake!` a thread before removing it: a sleeper or IO waiter would be queued twice (`switch-in!`'s "no continuation" error). The async-exception check is in `suspend!`'s return and raises there, so it covers every `block!` caller, thunk's `wait!` too (not in tail position) |
 | | `block!`, `wake!` | mvar, stm (a retry's wait), thunk (through `set-blackhole-hooks!`) and async (`throwTo`) use them |
-| | the marked spots | `timer-expired!` (async exceptions, `-K` and the allocation limit now; S04: pending signals), `poll-waiters!` on `EINTR` (S04: the signal handler threads), `no-runnable!` (S04.T05: the deadlock step) |
+| | the marked spots | `timer-expired!` (async exceptions, `-K` and the allocation limit; no signal check: the Chez signal handler starts the handler threads, D296), `poll-waiters!` on `EINTR` (the Chez signal handlers start their threads there, D296), `no-runnable!` (S04.T05: the deadlock step) |
 | The tool rule | `(reset-scheduler!)` | back to one thread, below |
 | Tests only | `run-queue-length`, `live-thread-count`, `timer-counts`, `restart-count` (the in-flight restarts so far, never reset), `scheduler-tick-rate`, `next-tick-rate`, `sleeper-count`, `io-waiter-count`, `waiter-rounds`, `check-expiry-count`, `slice-state` (the slice's ticks, `slice-left`, `context-switch?` and its start, as a list) | read the state |
 | | `(thread-stack-words t limit)`, `(last-walk-hops)` | the `-K` walk of the current thread `t`, with its marks (above); the links the last one visited |
@@ -3130,9 +3200,13 @@ has the detail.
   Chez error, as before.
 - `EINTR`: one window (`enable-interrupts`, `disable-interrupts`), so
   Chez runs the signal handlers it deferred. They see
-  `(current-thread)` `#f`. Then the sleepers are checked again. S04
-  starts the handler threads of pending signals at that spot. Any
-  other `poll` error turns interrupts on and is a Chez error.
+  `(current-thread)` `#f`, and queue the handler threads (D296).
+  Then the sleepers are checked again; the loop ends since a thread
+  is runnable. A signal Chez queued while interrupts were off, from
+  the last window to `poll`, gives no `EINTR`: its handler runs at the
+  timeout or the next `EINTR` (GHC's `select` too). T05's window
+  right before `poll` closes it for the deadlock wait. Any other `poll` error turns interrupts on and is a
+  Chez error.
 - errno: the scheduler's `poll` is a `foreign-call`, so it writes the
   errno cache. It runs only with no thread current (`switch-out!`
   saved the thread's errno, `switch-in!` puts it back), so the cache
@@ -4969,7 +5043,7 @@ Index only. Each line points to the section that has the detail.
 - The thread record field not used yet (`metacont`): "(vhc runtime
   thread)", "The record".
 - `errno` on a context switch: "(vhc runtime ffi): errno".
-- Signal delivery: "(vhc runtime rts)", "Signals".
+- Signal delivery is done (D296): "(vhc runtime rts)", "Signals".
 - The `__collect_safe` calls: "(vhc runtime ffi): foreign calls".
 - `"wrapper"` imports and `freeHaskellFunctionPtr`: "(vhc runtime
   rts)", the entries table and "Wrappers".
