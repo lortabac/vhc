@@ -2,15 +2,17 @@
 ;;; collection. gc-collect! runs the C finalizers left by the last
 ;;; collection, collects, kills the weaks whose keys died, keeps their
 ;;; C finalizers for the next collection, and starts one thread for
-;;; their Haskell finalizers. See Note [The collection step].
+;;; their Haskell finalizers. It also throws to the blocked threads
+;;; nothing reaches (D295). See Note [The collection step] and Note
+;;; [Unreachable threads].
 ;;;
 ;;; Two callers: gc-request-handler, the collect-request-handler that
 ;;; hs-main installs, and the three perform*GC entries (base's
 ;;; performGC and friends, by ccall).
 ;;;
 ;;; The handler also brings the allocation-limit check forward
-;;; (D294). Later tasks hook in here (docs/runtime.md): unreachable
-;;; threads (T03), selector thunks (M5).
+;;; (D294). Later work hooks in here (docs/runtime.md): the idle
+;;; deadlock step (S04), selector thunks (M5).
 ;;;
 ;;; The runtime is checked --no-types. So this library can break some
 ;;; STYLE rules, and does:
@@ -30,12 +32,19 @@
   (import (chezscheme)
           (only (vhc runtime thunk) whnf)
           (only (vhc runtime apply) apply1 apply3)
-          (only (vhc runtime thread) current-thread thread-handlers thread-handlers-set!)
-          (only (vhc runtime exception) run-finalizer-batch-name)
+          (only (vhc runtime thread) current-thread thread-handlers thread-handlers-set!
+                thread-status drain-unreachable-threads! register-thread!
+                status-blocked-on-mvar status-blocked-on-mvar-read
+                status-blocked-on-black-hole status-blocked-on-stm
+                status-finished status-died)
+          (only (vhc runtime exception) run-finalizer-batch-name
+                blocked-on-mvar-value blocked-on-mvar-message
+                blocked-on-stm-value blocked-on-stm-message
+                non-termination-value non-termination-message)
           (only (vhc runtime control) prim:catch^)
-          (only (vhc runtime sched) spawn-thread! bring-check-forward!)
+          (only (vhc runtime sched) spawn-thread! bring-check-forward! raise-in!)
           (only (vhc runtime weak) drain-dead-cells! kill-dead-cells! run-c-work!
-                detach-live-c-work!)
+                detach-live-c-work! cells-undecided? reregister-cells!)
           (only (vhc runtime ffi) call-c-finalizer)
           (only (vhc runtime stats) stats-collect!)
           (only (vhc runtime rts) error-belch!))
@@ -51,16 +60,21 @@
      With g = #f (the handler) it calls plain (collect): -s already
      wraps the whole handler, so stats-collect! there would count it
      twice.
-  3. Drain the weak guardian (drain-dead-cells!).
+  3. Drain the thread guardian (drain-unreachable-threads!), and drop
+     the finished threads. Drain the weak guardian
+     (drain-dead-cells!). If threads came back and some dead cell
+     still has its key, decide the cells again, in rounds (Note
+     [Unreachable threads]).
   4. Kill each dead cell and the weaks on its key (kill-dead-cells!,
      GHC's SET_HDR DEAD_WEAK). Their C work goes at the end of pending, so
      the order is GHC's finalizer_list.
   5. If there are Haskell finalizers, start one thread that runs
      runFinalizerBatch n arr (GHC's scheduleFinalizers): n a fixnum
      (Int, §8.1), arr a vector (Array#) in the guardian's order.
+  6. Throw to each thread of step 3 by its status, and register it
+     again (GHC's resurrectThreads, after scheduleFinalizers).
 
-  T03 adds its thread guardian between 2 and 3, and raise-in! after
-  5. M5's selector sweep goes here too (§8.2).
+  M5's selector sweep goes here too (§8.2).
 
   After the step, gc-request-handler calls sched's
   bring-check-forward! (D294; Note [The allocation limit] in (vhc
@@ -72,6 +86,65 @@
   binding (tools, tests) run-finalizers-fallback does what base's
   does: from n-1 down to 0, each under catch#, its exception dropped
   (base calls getFinalizerExceptionHandler; we skip it).
+  |#
+
+  #| Note [Unreachable threads]
+
+  A port of GHC 9.14.1's traverseWeakPtrList (rts/sm/MarkWeak.c,
+  #7970) and resurrectThreads (rts/Schedule.c), D295.
+
+  GHC decides the threads first: it resurrects the unreachable ones
+  with all they reach, and only then decides the weak pointers. So a
+  dead weak's finalizer keeps no thread alive (conc031), and a key a
+  resurrected thread reaches keeps its weak (T7970).
+
+  Here the thread guardian ((vhc runtime thread)) and the weak
+  guardian report both after the same collection. When a thread came
+  back and some dead cell still has its key, that key may be one the
+  thread reaches. So the step decides again. It registers every cell
+  again and holds only the threads (reregister-cells!). Then it
+  collects fully. A cell reported again is dead; the others are
+  alive. Note [Weak liveness] in (vhc runtime weak) says why it works.
+  If that collection gave new threads (old ones the first collection
+  did not look at), the round repeats with them. Each round needs a
+  new thread, so it ends. In any other case every drained cell is
+  dead.
+
+  This is not rare. In base, Handle and ForeignPtr finalizers reach
+  their keys, so their dead cells still have their keys. Most
+  resurrections with such dead weaks cost one more full collection.
+  It is bounded by the resurrections, which are not a steady state.
+
+  settle must not use the cell list after reregister-cells!. If it
+  did, the list would hold the cells across the collection, and a
+  held cell's finalizer would keep other cells' keys alive. Chez does
+  not keep a local that the code no longer uses, so not using it is
+  enough.
+
+  Then, after the batch thread is queued (GHC's order), each thread is
+  thrown to with raise-in! (sched), by its status at that moment. It
+  is taken off its queue, and its mask is ignored, as GHC's
+  throwToSingleThreaded does.
+
+  - status-blocked-on-mvar (1) and status-blocked-on-mvar-read (14):
+    blockedIndefinitelyOnMVar;
+  - status-blocked-on-black-hole (2): nonTermination;
+  - status-blocked-on-stm (6): blockedIndefinitelyOnSTM;
+  - status-blocked-on-msg-throw-to (12) and status-running (0):
+    nothing, as GHC's continue. A 0 is a thrower that was woken when
+    its target, earlier in the batch, died. Or it is a main reused by
+    a tool reset;
+  - anything else: nothing. GHC calls barf there. Here it can't
+    happen: the sleepers and the IO waiters are held, and the reset
+    rule kills a tool's leftovers. And the handler must never raise.
+
+  Each thread that is not finished is registered again. A waiter on a
+  blackhole whose owner is in the same batch still gets
+  nonTermination: the owner freezes at its own next step.
+
+  Finished threads (status-finished 16, status-died 17) come back
+  once and are dropped. Nothing here needs a current thread, so the
+  idle deadlock step can call it.
   |#
 
   #| Note [The handler context]
@@ -181,10 +254,63 @@
     (let ([n (disable-count)])
       (run-pending! n)
       (if g (stats-collect! g) (collect))
-      (let-values ([(fs work) (kill-dead-cells! (drain-dead-cells!))])
-        (set! pending (append pending work))
-        (when (pair? fs)
-          (spawn-batch! (length fs) (list->vector fs))))))
+      (let-values ([(threads cells)
+                    (settle (unfinished (drain-unreachable-threads!))
+                            (drain-dead-cells!)
+                            g)])
+        (let-values ([(fs work) (kill-dead-cells! cells)])
+          (set! pending (append pending work))
+          (when (pair? fs)
+            (spawn-batch! (length fs) (list->vector fs))))
+        (for-each resurrect! threads))))
+
+  ;;; Unreachable threads
+  ;;; Note [Unreachable threads].
+
+  ;; Is t finished or dead?
+  (define (finished? t)
+    (let ([s (thread-status t)])
+      (or (= s status-finished) (= s status-died))))
+
+  ;; The threads of ts that are not finished.
+  (define (unfinished ts)
+    (filter (lambda (t) (not (finished? t))) ts))
+
+  ;; Two values: the threads to throw to and the dead cells. The
+  ;; threads and cells came back from the same collection. g is
+  ;; gc-collect!'s: a generation, or #f on the handler route.
+  (define (settle threads cells g)
+    (cond
+      [(and (pair? threads) (cells-undecided? cells))
+       (reregister-cells! cells)
+       (decide-again threads g)]
+      [else (values threads cells)]))
+
+  ;; One more round: a full collection with only threads held.
+  (define (decide-again threads g)
+    (let ([full (collect-maximum-generation)])
+      (if g (stats-collect! full) (collect full)))
+    (let* ([new (unfinished (drain-unreachable-threads!))]
+           [cells (drain-dead-cells!)]
+           [threads (append threads new)])
+      (if (pair? new)
+          (settle threads cells g)
+          (values threads cells))))
+
+  ;; Throws to t by its status now, then registers it again unless it
+  ;; is done.
+  (define (resurrect! t)
+    (let ([s (thread-status t)])
+      (cond
+        [(or (= s status-blocked-on-mvar) (= s status-blocked-on-mvar-read))
+         (raise-in! t #f (blocked-on-mvar-value) blocked-on-mvar-message)]
+        [(= s status-blocked-on-black-hole)
+         (raise-in! t #f (non-termination-value) non-termination-message)]
+        [(= s status-blocked-on-stm)
+         (raise-in! t #f (blocked-on-stm-value) blocked-on-stm-message)]
+        [else (void)]))
+    (unless (finished? t)
+      (register-thread! t)))
 
   ;; The C finalizers at exit, GHC's hs_exit_ (runAllCFinalizers):
   ;; first the pending ones, then those of every live weak, each

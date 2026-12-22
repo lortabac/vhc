@@ -1820,7 +1820,9 @@
 
   ;; The effect of GHC's raiseAsync for throwTo (rts/RaiseAsync.c), on
   ;; target, which is not the current thread and can take the
-  ;; exception now. Count 1, the caller's window. See Note [Delivery]:
+  ;; exception now. Count 1 or more, the caller's window: throwTo
+  ;; calls it at 1, gc's step at 1 or more, maybe with no current
+  ;; thread, for an unreachable thread (D295). See Note [Delivery]:
   ;; - no frame but STM ones, nothing under evaluation, not main: it
   ;;   dies now (raiseAsync's STOP_FRAME case, after the
   ;;   ATOMICALLY_FRAME's abort: the trec is cleared);

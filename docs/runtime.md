@@ -183,8 +183,10 @@ uses nothing from prims, so it is the same in both variants.
 | `(raise-div-zero)` | `divZeroException`, placeholder `divZero`, message "divide by zero". The primops' quot and rem use it |
 | `(raise-overflow)` | `overflowException`, placeholder `overflow`, message "arithmetic overflow". `raiseOverflow#` uses it |
 | `(raise-underflow)` | `underflowException`, placeholder `underflow`, message "arithmetic underflow". `raiseUnderflow#` uses it |
-| `(raise-blocked-on-mvar)` | `blockedIndefinitelyOnMVar`, placeholder `BlockedIndefinitelyOnMVar`, message "thread blocked indefinitely in an MVar operation". Unused until S04.T03's deadlock check: the MVar primops block now (D272) |
+| `(raise-blocked-on-mvar)` | `blockedIndefinitelyOnMVar`, placeholder `BlockedIndefinitelyOnMVar`, message "thread blocked indefinitely in an MVar operation". Unused: the MVar primops block (D272), and gc throws the value to an unreachable blocked thread (D295) |
 | `(raise-blocked-on-stm)` | `blockedIndefinitelyOnSTM`, placeholder `BlockedIndefinitelyOnSTM`, message "thread blocked indefinitely in an STM transaction". For a `retry#` outside a transaction (a retry that reaches `atomically#` waits, D287) |
+| `(blocked-on-mvar-value)`, `(blocked-on-stm-value)`, `(non-termination-value)` | the payloads of the three, by name with their placeholders, looked up at each call. gc throws them to unreachable threads with `raise-in!` (D295) |
+| `blocked-on-mvar-message`, `blocked-on-stm-message`, `non-termination-message` | values: the three messages, also used by the `raise-*` above |
 | `(raise-nested-atomically)` | `nestedAtomically`, placeholder `NestedAtomically`, message "Control.Concurrent.STM.atomically was nested". For `atomically#` inside a transaction |
 | `display-exception-name`, `some-exception-dict-name` | values: the mangled names of the class op `displayException` (its selector) and of the `Exception SomeException` dictionary. control's `display-exception-text` calls them |
 | `flush-std-handles-name` | a value: the mangled name of `base`'s `flushStdHandles`. rts's `flush-std-handles!` runs it at exit |
@@ -2147,6 +2149,13 @@ fields here. `fork#`, `forkOn#`, `yield#`, `delay#`, `waitRead#` and
 `waitWrite#` are its primops. `new-thread!` also puts each thread in
 the registry that `listThreads#` reads (weak, D103).
 
+`new-thread!` also registers every thread with `thread-guardian`
+(unordered). gc drains it after each collection (D295). A thread
+comes back once per registration, finished ones too; gc registers
+the live ones again. A thread handed back is held by the guardian
+until the drain, so a weak pair to it stays intact until then. See
+Note [The thread guardian].
+
 ### The record
 
 `thread` is a sealed record (GHC's TSO). The fields:
@@ -2228,7 +2237,9 @@ blocked, unreachable main thread can be collected (§8.6, D103).
 |---|---|
 | `haskell-thread?`, `thread-id`, `thread-FIELD`, `thread-FIELD-set!` | the record. The predicate is not `thread?`: `(chezscheme)` has that name. No `make-thread`. `alloc-limit?` has only the reader, `thread-alloc-limit?`: the RTS entries set it |
 | `(new-thread!)` | a fresh thread: next id, no label, running, unmasked, no handlers, errno 0, counter 0, no transaction, no limit, no `cont`, not blocked, wake value 0, its own blackhole. It goes in the registry. One window (D275). For sched's `fork!` and the tests |
-| `(reset-thread-registry! t)` | the registry then holds only `t`. For sched's `reset-scheduler!` (the tool rule) |
+| `(reset-thread-registry! t)` | the registry then holds only `t`, and every other thread becomes dead (status 17, no `cont`, not blocked, no pending, trec or handlers), so a later hand-back is dropped (the reset rule, D295). For sched's `reset-scheduler!` (the tool rule) |
+| `(drain-unreachable-threads!)` | the threads the guardian handed back since the last call, in its order. One window per read. Kills nothing. For gc's step |
+| `(register-thread! t)` | registers `t` with the guardian again, in a window. For gc, after a hand-back that leaves `t` alive |
 | `(all-interrupts-on!)` | the disable count to 0, whatever windows are open. sched and thunk call it before a Chez error |
 | `make-blackhole`, `blackhole?`, `blackhole-owner` | a thread's blackhole: what a thunk's `code` holds while the thread evaluates it. The owner is the thread, or `#f` for thunk's no-thread blackhole. Sealed |
 | `(save-alloc-counter! t)`, `(load-alloc-counter! t)` | the switch's re-base of `alloc-counter`: to the raw bytes left, and back to an offset |
@@ -2303,7 +2314,9 @@ catches it. S05 adds them. See "Not in the runtime".
 `new-thread!` ids, `set-current-thread!` and `myThreadId#`, the two
 handler-stack records, each primop's values (the locked bit too),
 labels kept by reference, `listThreads#` newest first and fresh each
-call, `reset-thread-registry!`, the RTS entries, the limit
+call, `reset-thread-registry!` and the reset rule, the thread
+guardian (a dropped thread comes back once, again after
+`register-thread!`, and is gone after the drain), the RTS entries, the limit
 flag, the sparks, the allocation counters (counts down, never up
 across a GC, raw on another thread, Int64 wrap, "Other" on the
 running thread), and the mutable slots round-trip (a bignum alloc
@@ -2323,7 +2336,8 @@ moves the owner to the front of the run queue before it blocks.
 `tests/unit/rt-thunk-threads.ss` (a thunk forced by two threads, a
 raise in it, its owner dying, `<<loop>>` per thread, 1000 waiters,
 the wake order, the promote, a second block, orphans, the S02 hook,
-the errors, D103); `tests/run/core/blackhole/` (the wake order and
+the errors, D103); the D103 tests use rt-util's `thread-gone?`
+(`gc!`, drain the guardian, `gc!`); `tests/run/core/blackhole/` (the wake order and
 the promote, checked with GHC 9.14.1).
 
 ## (vhc runtime control)
@@ -2718,7 +2732,7 @@ don't parameterize it: the empty continuation undoes a parameterize).
 | | `(throw-to-self! payload message)` | `killThread#` on the current thread: the entry at the front, delivered at once, mask or not; inside a transaction too, which it aborts |
 | | `(raise-async-self! payload message)` | the runtime's own (`-K`, the allocation limit), count 1: at mask 0 raised at once (the timer armed first; inside a transaction too, which it aborts), and returns only in a resumer, giving `#t` (raised); else queued as `queue-throwto!` does, with source `#f`, and gives `#f` |
 | | `(queue-throwto! target source payload message)` | an entry at the front of `target`'s `pending` (LIFO, GHC's `blockedThrowTo`), after a raised first entry; gives it. Delivers nothing, wakes nobody |
-| | `(raise-in! target source payload message)` | `throwTo`'s raise (GHC's `raiseAsync`), count 1, for a target that can take it now: a target with no frame (STM frames don't count, `has-handler-frame?`) and no saved head dies now, its trec and STM frames dropped (not main); a blocked one is taken off its queue (a Chez error if it is not there), gets the raised entry first and is woken with `async-marker`; a runnable one only gets the raised entry |
+| | `(raise-in! target source payload message)` | `throwTo`'s raise (GHC's `raiseAsync`), count 1, for a target that can take it now: a target with no frame (STM frames don't count, `has-handler-frame?`) and no saved head dies now, its trec and STM frames dropped (not main); a blocked one is taken off its queue (a Chez error if it is not there), gets the raised entry first and is woken with `async-marker`; a runnable one only gets the raised entry. gc's step calls it too, at count 1 or more, maybe with no current thread, for an unreachable thread (D295) |
 | | `async-marker` | the wake value that says "`throwTo` took you off your queue". A private sealed record (uid `vhc:async-wake`) |
 | | `(interruptible-now? t status)` | can an async exception interrupt `t` in a block with `status`? Mask 0, or mask 2 and GHC's `interruptible()`; inside a transaction too |
 | | `(has-handler-frame? t)` | has `t` a frame that is not an STM frame? Without one an async exception kills `t` (`raise-in!`, async's case 3) |
@@ -2730,7 +2744,7 @@ don't parameterize it: the empty continuation undoes a parameterize).
 | | `(restart-transaction!)` | runs the current thread's transaction again, count exactly 1: freezes the thunks forced inside it, cuts the head, clears the trec, pops the handlers and writes the mask of the atomically frame, then escapes to it with `stm-rerun-mark`. Never returns but in a resumer (`'resume`, count 1). With a frame pushed inside a forced thunk it does nothing and gives `#f` (count 1). No atomically frame: a Chez error |
 | Hooks for later stages | `(remove-from-waiters! t)` | `throwTo` and `block!`'s entry on a sleeper or IO waiter (below). With mvar's `remove-from-mvar-queue!` and thunk's `remove-from-blackhole-queue!`, the five `blocked-on` cases of Note [Removing a blocked thread]: MVar waiter (status 1, 14) in mvar; blackhole waiter (2) in thunk; `'delay`, `'read`, `'write` (5, 3, 4) here; the thread's own `throwto-msg` (12) here, unexported (`remove-from-pending-queue!`, GHC's `doneWithMsgThrowTo`: the entry leaves its target's `pending`); the trec (6) in stm (`remove-from-tvar-queues!`: the thread leaves the watch queue of each TVar its trec read). Protocol: interrupts off, the hook, then `wake!` (or deliver). Never `wake!` a thread before removing it: a sleeper or IO waiter would be queued twice (`switch-in!`'s "no continuation" error). The async-exception check is in `suspend!`'s return and raises there, so it covers every `block!` caller, thunk's `wait!` too (not in tail position) |
 | | `block!`, `wake!` | mvar, stm (a retry's wait), thunk (through `set-blackhole-hooks!`) and async (`throwTo`) use them |
-| | the marked spots | `timer-expired!` (async exceptions, `-K` and the allocation limit now; S04: pending signals), `poll-waiters!` on `EINTR` (S04: the signal handler threads), `no-runnable!` (S04.T03: deadlock) |
+| | the marked spots | `timer-expired!` (async exceptions, `-K` and the allocation limit now; S04: pending signals), `poll-waiters!` on `EINTR` (S04: the signal handler threads), `no-runnable!` (S04.T05: the deadlock step) |
 | The tool rule | `(reset-scheduler!)` | back to one thread, below |
 | Tests only | `run-queue-length`, `live-thread-count`, `timer-counts`, `restart-count` (the in-flight restarts so far, never reset), `scheduler-tick-rate`, `next-tick-rate`, `sleeper-count`, `io-waiter-count`, `waiter-rounds`, `check-expiry-count`, `slice-state` (the slice's ticks, `slice-left`, `context-switch?` and its start, as a list) | read the state |
 | | `(thread-stack-words t limit)`, `(last-walk-hops)` | the `-K` walk of the current thread `t`, with its marks (above); the links the last one visited |
@@ -3234,8 +3248,9 @@ and a stale errno. Main's `pending` is emptied too.
 - A frozen record keeps the whole Chez stack below the handler alive
   while a frozen thunk lives (GHC keeps `AP_STACK`s of the same
   order).
-- No deadlock detection until S04.T03: nothing to run and no waiter
-  is the Chez error "no threads to run" (exit 2 in a program; GHC
+- Until S04.T05 (the idle step) a deadlock is found at a collection
+  only (D295): nothing to run, no waiter and no collection due is
+  the Chez error "no threads to run" (exit 2 in a program; GHC
   raises `BlockedIndefinitelyOnMVar`). See "(vhc runtime mvar)".
 - The slice is a tick count, not GHC's 10 ms ticks; a loop that never
   allocates is preempted, also under `-C0` (spec §11, D274).
@@ -3469,19 +3484,21 @@ the waiters, stale ones too (for the tests).
 D103: only the MVar's queue holds a blocked thread. thread, waiter
 and MVar form a cycle the collector can drop whole.
 
-Until S04.T03 a deadlock is not found: with nothing left to run,
-sched's `run-next!` raises a Chez error, "no threads to run" (D271
-(3)). A program stops with exit 2 and "internal error" (GHC:
+A thread blocked on an unreachable MVar gets
+`BlockedIndefinitelyOnMVar` at the next collection that sees it
+(gc's step, D295). Until S04.T05 (the idle step) that is the only
+place: with nothing left to run and no collection due, sched's
+`run-next!` raises a Chez error, "no threads to run" (D271 (3)). A program stops with exit 2 and "internal error" (GHC:
 `BlockedIndefinitelyOnMVar`, exit 1). In vhc-run, if main blocks
 last the NAME prints `*** exception: ...` and vhc-run resets; if a
 forked thread blocks last it is "vhc-run: internal error", exit 2.
 
 Differences from GHC:
 
-- The deadlock, above, until S04.T03.
+- The deadlock with no collection, above, until S04.T05.
 - GHC's main thread waits when the MVar is reachable from another root
-  (a signal handler, a `StablePtr`, a finalizer: D107, D108). S04
-  does the same.
+  (a signal handler, a `StablePtr`, a live weak's finalizer: D107).
+  Done (D295); a dead weak's finalizer keeps no thread, as GHC.
 
 Tests: `tests/unit/rt-mvar.ss` (the exports; each primop's result
 and effect with one thread; take, read and put that block, with the
@@ -3753,7 +3770,8 @@ As GHC's `stmWait`, `stmReWait`, `unpark_waiters_on` and
   entries and `block!` with status 6, `blocked-on` the trec and
   `thread-trec` `#f`. The reads of aborted `orElse` and `catchSTM#`
   levels are in the top level, so it waits on them too. An empty read
-  set waits forever (until S04's deadlock detection).
+  set waits until a collection finds the thread unreachable, then gets
+  `BlockedIndefinitelyOnSTM` (D295).
 - The commit wakes the live watchers of each updated TVar, entries
   oldest first, waiters oldest first, with a private marker; then the
   woken threads leave all their other queues (one sweep per queue).
@@ -3774,8 +3792,9 @@ See Note [The wait] in the source.
 
 ### Differences from GHC
 
-- **A deadlocked retry is not found** (until S04.T03): with nothing
-  else to run, "no threads to run" (§11).
+- **A deadlocked retry is found at a collection only** (D295; until
+  S04.T05, the idle step): with nothing else to run and no collection
+  due, "no threads to run" (§11).
 - Only updated TVars wake their watchers; GHC with `STM_UNIPROC` wakes
   those of every TVar the transaction read too (they wait again).
 - A woken thread leaves all its queues at the wake; a re-wait pushes
@@ -3924,8 +3943,8 @@ result count; it runs `catchRetry#`, `catchSTM#`, `retry#`,
 ## (vhc runtime weak)
 
 `vhc/runtime/weak.sls` holds the `Weak#` primops, `touch#` and
-`keepAlive#`: 7 primops, the poll's three steps for gc, and
-`detach-live-c-work!` for the exit. It imports thunk, apply and ffi
+`keepAlive#`: 7 primops, the poll's three steps for gc, the
+re-decision's two helpers, and `detach-live-c-work!` for the exit. It imports thunk, apply and ffi
 (`call-c-finalizer`). The source is the same in both variants. Only
 documented Chez is used: `ephemeron-cons`, `bwp-object?`,
 `make-guardian`, `make-ephemeron-eq-hashtable`, `keep-live`.
@@ -4001,6 +4020,23 @@ The poll is three steps, for gc's collection step (D292):
 - `(run-c-work! entry call)`: runs one piece of C work, newest first,
   each through `(call fptr ptr flag eptr)`, then clears the cell's
   `keep`. `call` is `call-c-finalizer`, or gc's guarded version.
+- `(cells-undecided? cells)`: `#t` if some drained cell, not dead
+  yet, still has its key (not `#!bwp`). gc's step then decides again
+  when threads came back too (D295).
+- `(reregister-cells! cells)`: registers each drained cell again, in
+  one window: with its key, or with itself as object when the key is
+  dead. A dead cell is skipped. The caller must not use `cells`
+  after: a held dead cell's finalizer would keep other keys alive.
+
+The re-decision (D295, Note [Weak liveness]): GHC decides the threads
+before the weaks, so a key an unreachable thread reaches is alive.
+Here both guardians report after the same collection. When threads
+came back and `cells-undecided?`, gc registers every drained cell
+again, holds only the threads, and collects fully: a cell reported
+again is dead, one not reported is alive and stays registered. It
+holds no cell, and registers a `#!bwp`-keyed cell with itself, so it
+comes back. The collection is full: a cell the first one promoted is
+not seen by a collection of the same generation.
 
 The collection step in (vhc runtime gc) drains the guardian after
 each collection. It kills each cell and its weak, keeps the C
@@ -4067,9 +4103,9 @@ alone in the window. Two more points:
   collection first (`exitScheduler`): keys dead since the last one
   have their C finalizers run before the live ones, newest first
   within a key. VHC has no final collection.
-- M4: a weak `ThreadId` to a thread the thread guardian handed back
-  still dereferences; GHC decides weak pointers before threads, so
-  it is dead there. M4 must decide this.
+- None for the weak `ThreadId` of a resurrected thread: it stays
+  alive, as GHC's (D295; GHC evacuates the TSO before it decides the
+  weaks again).
 
 ### Tests
 
@@ -4091,7 +4127,7 @@ The contract test checks the 7 primops' arity and result count; its
 `mkWeak#` uses a fixnum key and its `addCFinalizerToWeak#` a dead weak,
 so no garbage C finalizer is ever recorded.
 `tests/unit/rt-gc.ss` covers the poll through gc's step (see (vhc
-runtime gc)).
+runtime gc)); `tests/unit/rt-resurrect.ss` the re-decision.
 `tests/unit/rt-tables.ss` ("E. C finalizers in threads") checks
 D289 at `-C0`: two threads switched out inside callbacks, and a
 sweep that makes the timer expire at a leaf callback's entry. Both
@@ -4104,10 +4140,14 @@ Core.
 
 `vhc/runtime/gc.sls` is the collection step (spec §8.6, D292): what
 runs after each collection. A port of GHC 9.14.1's
-`scheduleFinalizers` and `runSomeFinalizers` (`rts/Weak.c`) and the
-order in `scheduleDoGC` (`rts/Schedule.c`). It imports thunk, apply,
-thread, exception (`run-finalizer-batch-name`), control (`catch#`),
-sched (`spawn-thread!`, `bring-check-forward!`), weak (the poll's steps), ffi
+`scheduleFinalizers` and `runSomeFinalizers` (`rts/Weak.c`), the
+order in `scheduleDoGC` (`rts/Schedule.c`), and, for unreachable
+threads, `traverseWeakPtrList` (`rts/sm/MarkWeak.c`) and
+`resurrectThreads` (`rts/Schedule.c`, D295). It imports thunk, apply,
+thread (the thread guardian, the status codes), exception
+(`run-finalizer-batch-name`, the three payloads and messages),
+control (`catch#`), sched (`spawn-thread!`, `bring-check-forward!`,
+`raise-in!`), weak (the poll's steps, the re-decision's two), ffi
 (`call-c-finalizer`), stats (`stats-collect!`) and rts
 (`error-belch!`). Nothing it imports imports it. The source is the
 same in both variants.
@@ -4127,7 +4167,13 @@ The step, in order (Note [The collection step]):
    pending list before it runs.
 2. Collect: `(collect g)` through `stats-collect!`, or a plain
    `(collect)` for the handler (`-s` already wraps the handler).
-3. Drain the weak guardian (`drain-dead-cells!`).
+3. Drain the thread guardian (`drain-unreachable-threads!`) and drop
+   the finished threads (16, 17). Drain the weak guardian
+   (`drain-dead-cells!`). If a thread came back and
+   `cells-undecided?`, decide again: `reregister-cells!`, a full
+   collection with only the threads held, drain both again; the
+   cells reported again are dead. Repeat while a round gives new
+   threads (below, "Threads").
 4. Kill each dead cell and the weaks on its key (`kill-dead-cells!`). Their C work
    goes at the end of the pending list, GHC's `finalizer_list` order.
 5. If there are Haskell finalizers, start one thread
@@ -4138,6 +4184,9 @@ The step, in order (Note [The collection step]):
    finalizers from n-1 down to 0, each under `catch#`, and drops
    their exceptions (base calls `getFinalizerExceptionHandler`; we
    skip it).
+6. Throw to each thread of step 3 by its status (below), then
+   register it again unless it is done (GHC's `resurrectThreads`,
+   after `scheduleFinalizers`).
 
 The handler context (Note [The handler context]):
 
@@ -4172,8 +4221,42 @@ sched's `bring-check-forward!` (D294): a thread over its allocation
 limit gets its check at the next tick, so it goes at most about 8
 MiB past. It only moves the timer and never raises.
 
-Later tasks hook in here: T03's thread guardian between 2 and 3 and its `raise-in!` after 5,
-M5's selector sweep (§8.2).
+Later tasks hook in here: T05's idle step (it calls the step with a
+full collection and no current thread), M5's selector sweep (§8.2).
+
+### Threads
+
+Note [Unreachable threads]. GHC decides the threads before the
+weaks: a dead weak's finalizer keeps no thread alive (conc031), and a
+key a resurrected thread reaches keeps its weak (T7970). The two
+guardians report both after one collection, so step 3 decides the
+cells again when both came back. Each extra round needs a new thread
+(an old one the first collection did not look at), so it ends.
+
+Each thread is thrown to by its status at that moment, with sched's
+`raise-in!`: off its queue, the mask ignored, as GHC's
+`throwToSingleThreaded`. A thread with no `catch#` frame (and not
+main) dies there.
+
+| Status | What it gets |
+|---|---|
+| 1, 14 (MVar) | `blockedIndefinitelyOnMVar` |
+| 2 (blackhole) | `nonTermination`, also when the owner is in the same batch: the owner freezes at its own next step, so the waiter is still blocked (conc034's knot) |
+| 6 (STM) | `blockedIndefinitelyOnSTM`, an empty read set too |
+| 12 (throwTo), 0 | nothing, GHC's `continue`. 0: a thrower woken when its target, earlier in the batch, died; or a main reused by a tool reset |
+| any other | nothing. GHC stops; here it can't happen (sleepers and IO waiters are held, the reset rule kills a tool's leftovers), and the handler must never raise |
+
+`raise-in!` runs at count 1 or more and needs no current thread, so
+the handler, the `perform*GC` entries and T05's idle step can all
+call the step. Until T05 a deadlock is found only at a collection.
+
+The re-decision's collection is a full one. It is not rare: base's
+`Handle` and `ForeignPtr` finalizers reach their keys, so most
+resurrections with such dead weaks cost one more full collection.
+That stays bounded by the resurrections. On the `perform*GC`
+route it goes through `stats-collect!`, so `-s` counts it as one
+more collection; on the handler route it is a plain `(collect)`
+inside the handler, timed with it.
 
 ### Differences from GHC
 
@@ -4183,6 +4266,10 @@ M5's selector sweep (§8.2).
   exits 1 (§11).
 - The fallback loop skips `getFinalizerExceptionHandler` (tools only).
 - `-s` times the whole handler, C finalizers and drain included.
+- Unreachable threads: the order within a batch is the guardian's
+  (GHC: its thread list); the re-decision is a full collection (cost
+  only); a thread pinned by a CAF it evaluates is never resurrected
+  (D295 (7), spec §11).
 
 ### Tests
 
@@ -4207,6 +4294,22 @@ switch; no current thread; `finalizeWeak#` before the step. In a child process: 
 `runFinalizerBatch` binding gets a fixnum and a vector; the raise
 message; `hs-main` installs the handler, before `-s` wraps it (a
 `+RTS -s` run has samples); with `-s`, one sample per collection.
+
+`tests/unit/rt-resurrect.ss` (D295): a thread blocked on a dropped
+MVar, and again after it caught the first one (registered again);
+two threads on each other's MVars; `readMVar#`; conc031's shape (the
+batch before the thread); T7970's shape, with a Haskell and with a C
+finalizer (the weak lives while the resurrected thread holds the
+key); two dead cells, one's finalizer holding the other's key (both
+run); rounds (an old thread found by the re-decision, whose key then
+stays alive); a live key whose finalizer alone holds a blocked
+thread (no exception, then both when the key dies); conc034's knot;
+a `StablePtr`; mask002's shape (status 12 not thrown to); STM with an
+empty read set and with one TVar; the weak `ThreadId` stays alive;
+finished threads and a thread that dies in the step are not
+registered again; a `finalizeWeak#`'d cell in the re-decision; no
+current thread; the reset rule; the handler route; in a child
+process, main held only by `main-cell`.
 
 ## (vhc runtime stable)
 
@@ -4858,12 +4961,11 @@ checks that the table minus the exports is exactly this list.
 
 Index only. Each line points to the section that has the detail.
 
-- STM is done (D285-D288, D290): "(vhc runtime stm)". A deadlocked retry
-  and the MVar deadlock wait for S04.T03.
+- STM is done (D285-D288, D290): "(vhc runtime stm)". Unreachable
+  threads are done (D295): "(vhc runtime gc)". The idle step waits
+  for S04.T05.
 - The guardian poll and the C finalizers at exit are done (D292,
   D293): "(vhc runtime gc)".
-- The weak `ThreadId` question (an open decision for M4): "(vhc
-  runtime weak)", "Differences from GHC".
 - The thread record field not used yet (`metacont`): "(vhc runtime
   thread)", "The record".
 - `errno` on a context switch: "(vhc runtime ffi): errno".

@@ -6,7 +6,8 @@
 ;;; main thread's.
 (library (tests rt-util)
   (export sort-symbols raised catch vals gc! me base-head check-clean! reset!
-          chez-error? through-catch? interrupts-on? join! act long-quantum
+          thread-gone? chez-error? through-catch? interrupts-on? join! act
+          long-quantum
           build-level check-build-level! replace compile-copy)
   (import (chezscheme) (tests harness)
           (vhc runtime control)
@@ -36,6 +37,16 @@
   (define (gc!)
     (collect (collect-maximum-generation))
     (collect (collect-maximum-generation)))
+
+  ;; Is the thread in weak pair w gone? gc!, drain the thread
+  ;; guardian and drop what it gives (the guardian holds it until
+  ;; then, D295), gc! again. Other threads it gave are dropped too: no
+  ;; gc step sees them.
+  (define (thread-gone? w)
+    (gc!)
+    (drain-unreachable-threads!)
+    (gc!)
+    (bwp-object? (car w)))
 
   (define me (current-thread))
 

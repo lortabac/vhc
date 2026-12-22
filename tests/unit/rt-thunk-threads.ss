@@ -391,8 +391,7 @@
   (prim:yield^)
   (check-equal! "D103: B blocked on the thunk" status-blocked-on-black-hole
                 (thread-status (car (cdr ws))))
-  (gc!)
-  (check! "D103: B is collected" (bwp-object? (car (cdr ws))))
+  (check! "D103: B is collected" (thread-gone? (cdr ws)))
   (check! "D103: A is collected" (bwp-object? (car (car ws))))
   (reset!)
   (check-equal! "D103: live 1 after the reset" 1 (live-thread-count)))

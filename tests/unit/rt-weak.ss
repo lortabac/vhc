@@ -24,6 +24,7 @@
 (check-equal! "exports"
               (sort-symbols '(haskell-weak? take-dead-weaks! drain-dead-cells!
                               kill-dead-cells! run-c-work! detach-live-c-work!
+                              cells-undecided? reregister-cells!
                               prim:mkWeak^
                               prim:mkWeakNoFinalizer^ prim:addCFinalizerToWeak^
                               prim:deRefWeak^ prim:finalizeWeak^ prim:touch^

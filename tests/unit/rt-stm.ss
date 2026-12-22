@@ -1524,13 +1524,13 @@
 (let ([w (waiting-alone)])
   (prim:yield^)
   (check-equal! "D103: waits" status-blocked-on-stm (thread-status (car w)))
-  (gc!)
-  (check! "D103: the thread is collected" (bwp-object? (car w)))
+  (check! "D103: the thread is collected" (thread-gone? w))
   ;; The live count still has it.
   (reset!)
   (check-equal! "D103: live 1 after the reset" 1 (live-thread-count)))
 
-;;; Deadlock until S04.T03, and the stale node
+;;; A deadlock with no collection, and the stale node
+;;; rt-util holds main (me), so no step would find it anyway.
 
 ;; Main waits with nothing to run: sched's Chez error, in main's
 ;; stack. Its node stays: stale, dropped by the next wake, which does

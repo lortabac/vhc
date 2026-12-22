@@ -25,6 +25,8 @@
     raise-haskell-exception-in-window take-landing-window!
     raise-haskell-panic raise-nested-atomically raise-non-termination raise-overflow
     raise-underflow runtime-roots some-exception-dict-name
+    blocked-on-mvar-value blocked-on-stm-value non-termination-value
+    blocked-on-mvar-message blocked-on-stm-message non-termination-message
     stack-overflow-name allocation-limit-exceeded-name run-finalizer-batch-name
     run-handlers-ptr-name no-matching-continuation-prompt-name
     atomically-frame-tag catch-stm-frame-tag catch-retry-frame-tag stm-frame?
@@ -262,7 +264,8 @@
     ;; (vhc runtime thread)
     current-thread handler-frame-escape handler-frame-handler handler-frame-head
     handler-frame-mask handler-frame? haskell-thread? make-handler-frame make-thrown
-    new-thread! reset-thread-registry! prim:getSpark^ prim:isCurrentThreadBound^
+    new-thread! reset-thread-registry! drain-unreachable-threads! register-thread!
+    prim:getSpark^ prim:isCurrentThreadBound^
     prim:labelThread^ prim:listThreads^ prim:myThreadId^ prim:noDuplicate^
     prim:numSparks^ prim:par^
     prim:setOtherThreadAllocationCounter^ prim:setThreadAllocationCounter^ prim:spark^
@@ -326,6 +329,7 @@
     haskell-weak? prim:addCFinalizerToWeak^ prim:deRefWeak^ prim:finalizeWeak^
     prim:keepAlive^ prim:mkWeakNoFinalizer^ prim:mkWeak^ prim:touch^
     take-dead-weaks! drain-dead-cells! kill-dead-cells! run-c-work! detach-live-c-work!
+    cells-undecided? reregister-cells!
     ;; (vhc runtime stable)
     prim:addrToAny^ prim:anyToAddr^ prim:deRefStablePtr^ prim:eqStablePtr^
     prim:makeStableName^ prim:makeStablePtr^ prim:stableNameToInt^ rts:hs_free_stable_ptr

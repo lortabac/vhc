@@ -15,7 +15,9 @@
 ;;; work. gc runs the C work at the next collection, as GHC.
 ;;; take-dead-weaks! does the three at once, for the tests. At exit,
 ;;; detach-live-c-work! gives the C work of every live weak (GHC's
-;;; runAllCFinalizers): gc runs it.
+;;; runAllCFinalizers): gc runs it. When gc's step also got threads
+;;; back, it decides the drained cells again: cells-undecided? and
+;;; reregister-cells! (Note [Weak liveness], D295).
 ;;;
 ;;; finalizeWeak# runs the C finalizers at once and hands back the
 ;;; Haskell one, as GHC's stg_finalizzeWeakzh.
@@ -48,6 +50,7 @@
 (library (vhc runtime weak)
   (export haskell-weak? take-dead-weaks!
           drain-dead-cells! kill-dead-cells! run-c-work! detach-live-c-work!
+          cells-undecided? reregister-cells!
           prim:mkWeak^ prim:mkWeakNoFinalizer^ prim:addCFinalizerToWeak^
           prim:deRefWeak^ prim:finalizeWeak^ prim:touch^ prim:keepAlive^)
   (import (chezscheme)
@@ -99,10 +102,30 @@
   on that key, a weak with no cell too: their ephemerons stay intact
   while the cell keeps the key. So a program sees 0 for all the weaks
   on a dead key, as GHC. The kill only runs on cells found dead, so
-  this holds after T03's re-decision too.
+  this holds after the re-decision below too (D295).
 
   One guardian, unordered, as GHC: a key reachable only from another
   dead weak's finalizer dies in the same collection (D108).
+
+  The re-decision (D295). GHC decides the threads before the weaks:
+  a key that an unreachable thread reaches is alive, since the thread
+  is resurrected first. The thread guardian and this one report both
+  at once. So when gc's step gets threads back and some drained cell
+  still has its key (cells-undecided?), it registers every drained
+  cell again (reregister-cells!), holds only the threads, and
+  collects fully. A cell reported again is dead; one not reported is
+  alive and stays registered. Two rules, both probed in Chez
+  (tests/unit/rt-resurrect.ss pins them):
+
+  - hold no cell across that collection. A held dead cell's finalizer
+    (or its keep field) is a root then, and keeps other cells' keys alive: they
+    would never be reported again. So a cell whose key is #!bwp is
+    registered with itself as object: nothing else holds it, so it
+    comes back;
+  - a cell with a live key goes back with its key, as at mkWeak#.
+
+  The collection is a full one: a cell the first collection promoted
+  is not seen again by a collection of the same generation.
 
   A fixnum, char or nullary-constructor key never dies: the guardian
   never hands it back, and the table and the ephemeron keep it
@@ -262,6 +285,33 @@
         (if c
             (loop (cons c acc))
             (reverse acc)))))
+
+  ;; The key of cell c, or #f: dead (#!bwp), or c has no weak left.
+  (define (cell-key c)
+    (let* ([w (weak-cell-weak c)]
+           [e (and w (weak-finalizers w))])
+      (and e
+           (let ([k (car e)])
+             (and (not (bwp-object? k)) k)))))
+
+  ;; Does some cell in cells (from drain-dead-cells!), not dead yet,
+  ;; still have its key? Then the key may be one a resurrected thread
+  ;; reaches (Note [Weak liveness]). For gc, at count 1 or more.
+  (define (cells-undecided? cells)
+    (exists (lambda (c) (and (not (weak-cell-dead? c)) (cell-key c) #t)) cells))
+
+  ;; Registers each cell of cells again, for gc's re-decision: with
+  ;; its key, or with itself when the key is dead. A dead cell is
+  ;; skipped. The caller must not use cells after: a held cell would
+  ;; keep other keys alive (Note [Weak liveness]). One window.
+  (define (reregister-cells! cells)
+    (disable-interrupts)
+    (for-each (lambda (c)
+                (unless (weak-cell-dead? c)
+                  (let ([k (cell-key c)])
+                    (if k (the-guardian k c) (the-guardian c c)))))
+              cells)
+    (enable-interrupts))
 
   ;; Kills w and every other weak on its key, when the key is still
   ;; there (the cell keeps it). Their cells, if any, are left to the

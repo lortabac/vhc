@@ -30,7 +30,7 @@
                  thread-fd thread-fd-set!
                  thread-locked? thread-locked?-set!
                  new-thread! save-alloc-counter! load-alloc-counter!
-                 reset-thread-registry!
+                 reset-thread-registry! drain-unreachable-threads! register-thread!
                  all-interrupts-on!
                  make-blackhole blackhole? blackhole-owner
                  make-handler-frame handler-frame? handler-frame-handler
@@ -189,6 +189,32 @@
 (let ([v (prim:listThreads^)])
   (check-equal! "reset-thread-registry!: one element" 1 (vector-length v))
   (check! "reset-thread-registry!: main" (eq? (vector-ref v 0) main-thread)))
+(check-equal! "reset-thread-registry!: the others are dead (the reset rule)"
+              (list status-died #f #f) (list (thread-status t2) (thread-cont t2)
+                                             (thread-blocked-on t2)))
+(check-equal! "reset-thread-registry!: main untouched" status-running
+              (thread-status main-thread))
+
+;;; The thread guardian (D295)
+
+;; A thread made in a helper, so nothing holds it after.
+(define (dropped-thread)
+  (let ([t (new-thread!)])
+    (thread-label-set! t (string->utf8 "dropped"))
+    (weak-cons t '())))
+
+(let ([w (dropped-thread)])
+  (gc!)
+  (let ([ts (drain-unreachable-threads!)])
+    (check! "guardian: the dropped thread comes back" (and (memq (car w) ts) #t))
+    (check-equal! "guardian: once" '() (drain-unreachable-threads!))
+    (register-thread! (car w))
+    (set! ts #f)
+    (gc!)
+    (check! "guardian: registered again, back again"
+            (and (memq (car w) (drain-unreachable-threads!)) #t))
+    (gc!)
+    (check! "guardian: dropped after the drain, it is gone" (bwp-object? (car w)))))
 
 ;;; The small ones
 
