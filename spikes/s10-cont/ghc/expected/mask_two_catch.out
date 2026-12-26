@@ -1,0 +1,27 @@
+resumer unmasked:
+pure:
+MaskedUninterruptible
+MaskedInterruptible
+Unmasked
+Unmasked
+throw:
+handler: MaskedInterruptible
+Unmasked
+resumer interruptibly masked:
+pure:
+MaskedUninterruptible
+MaskedInterruptible
+MaskedInterruptible
+MaskedInterruptible
+throw:
+handler: MaskedInterruptible
+MaskedInterruptible
+resumer uninterruptibly masked:
+pure:
+MaskedUninterruptible
+MaskedInterruptible
+MaskedUninterruptible
+MaskedUninterruptible
+throw:
+handler: MaskedUninterruptible
+MaskedUninterruptible
