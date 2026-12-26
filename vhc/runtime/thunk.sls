@@ -205,8 +205,10 @@
     will ever update it, so <<loop>> too (the orphan rule, no GHC
     equivalent). It happens only after a Chez error, a panic or a
     tool's escape. It helps new forcers only: waiters already queued
-    when such an owner died are never woken (S04's deadlock detection
-    finds them).
+    when such an owner died are never woken by it. If the thunk dies,
+    the thread guardian finds them (D295). If it stays reachable (a
+    CAF, or one main holds), so do they: they are never resurrected
+    (§11, "CAFs never collected").
   - Another thread's blackhole: the first forcer swaps code to a new
     blackhole-waiters record (GHC's BLOCKING_QUEUE, D89), which keeps
     the owner's blackhole. Then it pushes its waiter (GHC's

@@ -738,9 +738,10 @@ with no C gives no library. On the store: `ghc-internal`, then `base`
 (`ghc-prim` has no C).
 
 Caps: an export 120 s, a compile 120 s, a link 60 s, a run 60 s. On
-the store each takes under 1 s. `TRUNK_CHECK_TIMEOUT` (72360 s) caps
-the whole run: enough for 201 rows (main's 60, batch 1's 38,
-batch 2's 85 and batch 3's 18) where each step takes up to its cap.
+the store each takes under 1 s. `TRUNK_CHECK_TIMEOUT` (81720 s) caps
+the whole run: enough for 227 rows (main's 66, batch 1's 38,
+batch 2's 85, batch 3's 18 and batch 4's 20) where each step takes up
+to its cap.
 
 It prints a table, a row as soon as it is done, then the summed
 `timing-total` phases (CPU ms) and the peak RSS of the vhc-backend

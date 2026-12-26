@@ -13,11 +13,10 @@
 ;;;
 ;;; The collect-request-handler is a global parameter: one for every
 ;;; Haskell thread (and every OS thread, M12). stats-start! wraps the
-;;; one installed when it runs, so the handler that polls dead weaks
-;;; and finds unreachable threads (S04) must be installed before it,
-;;; in hs-main, or wrap it in turn. Then the -s samples time the
-;;; whole handler. (bytes-allocated) takes Chez's tc mutex, which is
-;;; recursive: fine in the handler.
+;;; one installed when it runs. hs-main installs gc's handler (the
+;;; collection step, (vhc runtime gc)) before it, so the -s samples
+;;; time the whole handler. (bytes-allocated) takes Chez's tc mutex,
+;;; which is recursive: fine in the handler.
 (library (vhc runtime stats)
   (export stats-start! stats-init-done! stats-exit-start! stats-report! stats-collect!
           make-stats-snapshot snapshots->summary make-stats-summary stats-text
@@ -64,8 +63,8 @@
 
   Collections are seen two ways: our collect-request-handler (it
   calls the old one, then takes the sample) and stats-collect!, which
-  the perform*GC entries use. The samples start again at the end of
-  INIT, so they cover the same span as the row.
+  gc's step uses for the perform*GC entries. The samples start again
+  at the end of INIT, so they cover the same span as the row.
 
   Nothing is set up without -s: then every call here does nothing.
   |#

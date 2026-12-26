@@ -22,7 +22,8 @@
 ;;; (D103): a strong list would keep every blocked thread alive, and
 ;;; deadlock detection needs them collectable. GHC's list keeps a
 ;;; thread until the collector finds it dead too, finished ones
-;;; included.
+;;; included. new-thread! also registers each thread with
+;;; thread-guardian: gc drains it (Note [The thread guardian]).
 ;;;
 ;;; There is no spark pool: par# and spark# drop the spark. Sparks
 ;;; are optional work, so this is allowed. The allocation limit's
@@ -90,7 +91,7 @@
           thread-fd thread-fd-set!
           thread-locked? thread-locked?-set!
           new-thread! save-alloc-counter! load-alloc-counter!
-          reset-thread-registry!
+          reset-thread-registry! drain-unreachable-threads! register-thread!
           ;; Windows
           all-interrupts-on!
           ;; Blackholes
@@ -126,6 +127,28 @@
           rts:rts_enableThreadAllocationLimit
           rts:rts_disableThreadAllocationLimit)
   (import (chezscheme))
+
+  #| Note [The thread guardian]
+
+  The registry holds no thread (D103). So the runtime needs another
+  way to find the threads nothing holds: thread-guardian, one
+  unordered guardian. new-thread! registers every thread, main
+  included. After a collection, gc's step drains it
+  (drain-unreachable-threads!) and throws to the blocked threads it
+  got back (D295, Note [Unreachable threads] in (vhc runtime gc)).
+
+  The guardian hands a thread back once per registration, finished
+  ones too: gc drops those, and registers the others again
+  (register-thread!). A thread handed back is held by the guardian
+  until the drain, so a weak pair to it stays intact until then.
+
+  The reset rule (reset-thread-registry!): a tool reset drops the
+  queues, so a blocked thread there is never woken. The guardian may
+  hand it back later, and gc would try to take it off a queue it is
+  no longer on. So the reset marks every other thread dead first. A
+  thread already in the guardian's queue is still a registry key (the
+  queue holds it), so it is marked too.
+  |#
 
   ;;; The record
 
@@ -205,11 +228,14 @@
   ;; see the header.
   (define registry (make-weak-eq-hashtable))
 
+  ;; Every thread, for gc: Note [The thread guardian].
+  (define thread-guardian (make-guardian))
+
   ;; A fresh thread: the next id, no label, running, unmasked, no
   ;; handlers, errno 0, counter 0, no transaction, no limit flag. The
   ;; M4 fields are empty: no cont, not blocked, wake value 0. It gets
-  ;; its own blackhole, and goes in the registry. For sched's fork!
-  ;; and the tests.
+  ;; its own blackhole, and goes in the registry and the guardian. For
+  ;; sched's fork! and the tests.
   (define (new-thread!)
     (disable-interrupts)
     (let ([id next-id])
@@ -218,16 +244,49 @@
                             #f #f 0 '() #f '() #f #f #f)])
         (thread-blackhole-set! t (make-blackhole t))
         (hashtable-set! registry t #t)
+        (thread-guardian t)
         (enable-interrupts)
         t)))
 
+  ;; The threads the guardian handed back since the last call, in its
+  ;; order. One window per read. It only reads: gc's step decides
+  ;; what to do with them.
+  (define (drain-unreachable-threads!)
+    (let loop ([acc '()])
+      (disable-interrupts)
+      (let ([t (thread-guardian)])
+        (enable-interrupts)
+        (if t
+            (loop (cons t acc))
+            (reverse acc)))))
+
+  ;; Registers t with the guardian again, after a hand-back.
+  (define (register-thread! t)
+    (disable-interrupts)
+    (thread-guardian t)
+    (enable-interrupts))
+
   ;; The tool rule (sched's reset-scheduler!): the registry then
-  ;; holds only t.
+  ;; holds only t, and every other thread is dead (the reset rule,
+  ;; Note [The thread guardian]).
   (define (reset-thread-registry! t)
     (disable-interrupts)
+    (vector-for-each (lambda (u) (unless (eq? u t) (kill-stale! u)))
+                     (hashtable-keys registry))
     (hashtable-clear! registry)
     (hashtable-set! registry t #t)
     (enable-interrupts))
+
+  ;; Marks u dead and on no queue: a tool dropped it.
+  (define (kill-stale! u)
+    (thread-status-set! u status-died)
+    (thread-cont-set! u #f)
+    (thread-blocked-on-set! u #f)
+    (thread-wake-at-set! u #f)
+    (thread-fd-set! u #f)
+    (thread-pending-set! u '())
+    (thread-trec-set! u #f)
+    (thread-handlers-set! u '()))
 
   ;;; Windows
 

@@ -37,8 +37,8 @@
 ;;; A thread switched in inside a transaction validates it, and
 ;;; restarts it if it is invalid (Note [In-flight validation]).
 ;;;
-;;; Later tasks (docs/spec.md §8.6, M4): deadlock detection (nothing
-;;; to run and no waiter is a Chez error here).
+;;; Nothing to run and no waiter: the deadlock loop, when hs-main set
+;;; the hooks; else (tools) a Chez error (Note [Deadlock]).
 ;;;
 ;;; The runtime is checked --no-types. So this library can break some
 ;;; STYLE rules, and does:
@@ -62,7 +62,8 @@
 ;;;   capture is call/1cc;
 ;;; - mvar-remove-hook, stm-remove-hook, stm-switch-in-hook and
 ;;;   stm-abort-hook, set! by mvar and stm at load (both import
-;;;   sched);
+;;;   sched); deadlock-step and deadlock-give-up, set! by hs-main
+;;;   (Note [Deadlock]);
 ;;; - cond tests with an effect: the -K and allocation limit arms of
 ;;;   check-only! and slice-expired! raise, or reset the counter
 ;;;   (Note [The stack limit], Note [The allocation limit]);
@@ -84,20 +85,23 @@
           ;; Transactions
           set-stm-switch-in-hook! set-stm-abort-hook! restart-transaction!
           ;; Threads
-          fork! fork-on! thread-exit! run-main-thread! main-thread?
+          fork! fork-on! spawn-thread! thread-exit! run-main-thread! main-thread?
+          ;; Deadlock
+          set-deadlock-hooks!
           ;; The tool rule
           reset-scheduler!
           ;; The timer
           timer-expired! set-scheduler-quantum! scheduler-quantum
+          bring-check-forward!
           ;; The stack limit
           set-stack-limit-words! stack-limit-words
           ;; The allocation limit
           set-alloc-limit-flags! alloc-limit-flags check-alloc-limit!
           ;; For the tests
-          check-expiry-count thread-stack-words last-walk-hops
+          check-expiry-count slice-state thread-stack-words last-walk-hops
           run-queue-length live-thread-count timer-counts restart-count
           scheduler-tick-rate next-tick-rate
-          sleeper-count io-waiter-count waiter-rounds)
+          sleeper-count io-waiter-count waiter-rounds deadlock-hooks)
   (import (chezscheme)
           (vhc runtime thread)
           (vhc runtime thunk)
@@ -173,11 +177,12 @@
   enables, as if deliver-pending! had not run.
 
   A round of the waiters and the idle loop (Note [Timers and IO]) run
-  with the count at 1 and no current thread. A poll that failed with
-  EINTR opens one window, in any round (poll-waiters!):
-  enable-interrupts then disable-interrupts, so Chez runs the signal
-  handlers it deferred. In practice only the idle wait gets EINTR: a
-  poll with timeout 0 does not on Linux.
+  with the count at 1 and no current thread. Each idle round opens
+  one window before its poll (wait-for-waiters!, D298), and a poll
+  that failed with EINTR opens one too, in any round (poll-waiters!):
+  enable-interrupts then disable-interrupts, so Chez runs the
+  handlers it deferred (signals, a collect request). In practice only
+  the idle wait gets EINTR: a poll with timeout 0 does not on Linux.
 
   The errors (nothing to run, a thread with no continuation, a poll
   that failed) turn interrupts on first. wake!'s error ("not
@@ -226,9 +231,9 @@
     thunk windows have no check either). Its own work is one window.
   - No current thread (the scheduler itself): nothing. The next
     switch-in! arms.
-  - A part's end with slice ticks left (a stack limit is set):
-    check-only!, the checks only (-K, the allocation limit), then the
-    next part.
+  - A part's end with slice ticks left (a stack limit is set, or
+    bring-check-forward! ran): check-only!, the checks only (-K, the
+    allocation limit), then the next part.
   - The marked spot. A pending async exception at mask 0 (inside a
     transaction too: it aborts): with a switch due (as below), the
     slice ends and suspend!'s return delivers it. Else arm the timer,
@@ -252,8 +257,9 @@
     thread runs again, end-slice! calls the switch-in hook, which
     validates the transaction (Note [In-flight validation]). A
     check-only expiry makes no switch, so no hook.
-  S04 (pending signals) adds its check at the marked spot, after the
-  allocation limit and before the switch (end-slice!).
+  Signals need no check here: the Chez signal handler starts the
+  handler thread itself, at the back of the queue (D296, Note
+  [Signals] in (vhc runtime rts)). It runs at the next switch.
 
   -C0 (quantum 0): slices of quick-switch-ticks while another thread
   is runnable or a thread sleeps or waits on IO, else the default 20
@@ -263,10 +269,12 @@
   fork# is GHC's context_switch: the parent goes on for at most
   quick-switch-ticks (GHC: the rest of its nursery block), then the
   expiry puts it at the back of the queue. That slice gives no rate
-  sample (context-switch?), and it has no parts left. forkOn# keeps
-  the slice (GHC's stg_forkOnzh sets no context_switch), but arms the
-  timer if it was off. A child never runs at once: main/fork-noyield
-  (checked with GHC) prints main first.
+  sample (context-switch?), and it has no parts left, or one if
+  bring-check-forward! runs in it (Note [The allocation limit]).
+  forkOn# keeps the slice (GHC's stg_forkOnzh sets no
+  context_switch), but arms the timer if it was off. A child never
+  runs at once: main/fork-noyield (checked with GHC) prints main
+  first.
 
   reset-scheduler!, the exit (rts) and the idle loop turn the timer
   off. The handler does nothing in the idle loop anyway (no current
@@ -378,20 +386,29 @@
   - the timer's marked spot, after -K, the same way (Note [The
     timer]): with another thread to run, queued and the slice ends;
     else raised now with a fresh slice, or queued (masked);
-  - check-only! (only with a stack limit in the internal variant:
-    Note [The stack limit]): raised with the rest of the slice, or
-    queued;
+  - check-only! (with a stack limit in the internal variant: Note
+    [The stack limit]; or right after a collection, below): raised
+    with the rest of the slice, or queued;
   - control's restore-mask! to 0 (check-alloc-limit!), inside a
     transaction too: queued, and restore-mask! delivers it. So
     allocLimit3's mask_ gets it at its end, whether an expiry landed
     inside the mask or not (GHC: queued inside, raised at the
     unmask).
+  After a collection (D294), gc's collect-request handler calls
+  bring-check-forward!. For a thread over its limit, it sets the
+  timer to 1 and moves the rest of the timer to slice-left. So the
+  next tick is a check-only! expiry, and the slice keeps its ticks:
+  no rate sample, no switch. The handler itself can't raise, so it
+  only moves the timer. A fork# slice keeps its context-switch?, so
+  its end still takes no sample. The perform*GC entries don't call
+  it: they run in the thread's own window.
+
   GHC checks at each return to the scheduler: each 4 KiB block, each
   yield, block or switch. So a thread here can go past its limit by
-  a slice's allocation (D283 has the numbers), and a thread that
-  blocks before each expiry is checked only at its unmasks. A blocked
-  thread over its limit stays blocked (GHC's throwToSelf takes it off
-  its queue).
+  about collect-trip-bytes (8 MiB; D294 has the numbers), and a
+  thread that blocks before each expiry is checked only at its
+  unmasks. A blocked thread over its limit stays blocked (GHC's
+  throwToSelf takes it off its queue).
 
   Masked: queued, delivered at a safe point. Inside a transaction at
   mask 0 it is raised as outside and aborts the transaction. One
@@ -449,13 +466,23 @@
   with no timeout when only IO waiters are left. It loops until a
   thread is runnable.
 
+  The window before poll: each round of the idle loop first opens one
+  window (enable-interrupts then disable-interrupts), so Chez runs the
+  signal handlers it deferred while interrupts were off (the
+  primop's window, the switch, the round). They see (current-thread)
+  #f and queue the handler threads (D296). If one queued a thread,
+  the round doesn't poll. Without it, a signal sent just before a
+  block (UserInterrupt: an unsafe raise(SIGINT), then threadDelay)
+  waited for the whole delay: no EINTR, since it came before poll
+  (D298, found by trunk-check). The deadlock wait does the same
+  (Note [Deadlock]). The race from that window to poll stays: a
+  signal Chez queues there makes no EINTR and runs only at the
+  timeout or at the next EINTR (GHC's select has the same race).
+
   EINTR: one window (Note [Windows in sched]), so the deferred Chez
-  signal handlers run. They see (current-thread) #f. Then the
-  sleepers are checked again. S04 starts the handler threads for
-  pending signals at the marked spot. A signal that comes after the
-  window and before the next poll is only seen at the timeout (GHC's
-  select has the same race). Any other poll error turns interrupts
-  on and is a Chez error.
+  signal handlers run, as above. Then the sleepers are checked
+  again. Any other poll error turns interrupts on
+  and is a Chez error.
 
   errno: the round's poll is a foreign-call, so it writes the errno
   cache. A round runs only with no current thread: switch-out! saved
@@ -467,16 +494,69 @@
 
   D103: sleepers and io-waiters hold their threads strongly, as GHC's
   sleeping_queue and blocked_queue (roots). Such a thread is never
-  BlockedIndefinitely. Deadlock detection (S04: a collection, then a
-  wait for a signal) only runs when the run queue, the sleepers and
-  the IO waiters are all empty. Threads blocked on an unreachable
-  MVar are still found at every major collection, sleepers or not
-  (GHC's resurrectThreads). Nothing collects while idle (GHC's
-  non-threaded RTS neither).
+  BlockedIndefinitely. The deadlock loop (a collection, then maybe a
+  wait for a signal, Note [Deadlock]) only runs when the run queue,
+  the sleepers and the IO waiters are all empty. Threads blocked on
+  an unreachable MVar are still found at every major collection,
+  sleepers or not (GHC's resurrectThreads). Idling starts no
+  collection (GHC's non-threaded RTS neither), but a collect request
+  Chez deferred runs in the idle window before poll (D298).
 
   remove-from-waiters! is S02's hook (throwTo, killThread of a thread
   in threadDelay): GHC's syncDelayCancel and syncIOCancel. See Note
   [Removing a blocked thread].
+  |#
+
+  #| Note [Deadlock]
+
+  D297. A port of GHC 9.14.1's scheduleDetectDeadlock (rts/Schedule.c)
+  and awaitUserSignals (rts/posix/Signals.c).
+
+  run-next! with nothing queued and no waiter runs deadlock-loop!, if
+  hs-main set the hooks (set-deadlock-hooks!). It runs in an empty
+  continuation, so the frames of the thread that blocked last are not
+  held. The timer is off, the count is 1 and no thread is current.
+  The loop:
+  0. One window first. The Chez handlers of signals deferred before
+     the loop run there and queue their threads (D296). If one is
+     queued, it runs, with no step. GHC's schedule() also starts the
+     pending handlers before scheduleDetectDeadlock.
+  1. The step: gc's deadlock-step!. A full collection step (Note [The
+     collection step] in (vhc runtime gc)). It may queue the finalizer
+     thread and the threads nothing reaches (they get their
+     BlockedIndefinitely). It says whether to wait: the
+     --install-signal-handlers flag is on and some signal has a
+     Haskell handler (GHC's anyUserHandlers).
+  2. A thread is queued: it runs.
+  3. Else, to wait: one window, then poll with no fd and no timeout,
+     while nothing is queued. A signal that came during the step was
+     deferred by Chez. Its handler runs in the window and queues its
+     thread (D296). Each EINTR opens one window too (poll-waiters!).
+  4. Else the give-up: rts's no-threads-exit!. It queues a thread
+     that flushes, writes "no threads to run" and exits 1. If it is
+     called again (that flush blocked), it writes the message and
+     exits 1 with no flush.
+
+  We loop on the wait, not on the step: an EINTR that queues no
+  thread polls again, with no new collection. GHC goes back to the
+  scheduler, which runs the detection again. An EINTR with no thread
+  does happen: SIGPIPE's handler does nothing, and a signal whose
+  action was set back to the default before its handler ran starts
+  nothing. But such a wake can't make a
+  thread unreachable, nor make a finalizer due: no Haskell code ran.
+  So the step would find nothing new, and waiting again is right.
+
+  The race: a signal that Chez queues after the last window and
+  before poll makes no EINTR. It is seen at the next signal only.
+  GHC's pause has the same race. The window before poll only takes
+  the signals deferred during the step.
+
+  Tools (vhc-run's NAMEs, the tests) don't set the hooks. There a
+  deadlock stays no-runnable!'s Chez error, raised in the stack of
+  the thread that blocked last, where the tool's guard is. The loop
+  runs in an empty continuation, so there a Chez error (the
+  give-up's, or a raise in the step) would go to
+  base-exception-handler and miss the tool's guard.
   |#
 
   #| Note [Removing a blocked thread]
@@ -878,7 +958,8 @@
           (check-only! t)
           (slice-expired! t))))
 
-  ;; A check-only expiry: slice ticks are left (arm-chunk!). Only the
+  ;; A check-only expiry: slice ticks are left (arm-chunk!, or
+  ;; bring-check-forward!'s credit). Only the
   ;; checks run, and a delivery; no rate sample, no switch. The slice
   ;; goes on: the next part is armed, also before a raise. Count 1 at
   ;; entry.
@@ -916,8 +997,7 @@
           (set! tick-rate
                 (next-tick-rate tick-rate slice-ticks
                                 (- (- now slice-start-ns) (- gc slice-gc-ns)))))))
-    ;; The marked spot: S04 adds its check here, for a current t
-    ;; (Note [The timer]).
+    ;; The marked spot (Note [The timer]).
     (cond
       [(not t) (enable-interrupts)]
       ;; A switch due: suspend!'s return delivers. Else arm, deliver.
@@ -977,6 +1057,20 @@
       (when (< 0 left quick-switch-ticks) (set-timer left)))
     (set! slice-left 0)
     (set! context-switch? #t))
+
+  ;; After a collection: a current thread over its allocation limit
+  ;; gets a check-only expiry at the next tick. A timer at 1 or off
+  ;; is left as it was. Interrupts off. See Note [The allocation
+  ;; limit].
+  (define (bring-check-forward!)
+    (let ([t (current-thread)])
+      (when (and t
+                 (thread-alloc-limit? t)
+                 (< (rts:stg_getThreadAllocationCounterzh) 0))
+        (let ([left (set-timer 1)])
+          (if (> left 1)
+              (set! slice-left (+ slice-left (- left 1)))
+              (set-timer left))))))
 
   ;; forkOn#: the slice goes on, but the timer runs. Interrupts off.
   (define (ensure-armed!)
@@ -1233,8 +1327,8 @@
 
   ;; Runs the next thread of the queue, after a round of the waiters.
   ;; Interrupts off, no current thread. Never returns. With nothing
-  ;; to run but waiters, the idle loop. With nothing at all, a Chez
-  ;; error.
+  ;; to run but waiters, the idle loop. With nothing at all, the
+  ;; deadlock loop, or a Chez error with no hooks (Note [Deadlock]).
   (define (run-next!)
     (when (waiters?) (check-waiters!))
     (let ([t (dequeue!)])
@@ -1243,6 +1337,9 @@
         [(waiters?)
          (set-timer 0)
          (run-in-empty-continuation idle-loop!)]
+        [deadlock-step
+         (set-timer 0)
+         (run-in-empty-continuation deadlock-loop!)]
         [else (no-runnable!)])))
 
   ;; Waits for a waiter to wake, then runs it. In an empty
@@ -1250,9 +1347,55 @@
   (define (idle-loop!)
     (wait-for-waiters!)
     (let ([t (dequeue!)])
-      (if t
-          (switch-in! t)
-          (no-runnable!))))
+      (cond
+        [t (switch-in! t)]
+        [deadlock-step (deadlock-loop!)]
+        [else (no-runnable!)])))
+
+  ;;; Deadlock
+  ;;; See Note [Deadlock].
+
+  ;; gc's deadlock-step! and rts's no-threads-exit!, or #f (tools).
+  (define deadlock-step #f)
+  (define deadlock-give-up #f)
+
+  ;; Sets the deadlock hooks: step is gc's deadlock-step!, give-up
+  ;; rts's no-threads-exit!. #f for both takes them off. Call it
+  ;; outside any window.
+  (define (set-deadlock-hooks! step give-up)
+    (when step (ensure-poll!))
+    (set! deadlock-step step)
+    (set! deadlock-give-up give-up))
+
+  ;; The deadlock loop. In an empty continuation, timer off, count 1,
+  ;; no current thread. Never returns.
+  (define (deadlock-loop!)
+    ;; First the signals Chez deferred: their threads run, no step.
+    (enable-interrupts)
+    (disable-interrupts)
+    (if (pair? run-head)
+        (switch-in! (dequeue!))
+        (let ([wait? (deadlock-step)])
+          (cond
+            [(pair? run-head) (switch-in! (dequeue!))]
+            [wait?
+             (wait-for-signal!)
+             (switch-in! (dequeue!))]
+            [else
+             (deadlock-give-up)
+             (let ([t (dequeue!)])
+               (if t (switch-in! t) (no-runnable!)))]))))
+
+  ;; Waits until a signal handler queues a thread: one window, then
+  ;; poll with no fd and no timeout, until the queue is not empty.
+  ;; poll-waiters! opens a window on each EINTR. Count 1.
+  (define (wait-for-signal!)
+    (enable-interrupts)
+    (disable-interrupts)
+    (let loop ()
+      (when (null? run-head)
+        (poll-waiters! -1)
+        (loop))))
 
   ;; Nothing to run: a Chez error, interrupts on.
   (define (no-runnable!)
@@ -1402,15 +1545,19 @@
     (unless (wake-sleepers! (monotonic-ns))
       (when (pair? io-waiters) (poll-waiters! 0))))
 
-  ;; The idle loop's rounds: each waits in poll until the first
-  ;; sleeper's time or an IO waiter is ready. Returns when a thread
-  ;; is runnable, or no waiter is left. Interrupts off, no current
-  ;; thread.
+  ;; The idle loop's rounds: each opens one window, so the signals
+  ;; Chez deferred start their threads (D298), then, if none did,
+  ;; waits in poll until the first sleeper's time or an IO waiter is
+  ;; ready. Returns when a thread is runnable, or no waiter is left.
+  ;; Interrupts off, no current thread.
   (define (wait-for-waiters!)
     (set! rounds (+ rounds 1))
     (let loop ()
       (unless (wake-sleepers! (monotonic-ns))
-        (poll-waiters! (idle-timeout))
+        (enable-interrupts)
+        (disable-interrupts)
+        (when (null? run-head)
+          (poll-waiters! (idle-timeout)))
         (when (and (null? run-head) (waiters?)) (loop)))))
 
   ;; Polls the IO waiters (maybe none) with timeout ms, and wakes the
@@ -1423,8 +1570,8 @@
         [(> r 0) (wake-ready-io!)]
         [(= r 0) (void)]
         [(= (current-errno) const-eintr)
-         ;; The deferred Chez signal handlers run here. S04 starts the
-         ;; handler threads of pending signals here.
+         ;; The deferred Chez signal handlers run here, and queue the
+         ;; handler threads (D296).
          (enable-interrupts)
          (disable-interrupts)
          (wake-sleepers! (monotonic-ns))
@@ -1793,7 +1940,9 @@
 
   ;; The effect of GHC's raiseAsync for throwTo (rts/RaiseAsync.c), on
   ;; target, which is not the current thread and can take the
-  ;; exception now. Count 1, the caller's window. See Note [Delivery]:
+  ;; exception now. Count 1 or more, the caller's window: throwTo
+  ;; calls it at 1, gc's step at 1 or more, maybe with no current
+  ;; thread, for an unreachable thread (D295). See Note [Delivery]:
   ;; - no frame but STM ones, nothing under evaluation, not main: it
   ;;   dies now (raiseAsync's STOP_FRAME case, after the
   ;;   ATOMICALLY_FRAME's abort: the trec is cleared);
@@ -1837,7 +1986,7 @@
   ;; queued: it runs at a later switch, at the latest after
   ;; quick-switch-ticks (Note [The timer]).
   (define (fork! action)
-    (let ([t (new-child action)])
+    (let ([t (new-child action (inherited-mask))])
       (disable-interrupts)
       (launch! t)
       (quick-switch!)
@@ -1847,7 +1996,7 @@
   ;; fork! for forkOn#: the thread is locked (GHC's TSO_LOCKED). The
   ;; current slice goes on.
   (define (fork-on! action)
-    (let ([t (new-child action)])
+    (let ([t (new-child action (inherited-mask))])
       (thread-locked?-set! t #t)
       (disable-interrupts)
       (launch! t)
@@ -1855,11 +2004,28 @@
       (enable-interrupts)
       t))
 
-  ;; A thread for fork!, not queued yet: only listThreads# sees it.
-  (define (new-child action)
-    (let* ([parent (current-thread)]
-           [mask (if parent (thread-mask parent) 0)]
-           [t (new-thread!)])
+  ;; A thread the runtime starts (the finalizer batch, the signal
+  ;; handlers): it runs (action s), then exits. Unmasked, as GHC's
+  ;; createIOThread. Queued at the back, with no quick-switch!: it
+  ;; runs at a later switch. Works with no current thread, at any
+  ;; disable count (the collect handler is at 1 or more).
+  (define (spawn-thread! action)
+    (let ([t (new-child action 0)])
+      (disable-interrupts)
+      (launch! t)
+      (enable-interrupts)
+      t))
+
+  ;; The current thread's mask, or 0 with no current thread: what a
+  ;; forked thread starts with (GHC).
+  (define (inherited-mask)
+    (let ([parent (current-thread)])
+      (if parent (thread-mask parent) 0)))
+
+  ;; A thread with mask mask, not queued yet: only listThreads# sees
+  ;; it.
+  (define (new-child action mask)
+    (let ([t (new-thread!)])
       (thread-mask-set! t mask)
       (thread-cont-set! t (lambda (v)
                             (run-in-empty-continuation
@@ -2025,6 +2191,9 @@
   ;; The number of threads in the run queue.
   (define (run-queue-length) (length run-head))
 
+  ;; The deadlock hooks: (step give-up), #f when unset.
+  (define (deadlock-hooks) (list deadlock-step deadlock-give-up))
+
   ;; Two values: the expiries and the switches they made, so far.
   (define (timer-counts) (values expiries timer-switches))
 
@@ -2033,6 +2202,12 @@
 
   ;; The check-only expiries so far.
   (define (check-expiry-count) check-expiries)
+
+  ;; The current slice as a list: its ticks, the ticks not armed yet
+  ;; (slice-left), the fork# flag (context-switch?) and its start in
+  ;; ns.
+  (define (slice-state)
+    (list slice-ticks slice-left context-switch? slice-start-ns))
 
   ;; The tick rate now, in ticks per ms.
   (define (scheduler-tick-rate) tick-rate)

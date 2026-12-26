@@ -25,6 +25,8 @@
     raise-haskell-exception-in-window take-landing-window!
     raise-haskell-panic raise-nested-atomically raise-non-termination raise-overflow
     raise-underflow runtime-roots some-exception-dict-name
+    blocked-on-mvar-value blocked-on-stm-value non-termination-value
+    blocked-on-mvar-message blocked-on-stm-message non-termination-message
     stack-overflow-name allocation-limit-exceeded-name run-finalizer-batch-name
     run-handlers-ptr-name no-matching-continuation-prompt-name
     atomically-frame-tag catch-stm-frame-tag catch-retry-frame-tag stm-frame?
@@ -55,7 +57,9 @@
     data->tag force-car! force-cdr! force-field! make-con-rtd register-tag-table!
     value->number
     ;; (vhc runtime ffi)
-    c-string->bytevector call-c-finalizer current-errno foreign-call foreign-label
+    c-string->bytevector call-c-finalizer c-finalizer-cache-count
+    foreign-procedure-cache-count current-errno
+    foreign-call foreign-label
     foreign-procedure-for make-string-literal rts:__hscore_get_errno
     rts:__hscore_set_errno rts:stg_absentErrorzh rts:stg_paniczh set-current-errno!
     string-literal-address write-fd!
@@ -261,7 +265,8 @@
     ;; (vhc runtime thread)
     current-thread handler-frame-escape handler-frame-handler handler-frame-head
     handler-frame-mask handler-frame? haskell-thread? make-handler-frame make-thrown
-    new-thread! reset-thread-registry! prim:getSpark^ prim:isCurrentThreadBound^
+    new-thread! reset-thread-registry! drain-unreachable-threads! register-thread!
+    prim:getSpark^ prim:isCurrentThreadBound^
     prim:labelThread^ prim:listThreads^ prim:myThreadId^ prim:noDuplicate^
     prim:numSparks^ prim:par^
     prim:setOtherThreadAllocationCounter^ prim:setThreadAllocationCounter^ prim:spark^
@@ -290,14 +295,16 @@
     throwto-msg-payload throwto-msg-message throwto-msg-raised?
     ;; (vhc runtime sched)
     prim:fork^ prim:forkOn^ prim:yield^ enqueue! switch-out! switch-in! run-next!
-    suspend! block! wake! fork! fork-on! thread-exit! run-main-thread!
+    suspend! block! wake! fork! fork-on! spawn-thread! thread-exit! run-main-thread!
+    set-deadlock-hooks!
     reset-scheduler! run-queue-length live-thread-count main-thread?
     timer-expired! set-scheduler-quantum! scheduler-quantum timer-counts
-    set-stack-limit-words! stack-limit-words check-expiry-count thread-stack-words
+    set-stack-limit-words! stack-limit-words check-expiry-count slice-state thread-stack-words
     last-walk-hops set-alloc-limit-flags! alloc-limit-flags check-alloc-limit!
+    bring-check-forward!
     scheduler-tick-rate next-tick-rate
     prim:delay^ prim:waitRead^ prim:waitWrite^ remove-from-waiters!
-    sleeper-count io-waiter-count waiter-rounds
+    sleeper-count io-waiter-count waiter-rounds deadlock-hooks
     deliver-pending! throw-to-self! raise-async-self! queue-throwto! raise-in!
     async-marker interruptible-now? remove-blocked! set-mvar-remove-hook!
     set-stm-remove-hook! set-stm-switch-in-hook! set-stm-abort-hook! restart-transaction!
@@ -323,7 +330,8 @@
     ;; (vhc runtime weak)
     haskell-weak? prim:addCFinalizerToWeak^ prim:deRefWeak^ prim:finalizeWeak^
     prim:keepAlive^ prim:mkWeakNoFinalizer^ prim:mkWeak^ prim:touch^
-    take-dead-weaks!
+    take-dead-weaks! drain-dead-cells! kill-dead-cells! run-c-work! detach-live-c-work!
+    cells-undecided? reregister-cells!
     ;; (vhc runtime stable)
     prim:addrToAny^ prim:anyToAddr^ prim:deRefStablePtr^ prim:eqStablePtr^
     prim:makeStableName^ prim:makeStablePtr^ prim:stableNameToInt^ rts:hs_free_stable_ptr
@@ -339,7 +347,7 @@
     rts:getOrSetSystemTimerThreadIOManagerThreadStore rts:getRTSStats
     rts:getRTSStatsEnabled rts:libdwGetBacktrace rts:libdwLookupLocation
     rts:libdwPoolClear rts:libdwPoolRelease rts:libdwPoolTake rts:lookupIPE
-    rts:performBlockingMajorGC rts:performGC rts:performMajorGC rts:requestHeapCensus
+    rts:requestHeapCensus
     rts:requestTickyCounterSamples rts:rtsSupportsBoundThreads rts:rts_isThreaded
     rts:rts_setMainThread rts:setAllocLimitKill rts:setIOManagerControlFd
     rts:setIOManagerWakeupFd rts:setTimerManagerControlFd rts:startHeapProfTimer
@@ -349,20 +357,28 @@
     cmdline->argv reset-argv-for-tests! sync-prog-name-to-c!
     write-stderr-line! error-belch! rts:reportStackOverflow rts:reportHeapOverflow
     rts:setNumCapabilities physical-memory-bytes flush-std-handles!
+    set-exit-c-finalizers! no-threads-exit! reset-exit-for-tests! exit-state
     rts:shutdownHaskellAndExit
     rts:shutdownHaskellAndSignal rts:stg_sig_install install-default-signal-handlers!
-    reset-signals-for-tests! rts:lockFile rts:unlockFile reset-locks-for-tests!
+    reset-signals-for-tests! any-user-handlers? install-signal-handlers?
+    set-install-signal-handlers! reset-default-signal-handlers! init-signal-handlers!
+    rts:lockFile rts:unlockFile reset-locks-for-tests!
     rts:newArena rts:arenaAlloc rts:arenaFree rts:freeHaskellFunctionPtr
     rts:RtsFlags rts:enabled_capabilities
     ;; (vhc runtime rtsflags)
     split-rts-args parse-rts-options rts-options-messages rts-options-error?
     rts-options-info? rts-options-stats rts-options-quantum rts-options-stack-limit
-    rts-options-fatal? rts-info-text
+    rts-options-fatal? rts-options-install-signal-handlers? rts-info-text
     rts-usage-lines stats-header-line default-quantum-ns default-stack-limit-words
     ;; (vhc runtime stats)
     stats-start! stats-init-done! stats-exit-start! stats-report! stats-collect!
     make-stats-snapshot snapshots->summary make-stats-summary stats-text
     time->ns monotonic-ns
+    ;; (vhc runtime gc)
+    gc-collect! gc-request-handler run-exit-c-finalizers! deadlock-step!
+    rts:performGC rts:performMajorGC
+    rts:performBlockingMajorGC pending-c-finalizer-count run-finalizers-fallback
+    reset-gc-for-tests!
     ;; (vhc runtime entry)
     hs-main)
   (import (vhc runtime exception)
@@ -390,4 +406,5 @@
           (vhc runtime rtsflags)
           (vhc runtime stats)
           (vhc runtime rts)
+          (vhc runtime gc)
           (vhc runtime entry)))

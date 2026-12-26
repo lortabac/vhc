@@ -32,6 +32,8 @@
           raise-base-exception raise-non-termination
           raise-div-zero raise-overflow raise-underflow
           raise-blocked-on-mvar raise-blocked-on-stm raise-nested-atomically
+          blocked-on-mvar-value blocked-on-stm-value non-termination-value
+          blocked-on-mvar-message blocked-on-stm-message non-termination-message
           runtime-roots display-exception-name some-exception-dict-name
           flush-std-handles-name stack-overflow-name allocation-limit-exceeded-name
           run-finalizer-batch-name run-handlers-ptr-name
@@ -144,9 +146,11 @@
   ;; names] in (vhc backend names)) when it is bound, else
   ;; placeholder. Looked up at each raise: a raise is rare.
   (define (raise-base-exception name placeholder message)
-    (raise-haskell-exception
-     (if (top-level-bound? name) (top-level-value name) placeholder)
-     message))
+    (raise-haskell-exception (base-exception-value name placeholder) message))
+
+  ;; base's value named name when it is bound, else placeholder.
+  (define (base-exception-value name placeholder)
+    (if (top-level-bound? name) (top-level-value name) placeholder))
 
   ;; base's names the runtime uses. Literals: the runtime can't
   ;; import the backend. tests/unit/names.ss checks them.
@@ -205,9 +209,25 @@
           allocation-limit-exceeded-name blocked-mvar-name blocked-stm-name
           stack-overflow-name flush-std-handles-name run-finalizer-batch-name))
 
+  ;; The messages of NonTermination, BlockedIndefinitelyOnMVar and
+  ;; BlockedIndefinitelyOnSTM: what a Scheme-level catcher prints.
+  (define non-termination-message "<<loop>>")
+  (define blocked-on-mvar-message "thread blocked indefinitely in an MVar operation")
+  (define blocked-on-stm-message "thread blocked indefinitely in an STM transaction")
+
+  ;; The payloads of the same three, by name, with placeholders: gc
+  ;; throws them to unreachable threads (D295). They are procedures,
+  ;; so base's value is looked up at each call.
+  (define (non-termination-value)
+    (base-exception-value non-termination-name 'NonTermination))
+  (define (blocked-on-mvar-value)
+    (base-exception-value blocked-mvar-name 'BlockedIndefinitelyOnMVar))
+  (define (blocked-on-stm-value)
+    (base-exception-value blocked-stm-name 'BlockedIndefinitelyOnSTM))
+
   ;; Raises NonTermination: <<loop>>, a thunk forced while it runs.
   (define (raise-non-termination)
-    (raise-base-exception non-termination-name 'NonTermination "<<loop>>"))
+    (raise-base-exception non-termination-name 'NonTermination non-termination-message))
 
   ;; Raises the divide-by-zero exception: message "divide by zero".
   ;; The primops' quot and rem raise it.
@@ -225,15 +245,15 @@
     (raise-base-exception underflow-name 'underflow "arithmetic underflow"))
 
   ;; Raises BlockedIndefinitelyOnMVar. Unused now: MVar ops block
-  ;; (D272). Deadlock detection will raise it (D272 (7)).
+  ;; (D272), and gc throws the value to the blocked thread (D295).
   (define (raise-blocked-on-mvar)
     (raise-base-exception blocked-mvar-name 'BlockedIndefinitelyOnMVar
-                          "thread blocked indefinitely in an MVar operation"))
+                          blocked-on-mvar-message))
 
   ;; Raises BlockedIndefinitelyOnSTM: a retry# that reaches atomically#.
   (define (raise-blocked-on-stm)
     (raise-base-exception blocked-stm-name 'BlockedIndefinitelyOnSTM
-                          "thread blocked indefinitely in an STM transaction"))
+                          blocked-on-stm-message))
 
   ;; Raises NestedAtomically: atomically# inside a transaction.
   (define (raise-nested-atomically)

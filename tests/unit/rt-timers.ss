@@ -534,7 +534,9 @@
 
 (when (eq? prims-variant 'internal)
   (let ([w #f])
-    (set! on-alarm (lambda () (gc!)))
+    ;; The thread guardian holds the child after a gc! (D295): drop
+    ;; what it gives, then gc! again.
+    (set! on-alarm (lambda () (gc!) (drain-unreachable-threads!) (gc!)))
     ;; The child blocks last, on an MVar only it holds. Its frames
     ;; keep m and t after the take: so a stack that holds them holds
     ;; the child.

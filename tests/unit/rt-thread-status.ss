@@ -233,6 +233,9 @@
 (define held-id (thread-id held))
 (check! "collected: finished, still listed" (and (memv held-id (listed-ids)) #t))
 (set! held #f)
+;; The thread guardian holds it after the first gc!: drop it (D295).
+(gc!)
+(drain-unreachable-threads!)
 (gc!)
 (check! "collected: gone from listThreads#" (not (memv held-id (listed-ids))))
 
@@ -247,8 +250,7 @@
   (let ([id (thread-id (car w))])
     (check-equal! "D103: blocked" '(1 0 0) (status-of (car w)))
     (check! "D103: listed while it lives" (and (memv id (listed-ids)) #t))
-    (gc!)
-    (check! "D103: the registry doesn't keep it" (bwp-object? (car w)))
+    (check! "D103: the registry doesn't keep it" (thread-gone? w))
     (check! "D103: not listed" (not (memv id (listed-ids))))))
 ;; The live count still has the collected thread.
 (reset!)

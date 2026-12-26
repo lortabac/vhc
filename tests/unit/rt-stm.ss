@@ -1420,8 +1420,9 @@
   (check-equal! "own resumer: ran again when woken, the value" '(2 5) (list runs res))
   (check-clean! "own resumer"))
 
-;; An empty read set waits too (forever, until S04's deadlock
-;; detection). The hook gives #t with no node, so a kill works.
+;; An empty read set waits too: for good, unless the thread is found
+;; unreachable (D295). The hook gives #t with no node, so a kill
+;; works.
 (let* ([l (new-log)]
        [c (spawn-tx l (lambda (s) (retry)))])
   (check! "empty read set: waits" (waits? c))
@@ -1524,13 +1525,13 @@
 (let ([w (waiting-alone)])
   (prim:yield^)
   (check-equal! "D103: waits" status-blocked-on-stm (thread-status (car w)))
-  (gc!)
-  (check! "D103: the thread is collected" (bwp-object? (car w)))
+  (check! "D103: the thread is collected" (thread-gone? w))
   ;; The live count still has it.
   (reset!)
   (check-equal! "D103: live 1 after the reset" 1 (live-thread-count)))
 
-;;; Deadlock until S04.T03, and the stale node
+;;; A deadlock with no collection, and the stale node
+;;; rt-util holds main (me), so no step would find it anyway.
 
 ;; Main waits with nothing to run: sched's Chez error, in main's
 ;; stack. Its node stays: stale, dropped by the next wake, which does

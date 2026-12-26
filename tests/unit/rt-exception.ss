@@ -20,6 +20,8 @@
                  raise-base-exception raise-non-termination
                  raise-div-zero raise-overflow raise-underflow
                  raise-blocked-on-mvar raise-blocked-on-stm raise-nested-atomically
+                 blocked-on-mvar-value blocked-on-stm-value non-termination-value
+                 blocked-on-mvar-message blocked-on-stm-message non-termination-message
                  runtime-roots display-exception-name some-exception-dict-name
                  flush-std-handles-name stack-overflow-name allocation-limit-exceeded-name
                  run-finalizer-batch-name run-handlers-ptr-name
@@ -203,6 +205,20 @@
   (check-equal! "blocked-on-stm: message"
                 "thread blocked indefinitely in an STM transaction"
                 (condition-message c)))
+
+;;; The values gc throws to unreachable threads (D295): the
+;;; placeholders here (base is not loaded), and the raises' messages.
+
+(check-equal! "values: placeholders"
+              '(BlockedIndefinitelyOnMVar BlockedIndefinitelyOnSTM NonTermination)
+              (list (blocked-on-mvar-value) (blocked-on-stm-value)
+                    (non-termination-value)))
+(check-equal! "values: the messages"
+              (list "thread blocked indefinitely in an MVar operation"
+                    "thread blocked indefinitely in an STM transaction"
+                    "<<loop>>")
+              (list blocked-on-mvar-message blocked-on-stm-message
+                    non-termination-message))
 
 (let ([c (raised raise-nested-atomically)])
   (check! "nested-atomically: haskell-exception?" (haskell-exception? c))

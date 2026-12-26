@@ -174,6 +174,39 @@
               (parse-k "-A1m" "-Kx" "-K8m" "bad" "--info"))
 (check-equal! "-K: --info first wins" '(() #f #t #f) (parse "--info" "-Kfoo"))
 
+;;; --install-signal-handlers (D297)
+
+;; The parse of strs: messages, error?, the flag.
+(define (parse-sig . strs)
+  (let ([o (parse-rts-options (map string->utf8 strs))])
+    (list (rts-options-messages o) (rts-options-error? o)
+          (rts-options-install-signal-handlers? o))))
+
+(check-equal! "--install-signal-handlers: default yes" '(() #f #t) (parse-sig))
+(check-equal! "--install-signal-handlers=no" '(() #f #f)
+              (parse-sig "--install-signal-handlers=no"))
+(check-equal! "--install-signal-handlers=yes" '(() #f #t)
+              (parse-sig "--install-signal-handlers=yes"))
+(check-equal! "--install-signal-handlers: the last wins" '(() #f #t)
+              (parse-sig "--install-signal-handlers=no" "-s"
+                         "--install-signal-handlers=yes"))
+(check-equal! "--install-signal-handlers: the last wins, no" '(() #f #f)
+              (parse-sig "--install-signal-handlers=yes" "--install-signal-handlers=no"))
+;; GHC's strequal: an exact match only.
+(for-each
+ (lambda (bad)
+   (check-equal! (string-append "--install-signal-handlers: bad " bad)
+                 (list (list (string-append "unknown RTS option: " bad)) #t #t)
+                 (parse-sig bad)))
+ '("--install-signal-handlers" "--install-signal-handlers=maybe"
+   "--install-signal-handlers=No" "--install-signal-handlers=nox"
+   "--install-signal-handlers=" "-install-signal-handlers=no"))
+(check-equal! "--install-signal-handlers: kept with -K and --info"
+              '(() #f #f)
+              (let ([o (parse-rts-options (bvs "--install-signal-handlers=no" "-K1k"))])
+                (list (rts-options-messages o) (rts-options-error? o)
+                      (rts-options-install-signal-handlers? o))))
+
 (check-equal! "default -K: 8 MB with no memory size" 1048576
               (default-stack-limit-words 0))
 (check-equal! "default -K: 80% of 16 GB" (quotient (quotient (* 8 (expt 2 34)) 10) 8)
@@ -230,7 +263,16 @@
                               "  --info    Print information about the RTS used by this program")
                     (list (car ls) (cadr ls) (caddr ls))
                     (loop (cdr ls)))))
-(check-equal! "usage: 19 lines" 19 (length rts-usage-lines))
+(check-equal! "usage: --install-signal-handlers, GHC's two lines after -C's"
+              '("            Default: 0.02 sec."
+                "  --install-signal-handlers=<yes|no>"
+                "             Install signal handlers (default: yes)"
+                "")
+              (let loop ([ls rts-usage-lines])
+                (if (string=? (car ls) "            Default: 0.02 sec.")
+                    ls
+                    (loop (cdr ls)))))
+(check-equal! "usage: 21 lines" 21 (length rts-usage-lines))
 
 (check-equal! "stats header: quoted, then +RTS"
               (string->utf8 "'./p' 'a b' +RTS '-sx' \n")

@@ -51,7 +51,7 @@
                 (export const-sigint const-eintr
                         stg-sig-dfl stg-sig-ign stg-sig-err stg-sig-han stg-sig-rst
                         sigpipe sigkill sigstop sigtstp sigttin sigttou sigcont
-                        sig-dfl sig-unblock sizeof-sigset
+                        sig-dfl sig-ign sig-unblock sizeof-sigset sizeof-siginfo
                         pollin pollout
                         lc-ctype
                         sc-phys-pages sc-pagesize))
@@ -145,8 +145,10 @@
          "  printf(\"(sigttou . %d)\\n\", SIGTTOU);"
          "  printf(\"(sigcont . %d)\\n\", SIGCONT);"
          "  printf(\"(sig-dfl . %ld)\\n\", (long)SIG_DFL);"
+         "  printf(\"(sig-ign . %ld)\\n\", (long)SIG_IGN);"
          "  printf(\"(sig-unblock . %d)\\n\", SIG_UNBLOCK);"
          "  printf(\"(sizeof-sigset . %d)\\n\", (int)sizeof(sigset_t));"
+         "  printf(\"(sizeof-siginfo . %d)\\n\", (int)sizeof(siginfo_t));"
          "  printf(\"(pollin . %d)\\n\", POLLIN);"
          "  printf(\"(pollout . %d)\\n\", POLLOUT);"
          "  printf(\"(lc-ctype . %d)\\n\", LC_CTYPE);"

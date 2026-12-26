@@ -20,24 +20,36 @@
           (only (vhc runtime apply) apply1)
           (only (vhc runtime control) reset-haskell-state! handle-uncaught!)
           (only (vhc runtime sched) run-main-thread! set-scheduler-quantum!
-                set-stack-limit-words!)
+                set-stack-limit-words! set-deadlock-hooks!)
           (only (vhc runtime ffi) foreign-procedure-for write-fd!)
           (only (vhc runtime rts) set-program-arguments! split-program-arguments!
-                sync-prog-name-to-c! rts:getProgArgv install-default-signal-handlers!
-                flush-std-handles! rts:shutdownHaskellAndExit error-belch!
+                sync-prog-name-to-c! rts:getProgArgv init-signal-handlers!
+                set-install-signal-handlers! no-threads-exit!
+                flush-std-handles! set-exit-c-finalizers! rts:shutdownHaskellAndExit
+                error-belch!
                 write-stderr-line! physical-memory-bytes)
           (only (vhc runtime rtsflags) parse-rts-options rts-options-messages
                 rts-options-error? rts-options-info? rts-options-stats
                 rts-options-quantum rts-options-stack-limit rts-options-fatal?
+                rts-options-install-signal-handlers?
                 rts-info-text rts-usage-lines stats-header-line
                 default-stack-limit-words)
           (only (vhc runtime stats) stats-start! stats-init-done!)
+          (only (vhc runtime gc) gc-request-handler run-exit-c-finalizers!
+                deadlock-step!)
           (only (vhc runtime platform) lc-ctype))
 
   #| Note [Program start]
 
   hs-main does what GHC's hs_main and hs_init_ghc do, in this order:
 
+  0. The collect-request-handler becomes gc's collection step
+     (gc-request-handler, Note [The collection step] in (vhc runtime
+     gc)). Before step 1: -s wraps the handler it finds. Then it
+     hands run-exit-c-finalizers! to rts (set-exit-c-finalizers!),
+     and sets sched's deadlock hooks: gc's deadlock-step! and rts's
+     no-threads-exit! (D297, Note [Deadlock] in (vhc runtime
+     sched)).
   1. The args:
      - set-program-arguments! with argv, when given. #f keeps
        (command-line), which is right under `scheme --script EXE`.
@@ -50,11 +62,16 @@
        sets the scheduler's quantum. -K sets the stack limit, else
        GHC's default: 80% of the physical memory
        (sysconf(_SC_PHYS_PAGES) * sysconf(_SC_PAGESIZE)), capped.
+       --install-signal-handlers goes to rts
+       (set-install-signal-handlers!).
      This is before anything reads argv and before any Haskell code,
      so nothing is buffered yet.
   2. setlocale(LC_CTYPE, ""), as hs_init_ghc. Else C code (base's
      locale encoding) sees the "C" locale.
-  3. The default signal handlers: SIGPIPE. SIGINT is M4.
+  3. The signal setup, init-signal-handlers!. With
+     --install-signal-handlers=yes (the default), the default
+     handlers: SIGPIPE, and SIGINT to SIG_DFL (D296). With no,
+     SIGINT and SIGPIPE to SIG_DFL (D297).
   4. load-shared-object of each native library, in order. A failure
      is "WHO: LIB: load failed: TEXT", exit 2. The program has not
      started, so there is no flush.
@@ -69,7 +86,7 @@
      main as GHC writes it. No catch# frame of our own, as GHC's
      rts_evalLazyIO.
 
-  Any other raise in steps 1 to 5 is "WHO: internal error: TEXT",
+  Any other raise in steps 0 to 5 is "WHO: internal error: TEXT",
   exit 2, so a caller needs no guard of its own. Step 6's own check
   (run-main-thread!'s "not the main thread") is not guarded: it would
   reach the caller. It can't happen with the two callers, which run
@@ -95,8 +112,11 @@
     thread, unmasked. That flushes, then exits 0, in hs_exit's order.
     Before the flush the other runnable threads get one turn, as
     GHC's hs_exit (exit-turn! in (vhc runtime rts)); then they are
-    dropped, not waited for (GHC's exitScheduler). No C finalizers
-    at exit (D234 (10)).
+    dropped, not waited for (GHC's exitScheduler). After the flush
+    the C finalizers run: the pending ones, then those of every live
+    weak, once each (runAllCFinalizers, D293). Haskell finalizers
+    don't run. A fast exit skips the flush and the C finalizers
+    (GHC's hs_exit_, fast).
   - ExitFailure n, ExitSuccess, any other uncaught Haskell exception:
     base's topHandler handles them, in Haskell, through the rts:
     entries. It flushes (the other threads get their turn first),
@@ -117,6 +137,12 @@
     barf aborts with no flush (§11).
   - The exit itself raises (a panic or a Chez error in the flush): the
     path above. Its flush may write part of a buffer a second time.
+  - Nothing can run and there is no signal to wait for (D297, Note
+    [Deadlock] in (vhc runtime sched)): rts's no-threads-exit!. A new
+    thread flushes, writes "<prog>: no threads to run: infinite loop
+    or deadlock?" and calls shutdownHaskellAndExit 1 0. If that flush
+    blocks, the message, then the exit with no flush: the C
+    finalizers and the -s report still run, then exit 1.
 
   The handler must never raise. Internal: Chez's default handler
   stack is circular, so a raise in it calls it again. Portable: it
@@ -166,15 +192,18 @@
           (rts:shutdownHaskellAndExit 250 0))
         (internal-error! c who)))
 
-  ;; Note [Program start], steps 1 to 5.
+  ;; Note [Program start], steps 0 to 5.
   (define (start! natives argv who)
+    (collect-request-handler gc-request-handler)
+    (set-exit-c-finalizers! run-exit-c-finalizers!)
+    (set-deadlock-hooks! deadlock-step! no-threads-exit!)
     (when argv
       (set-program-arguments! argv))
     (let-values ([(prog rts) (split-program-arguments!)])
       (rts-options! prog rts))
     ((foreign-procedure-for "setlocale" '(int32 unlifted) 'addr)
      lc-ctype (bytevector 0))           ; setlocale(LC_CTYPE, "")
-    (install-default-signal-handlers!)
+    (init-signal-handlers!)
     (for-each (lambda (lib) (load-native! lib who)) natives)
     (rts:getProgArgv 0 0)
     (sync-prog-name-to-c!)
@@ -183,8 +212,8 @@
   ;; Handles the RTS args rts, like GHC's procRtsOpts. Prints the
   ;; messages, then: a bad -K exits 1, --info prints and exits 0, an
   ;; error prints the usage and exits 1, -C sets the quantum, -K the
-  ;; stack limit, -s starts the stats. prog is for the -s file's first
-  ;; line.
+  ;; stack limit, --install-signal-handlers the signal flag, -s
+  ;; starts the stats. prog is for the -s file's first line.
   (define (rts-options! prog rts)
     (let ([opts (parse-rts-options rts)])
       (for-each error-belch! (rts-options-messages opts))
@@ -197,6 +226,7 @@
         [(rts-options-error? opts) (usage-exit!)]
         [else
          (set-scheduler-quantum! (rts-options-quantum opts))
+         (set-install-signal-handlers! (rts-options-install-signal-handlers? opts))
          (set-stack-limit-words!
           (let ([bytes (rts-options-stack-limit opts)])
             (if bytes

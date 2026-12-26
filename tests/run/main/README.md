@@ -40,9 +40,12 @@ Rules:
   hashes or environment from outside (the run has an empty one).
 - Vendored concurrency tests go in `tests/run/ghc` (D269). VHC's own
   feature programs here may use concurrency (`forkIO`, `MVar`
-  blocking, `throwTo`, STM, as Stm, D291) when their output is
-  deterministic. Nothing that needs a finalizer run by the collector
-  or at exit; `finalize` runs one at once, which is fine.
+  blocking, `throwTo`, STM, signals, finalizers: Stm, UserInterrupt,
+  DeadlockSignal and Finalizers, D291, D298) when their output is
+  deterministic. Finalizers are fine when their output is: `finalize`
+  runs one at once, `performGC` then a yield runs the dead ones. A
+  Haskell finalizer never runs at exit (GHC's neither), so a program
+  must not need one to.
 - Program names are unique across `tests/run/main` and
   `tests/run/ghc`.
 - No library call site in a `.stderr`. GHC prints
@@ -87,7 +90,10 @@ Rules:
 | `printf` to stdout and to a `String` | Printf |
 | `static`, `deRefStaticPtr`, `staticKey`, `unsafeLookupStaticPtr` | Static |
 | `mkWeakIORef`, `deRefWeak`, `finalize`, `StableName` | Weak |
+| `addFinalizer`, `performMajorGC`, main waits on an MVar the finalizer fills; `deRefWeak` gives `Nothing` after the GC; `newForeignPtr finalizerFree` (D298) | Finalizers |
 | STM: producer/consumer with `retry`, `orElse` rollback, `catchSTM`, `killThread` of a thread blocked in `retry`, `threadStatus` `BlockedOnSTM` (D291) | Stm |
+| a SIGINT while main sleeps: `UserInterrupt` caught; the second SIGINT kills, exit 130 (D296) | UserInterrupt |
+| main blocked on an MVar a `StablePtr` keeps alive, a SIGALRM handler: the runtime waits for the signal, the handler wakes main (D297) | DeadlockSignal |
 | `getCPUTime`, `getMonotonicTime` (prints "ok") | Time |
 | `setEnv`, `lookupEnv`, `unsetEnv` | Env |
 | `unsafePerformIO` sharing (`NOINLINE`), `unsafeInterleaveIO` | Unsafe |

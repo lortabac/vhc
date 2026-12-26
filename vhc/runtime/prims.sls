@@ -264,6 +264,12 @@
      ;; Calls thunk in the base continuation. Never returns. The first
      ;; call captures the base. A raise thunk doesn't catch goes to
      ;; base-exception-handler, as in the internal variant.
+     ;; The base lives for good, and so do the frames under it. In a
+     ;; program the first call is main's own start, so that is fine.
+     ;; In a test process it is the first thread start: whatever the
+     ;; caller's frames hold then stays alive, a thread too, so it is
+     ;; never found unreachable (D295). Test files that collect
+     ;; threads start with a fork and a join (rt-resurrect.ss).
      (define (run-in-empty-continuation thunk)
        (let ([body (lambda ()
                      (with-exception-handler

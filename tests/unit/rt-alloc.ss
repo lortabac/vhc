@@ -1,9 +1,9 @@
 ;;; Tests for the allocation limit in (vhc runtime sched) (Note [The
 ;;; allocation limit]): the check at the timer's expiries and at
 ;;; restore-mask! to 0, the grace, kill and the flags, masks,
-;;; atomically#, a resumer, fairness. GHC's allocLimit1-3 shapes. An
-;;; rt- test: make test runs it against both variants (the limit
-;;; works in both).
+;;; atomically#, a resumer, fairness, the check after a collection
+;;; (D294). GHC's allocLimit1-3 shapes. An rt- test: make test runs
+;;; it against both variants (the limit works in both).
 ;;;
 ;;; This file's thread is the main thread, which never has a limit:
 ;;; every limited loop runs in a forked thread. Every loop that
@@ -11,7 +11,7 @@
 ;;; instead of hanging or eating the memory. Main waits with join!
 ;;; (it yields, so with quantum 0 a child's slices are 1000 ticks) or
 ;;; on an MVar (long slices). The file restores the flags, the
-;;; quantum and base-exception-handler at the end.
+;;; quantum, the collect-request-handler and base-exception-handler.
 (import (chezscheme) (tests harness) (tests rt-util)
         (vhc runtime sched)
         (vhc runtime control)
@@ -20,7 +20,9 @@
         (vhc runtime thunk)
         (vhc runtime thread)
         (only (vhc runtime rts) rts:setAllocLimitKill)
-        (only (vhc runtime stm) prim:atomically^))
+        (only (vhc runtime stm) prim:atomically^)
+        (only (vhc runtime gc) gc-request-handler rts:performGC rts:performMajorGC)
+        (only (vhc runtime prims) prims-variant))
 
 ;;; Helpers
 
@@ -390,7 +392,10 @@
                          (set! committed (prim:atomically^ (lambda (s) (body))))
                          (alloc-kb cap-kb)
                          'not-raised)
-                       (lambda (e) e))])
+                       ;; The limit off in the handler: else the
+                       ;; check at its unmask can raise again, out of
+                       ;; the catch#, if the grace is used up by then.
+                       (lambda (e) (limit-off!) e))])
        (limit-off!)
        (list committed e)))))
 
@@ -403,17 +408,39 @@
                 (cons notes r)))
 (clean! "atomically#")
 
-(let* ([notes #f]
-       [after? #f]
-       [r (alloc-in-tx (lambda ()
-                         (mask2 (lambda ()
-                                  (alloc-slices 3)
-                                  (set! notes (length (alloc-entries (current-thread))))))
-                         (set! after? #t)
-                         'ok))])
-  (check-equal! "atomically#, mask_: one entry, raised at its end, aborted"
-                (list 1 #f #f payload) (cons* notes after? r)))
+;; Allocates, 10 KiB at a time, until an AllocationLimitExceeded is
+;; queued, or the cap. So the counter is about the grace after it.
+(define (alloc-until-entry)
+  (let loop ([i 0])
+    (when (and (null? (alloc-entries (current-thread))) (< i cap-kb))
+      (alloc-kb 10)
+      (loop (+ i 10)))))
+
+;; Under mask_: allocate until one entry is queued, then (before-end),
+;; then the mask ends. Gives (notes after? committed e).
+(define (alloc-in-tx-masked before-end)
+  (let* ([notes #f]
+         [after? #f]
+         [r (alloc-in-tx (lambda ()
+                           (mask2 (lambda ()
+                                    (alloc-until-entry)
+                                    (set! notes (length (alloc-entries (current-thread))))
+                                    (before-end)))
+                           (set! after? #t)
+                           'ok))])
+    (cons* notes after? r)))
+
+(check-equal! "atomically#, mask_: one entry, raised at its end, aborted"
+              (list 1 #f #f payload) (alloc-in-tx-masked void))
 (clean! "atomically# mask_")
+
+;; The grace about used up when the mask ends: the handler's own
+;; unmask would raise again, out of the catch#, if the handler did
+;; not turn the limit off.
+(check-equal! "atomically#, mask_, the counter near 0 at its end: still caught"
+              (list 1 #f #f payload)
+              (alloc-in-tx-masked (lambda () (prim:setThreadAllocationCounter^ 64))))
+(clean! "atomically# mask_ near 0")
 
 ;;; A resumer, queued path: A gets it inside x at a slice's end with
 ;;; main runnable (queued, then suspend!'s return delivers it). B
@@ -445,6 +472,290 @@
                   (list 20000 #t 0 #f #t) b))
   (check-equal! "resumer: x evaluated" 'evaluated (thunk-state x)))
 (clean! "resumer")
+
+;;; After a collection (D294): gc-request-handler's
+;;; bring-check-forward! gives a thread over its limit a check-only
+;;; expiry at the next tick. So the overshoot is about one
+;;; collect-trip-bytes (8 MiB), not a slice's allocation. Long slices
+;;; first (10 s, main blocked): only the handler can raise inside
+;;; them.
+
+(define old-collect-handler (collect-request-handler))
+
+;; Runs f with gc-request-handler as the collect-request-handler.
+(define (with-gc-handler f)
+  (collect-request-handler gc-request-handler)
+  (let ([v (f)])
+    (collect-request-handler old-collect-handler)
+    v))
+
+;; 16 MiB: two trips.
+(define two-trips (* 16 1024 1024))
+
+;; Allocates n KiB in 1000-byte bytevectors.
+(define (alloc-bv-kb n)
+  (let loop ([i 0])
+    (when (fx< i n)
+      (set! sink (make-bytevector 1000))
+      (loop (fx+ i 1))))
+  n)
+
+;; In a child, main blocked, with gc-request-handler: the limit on
+;; at 10240, then (wrap thunk), where thunk runs (body), all under a
+;; catch#. Gives a list of five:
+;; - what the catch# handler got, or 'not-raised;
+;; - the bytes past the limit when the catch# handler ran (or #f);
+;; - the slice ends and the check-only expiries meanwhile (or #f);
+;; - what body gave.
+(define (over-run wrap body)
+  (with-gc-handler
+   (lambda ()
+     (in-child-blocked
+      (lambda ()
+        (let* ([notes #f]
+               [e0 (real-expiries)]
+               [c0 (check-expiry-count)]
+               [a0 (allocated)])
+          (limit-on! 10240)
+          (let* ([r (hcatch (lambda () (wrap (lambda () (set! notes (body))))
+                              'not-raised)
+                            (lambda (e)
+                              (let ([v (list e (- (allocated) a0 10240))])
+                                (limit-off!)
+                                v)))])
+            (limit-off!)
+            (if (pair? r)
+                (list (car r) (cadr r) (- (real-expiries) e0)
+                      (- (check-expiry-count) c0) notes)
+                (list r #f #f #f notes)))))))))
+
+(set-scheduler-quantum! long-quantum)
+
+;; Unmasked: raised at a check-only expiry, no slice end.
+(let ([r (over-run (lambda (f) (f)) (lambda () (alloc-kb 64000)))])
+  (check-equal! "handler: raised, no slice end, one check"
+                (list payload 0 1) (list (car r) (caddr r) (cadddr r)))
+  (check! (format "handler: at most two trips over (~a)" (cadr r))
+          (and (cadr r) (<= (cadr r) two-trips))))
+(clean! "handler")
+
+;; Masked: the check queues it, raised at the unmask.
+(let ([r (over-run mask2
+                   (lambda ()
+                     (alloc-kb 64000)
+                     (list (length (alloc-entries (current-thread))) (real-expiries))))])
+  (check-equal! "handler, mask 2: one entry inside, raised at the unmask"
+                (list payload 1) (list (car r) (and (list-ref r 4) (car (list-ref r 4)))))
+  (check-equal! "handler, mask 2: no slice end" 0 (caddr r)))
+(clean! "handler mask")
+
+;; Inside atomically# at mask 0: raised there, the transaction
+;; aborted (D290).
+(let* ([committed #f]
+       [r (over-run (lambda (f) (set! committed (prim:atomically^ (lambda (s) (f)))))
+                    (lambda () (alloc-kb 64000) 'ok))])
+  (check-equal! "handler, atomically#: raised inside, aborted, no slice end"
+                (list payload #f 0) (list (car r) committed (caddr r)))
+  (check! (format "handler, atomically#: at most two trips over (~a)" (cadr r))
+          (and (cadr r) (<= (cadr r) two-trips))))
+(clean! "handler atomically#")
+
+;; No limit: no check-only expiry, however many collections.
+(let ([r (with-gc-handler
+          (lambda ()
+            (in-child-blocked
+             (lambda ()
+               (let ([c0 (check-expiry-count)] [e0 (real-expiries)])
+                 (alloc-kb 64000)
+                 (list (- (check-expiry-count) c0) (- (real-expiries) e0)))))))])
+  (check-equal! "handler, no limit: no expiry" '(0 0) r))
+(clean! "handler no limit")
+
+;;; The guards: the timer is put back. In a window, so nothing ticks
+;;; it.
+
+;; The timer after (set-timer n) then (f), in one window. The timer
+;; is put back after.
+(define (timer-after n f)
+  (disable-interrupts)
+  (let* ([old (set-timer n)]
+         [_ (f)]
+         [now (set-timer old)])
+    (enable-interrupts)
+    now))
+
+(check-equal! "guard: main, no limit" 5000 (timer-after 5000 bring-check-forward!))
+(let* ([outcome 'ok]
+       [n (timer-after 5000
+                       (lambda ()
+                         (set-current-thread! #f)
+                         (guard (c [else (set! outcome 'error)])
+                           (bring-check-forward!))
+                         (set-current-thread! me)))])
+  (check-equal! "guard: no current thread" '(5000 ok) (list n outcome)))
+(check-equal! "guard: the limit off, the counter below 0" 5000
+              (timer-after 5000
+                           (lambda ()
+                             (let ([c (counter)])
+                               (prim:setThreadAllocationCounter^ -1)
+                               (bring-check-forward!)
+                               (prim:setThreadAllocationCounter^ c)))))
+(check-equal! "guard: the limit on, the counter at 0" 5000
+              (timer-after 5000
+                           (lambda ()
+                             (let ([c (counter)])
+                               (limit-on! 0)
+                               (bring-check-forward!)
+                               (limit-off!)
+                               (prim:setThreadAllocationCounter^ c)))))
+;; The limit on and the counter below 0, but the timer at 1 or off.
+(define (over-limit-timer n)
+  (timer-after n
+               (lambda ()
+                 (let ([c (counter)])
+                   (limit-on! -1)
+                   (bring-check-forward!)
+                   (limit-off!)
+                   (prim:setThreadAllocationCounter^ c)))))
+(check-equal! "guard: the timer at 1" 1 (over-limit-timer 1))
+(check-equal! "guard: the timer off" 0 (over-limit-timer 0))
+(clean! "guards")
+
+;;; The credit itself: the timer at 1, left - 1 more ticks in
+;;; slice-left, the slice's ticks, its start and its fork# flag kept.
+;;; So the slice keeps its ticks, and its end takes a normal sample.
+
+;; In a window: the timer set to 5000, then bring-check-forward! with
+;; the limit on and the counter at -1. Gives the timer after it, the
+;; slice state (slice-state) before and after. Puts the timer back;
+;; slice-left keeps the credit, so the slice gets 4999 more ticks.
+(define (credit-run)
+  (disable-interrupts)
+  (let* ([c (counter)]
+         [old (set-timer 5000)]
+         [before (slice-state)])
+    (limit-on! -1)
+    (bring-check-forward!)
+    (limit-off!)
+    (prim:setThreadAllocationCounter^ c)
+    (let* ([after (slice-state)]
+           [now (set-timer old)])
+      (enable-interrupts)
+      (list now before after))))
+
+;; Checks credit-run's result r: label, and whether slice-left had
+;; ticks before (a -K part).
+(define (check-credit! label r parts?)
+  (let ([now (car r)] [before (cadr r)] [after (caddr r)])
+    (check-equal! (string-append label ": the timer at 1") 1 now)
+    (check-equal! (string-append label ": 4999 ticks credited")
+                  4999 (- (cadr after) (cadr before)))
+    (check-equal! (string-append label ": the ticks, the fork# flag, the start kept")
+                  (list (car before) (caddr before) (cadddr before))
+                  (list (car after) (caddr after) (cadddr after)))
+    (check-equal! (string-append label ": slice-left had ticks before")
+                  parts? (> (cadr before) 0))))
+
+(check-credit! "credit" (credit-run) #f)
+(clean! "credit")
+
+;; With a -K limit the slice is armed in parts (internal variant
+;; only): the credit adds to what slice-left holds. A child, so its
+;; slice is armed with the limit set. 100000 words: far above the
+;; child's stack, far below a long slice's ticks.
+(set-stack-limit-words! 100000)
+(let ([r (in-child-blocked credit-run)])
+  (set-stack-limit-words! 0)
+  (check-credit! "credit, -K" r (eq? prims-variant 'internal)))
+(clean! "credit -K")
+
+;;; The perform*GC entries don't bring the check forward: they run in
+;;; the thread's window (D294). Masked, so a check would queue an
+;;; entry and count a check-only expiry.
+
+(let ([r (in-child-blocked
+          (lambda ()
+            (limit-on! -1)
+            (let ([v (mask2
+                      (lambda ()
+                        (let ([c0 (check-expiry-count)])
+                          (rts:performGC)
+                          (rts:performMajorGC)
+                          (let spin ([i 0]) (when (fx< i 100) (spin (fx+ i 1))))
+                          (let ([v (list (- (check-expiry-count) c0)
+                                         (length (alloc-entries (current-thread))))])
+                            ;; Off before the unmask, whose check would raise.
+                            (limit-off!)
+                            (thread-pending-set! (current-thread) '())
+                            v))))])
+              v)))])
+  (check-equal! "performGC: no check-only expiry, nothing queued" '(0 0) r))
+(clean! "performGC")
+
+;;; After quick-switch! (fork#): the credit works as usual. The next
+;;; tick is a check-only expiry (masked: queued), then the slice ends
+;;; at the fork's quick-switch-ticks, with no rate sample, and B runs.
+
+(let* ([r (in-child-blocked
+           (lambda ()
+             (limit-on! -1)
+             (mask2
+              (lambda ()
+                (let* ([b-ran? #f]
+                       [r0 (scheduler-tick-rate)]
+                       [c0 (check-expiry-count)]
+                       [e0 (real-expiries)])
+                  (disable-interrupts)
+                  (spawn (lambda () (set! b-ran? #t)))
+                  (bring-check-forward!)
+                  (enable-interrupts)
+                  ;; A few ticks: the check.
+                  (let spin ([i 0]) (when (fx< i 10) (spin (fx+ i 1))))
+                  (let ([at-check (list (- (check-expiry-count) c0)
+                                        (- (real-expiries) e0)
+                                        (length (alloc-entries (current-thread)))
+                                        b-ran?)])
+                    ;; Ticks until B ran (the slice's end), at most 10^7.
+                    (let wait-for-b ([i 0])
+                      (when (and (not b-ran?) (fx< i 10000000))
+                        (wait-for-b (fx+ i 1))))
+                    (let ([v (list at-check b-ran? (- (real-expiries) e0)
+                                   (= r0 (scheduler-tick-rate)))])
+                      (limit-off!)
+                      ;; The queued entry: dropped with the mask's end below.
+                      (thread-pending-set! (current-thread) '())
+                      v)))))))])
+  (check-equal! "quick-switch!: a check-only expiry first, queued, B not run"
+                '(1 0 1 #f) (car r))
+  (check-equal! "quick-switch!: then the slice's end, B ran, no rate sample"
+                '(#t 1 #t) (cdr r)))
+(clean! "quick-switch")
+
+;;; The bound with 20 ms slices and a high tick rate: pairs and
+;;; 1000-byte bytevectors, main blocked. Without the handler's check
+;;; a slice here allocates 50 MB to 1 GB (D283).
+
+(set-scheduler-quantum! 20000000)
+;; Push the tick rate up: bytevectors with collections, no limit.
+(with-gc-handler
+ (lambda ()
+   (in-child-blocked
+    (lambda ()
+      (let ([e0 (real-expiries)])
+        (let loop ([i 0])
+          (when (and (< (- (real-expiries) e0) 30) (< i cap-kb))
+            (alloc-bv-kb 1000)
+            (loop (+ i 1000)))))))))
+(for-each
+ (lambda (kind body)
+   (let ([r (over-run (lambda (f) (f)) body)])
+     (check-equal! (format "bound, ~a: raised" kind) payload (car r))
+     (check! (format "bound, ~a: at most two trips over (~a)" kind (cadr r))
+             (and (cadr r) (<= (cadr r) two-trips)))))
+ '("bytevectors" "pairs")
+ (list (lambda () (alloc-bv-kb cap-kb)) (lambda () (alloc-kb cap-kb))))
+(set-scheduler-quantum! 0)
+(clean! "bound")
 
 ;;; The direct raise at a slice's end: mask 0, no transaction, no
 ;;; other thread to run (raise-at-slice-end! calls raise-async-self!).

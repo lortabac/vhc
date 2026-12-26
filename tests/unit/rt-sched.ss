@@ -41,15 +41,17 @@
                  set-mvar-remove-hook! set-stm-remove-hook!
                  set-stm-switch-in-hook! set-stm-abort-hook! restart-transaction!
                  restart-count has-handler-frame?
-                 fork! fork-on! thread-exit! run-main-thread! main-thread?
+                 fork! fork-on! spawn-thread! thread-exit! run-main-thread! main-thread?
+                 set-deadlock-hooks!
                  reset-scheduler!
                  timer-expired! set-scheduler-quantum! scheduler-quantum
-                 set-stack-limit-words! stack-limit-words check-expiry-count
+                 set-stack-limit-words! stack-limit-words check-expiry-count slice-state
                  thread-stack-words last-walk-hops
                  set-alloc-limit-flags! alloc-limit-flags check-alloc-limit!
+                 bring-check-forward!
                  run-queue-length live-thread-count timer-counts
                  scheduler-tick-rate next-tick-rate
-                 sleeper-count io-waiter-count waiter-rounds))
+                 sleeper-count io-waiter-count waiter-rounds deadlock-hooks))
               (sort-symbols exports))
 
 (check-equal! "no export is a (chezscheme) name" '()

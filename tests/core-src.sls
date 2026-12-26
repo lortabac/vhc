@@ -735,6 +735,17 @@
                            (arrs (weak-t (tv "l" 0) a) state-t
                                  (utup3-t zero-rr int-rr lifted-rr state-t int-u
                                           (io-t lifted-rr b))))))))
+           ;; forall {l} (a :: TYPE (BoxedRep l)). Addr# -> Addr# -> Int# -> Addr#
+           ;;   -> Weak# a -> State# RealWorld -> (# State# RealWorld, Int# #)
+           (primop "addCFinalizerToWeak#"
+                   (lev-op-t (lambda (a)
+                               (arrs addr-t addr-t int-u addr-t (weak-t (tv "l" 0) a)
+                                     state-t (utup2-t zero-rr int-rr state-t int-u)))))
+           ;; forall {l} (a :: TYPE (BoxedRep l)). Array# a -> Int# -> (# a #)
+           (primop "indexArray#"
+                   (lev-op-t (lambda (a)
+                               (arrs (prim-t "Array#" (tv "l" 0) a) int-u
+                                     (types-t "Solo#" boxed-a-rr a)))))
            (primop "makeStablePtr#"
                    (lev-op-t (lambda (a)
                                (arrs a state-t

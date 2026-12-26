@@ -378,7 +378,8 @@
   (check! "tryTake from a putter: join" (join!)))
 
 ;;; The shape of withHandle': mask (take, act, put). A re-entrant take
-;;; inside act blocks for good (the deadlock is S04's).
+;;; inside act blocks for good (the thread guardian or the deadlock
+;;; loop sees it: D295, D297).
 
 (define (with-handle m use)
   (prim:maskAsyncExceptions^
@@ -515,13 +516,13 @@
 (let ([w (blocked-alone)])
   (prim:yield^)
   (check-equal! "D103: blocked" 1 (thread-status (car w)))
-  (gc!)
-  (check! "D103: the thread is collected" (bwp-object? (car w)))
+  (check! "D103: the thread is collected" (thread-gone? w))
   ;; The live count still has it.
   (reset!)
   (check-equal! "D103: live 1 after the reset" 1 (live-thread-count)))
 
-;;; Deadlock until S04.T03, and the stale waiter
+;;; A deadlock with no collection, and the stale waiter
+;;; rt-util holds main (me), so no step would find it anyway.
 
 ;; Main takes an empty MVar with nothing to run: sched's Chez error,
 ;; in main's stack.
