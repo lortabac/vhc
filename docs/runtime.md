@@ -191,7 +191,7 @@ uses nothing from prims, so it is the same in both variants.
 | `display-exception-name`, `some-exception-dict-name` | values: the mangled names of the class op `displayException` (its selector) and of the `Exception SomeException` dictionary. control's `display-exception-text` calls them |
 | `flush-std-handles-name` | a value: the mangled name of `base`'s `flushStdHandles`. rts's `flush-std-handles!` runs it at exit |
 | `stack-overflow-name`, `allocation-limit-exceeded-name` | values: the mangled names of `stackOverflow` and `allocationLimitExceeded` (`GHC.Internal.IO.Exception`). The payloads of the runtime's own async exceptions (S02.T05, T06), thrown to the thread itself through sched's `raise-async-self!`: no raise helper |
-| `run-finalizer-batch-name`, `run-handlers-ptr-name`, `no-matching-continuation-prompt-name` | values: the mangled names of `runFinalizerBatch` (`GHC.Internal.Weak.Finalize`), `runHandlersPtr` (`GHC.Internal.Conc.Signal`), `noMatchingContinuationPrompt` (`GHC.Internal.Control.Exception.Base`). Used by gc (D292) and rts's signal handler threads (D296); the third is unused until S05 (`control0#`). Roots, so those stages don't touch the list |
+| `run-finalizer-batch-name`, `run-handlers-ptr-name`, `no-matching-continuation-prompt-name` | values: the mangled names of `runFinalizerBatch` (`GHC.Internal.Weak.Finalize`), `runHandlersPtr` (`GHC.Internal.Conc.Signal`), `noMatchingContinuationPrompt` (`GHC.Internal.Control.Exception.Base`). Used by gc (D292) and rts's signal handler threads (D296); the third by cont's `control0#` (D300). Roots, so those stages don't touch the list |
 | `runtime-roots` | a value: the 15 mangled names above, sorted, for the roots (D99, S05.T06). In load order: the closure loads their modules in this order (D247 (2)). Every root needs a binder in the program's closure, so `tests/run/core/ghc-internal/` has a small module or binder for each |
 | `(make-haskell-panic message)`, `(haskell-panic? c)`, `(haskell-panic-message c)` | `&haskell-panic`: parent `&serious`, a message string. Not a `&haskell-exception` |
 | `(raise-haskell-panic message)` | raises `&haskell-panic` and `&message`. A plain Scheme `raise`: never looks at the frames, so `catch#` never catches it. Never returns |
@@ -911,7 +911,8 @@ probe at level 3: `==#` of `+#` is one inline `+`, the wrap and an
   address of a pinned 64-byte buffer for `addr`, 0 for a lifted or
   levity-polymorphic arg. Some primops need a given kind of object:
   the test has its own args for them (a thread, an MVar, a box, a
-  TVar, a weak, a stable pointer, an fd of `/dev/null`, ...).
+  TVar, a weak, a stable pointer, a prompt tag, an fd of
+  `/dev/null`, ...).
 
 A new primop library adds a section to `Oracle.hs`, a token kind if
 its values are not integers (in `token->value` and `value->token`),
@@ -3686,6 +3687,13 @@ landings, depths and the restart, preemption, the known gap (a
 `prompt#` in a frozen thunk is a Chez error at the exit), the push
 window of `catch#` (a delivery just before the push, the thunk
 resumed in another thread), and the tool reset.
+`tests/unit/primops-contract.ss`: `control0#` runs inside a
+`prompt#` of its tag and resumes `k` (D301). Through the backend:
+`tests/lower/cont.vcore` (the IR; two `newPromptTag#` from
+one token stay two), `tests/codegen/cont.vcore` (the forms and the
+calls), `tests/run/core/cont` (ContIO's shift and the nondeterminism
+handler) and `tests/run/core/main/cont-missing` (no prompt: GHC's
+message, exit 1).
 
 ## (vhc runtime mvar)
 
@@ -5242,15 +5250,12 @@ process, and `rt-ffi.ss` checks the rule there.
 
 ## Not in the runtime
 
-21 primops of the table have no export. Codegen's stub for a primop
+18 primops of the table have no export. Codegen's stub for a primop
 with no runtime procedure covers them (D215). `primops-contract.ss`
-checks that the table minus the exports is exactly this list. (3 of
-them, cont's, are exported now but not in `primops-contract.ss`'s
-libraries yet: S05's primops task.)
+checks that the table minus the exports is exactly this list.
 
 | Primops | Reason |
 |---|---|
-| `newPromptTag#` `prompt#` `control0#` | M4 (S05): continuations. `(vhc runtime cont)` has them now (D300), so codegen calls them; `primops-contract.ss` and this row move in S05's primops task |
 | `shrinkSmallMutableArray#` | M5. Chez cannot shorten a vector. Only `resizeSmallMutableArray#` calls it; nothing in `base` uses that |
 | `mkApUpd0#` `newBCO#` `unpackClosure#` `closureSize#` `getApStackVal#` | left out on purpose (§11) |
 | `compactNew#` `compactResize#` `compactContains#` `compactContainsAny#` `compactGetFirstBlock#` `compactGetNextBlock#` `compactAllocateBlock#` `compactFixupPointers#` `compactAdd#` `compactAddWithSharing#` `compactSize#` | left out on purpose (§11) |
@@ -5284,7 +5289,6 @@ Index only. Each line points to the section that has the detail.
 - `re-raise-update!` in `vhc-run`: "(vhc runtime control)",
   "Printing an uncaught exception".
 - `$continuation-link`: "(vhc runtime prims)".
-- The three primops marked M4: "Not in the runtime" above.
 - The rest of sched (the status codes 10, 11): "(vhc runtime
   sched)", the hooks and the Differences from GHC.
 - Others: grep M4 in this file.

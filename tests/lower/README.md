@@ -4,10 +4,10 @@ Hand-written Core for tests/unit/lower.ss. Each file reads and lints
 clean. The test lowers it, compares each top with a datum, checks
 that the module's decls are the file's, and runs the IR lint on the
 IR ((vhc backend ir-lint)). Every file lowers as a whole except
-unsupported.vcore and reppoly.vcore: their entries are lowered one
-at a time. static-forms.vcore, static-scope.vcore and static-diag.vcore
-are lowered after float-statics, as compile does. Entries
-are one line each (the canonical text, D163).
+unsupported.vcore, reppoly.vcore and cont.vcore: their entries are
+lowered one at a time. static-forms.vcore, static-scope.vcore and
+static-diag.vcore are lowered after float-statics, as compile does.
+Entries are one line each (the canonical text, D163).
 
 Each NAME.vcore is built from src/NAME.ss by `make
 gen-vcore-fixtures` (tools/vcore-build.ss). Edit the .ss, not the
@@ -142,6 +142,11 @@ source again and compares it with the committed .vcore.
   raise# at a rep variable in the tail of a rep-polymorphic function
   (the shape of GHC.Internal.Err.error). Built with (tests core-src).
   The last top, catch# at (# Int#, Int# #), gives the diag.
+- cont.vcore: the continuation primops (D301): newPromptTag# in a
+  case, twice from the same token (two prims stay two); prompt# in
+  tail (the body is not forced) and bound; control0# at Int# in tail
+  and bound (a let-values of one value). Built with (tests core-src).
+  The last top, control0# at (# Int#, Int# #), gives the diag.
 - tuples.vcore: unboxed tuples: quotRemInt# bound (let-values) and
   in tail (the prim stays); IO-style ret (values, x lazy), bind (a
   let-values from an apply), a known call's lifted leaf forced; a
@@ -246,7 +251,7 @@ and known_calls #t and #f.
 |---|---|---|
 | var | `var` | everywhere; tail.vcore:15 |
 | atom | `use` | tail.vcore:15 |
-| atom | `lit` | case.vcore:21, anf.vcore:23; bignat strings.vcore:44; label labels.vcore:38 |
+| atom | `lit` | case.vcore:21, anf.vcore:23; bignat strings.vcore:44; label labels.vcore:39 |
 | atom | `str` | strings.vcore:29, statics.vcore:28 |
 | atom | `void` | erasure.vcore:19, magic.vcore:52, sums.vcore:34 |
 | rhs | `fun` | tail.vcore:15 |
@@ -327,7 +332,7 @@ Other lowering topics (Notes in (vhc backend lower)):
 | dynamic primcall | `dynamic primcall` | none |
 | capi header that can't be included | `capi header H` | none (lower.ss edits capi.vcore) |
 | capi label that is no C identifier | `capi label L` | none (lower.ss edits capi.vcore) |
-| a continuation-style primop with two values | `catch# with a result of more than one value (#21868)` | reppoly.vcore:39 |
+| a continuation-style primop with two values | `catch# with a result of more than one value (#21868)` | reppoly.vcore:41; cont.vcore:43 (control0#) |
 
 `FFI:N` is a line of tests/core/golden/main/FFI.vcore, lowered
 entry by entry in lower.ss. Also unsupported, built in lower.ss

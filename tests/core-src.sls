@@ -12,7 +12,7 @@
     tv forall arr arrs prim-t prom
     lifted-rr unlifted-rr int-rr addr-rr int32-rr zero-rr type-lifted constraint-lifted
     int-u char-u int-t char-t bool-t list-t tup2-t state-t mba-t utup2-t utup3-t
-    utup4-t utup2-rr mvar-t tvar-t thread-t weak-t sptr-t
+    utup4-t utup2-rr mvar-t tvar-t thread-t weak-t sptr-t prompt-tag-t
     ;; Binders and exprs
     id tybndr loc gvar app lam tyarg int lit-char case-of alt-con alt-int alt-default
     let-in letrec-in top-bind top-rec
@@ -98,6 +98,8 @@
   (define (weak-t lev a) (prim-t "Weak#" lev a))
   ;; StablePtr# @{lev} a
   (define (sptr-t lev a) (prim-t "StablePtr#" lev a))
+  ;; PromptTag# a
+  (define (prompt-tag-t a) (prim-t "PromptTag#" a))
   (define addr-t (prim-t "Addr#"))
   (define word64-u (prim-t "Word64#"))
   (define int32-u (prim-t "Int32#"))
@@ -190,6 +192,8 @@
                     anon))
               ,type-unlifted)
         (prim ,(prim-name "ThreadId#") () ,type-unlifted)
+        ;; PromptTag# (a :: Type)
+        (prim ,(prim-name "PromptTag#") (,type-tcb) ,type-unlifted)
         ;; Weak# @{l} (a :: TYPE (BoxedRep l))
         (prim ,(prim-name "Weak#")
               ((tcb (tybndr (l "l" 0) ,(types-t "Levity")) (named inferred))
@@ -766,6 +770,28 @@
                                (arrs a (prim-t "State#" d)
                                      (arr (prim-t "State#" d) b)
                                      b))))))))
+           ;; forall a. State# RealWorld -> (# State# RealWorld, PromptTag# a #)
+           (primop "newPromptTag#"
+                   (forall "a" 0 type-lifted
+                     (arr state-t (utup2-t zero-rr unlifted-rr state-t
+                                           (prompt-tag-t (tv "a" 0))))))
+           ;; forall a. PromptTag# a -> IO# a -> IO# a, with
+           ;; IO# a = State# RealWorld -> (# State# RealWorld, a #)
+           (primop "prompt#"
+                   (let ([a (tv "a" 0)])
+                     (forall "a" 0 type-lifted
+                       (arrs (prompt-tag-t a) (io-t lifted-rr a) (io-t lifted-rr a)))))
+           ;; forall {r} a (b :: TYPE r). PromptTag# a
+           ;;   -> ((IO# b -> IO# a) -> IO# a) -> IO# b, IO# as above
+           (primop "control0#"
+                   (let ([r (tv "r" 0)] [a (tv "a" 1)] [b (tv "b" 2)])
+                     (forall-inf "r" 0 (types-t "RuntimeRep")
+                       (forall "a" 1 type-lifted
+                         (forall "b" 2 (prim-t "TYPE" r)
+                           (arrs (prompt-tag-t a)
+                                 (arr (arr (io-t r b) (io-t lifted-rr a))
+                                      (io-t lifted-rr a))
+                                 (io-t r b)))))))
            `(extid ,(types-name "(##)") ,(types-t "Unit#") zero worker)
            `(extid ,(types-name "MkSolo#")
               (forall (tybndr (l "k" 0) ,(types-t "RuntimeRep")) specified

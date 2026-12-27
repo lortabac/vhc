@@ -18,6 +18,7 @@
         (only (vhc runtime control) prim:catch^)
         (only (vhc runtime weak) prim:mkWeakNoFinalizer^ prim:finalizeWeak^)
         (only (vhc runtime stable) prim:makeStablePtr^ prim:makeStableName^)
+        (only (vhc runtime cont) prim:newPromptTag^ prim:prompt^)
         (only (vhc runtime thread) current-thread thread-label-set!
               thread-alloc-counter-set!)
         (only (vhc runtime sched) reset-scheduler!)
@@ -33,7 +34,7 @@
     (vhc runtime primops-array) (vhc runtime primops-misc) (vhc runtime thread)
     (vhc runtime sched) (vhc runtime async) (vhc runtime control)
     (vhc runtime mvar) (vhc runtime mutvar) (vhc runtime stm)
-    (vhc runtime weak) (vhc runtime stable)))
+    (vhc runtime weak) (vhc runtime stable) (vhc runtime cont)))
 
 (define env (apply environment libraries))
 
@@ -106,6 +107,9 @@
      "unsafeFreezeSmallArray#" "unsafeThawSmallArray#" "copySmallArray#"
      "copySmallMutableArray#" "cloneSmallArray#" "cloneSmallMutableArray#"
      "freezeSmallArray#" "thawSmallArray#" "casSmallArray#")))
+
+;; The prompt tag of prompt# and control0#.
+(define cont-tag (prim:newPromptTag^))
 
 ;; Sample args by occ, for primops whose unlifted args must be a
 ;; given kind of object. Else sample-arg below.
@@ -180,7 +184,11 @@
         ;; The sample Addr# is the buffer address: not an index. A
         ;; fresh pointer and name. Making a pointer leaks one slot.
         (cons "deRefStablePtr#" (list (prim:makeStablePtr^ 0)))
-        (cons "stableNameToInt#" (list (prim:makeStableName^ (box 0))))))
+        (cons "stableNameToInt#" (list (prim:makeStableName^ (box 0))))
+        ;; The body returns 1.
+        (cons "prompt#" (list cont-tag (lambda (s) 1)))
+        ;; f resumes k with an action that returns 1. See call.
+        (cons "control0#" (list cont-tag (lambda (k s) (k (lambda (s) 1) 0))))))
 
 ;; The STM primops that only run inside a transaction: the test calls
 ;; them inside atomically#.
@@ -189,9 +197,12 @@
 
 ;; Calls f on args, inside atomically# if occ is transactional.
 ;; killThread# on the current thread raises at once: it runs under a
-;; catch# whose handler gives 0.
+;; catch# whose handler gives 0. control0# runs inside a prompt# of
+;; its tag: its one value comes back through the prompt.
 (define (call occ f args)
   (cond
+    [(string=? occ "control0#")
+     (prim:prompt^ cont-tag (lambda (s) (apply f args)))]
     [(memp (lambda (x) (string=? x occ)) transactional)
      (prim:atomically^ (lambda (s) (apply f args)))]
     [(string=? occ "killThread#")
@@ -503,6 +514,8 @@
   '("makeStablePtr#" "deRefStablePtr#" "eqStablePtr#" "makeStableName#"
     "stableNameToInt#" "anyToAddr#" "addrToAny#"))
 
+(define cont-occs '("newPromptTag#" "prompt#" "control0#"))
+
 (check-equal! "120 Addr# primops" 120 (length addr-occs))
 (check-equal! "127 ByteArray# primops" 127 (length bytearray-occs))
 (check-equal! "31 Array# and SmallArray# primops" 31 (length array-occs))
@@ -511,9 +524,9 @@
   (append int-occs word-occs char-occs narrow-occs int64-occs word64-occs bit-occs
           sized-occs double-occs float-occs conversion-occs fma-occs addr-occs
           bytearray-occs array-occs misc-occs thread-occs sched-occs async-occs
-          control-occs mvar-occs mutvar-occs stm-occs weak-occs stable-occs))
+          control-occs mvar-occs mutvar-occs stm-occs weak-occs stable-occs cont-occs))
 
-(check-equal! "714 expected primops" 714 (length expected))
+(check-equal! "717 expected primops" 717 (length expected))
 
 (check-equal! "exports are the expected primops" (sort-strings expected)
               (sort-strings
@@ -524,9 +537,7 @@
 ;;; gives a reason for each.
 
 (define not-exported
-  '(;; M4
-    "newPromptTag#" "prompt#" "control0#"
-    ;; M5: Chez can't shorten a vector
+  '(;; M5: Chez can't shorten a vector
     "shrinkSmallMutableArray#"
     ;; Left out on purpose
     "mkApUpd0#" "newBCO#" "unpackClosure#" "closureSize#" "getApStackVal#"
@@ -535,6 +546,8 @@
     "compactFixupPointers#" "compactAdd#" "compactAddWithSharing#" "compactSize#"
     ;; Lowered
     "tagToEnum#"))
+
+(check-equal! "18 not exported" 18 (length not-exported))
 
 (check-equal! "the table minus the exports is the not-exported list"
               (sort-strings not-exported)

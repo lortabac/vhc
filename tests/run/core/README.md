@@ -74,6 +74,7 @@ exe with `-s<file>` and `--info`.
 | deadlock-caught | three deadlocks under `catch#`: a take on an empty `MVar#`, a second put on a full one, `atomically# retry#`; each handler writes a line, then "done" | 0 |
 | deadlock-finalizer | `+RTS --install-signal-handlers=no -RTS`; main takes an `MVar#` a `StablePtr` keeps alive; the step finds a weak's dead key and its finalizer fills the `MVar#` | 0 |
 | deadlock-exit | `+RTS --install-signal-handlers=no -RTS`; main writes "before" into the buffer, then takes an `MVar#` a `StablePtr` keeps alive: nothing to wait for, so the flush, `main: no threads to run: infinite loop or deadlock?`, exit 1 | 1 |
+| cont-missing | `control0#` to a tag with no prompt (cont_missing_prompt_err's shape): raises the root `noMatchingContinuationPrompt`, GHC's message through the top handler (native; D301) | 1 |
 
 Each NAME.vcore is built from src/NAME.ss by `make
 gen-vcore-fixtures`; edit the .ss. The sources import (tests
@@ -119,6 +120,7 @@ and is not forced.
 | a thunk shared by threads: waiters wake newest first, the owner moves to the front of the run queue (GHC; logs newest first, checked with GHC 9.14.1) | blackhole order, promote |
 | mkWeak#, deRefWeak#, finalizeWeak#, keepAlive# (at an unboxed tuple) | control weak, keepAlive; key in Lib is the weak's key |
 | makeStablePtr#, deRefStablePtr# | control stable |
+| delimited continuations (D301): ContIO's shift (k twice), the nondeterminism handler (two tags, a capture across the other tag's prompt, the prompt put back), two newPromptTag# calls from one token stay two | cont shift, nondet, distinct |
 | static forms and the static pointer table: hs_spt_key_count, hs_spt_lookup (by a key read from a StaticPtr and by a literal key, before anything forced the entry), addrToAny#, a missing key, hs_spt_keys; a StaticPtr printed | static count, byLiteral, found, missing, sameIndex, keys; ptr, inc, val |
 | unresolved external | fail/unresolved |
 
