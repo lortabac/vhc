@@ -5,9 +5,9 @@
 ;;; Most cases are spike S10 part 2's (spikes/s10-cont/cases.ss, the
 ;;; fixed mode and, for case 5, the mask-frames mode), with the same
 ;;; expected values. Case 5's are GHC's own outputs
-;;; (spikes/s10-cont/ghc/expected/). Not here: case 7's restart with a
-;;; catch# inside the thunk (D303 (T03b)). The records and list
-;;; helpers are tested in rt-thread.ss.
+;;; (spikes/s10-cont/ghc/expected/). Case 7 (a restart with frames
+;;; inside the thunk) is in rt-stm-async.ss (D303). The records and
+;;; list helpers are tested in rt-thread.ss.
 ;;;
 ;;; As rt-resume.ss: Haskell-ish code runs in forked threads, main
 ;;; only forks, waits (bounded) and checks. No guard or dynamic-wind

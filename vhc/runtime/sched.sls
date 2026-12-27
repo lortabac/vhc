@@ -783,15 +783,14 @@
     leak). Enable, and call af's escape with stm-rerun-mark. The
     frames the body pushed between it and af (catch# ones too, head =
     af's head) are dropped without running, as GHC drops the frames
-    right above the ATOMICALLY_FRAME.
-  - A frame pushed inside a thunk the transaction forced (head not
-    af's) makes the restart skip: restart-transaction! gives #f. That
-    frame would sit in the frozen run, and on resume its landing
-    would write its stale outer (the old af) into the handlers. GHC
-    keeps such frames inside the AP_STACK; VHC can't put them back
-    until S05's splice. So that zombie is caught at its next yield#,
-    slice end or commit; one that loops forever in that shape hangs
-    (§11). The human's decision, 2026-12-18.
+    right above the ATOMICALLY_FRAME; the ones inside forced thunks
+    are kept (below).
+  - A frame pushed inside a thunk the transaction forced (a catch#
+    or a mask frame; head not af's) is kept: it goes in the frozen
+    record's segment, and the resume puts a copy on the resumer's
+    list (Note [Resuming] in (vhc runtime thunk)). Its landing pops
+    the top frame, the copy, so it never writes the old list back.
+    GHC keeps such frames in the AP_STACK (D303).
   - The landing tests stm-rerun-mark first and only runs
     prim:atomically^ again, reading nothing it closed over (Note [STM
     frames] in (vhc runtime stm)).
@@ -1860,21 +1859,26 @@
         [(eq? (handler-frame-handler (car fs)) atomically-frame-tag) (car fs)]
         [else (loop (cdr fs))])))
 
-  ;; Is there a frame (a catch# or a mask frame) above af on t's
-  ;; handlers that was pushed inside a thunk the transaction forced?
-  ;; Its head is not af's.
-  (define (frame-inside-thunk? t af)
-    (let loop ([fs (thread-handlers t)])
-      (and (not (eq? (car fs) af))
-           (or (not (eq? (handler-frame-head (car fs)) (handler-frame-head af)))
-               (loop (cdr fs))))))
+  ;; The frames above af on t's handlers that were pushed inside a
+  ;; thunk the transaction forced (head not af's): catch# and mask
+  ;; frames, top first. GHC keeps them in the AP_STACK (RaiseAsync.c:
+  ;; a CATCH_FRAME is passed when there is no exception). An STM
+  ;; frame always has af's head: no thunk runs STM code, except
+  ;; through unsafeCoerce; then a Chez error at the copy's landing
+  ;; (GHC: undefined). Count 1.
+  (define (frames-in-thunks t af)
+    (let ([stop (handler-frame-head af)])
+      (let loop ([fs (thread-handlers t)])
+        (cond
+          [(eq? (car fs) af) '()]
+          [(eq? (handler-frame-head (car fs)) stop) (loop (cdr fs))]
+          [else (cons (car fs) (loop (cdr fs)))]))))
 
   ;; Runs the current thread's transaction again: stm's switch-in hook
   ;; found it invalid. Count exactly 1 (a Chez error else). Never
   ;; returns, except in a resumer of the thunks it froze: there it
-  ;; gives 'resume, count 1, and the caller enables. With a frame
-  ;; pushed inside a forced thunk it does nothing and gives #f, count
-  ;; 1. See Note [In-flight validation].
+  ;; gives 'resume, count 1, and the caller enables. See Note
+  ;; [In-flight validation].
   (define (restart-transaction!)
     (let ([n (disable-interrupts)])
       (enable-interrupts)
@@ -1882,23 +1886,19 @@
         (all-interrupts-on!)
         (error 'restart-transaction! "the disable count is not 1" (- n 1))))
     (let* ([t (current-thread)]
-           [af (atomically-frame-of t 'restart-transaction!)]
-           [stop (handler-frame-head af)])
-      (cond
-        [(frame-inside-thunk? t af) #f]
-        [else
-         (set! restarts (+ restarts 1))
-         (restart-from! t af stop)])))
+           [af (atomically-frame-of t 'restart-transaction!)])
+      (set! restarts (+ restarts 1))
+      (restart-from! t af (handler-frame-head af))))
 
   ;; restart-transaction!'s freeze and escape.
   (define (restart-from! t af stop)
     (call/cc
      (lambda (k)
-       ;; No handler frame is kept yet: the skip in
-       ;; restart-transaction! keeps live frames out (D303 (T03b)
-       ;; records them here).
+       ;; The frames pushed inside the forced thunks go in the
+       ;; record's segment; a resume puts copies back (Note [Resuming]
+       ;; in (vhc runtime thunk), D303). Before the handlers are cut.
        (freeze-update-list! (update-list-head) stop (lambda () (k 'resume))
-                            (thread-metacont t) '())
+                            (thread-metacont t) (frames-in-thunks t af))
        (set-update-list-head! stop)
        (thread-trec-set! t #f)
        (thread-handlers-set! t (handler-frame-outer af))

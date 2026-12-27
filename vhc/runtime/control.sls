@@ -320,9 +320,9 @@
     point.
   - Every walker of the handler list passes mask frames: the raise
     funnel, deliver-pending!, has-handler-frame?, retry#, the STM
-    landings on a retry. sched's frame-inside-thunk? counts them as
-    frames (the restart skip). A landing pops to its frame's outer,
-    so the mask frames above it go (GHC's unwind).
+    landings on a retry. A restart records the ones pushed inside a
+    forced thunk (sched's frames-in-thunks, D303). A landing pops to
+    its frame's outer, so the mask frames above it go (GHC's unwind).
   - An exception passing through: nothing to do here. The catch#
     frame saved the mask when it was pushed, and its landing restores
     it. GHC 9.14 instead replays the mask frames it crosses

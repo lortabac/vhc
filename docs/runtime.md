@@ -294,10 +294,11 @@ wait for the record to retire; `segments`, the frames pushed inside
 the run, one segment per delivery, top first. A segment is a pair
 of the prompt frames above the delivery's target frame (D300) and
 the mask frames above it (D302), both top first, in that delivery's
-counts; live `catch#` frames are not kept yet (D303). Every record
-of one delivery gets the same segment (the resume keeps only the
-frames of its run); `frozen-metacont` and `frozen-frames` give all
-the segments' frames, for the tests. `s1` and the slots stay as
+counts; a restart's segment holds the `catch#` and mask frames
+pushed inside the run (D303). Every record of one delivery gets the
+same segment (the resume keeps only the frames of its run);
+`frozen-metacont` and `frozen-frames` give all the segments' frames,
+for the tests. `s1` and the slots stay as
 they are. A thunk whose code was a waiters record gets the
 record too, and its waiters are woken in the same window: they force
 again and find the record.
@@ -314,7 +315,8 @@ thread runs, in `force-slow`'s window (count 1):
 4. `t`'s `code` := a `resumed` record (sealed, uid `vhc:resumed`:
    `kf`, `owner` me, `rec`, `outer` = `t`'s old link), `t`'s `s1` :=
    my head, head := `dhead`;
-5. the run's prompt and mask frames come back on me as copies
+5. the run's prompt and mask frames, and a restart's `catch#`
+   frames, come back on me as copies
    (`splice-frozen-run!`): the frames of `metacont` and `frames`
    whose head is a thunk from `dhead` down to `t` (the part that runs
    again). They are placed by counts, as a `control0#` resume's
@@ -2918,7 +2920,7 @@ don't parameterize it: the empty continuation undoes a parameterize).
 | | `(set-stm-remove-hook! p)` | stm gives `remove-from-tvar-queues!` at load, as mvar |
 | Transactions | `(set-stm-switch-in-hook! p)` | stm gives `validate-in-flight!` at load: called with no argument, count 0, right after `suspend!` returns in `yield#` and at a slice's end (below, "In-flight validation") |
 | | `(set-stm-abort-hook! p)` | stm gives `abort-transaction!` at load: `(p t whole? n)`, interrupts off, called by `deliver-pending!` when it passes STM frames: `whole?` (it passed the atomically frame) drops the trec; else the `n` levels of the `catchSTM#` and `catchRetry#` frames passed are aborted (below, "Async exceptions") |
-| | `(restart-transaction!)` | runs the current thread's transaction again, count exactly 1: freezes the thunks forced inside it, cuts the head, clears the trec, pops the handlers and writes the mask of the atomically frame, then escapes to it with `stm-rerun-mark`. Never returns but in a resumer (`'resume`, count 1). With a frame pushed inside a forced thunk it does nothing and gives `#f` (count 1). No atomically frame: a Chez error |
+| | `(restart-transaction!)` | runs the current thread's transaction again, count exactly 1: freezes the thunks forced inside it, cuts the head, clears the trec, pops the handlers and writes the mask of the atomically frame, then escapes to it with `stm-rerun-mark`. The frames pushed inside the forced thunks go in the record (D303). Never returns but in a resumer (`'resume`, count 1). No atomically frame: a Chez error |
 | Hooks for later stages | `(remove-from-waiters! t)` | `throwTo` and `block!`'s entry on a sleeper or IO waiter (below). With mvar's `remove-from-mvar-queue!` and thunk's `remove-from-blackhole-queue!`, the five `blocked-on` cases of Note [Removing a blocked thread]: MVar waiter (status 1, 14) in mvar; blackhole waiter (2) in thunk; `'delay`, `'read`, `'write` (5, 3, 4) here; the thread's own `throwto-msg` (12) here, unexported (`remove-from-pending-queue!`, GHC's `doneWithMsgThrowTo`: the entry leaves its target's `pending`); the trec (6) in stm (`remove-from-tvar-queues!`: the thread leaves the watch queue of each TVar its trec read). Protocol: interrupts off, the hook, then `wake!` (or deliver). Never `wake!` a thread before removing it: a sleeper or IO waiter would be queued twice (`switch-in!`'s "no continuation" error). The async-exception check is in `suspend!`'s return and raises there, so it covers every `block!` caller, thunk's `wait!` too (not in tail position) |
 | | `block!`, `wake!` | mvar, stm (a retry's wait), thunk (through `set-blackhole-hooks!`) and async (`throwTo`) use them |
 | | the marked spots | `timer-expired!` (async exceptions, `-K` and the allocation limit; no signal check: the Chez signal handler starts the handler threads, D296), `poll-waiters!` on `EINTR` (the Chez signal handlers start their threads there, D296), the deadlock loop (D297), when the hooks are set |
@@ -3042,18 +3044,14 @@ mask (a plain write: a `mask_` through
 `stm-rerun-mark`. The frames the body pushed in between (`catch#`
 ones too, with the atomically frame's head) are dropped without
 running, as GHC drops the frames right above its `ATOMICALLY_FRAME`.
-A frame (a `catch#` or a mask frame, D302) pushed inside a thunk the
-transaction forced (another head) makes the restart skip
-(`restart-transaction!` gives `#f`): it would sit in the frozen run,
-and on resume its landing would write its stale `outer` back. GHC
-keeps such frames in the `AP_STACK`; the restart records none yet
-(`restart-from!` passes `'()` frames; T03b records them and drops
-the skip). That zombie is caught at its
-next `yield#`, slice end or commit, and one that loops forever there
-hangs (spec §11; the human's decision, 2026-12-18). The landing tests the marker first and only runs `atomically#` again
-(below, "(vhc runtime stm)"). A resumer of the frozen thunks continues
-`K`: the thunk's code goes on to its update. The restart arms no
-slice, so fairness (D282) is unchanged.
+A frame (a `catch#` or a mask frame) pushed inside a thunk the
+transaction forced (another head) is kept in the frozen record
+(`frames-in-thunks`) and comes back as a copy at the resume; its
+landing pops the copy (D303). GHC keeps such frames in the
+`AP_STACK`. The landing tests the marker first and only runs
+`atomically#` again (below, "(vhc runtime stm)"). A resumer of the
+frozen thunks continues `K`: the thunk's code goes on to its update.
+The restart arms no slice, so fairness (D282) is unchanged.
 
 GHC validates at every return to its scheduler, so also within a
 slice; here at `yield#` and slice ends only, so a zombie runs up to
@@ -4267,9 +4265,14 @@ validation after a block (the commit re-runs), Note [STM
 Validation]'s zombie loop ended through `yield#` and through the
 timer alone at `-C0`, the restart writes the push's mask and passes a
 `catch#` frame, a thunk forced inside a restarted transaction is
-frozen and resumed (in main, and in another thread), no restart
-past a `catch#` or a `mask_` inside a forced thunk (D288 (10),
-D302), the kernel's Chez errors, conc045's shape at `-C0` (2000, 2001, with restarts).
+frozen and resumed (in main, and in another thread), a `catch#` or
+`mask_` inside a forced thunk kept by the restart and spliced back
+(D303): a raise after the resume, `unmask` under `mask1`, nested
+thunks in both orders, two restarts (the run rule), the resume in
+another thread, a `prompt#` with a `catch#` inside the thunk, the
+removed §11 zombie (a loop inside a `catch#` inside a thunk); the
+kernel's Chez errors, conc045's shape at `-C0` (2000, 2001, with
+restarts).
 `tests/unit/rt-stm-kill.ss` (D290): GHC #5866's shape (a thunk whose
 code runs a transaction, killed inside under a `catch#` in A, then
 forced by main after A moved on: the transaction runs again in main,
@@ -5346,8 +5349,8 @@ Index only. Each line points to the section that has the detail.
   Finalizers program run them as whole programs (D298).
 - Delimited continuations are in (D300): "(vhc runtime cont)". The
   mask frames and the frozen-run splice are in (D302): "(vhc runtime
-  control)", "(vhc runtime thunk)". Live `catch#` frames in restarts
-  are T03b.
+  control)", "(vhc runtime thunk)", and the restart keeps the
+  frames inside forced thunks (D303).
 - `errno` on a context switch: "(vhc runtime ffi): errno".
 - Signal delivery is done (D296): "(vhc runtime rts)", "Signals".
 - The `__collect_safe` calls: "(vhc runtime ffi): foreign calls".

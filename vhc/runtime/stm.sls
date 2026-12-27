@@ -851,8 +851,7 @@
   (define (validate-in-flight!)
     (disable-interrupts)
     (let ([tr (thread-trec (current-thread))])
-      ;; restart-transaction! returns only in a resumer, or when it
-      ;; skips (a frame inside a forced thunk), count 1 both times.
+      ;; restart-transaction! returns only in a resumer, count 1.
       (when (and tr (not (valid-nest? tr)))
         (restart-transaction!))
       (enable-interrupts)))

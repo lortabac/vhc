@@ -649,8 +649,10 @@
   the prompt frames above the delivery's target frame (D300) and the
   mask frames above it (D302), both top first, in that delivery's
   counts. Every record of one delivery gets the same segment: the
-  resume keeps only the frames of its run (by head). Live catch#
-  frames are not kept yet (D303).
+  resume keeps only the frames of its run (by head). A restart's
+  segment has the catch# and mask frames above the atomically frame
+  pushed inside the run (D303); a delivery's has no catch# frame
+  (D290 (6): a delivery never freezes past a catch#).
 
   The run rule (D278 (3)). The walk meets a thunk y that this thread
   resumed (its code is a resumed record rr of ours): the thread was
@@ -699,8 +701,9 @@
     first. Heads and masks stay: the thunks are
     on my list now, and the region runs at my mask. A mask frame's
     exit then writes its saved state on me (D278 (5): GHC replays
-    the mask frames). No catch# frame of the old thread is live in
-    the region (D278 (2)). Ported from spike S10 part 2
+    the mask frames). A restart's catch# frames come back as copies
+    too: their landing pops the top frame, the copy, to its outer,
+    the resumer's list (D300, D303). Ported from spike S10 part 2
     (spikes/s10-cont/cont.ss, frozen-splice!).
 
   t's update (update-slow's resumed arm) does the writes, then
@@ -909,9 +912,10 @@
                 '() segs))
 
   ;; resume!'s splice, in its window (count 1), before the resume: the
-  ;; prompt and mask frames of rec whose head is in run come back on
-  ;; me as copies. One segment at a time, the bottom one first: each
-  ;; is placed by its own counts. See Note [Resuming].
+  ;; prompt and mask frames of rec whose head is in run, and a
+  ;; restart's catch# frames, come back on me as copies. One segment
+  ;; at a time, the bottom one first: each is placed by its own
+  ;; counts. See Note [Resuming].
   (define (splice-frozen-run! rec me run)
     (for-each (lambda (seg) (splice-segment! me (car seg) (cdr seg)))
               (reverse (segments-in-run (frozen-segments rec) run))))
@@ -963,8 +967,9 @@
 
   ;; The thunks from outer down to rec's stop get a fresh record that
   ;; goes on with resume. It keeps rec's stop, and the frames of rec
-  ;; whose head is still in the run (memory only: the splice filters
-  ;; again). Count 1.
+  ;; whose head is still in the run. The splice filters again, but we
+  ;; must keep them: for a restart this is the only path that keeps an
+  ;; outer thunk's catch#. Count 1.
   (define (refreeze! outer rec resume)
     (let* ([stop (frozen-stop rec)]
            [segs (segments-in-run (frozen-segments rec) (run-thunks outer stop))])
