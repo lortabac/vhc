@@ -3764,6 +3764,10 @@ calls), `tests/run/core/cont` (ContIO's shift and the nondeterminism
 handler) and `tests/run/core/main/cont-missing` (no prompt: GHC's
 message, exit 1).
 
+Whole programs: batch 5 of `tests/run/ghc` (D304): cont_simple_shift,
+cont_exn_masking, cont_missing_prompt_err, cont_nondet_handler,
+cont_stack_overflow and T23513, each with its own `P/ContIO.hs`.
+
 ## (vhc runtime mvar)
 
 `vhc/runtime/mvar.sls` holds the eight `MVar#` primops, and the
@@ -5347,7 +5351,8 @@ Index only. Each line points to the section that has the detail.
 - The guardian poll and the C finalizers at exit are done (D292,
   D293): "(vhc runtime gc)". `tests/run/ghc` batch 4 and the
   Finalizers program run them as whole programs (D298).
-- Delimited continuations are in (D300): "(vhc runtime cont)". The
+- Delimited continuations are in (D300): "(vhc runtime cont)"; batch 5
+  of `tests/run/ghc` runs them as whole programs (D304). The
   mask frames and the frozen-run splice are in (D302): "(vhc runtime
   control)", "(vhc runtime thunk)", and the restart keeps the
   frames inside forced thunks (D303).
