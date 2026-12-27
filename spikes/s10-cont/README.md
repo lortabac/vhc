@@ -3,6 +3,8 @@
 M4/S05.T01. Not in the build, not in ci. Spec §13 S10; D57;
 result D299. Plan: `goals/m4/plans/s05-t01-plan.md` (vhc-dev). Part 1
 is `spikes/s10-resume/` (untouched: its patches no longer apply).
+Runs on a5770d0 (T01's tree) only: T02 moved the records into
+thread.sls, so the patches no longer load.
 
 ## Question
 

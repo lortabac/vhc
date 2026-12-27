@@ -204,7 +204,7 @@
     'ghc-internal:GHC.Internal.Control.Exception.Base.noMatchingContinuationPrompt)
 
   ;; The mangled names the runtime looks up, for the roots (D99,
-  ;; S05.T06). In load order: the closure loads their modules in this
+  ;; S05). In load order: the closure loads their modules in this
   ;; order (D247 (2)). Sorted (tests/unit/rt-exception.ss checks it).
   (define runtime-roots
     (list run-handlers-ptr-name

@@ -897,8 +897,9 @@
   (define (segment metacont frames)
     (if (and (null? metacont) (null? frames)) '() (list (cons metacont frames))))
 
-  ;; All the prompt frames, and all the handler frames, of rec's
-  ;; segments, top first. For the tests.
+  ;; All the prompt frames, and all the handler frames (mask frames;
+  ;; a restart's catch# frames), of rec's segments, top first. For
+  ;; the tests.
   (define (frozen-metacont rec) (apply append (map car (frozen-segments rec))))
   (define (frozen-frames rec) (apply append (map cdr (frozen-segments rec))))
 

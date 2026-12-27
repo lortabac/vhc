@@ -1129,6 +1129,42 @@
 (let ([n (restart-count)])
   (check-equal! "restart: run 2 sees one frame" '((1 1) 2 1 0)
                 (in-thread (lambda () (run-restart n)))))
+
+;; control0# inside a transaction (the prompt inside it too, C1)
+;; that restarts. Run 2 resumes k inside the transaction; after the
+;; commit k is resumed again, outside.
+(fresh!)
+(define (run-capture-restart n)
+  (let* ([tv (prim:newTVar^ 0)] [tag (new-tag)] [runs 0] [ks '()]
+         [commit (lambda () (atomically (lambda () (prim:writeTVar^ tv 1))))]
+         [v (atomically
+             (lambda ()
+               (set! runs (+ runs 1))
+               (let ([x (prim:readTVar^ tv)])
+                 (when (= runs 1)
+                   (note! 'f (prompt tag
+                                     (lambda ()
+                                       (+ 100 (control0 tag (lambda (k)
+                                                              (set! ks (cons k ks))
+                                                              'f))))))
+                   (note! 'after-capture (list (length (metacont)) (length (handlers))))
+                   (spawn commit)
+                   (prim:yield^))
+                 (let ([r (if (pair? ks)
+                              (resume (car ks) (lambda () (prim:readTVar^ tv)))
+                              'none)])
+                   (list x r (length (metacont)) (length (handlers)))))))])
+    (list v runs (- (restart-count) n)
+          (resume (car ks) (lambda () 5))
+          (length (metacont)) (length (handlers)))))
+
+(let ([n (restart-count)])
+  (check-equal! "restart: k from run 1, resumed in run 2 and after the commit"
+                '((1 101 0 1) 2 1 105 0 0)
+                (in-thread (lambda () (run-capture-restart n))))
+  (check-equal! "restart: f's value, run 1's lists after the capture" '(f (0 1))
+                (list (seen-of 'f) (seen-of 'after-capture)))
+  (check-equal! "restart: k across it, no Chez error" '() child-errors))
 (clean! "landings")
 
 ;;; I. Threads
@@ -1283,6 +1319,72 @@
   (check! "6 STM only: A died" (wait-until (status-is? a status-died)))
   (check! "6 STM only: join" (join!))
   (check-equal! "6 STM only: the TVar unchanged" 0 (prim:readTVarIO^ tv)))
+
+;; A frozen run holding a resumed region: k resumed inside a thunk,
+;; a kill inside the region caught outside the thunk. B forces the
+;; thunk: the end-of-region frame comes back as a copy.
+(fresh!)
+(let* ([tag (new-tag)]
+       [k (in-thread
+           (lambda () (prompt tag (lambda () (+ 1 (control0 tag (lambda (k) k)))))))]
+       [t (mk (lambda () (resume k (lambda () (kill-self 'q) 41))))])
+  (spawn (lambda () (note! 'a (hcatch (lambda () (ev t)) (lambda (e) (list 'a e))))))
+  (check! "frozen region: A ends" (join!))
+  (check-equal! "frozen region: A caught" '(a q) (seen-of 'a))
+  (let ([rec (thunk-code t)])
+    (check! "frozen region: t is frozen" (frozen? rec))
+    (check-equal! "frozen region: the record holds one end-of-region frame"
+                  '(1 #t)
+                  (list (length (frozen-metacont rec))
+                        (and (pair? (frozen-metacont rec))
+                             (end-of-region-frame? (car (frozen-metacont rec)))))))
+  (spawn (lambda ()
+           (note! 'b (list (ev t) (length (metacont)) (length (handlers)) (get-mask)))))
+  (check! "frozen region: B ends" (join!))
+  (check-equal! "frozen region: B gets the value, lists clean" '(42 0 0 0) (seen-of 'b))
+  (check-equal! "frozen region: no Chez error" '() child-errors))
+
+;; Rule 3 across threads, with a delivery: B resumes at mask 0 a
+;; region captured at mask 2 (inside mask2). The region runs at 2
+;; (rule 2); C's kill waits; the exit of the mask frame's copy goes
+;; to B's 0 (rule 3) and delivers there, caught by B's catch#
+;; outside the region.
+(fresh!)
+(let* ([tag (new-tag)]
+       [k (in-thread
+           (lambda ()
+             (prompt tag
+                     (lambda ()
+                       (mask2 (lambda ()
+                                (let ([v (control0 tag (lambda (k) k))])
+                                  (note! 'inside-mask (get-mask))
+                                  (wait-until
+                                   (lambda ()
+                                     (let ([c (seen-of 'c)])
+                                       (and (haskell-thread? c)
+                                            (= (thread-status c)
+                                               status-blocked-on-msg-throw-to)))))
+                                  v)))
+                       (note! 'after-mask-frame (get-mask))
+                       'after))))]
+       [b (spawn (lambda ()
+                   (note! 'b (list (hcatch (lambda () (resume k (lambda () 'm)))
+                                           (lambda (e) (list 'caught e (get-mask))))
+                                   (length (handlers)) (length (metacont))
+                                   (get-mask)))))]
+       [c (spawn (lambda ()
+                   (wait-until (lambda () (eq? (seen-of 'inside-mask) 2)))
+                   (kill b 'c)
+                   (note! 'c-done #t)))])
+  (note! 'c c)
+  (check! "rule 3 exit: join" (join!))
+  (check-equal! "rule 3 exit: B caught C's kill at the mask frame's exit"
+                '((caught c 2) 0 0 0) (seen-of 'b))
+  (check-equal! "rule 3 exit: inside at 2, the rest of the region never ran, C done"
+                '(2 none #t)
+                (list (seen-of 'inside-mask) (seen-of 'after-mask-frame)
+                      (seen-of 'c-done)))
+  (check-equal! "rule 3 exit: no Chez error" '() child-errors))
 (clean! "threads")
 
 ;;; The push window (D300 (6))

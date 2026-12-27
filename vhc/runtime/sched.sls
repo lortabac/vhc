@@ -718,19 +718,22 @@
 
   Inside a transaction every safe point delivers as outside (D290):
   the delivery aborts the transaction. Frames left inside the frozen
-  runs: the STM frames passed (their landings never run; their
-  levels were aborted) and nothing else, since a catch# above af
-  would be f. The frames f's landing drops are popped by its own pop
-  to the frame's outer (D300). The atomically# landing is the
-  one frame code that runs again, in a resumer of run 2: it tests
-  stm-rerun-mark first and reads none of its closed-over state (Note
-  [STM frames] in (vhc runtime stm)). So T04a's question (a frame
-  pushed inside a forced thunk, Note [In-flight validation]) does
-  not come up here: a catch# inside such a thunk is f itself and is
-  not frozen. A frame inside a thunk under evaluation that calls STM
-  primops (catchSTM# from unsafePerformIO code) stays unsupported:
-  the level count could be wrong (stm-abort-hook raises a Chez error
-  when it runs out of levels).
+  runs: the STM frames passed (never re-entered: their levels were
+  aborted) and the mask frames passed (kept in the record's segment,
+  back as copies at a resume, D302). No catch#: a catch# above af
+  would be f. The restart is another story: it keeps catch# frames
+  pushed inside the forced thunks (D303). The frames f's landing
+  drops are popped by its own pop to the frame's outer (D300). The
+  atomically# landing is the one frame code that runs again, in a
+  resumer of run 2: it tests stm-rerun-mark first and reads none of
+  its closed-over state (Note [STM frames] in (vhc runtime stm)). So
+  T04a's question (a frame pushed inside a forced thunk, Note
+  [In-flight validation]) does not come up here: a catch# inside
+  such a thunk is f itself and is not frozen. A frame inside a
+  thunk under evaluation that calls STM primops (catchSTM# from
+  unsafePerformIO code) stays unsupported: the level count could be
+  wrong (stm-abort-hook raises a Chez error when it runs out of
+  levels).
 
   The self-throws:
   - throw-to-self! (killThread# on the current thread,
@@ -1897,6 +1900,10 @@
        ;; The frames pushed inside the forced thunks go in the
        ;; record's segment; a resume puts copies back (Note [Resuming]
        ;; in (vhc runtime thunk), D303). Before the handlers are cut.
+       ;; The whole metacont, where deliver-to! keeps only the frames
+       ;; above f: both are right, since the resume keeps only the
+       ;; frames whose head is in its run. deliver-to!'s cut just
+       ;; saves memory.
        (freeze-update-list! (update-list-head) stop (lambda () (k 'resume))
                             (thread-metacont t) (frames-in-thunks t af))
        (set-update-list-head! stop)

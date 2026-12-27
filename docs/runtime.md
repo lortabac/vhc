@@ -192,7 +192,7 @@ uses nothing from prims, so it is the same in both variants.
 | `flush-std-handles-name` | a value: the mangled name of `base`'s `flushStdHandles`. rts's `flush-std-handles!` runs it at exit |
 | `stack-overflow-name`, `allocation-limit-exceeded-name` | values: the mangled names of `stackOverflow` and `allocationLimitExceeded` (`GHC.Internal.IO.Exception`). The payloads of the runtime's own async exceptions (S02.T05, T06), thrown to the thread itself through sched's `raise-async-self!`: no raise helper |
 | `run-finalizer-batch-name`, `run-handlers-ptr-name`, `no-matching-continuation-prompt-name` | values: the mangled names of `runFinalizerBatch` (`GHC.Internal.Weak.Finalize`), `runHandlersPtr` (`GHC.Internal.Conc.Signal`), `noMatchingContinuationPrompt` (`GHC.Internal.Control.Exception.Base`). Used by gc (D292) and rts's signal handler threads (D296); the third by cont's `control0#` (D300). Roots, so those stages don't touch the list |
-| `runtime-roots` | a value: the 15 mangled names above, sorted, for the roots (D99, S05.T06). In load order: the closure loads their modules in this order (D247 (2)). Every root needs a binder in the program's closure, so `tests/run/core/ghc-internal/` has a small module or binder for each |
+| `runtime-roots` | a value: the 15 mangled names above, sorted, for the roots (D99, S05). In load order: the closure loads their modules in this order (D247 (2)). Every root needs a binder in the program's closure, so `tests/run/core/ghc-internal/` has a small module or binder for each |
 | `(make-haskell-panic message)`, `(haskell-panic? c)`, `(haskell-panic-message c)` | `&haskell-panic`: parent `&serious`, a message string. Not a `&haskell-exception` |
 | `(raise-haskell-panic message)` | raises `&haskell-panic` and `&message`. A plain Scheme `raise`: never looks at the frames, so `catch#` never catches it. Never returns |
 
@@ -266,7 +266,7 @@ Exports:
 | `(wake-thunk-waiters! q)` | wakes the waiters of `q`, newest first. For the update, control's re-raise update and the freeze |
 | `(remove-from-blackhole-queue! t)` | GHC's `removeFromQueues` for `BlockedOnBlackHole`, for throwTo and sched's `block!` entry. Interrupts off |
 | `frozen?`, `frozen-resume`, `frozen-dhead`, `frozen-stop`, `frozen-running`, `frozen-waiters` | the `frozen` record (below) |
-| `(frozen-metacont rec)`, `(frozen-frames rec)` | the prompt frames and the mask frames of all of `rec`'s segments, top first. For the tests |
+| `(frozen-metacont rec)`, `(frozen-frames rec)` | the prompt frames and the handler frames (mask frames; a restart's `catch#` frames) of all of `rec`'s segments, top first. For the tests |
 | `(freeze-update-list! head stop resume metacont frames)` | freezes the thunks from `head` down to `stop`: one `frozen` record per run (the run rule, below), each with one segment of `metacont` and `frames`. Gives the top one (`#f` when `head` is `stop`). Count 1. sched's `deliver-pending!` calls it |
 | `resumed?`, `resumed-owner`, `resumed-rec`, `resumed-outer` | the `resumed` record (below) |
 | `(retire-record! rec)` | ends `rec`'s run: `running := 'retired`, its waiters woken. Interrupts off. For control's re-raise update |
@@ -3243,10 +3243,12 @@ the transaction goes on in the handler. Past the atomically frame
 The only frame code that runs again in a frozen region is the
 atomically landing's marker branch, which reads none of its
 closed-over state. The other frames between the head and the target
-are STM frames, never re-entered: the target's landing pops to its
-frame's `outer` (D300). A `catch#` pushed inside a thunk is the target
-itself, so the question of T04a's restart (frames inside frozen
-runs, D288 (10)) does not come up. STM primops inside a thunk under
+are the STM frames passed, never re-entered, and the mask frames
+passed, kept in the record's segment and back as copies at a resume
+(D302). The target's landing pops to its frame's `outer` (D300). A
+`catch#` pushed inside a thunk is the target itself, so a delivery
+never freezes one; the restart does keep such `catch#` frames (D303,
+which replaced D288 (10)). STM primops inside a thunk under
 evaluation stay unsupported (the abort hook's level count could be
 off: it raises a Chez error when it runs out of levels).
 
