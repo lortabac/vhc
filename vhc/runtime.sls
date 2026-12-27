@@ -289,7 +289,14 @@
     thread-label thread-label-set! thread-mask thread-mask-set! thread-saved-head
     thread-saved-head-set! thread-status thread-status-set! thread-trec thread-trec-set!
     thrown-frame thrown-message thrown-payload thrown?
-    handler-frame-outer handler-frame-outer-set! handler-frame-mask-set!
+    handler-frame-outer copy-handler-frames landing-frame pop-to-frame!
+    make-prompt-tag prompt-tag? prompt-tag-id
+    make-prompt-frame prompt-frame? prompt-frame-tag prompt-frame-outer
+    prompt-frame-head prompt-frame-hdepth prompt-frame-mdepth
+    prompt-frame-mask prompt-frame-trec
+    make-end-of-region-frame end-of-region-frame?
+    metacont-depth push-prompt-frame! pop-prompt-frame! cut-metacont!
+    find-prompt-frame copy-prompt-frame
     status-blocked-on-msg-throw-to status-blocked-on-stm
     make-throwto-msg throwto-msg? throwto-msg-source throwto-msg-target
     throwto-msg-payload throwto-msg-message throwto-msg-raised?
@@ -316,6 +323,8 @@
     prim:maskUninterruptible^ prim:raiseIO^ prim:raise^ prim:unmaskAsyncExceptions^
     re-raise-update! re-raise-update-in-window! reset-haskell-state! restore-mask!
     handle-uncaught!
+    ;; (vhc runtime cont)
+    prim:newPromptTag^ prim:prompt^ prim:control0^
     ;; (vhc runtime mvar)
     prim:isEmptyMVar^ prim:newMVar^ prim:putMVar^ prim:readMVar^ prim:takeMVar^
     prim:tryPutMVar^ prim:tryReadMVar^ prim:tryTakeMVar^
@@ -397,6 +406,7 @@
           (vhc runtime sched)
           (vhc runtime async)
           (vhc runtime control)
+          (vhc runtime cont)
           (vhc runtime mvar)
           (vhc runtime mutvar)
           (vhc runtime stm)

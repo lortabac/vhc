@@ -8,11 +8,10 @@
 ;;; the wake value, the async exception queue, the thread's blackhole,
 ;;; the metacontinuation, the wake time and fd, the locked flag).
 ;;; pending holds throwto-msg records (sched delivers them); metacont
-;;; is not used yet (S05). The thread record and handler-frame are
-;;; final for S04 and S05: they add no field. handler-frame's outer
-;;; and mask are mutable for S05's splice (docs/spec.md §8.6). sched's
-;;; delay#, waitRead# and waitWrite# use wake-at and fd. M12 adds a
-;;; bound? flag.
+;;; holds prompt frames (Note [The metacontinuation]). The thread
+;;; record is final for S04 and S05: it adds no field. sched's delay#,
+;;; waitRead# and waitWrite# use wake-at and fd. M12 adds a bound?
+;;; flag.
 ;;;
 ;;; The blackhole record is here too: new-thread! makes one per thread,
 ;;; and thunk (which imports this) writes it into a thunk's code.
@@ -36,7 +35,9 @@
 ;;; It also has the handler stack's two records (handler-frame,
 ;;; thrown) and the async exception entry (throwto-msg): exception
 ;;; needs them, and exception must stay small and trusted. control
-;;; pushes and pops the frames.
+;;; pushes and pops the frames. The metacontinuation's records
+;;; (prompt-tag, prompt-frame) and helpers are here too: cont,
+;;; control, stm and sched use them.
 ;;;
 ;;; It imports only (chezscheme): it sits at the bottom of the
 ;;; runtime's imports, so any library may import it. exception
@@ -55,8 +56,10 @@
 ;;;   the registry (Note [RTS state windows] in (vhc runtime rts));
 ;;; - fields that hold #f or a value (label, saved-head, trec, cont,
 ;;;   blocked-on, wake-at, fd, a blackhole's owner, a throwto-msg's
-;;;   source), and a handler-frame whose handler is an STM tag
-;;;   ((vhc runtime exception), stm.sls), not a function;
+;;;   source, a prompt frame's head and trec), and a handler-frame
+;;;   whose handler is an STM tag ((vhc runtime exception), stm.sls),
+;;;   not a function;
+;;; - find-prompt-frame gives #f or a frame;
 ;;; - symbol tags in blocked-on ('delay, 'read, 'write, 'foreign) next
 ;;;   to MVar and blackhole waiters and threads: it is GHC's
 ;;;   block_info and why_blocked in one field, and a sealed record per
@@ -99,9 +102,17 @@
           ;; The handler stack
           make-handler-frame handler-frame? handler-frame-handler
           handler-frame-head handler-frame-mask handler-frame-escape
-          handler-frame-depth handler-frame-outer handler-frame-outer-set!
-          handler-frame-mask-set!
+          handler-frame-depth handler-frame-outer
           make-thrown thrown? thrown-frame thrown-payload thrown-message
+          copy-handler-frames landing-frame pop-to-frame!
+          ;; The metacontinuation
+          make-prompt-tag prompt-tag? prompt-tag-id
+          make-prompt-frame prompt-frame? prompt-frame-tag prompt-frame-outer
+          prompt-frame-head prompt-frame-hdepth prompt-frame-mdepth
+          prompt-frame-mask prompt-frame-trec
+          make-end-of-region-frame end-of-region-frame?
+          metacont-depth push-prompt-frame! pop-prompt-frame! cut-metacont!
+          find-prompt-frame copy-prompt-frame
           ;; Async exceptions
           make-throwto-msg throwto-msg? throwto-msg-source throwto-msg-target
           throwto-msg-payload throwto-msg-message throwto-msg-raised?
@@ -286,7 +297,8 @@
     (thread-fd-set! u #f)
     (thread-pending-set! u '())
     (thread-trec-set! u #f)
-    (thread-handlers-set! u '()))
+    (thread-handlers-set! u '())
+    (thread-metacont-set! u '()))
 
   ;;; Windows
 
@@ -312,17 +324,14 @@
   ;; Haskell's, or a Scheme lambda of two params from a tool; an STM
   ;; tag for the frames of atomically#, catchSTM# and catchRetry#,
   ;; stm.sls, D285), the update-list head and the mask at the push,
-  ;; and the call/1cc escape of the catch# call, and the
-  ;; metacontinuation depth (D57).
-  ;; Every frame has depth 0: there is no metacontinuation yet.
-  ;; outer: the handler list under this frame (thread-handlers at the
-  ;; push). The landings still restore the list they closed over; S05
-  ;; restores from this field, and a splice rewrites it (D278 (2)).
-  ;; mask is mutable too: S05's splice re-bases the saved masks of the
-  ;; frames it moves. Nothing writes either one yet.
+  ;; the call/1cc escape of the catch# call, and the metacontinuation
+  ;; depth at the push (metacont-depth, D57). outer: the handler list
+  ;; under this frame (thread-handlers at the push). A landing pops to
+  ;; outer (pop-to-frame!). All fields are immutable: a resume copies
+  ;; frames (copy-handler-frames), it never changes one (D300).
   (define-record-type handler-frame
-    (fields handler head (mutable mask) escape depth (mutable outer))
-    (nongenerative vhc:handler-frame-3)
+    (fields handler head mask escape depth outer)
+    (nongenerative vhc:handler-frame-4)
     (sealed #t))
 
   ;; What an escape gets: the frame it aims at, the Haskell exception
@@ -332,6 +341,127 @@
     (fields frame payload message)
     (nongenerative vhc:thrown)
     (sealed #t))
+
+  ;; Copies of frames (top first) on top of hs, for a resume (D300):
+  ;; the same handler and escape, the given head and mask, depth + dm,
+  ;; and outer the list under the copy. Gives the new list. frames are
+  ;; not changed.
+  (define (copy-handler-frames frames head mask dm hs)
+    (fold-right (lambda (frame acc)
+                  (cons (make-handler-frame (handler-frame-handler frame) head mask
+                                            (handler-frame-escape frame)
+                                            (+ (handler-frame-depth frame) dm) acc)
+                        acc))
+                hs frames))
+
+  ;; The frame a landing pops: the thrown's frame for a thrown r, else
+  ;; (a normal return) the top one. Reads only.
+  (define (landing-frame t r)
+    (if (thrown? r) (thrown-frame r) (car (thread-handlers t))))
+
+  ;; A landing's pop: the handlers become f's outer, and the
+  ;; metacontinuation is cut to f's depth. In the caller's window (the
+  ;; landing's).
+  (define (pop-to-frame! t f)
+    (thread-handlers-set! t (handler-frame-outer f))
+    (cut-metacont! t (handler-frame-depth f)))
+
+  ;;; The metacontinuation
+
+  #| Note [The metacontinuation]
+
+  thread-metacont is a list of prompt-frame records, top first: the
+  prompt# bodies the thread is in ((vhc runtime cont), D57, D300).
+
+  - A frame holds the tag, the outer continuation (call/cc: a copy
+    of the frame can exit through it again), and the thread's head,
+    handler count (hdepth), mask and trec at the push. mdepth is the
+    frame's own depth: the frames under it plus 1. So metacont-depth
+    is the top's mdepth, O(1).
+  - The end-of-region frame is a frame with a private tag (id 0;
+    newPromptTag# starts at 1). A resume pushes one under the copies
+    of the region's frames: the region's exit goes through it back
+    to the resumer. Its tag never matches a user tag.
+  - A catch# frame's depth is metacont-depth at its push. A landing
+    cuts the list back to it (pop-to-frame!).
+  - The write helpers (push-prompt-frame!, pop-prompt-frame!,
+    cut-metacont!) and find-prompt-frame run in the caller's window
+    (count 1 or more). Each caller holds a wider window anyway: it
+    must cover the read of (current-thread) too (D300 (6)).
+  - Frames are immutable. A resume pushes copies (copy-prompt-frame),
+    so a k can run many times.
+  |#
+
+  ;; newPromptTag#'s value. Compared with eq?. id is for printing and
+  ;; the tests.
+  (define-record-type prompt-tag
+    (fields id)
+    (nongenerative vhc:prompt-tag)
+    (sealed #t))
+
+  ;; A prompt# frame: see Note [The metacontinuation]. head is the
+  ;; update-list head (#f or a thunk), trec the thread's trec (#f or a
+  ;; level).
+  (define-record-type prompt-frame
+    (fields tag outer head hdepth mdepth mask trec)
+    (nongenerative vhc:prompt-frame)
+    (sealed #t))
+
+  ;; The end-of-region frame's tag.
+  (define end-of-region-tag (make-prompt-tag 0))
+
+  ;; A prompt frame with the end-of-region tag (Note [The
+  ;; metacontinuation]).
+  (define (make-end-of-region-frame outer head hdepth mdepth mask trec)
+    (make-prompt-frame end-of-region-tag outer head hdepth mdepth mask trec))
+
+  ;; Is frame an end-of-region frame?
+  (define (end-of-region-frame? frame)
+    (eq? (prompt-frame-tag frame) end-of-region-tag))
+
+  ;; 0 for none, else the top frame's mdepth.
+  (define (metacont-depth t)
+    (let ([mc (thread-metacont t)])
+      (if (null? mc) 0 (prompt-frame-mdepth (car mc)))))
+
+  ;; In the caller's window.
+  (define (push-prompt-frame! t f)
+    (thread-metacont-set! t (cons f (thread-metacont t))))
+
+  ;; Pops and gives the top frame. None is a Chez error. In the
+  ;; caller's window.
+  (define (pop-prompt-frame! t)
+    (let ([mc (thread-metacont t)])
+      (when (null? mc)
+        (all-interrupts-on!)
+        (error 'pop-prompt-frame! "no prompt frame"))
+      (thread-metacont-set! t (cdr mc))
+      (car mc)))
+
+  ;; Drops the frames whose mdepth is above depth. In the caller's
+  ;; window.
+  (define (cut-metacont! t depth)
+    (let loop ([mc (thread-metacont t)])
+      (if (and (pair? mc) (> (prompt-frame-mdepth (car mc)) depth))
+          (loop (cdr mc))
+          (thread-metacont-set! t mc))))
+
+  ;; Two values: the innermost frame with tag (#f for none), and the
+  ;; frames above it, top first ('() for none). In the caller's
+  ;; window.
+  (define (find-prompt-frame t tag)
+    (let loop ([mc (thread-metacont t)] [above '()])
+      (cond
+        [(null? mc) (values #f '())]
+        [(eq? (prompt-frame-tag (car mc)) tag) (values (car mc) (reverse above))]
+        [else (loop (cdr mc) (cons (car mc) above))])))
+
+  ;; A copy of f for a resume: the same tag and outer, the given head,
+  ;; mask and trec, hdepth + dh, mdepth + dm.
+  (define (copy-prompt-frame f head mask trec dh dm)
+    (make-prompt-frame (prompt-frame-tag f) (prompt-frame-outer f) head
+                       (+ (prompt-frame-hdepth f) dh) (+ (prompt-frame-mdepth f) dm)
+                       mask trec))
 
   ;;; Async exceptions
 

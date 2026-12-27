@@ -35,9 +35,16 @@
                  make-blackhole blackhole? blackhole-owner
                  make-handler-frame handler-frame? handler-frame-handler
                  handler-frame-head handler-frame-mask handler-frame-escape
-                 handler-frame-depth handler-frame-outer handler-frame-outer-set!
-                 handler-frame-mask-set!
+                 handler-frame-depth handler-frame-outer
                  make-thrown thrown? thrown-frame thrown-payload thrown-message
+                 copy-handler-frames landing-frame pop-to-frame!
+                 make-prompt-tag prompt-tag? prompt-tag-id
+                 make-prompt-frame prompt-frame? prompt-frame-tag prompt-frame-outer
+                 prompt-frame-head prompt-frame-hdepth prompt-frame-mdepth
+                 prompt-frame-mask prompt-frame-trec
+                 make-end-of-region-frame end-of-region-frame?
+                 metacont-depth push-prompt-frame! pop-prompt-frame! cut-metacont!
+                 find-prompt-frame copy-prompt-frame
                  make-throwto-msg throwto-msg? throwto-msg-source throwto-msg-target
                  throwto-msg-payload throwto-msg-message throwto-msg-raised?
                  status-running status-blocked-on-mvar status-blocked-on-black-hole
@@ -185,13 +192,15 @@
           (let ([ts (vector->list v)])
             (and (eq? (car ts) t3) (eq? (cadr ts) t2) (memq main-thread ts) #t)))
   (check! "listThreads#: a fresh vector" (not (eq? v (prim:listThreads^)))))
+(thread-metacont-set! t2 '(m))
 (reset-thread-registry! main-thread)
 (let ([v (prim:listThreads^)])
   (check-equal! "reset-thread-registry!: one element" 1 (vector-length v))
   (check! "reset-thread-registry!: main" (eq? (vector-ref v 0) main-thread)))
 (check-equal! "reset-thread-registry!: the others are dead (the reset rule)"
-              (list status-died #f #f) (list (thread-status t2) (thread-cont t2)
-                                             (thread-blocked-on t2)))
+              (list status-died #f #f '())
+              (list (thread-status t2) (thread-cont t2) (thread-blocked-on t2)
+                    (thread-metacont t2)))
 (check-equal! "reset-thread-registry!: main untouched" status-running
               (thread-status main-thread))
 
@@ -396,13 +405,131 @@
   (check! "a procedure is not thrown?" (not (thrown? k)))
   (check! "handler-frame: sealed" (record-type-sealed? (record-rtd f)))
   (check! "thrown: sealed" (record-type-sealed? (record-rtd th)))
-  (check-equal! "handler-frame: uid" 'vhc:handler-frame-3
+  (check-equal! "handler-frame: uid" 'vhc:handler-frame-4
                 (record-type-uid (record-rtd f)))
   (check-equal! "thrown: uid" 'vhc:thrown (record-type-uid (record-rtd th)))
-  (handler-frame-outer-set! f '())
-  (check-equal! "handler-frame-outer: mutable" '() (handler-frame-outer f))
-  (handler-frame-mask-set! f 1)
-  (check-equal! "handler-frame-mask: mutable" 1 (handler-frame-mask f)))
+  (check! "handler-frame: immutable"
+          (not (exists (lambda (i) (record-field-mutable? (record-rtd f) i))
+                       (iota (vector-length (record-type-field-names (record-rtd f)))))))
+  (check! "landing-frame: a thrown's frame" (eq? f (landing-frame main-thread th)))
+  (thread-handlers-set! main-thread (list 'top f))
+  (check-equal! "landing-frame: else the top one" 'top (landing-frame main-thread 7))
+  (thread-handlers-set! main-thread '()))
+
+;;; copy-handler-frames, pop-to-frame!
+
+(let* ([k (lambda (x) x)]
+       [f2 (make-handler-frame 'h2 'head2 2 k 1 '(o2))]
+       [f1 (make-handler-frame 'h1 'head1 0 k 2 (list f2))]
+       [hs '(base)]
+       [cs (copy-handler-frames (list f1 f2) 'new 1 3 hs)])
+  (check-equal! "copy-handler-frames: two copies on hs" 3 (length cs))
+  (check! "copy-handler-frames: hs is the tail" (eq? hs (cddr cs)))
+  (check-equal! "copy-handler-frames: fields"
+                '((h1 new 1 5) (h2 new 1 4))
+                (map (lambda (c) (list (handler-frame-handler c) (handler-frame-head c)
+                                       (handler-frame-mask c) (handler-frame-depth c)))
+                     (list (car cs) (cadr cs))))
+  (check! "copy-handler-frames: escapes kept"
+          (for-all (lambda (c) (eq? k (handler-frame-escape c)))
+                   (list (car cs) (cadr cs))))
+  (check! "copy-handler-frames: outers chained"
+          (and (eq? (cdr cs) (handler-frame-outer (car cs)))
+               (eq? hs (handler-frame-outer (cadr cs)))))
+  (check-equal! "copy-handler-frames: the originals untouched"
+                '((head1 0 2) (head2 2 1))
+                (map (lambda (f) (list (handler-frame-head f) (handler-frame-mask f)
+                                       (handler-frame-depth f)))
+                     (list f1 f2)))
+  (check-equal! "copy-handler-frames: none" hs (copy-handler-frames '() 'new 1 3 hs))
+  ;; pop-to-frame!: handlers to the outer, the metacont cut to depth.
+  (let* ([t (new-thread!)]
+         [p1 (make-prompt-frame 'a 'o #f 0 1 0 #f)]
+         [p2 (make-prompt-frame 'b 'o #f 0 2 0 #f)]
+         [p3 (make-prompt-frame 'c 'o #f 0 3 0 #f)])
+    (thread-handlers-set! t cs)
+    (thread-metacont-set! t (list p3 p2 p1))
+    (pop-to-frame! t (cadr cs))
+    (check! "pop-to-frame!: the frame's outer" (eq? hs (thread-handlers t)))
+    (check-equal! "pop-to-frame!: cut to depth 4: nothing goes" 3
+                  (length (thread-metacont t)))
+    (thread-handlers-set! t cs)
+    (pop-to-frame! t (make-handler-frame 'h 'x 0 k 1 '()))
+    (check-equal! "pop-to-frame!: cut to depth 1" (list p1) (thread-metacont t))))
+
+;;; The metacontinuation's records and helpers
+
+;; The 7 fields of a prompt frame, as a list.
+(define (prompt-frame-fields frame)
+  (list (prompt-frame-tag frame) (prompt-frame-outer frame) (prompt-frame-head frame)
+        (prompt-frame-hdepth frame) (prompt-frame-mdepth frame) (prompt-frame-mask frame)
+        (prompt-frame-trec frame)))
+
+(let* ([tag (make-prompt-tag 5)]
+       [k (lambda (x) x)]
+       [f (make-prompt-frame tag k 'head 2 1 0 'trec)]
+       [e (make-end-of-region-frame k 'head 3 2 1 #f)])
+  (check! "prompt-tag?" (prompt-tag? tag))
+  (check-equal! "prompt-tag-id" 5 (prompt-tag-id tag))
+  (check! "a pair is not prompt-tag?" (not (prompt-tag? (cons 1 2))))
+  (check-equal! "prompt-tag: uid" 'vhc:prompt-tag (record-type-uid (record-rtd tag)))
+  (check! "prompt-tag: sealed" (record-type-sealed? (record-rtd tag)))
+  (check-equal! "prompt-frame: fields" (list tag k 'head 2 1 0 'trec)
+                (prompt-frame-fields f))
+  (check! "prompt-frame?"
+          (and (prompt-frame? f) (prompt-frame? e) (not (prompt-frame? tag))))
+  (check-equal! "prompt-frame: uid" 'vhc:prompt-frame (record-type-uid (record-rtd f)))
+  (check! "prompt-frame: sealed" (record-type-sealed? (record-rtd f)))
+  (check! "prompt-frame: immutable"
+          (not (exists (lambda (i) (record-field-mutable? (record-rtd f) i))
+                       (iota (vector-length (record-type-field-names (record-rtd f)))))))
+  (check-equal! "end-of-region-frame?" '(#t #f) (map end-of-region-frame? (list e f)))
+  (check-equal! "end-of-region frame: tag id 0" 0 (prompt-tag-id (prompt-frame-tag e)))
+  (check-equal! "end-of-region frame: fields" (list k 'head 3 2 1 #f)
+                (cdr (prompt-frame-fields e)))
+  ;; copy-prompt-frame
+  (let ([c (copy-prompt-frame f 'h2 2 'tr2 10 20)])
+    (check-equal! "copy-prompt-frame: fields" (list tag k 'h2 12 21 2 'tr2)
+                  (prompt-frame-fields c))
+    (check-equal! "copy-prompt-frame: the original untouched"
+                  (list tag k 'head 2 1 0 'trec)
+                  (prompt-frame-fields f)))
+  ;; The list helpers, on a fresh thread, in a window.
+  (let* ([t (new-thread!)]
+         [tag2 (make-prompt-tag 6)]
+         [f1 (make-prompt-frame tag k #f 0 1 0 #f)]
+         [f2 (make-prompt-frame tag2 k #f 0 2 0 #f)]
+         [f3 (make-prompt-frame tag k #f 0 3 0 #f)])
+    (check-equal! "metacont-depth: none" 0 (metacont-depth t))
+    (disable-interrupts)
+    (push-prompt-frame! t f1)
+    (push-prompt-frame! t f2)
+    (push-prompt-frame! t f3)
+    (let* ([d (metacont-depth t)]
+           [r1 (call-with-values (lambda () (find-prompt-frame t tag)) list)]
+           [r2 (call-with-values (lambda () (find-prompt-frame t tag2)) list)]
+           [r3 (call-with-values (lambda () (find-prompt-frame t (make-prompt-tag 7)))
+                 list)]
+           [popped (pop-prompt-frame! t)]
+           [after-pop (thread-metacont t)])
+      (cut-metacont! t 1)
+      (let ([after-cut (thread-metacont t)])
+        (cut-metacont! t 0)
+        (let ([after-cut0 (thread-metacont t)])
+          (enable-interrupts)
+          (check-equal! "metacont-depth: the top's mdepth" 3 d)
+          (check! "find-prompt-frame: the innermost, nothing above"
+                  (and (eq? (car r1) f3) (null? (cadr r1))))
+          (check! "find-prompt-frame: the frames above, top first"
+                  (and (eq? (car r2) f2) (equal? (cadr r2) (list f3))))
+          (check-equal! "find-prompt-frame: none" '(#f ()) r3)
+          (check! "pop-prompt-frame!: the top" (eq? popped f3))
+          (check! "pop-prompt-frame!: the rest" (equal? after-pop (list f2 f1)))
+          (check! "cut-metacont!: to depth 1" (equal? after-cut (list f1)))
+          (check-equal! "cut-metacont!: to 0" '() after-cut0))))
+    (check! "pop-prompt-frame!: none is a Chez error"
+            (chez-error? (lambda () (disable-interrupts) (pop-prompt-frame! t))))
+    (check! "pop-prompt-frame!: interrupts on after the error" (interrupts-on?))))
 
 ;;; The async exception entry
 

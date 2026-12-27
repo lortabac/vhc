@@ -107,10 +107,21 @@
   (atomically-frame-tag, catch-retry-frame-tag, catch-stm-frame-tag
   in (vhc runtime exception)). These are GHC's ATOMICALLY_FRAME,
   CATCH_RETRY_FRAME and CATCH_STM_FRAME. Each landing closes over
-  what it needs (the trec level, outer, head, mask, catchSTM#'s
-  handler), so the frame is only the escape and the tag (D285).
-  catchRetry# and catchSTM# open a trec level, set inside the
-  call/1cc lambda, just before the push (Note [The log]).
+  what it needs (the trec level, head, mask, catchSTM#'s handler),
+  so the frame is only the escape and the tag (D285). catchRetry#
+  and catchSTM# open a trec level, set inside the call/1cc lambda,
+  just before the push (Note [The log]). The trec store and the push
+  are one window that also reads the thread (D300 (6)). In a
+  resumer (a delivery froze a thunk just before the push) the push
+  goes on the resumer, but the closed-over head, mask and parent
+  level are still the old thread's: STM primops from unsafePerformIO
+  code are unsupported (Note [Delivery] in (vhc runtime sched)).
+
+  - Every landing pops to its frame's outer and cuts the
+    metacontinuation to its depth (pop-to-frame!, D300). The frame
+    is the thrown's, or the top one on a normal return. A retry
+    escapes past catchSTM# frames, so for a retry it is the first
+    frame that is not one (stm-landing-frame).
 
   - Exceptions take the one funnel (raise-haskell-exception). It
     does not write the mask at an STM frame: GHC's stg_raisezh only
@@ -144,16 +155,15 @@
     resume that calls the atomically# escape with the re-run marker
     (GHC's stg_atomically closure, #5866). The abort counts one
     level per frame, so no interrupt check may sit between a
-    primop's trec store and its frame push. None does: the call/1cc
-    lambda does stores and record ops only (Note [No interrupt check
-    in the windows] in (vhc runtime thunk)).
+    primop's trec store and its frame push. None does: both are in
+    the push's window.
   - atomically# pushes the atomically frame. Only one of the escape
     or the normal return ever lands. The landing:
     - the re-run marker (stm-rerun-mark), sent by sched's
       restart-transaction! in this thread, or by run 2's resume of a
       delivery in a resumer (another thread, or this one later):
       tested first. It runs atomically# again and nothing else. It
-      reads nothing the landing closed over (tr, outer, head, mask):
+      reads nothing the landing closed over (tr, head, mask):
       the restart already cleared the trec, popped the handlers, cut
       the head and wrote the mask, and in a resumer they are the
       resumer's, set by resume!. So it is right in any thread (GHC's
@@ -595,6 +605,18 @@
       (error 'prim:retry^ "retry# across a thunk under evaluation (unsupported)"))
     (unless (= (thread-mask t) mask) (restore-mask! t mask)))
 
+  ;; The frame an STM landing pops (pop-to-frame!, D300). A retry
+  ;; escapes past catchSTM# frames without their landings, so for a
+  ;; retry it is the first frame that is not a catchSTM# frame. Else
+  ;; landing-frame's.
+  (define (stm-landing-frame t r)
+    (if (eq? r retry-mark)
+        (let loop ([fs (thread-handlers t)])
+          (if (eq? (handler-frame-handler (car fs)) catch-stm-frame-tag)
+              (loop (cdr fs))
+              (car fs)))
+        (landing-frame t r)))
+
   ;;; atomically#, retry#, catchRetry#, catchSTM#
 
   ;; atomically# stm s. State# is erased. stm may be a thunk: it is
@@ -604,17 +626,21 @@
     (let ([t (current-thread)])
       (when (thread-trec t) (raise-nested-atomically))
       (let* ([tr (make-trec #f '() #f)]
-             [outer (thread-handlers t)]
              [head (update-list-head)]
              [mask (thread-mask t)]
              [r (call/1cc
                  (lambda (k)
-                   (thread-trec-set! t tr)
-                   ;; Depth 0: no metacontinuation (D57).
-                   (thread-handlers-set!
-                    t
-                    (cons (make-handler-frame atomically-frame-tag head mask k 0 outer)
-                          outer))
+                   ;; The push in a window, as catch#'s (D300 (6)).
+                   (disable-interrupts)
+                   (let* ([t (current-thread)]
+                          [hs (thread-handlers t)])
+                     (thread-trec-set! t tr)
+                     (thread-handlers-set!
+                      t
+                      (cons (make-handler-frame atomically-frame-tag head mask k
+                                                (metacont-depth t) hs)
+                            hs)))
+                   (enable-interrupts)
                    (apply1 (whnf stm) 0)))])
         ;; The landing: the re-run marker, a normal return, an
         ;; exception or a retry. One window from here to the trec's
@@ -622,19 +648,19 @@
         ;; is read again, as catch#'s landing does (D278 (2)).
         (take-landing-window!)
         (if (eq? r stm-rerun-mark)
-            ;; First, and reads only stm, not tr, outer, head or
-            ;; mask: it may run in a resumer (Note [STM frames]).
+            ;; First, and reads only stm, not tr, head or mask: it may
+            ;; run in a resumer (Note [STM frames]).
             (begin
               (enable-interrupts)
               (prim:atomically^ stm))
-            (atomically-landing r stm tr outer head mask)))))
+            (atomically-landing r stm tr head mask)))))
 
   ;; prim:atomically^'s landing for all but the re-run marker. Count 1
   ;; at entry. A procedure of its own, so the marker test comes before
   ;; any read of the landing's state.
-  (define (atomically-landing r stm tr outer head mask)
+  (define (atomically-landing r stm tr head mask)
     (let ([t (current-thread)])
-      (thread-handlers-set! t outer)
+      (pop-to-frame! t (stm-landing-frame t r))
       (cond
         [(thrown? r)
          (unwind-to! t tr)
@@ -692,23 +718,27 @@
     (let* ([t (current-thread)]
            [parent (trec-of t 'prim:catchRetry^)]
            [level (make-trec parent '() #f)]
-           [outer (thread-handlers t)]
            [head (update-list-head)]
            [mask (thread-mask t)]
            [r (call/1cc
                (lambda (k)
-                 (thread-trec-set! t level)
-                 ;; Depth 0: no metacontinuation (D57).
-                 (thread-handlers-set!
-                  t
-                  (cons (make-handler-frame catch-retry-frame-tag head mask k 0 outer)
-                        outer))
+                 ;; The push in a window, as catch#'s (D300 (6)).
+                 (disable-interrupts)
+                 (let* ([t (current-thread)]
+                        [hs (thread-handlers t)])
+                   (thread-trec-set! t level)
+                   (thread-handlers-set!
+                    t
+                    (cons (make-handler-frame catch-retry-frame-tag head mask k
+                                              (metacont-depth t) hs)
+                          hs)))
+                 (enable-interrupts)
                  (apply1 (whnf first) 0)))])
       ;; The landing, in a window up to the trec's reset. The thread
       ;; is read again, as catch#'s landing does.
       (take-landing-window!)
       (let ([t (current-thread)])
-        (thread-handlers-set! t outer)
+        (pop-to-frame! t (stm-landing-frame t r))
         (cond
           [(eq? r retry-mark)
            (unwind-to! t level)
@@ -737,22 +767,25 @@
     (let* ([t (current-thread)]
            [parent (trec-of t 'prim:catchSTM^)]
            [level (make-trec parent '() #f)]
-           [outer (thread-handlers t)]
            [r (call/1cc
                (lambda (k)
-                 (thread-trec-set! t level)
-                 ;; Depth 0: no metacontinuation (D57).
-                 (thread-handlers-set!
-                  t
-                  (cons (make-handler-frame catch-stm-frame-tag (update-list-head)
-                                            (thread-mask t) k 0 outer)
-                        outer))
+                 ;; The push in a window, as catch#'s (D300 (6)).
+                 (disable-interrupts)
+                 (let* ([t (current-thread)]
+                        [hs (thread-handlers t)])
+                   (thread-trec-set! t level)
+                   (thread-handlers-set!
+                    t
+                    (cons (make-handler-frame catch-stm-frame-tag (update-list-head)
+                                              (thread-mask t) k (metacont-depth t) hs)
+                          hs)))
+                 (enable-interrupts)
                  (apply1 (whnf code) 0)))])
       ;; The landing, in a window up to the trec's reset. The thread
       ;; is read again, as catch#'s landing does.
       (take-landing-window!)
       (let ([t (current-thread)])
-        (thread-handlers-set! t outer)
+        (pop-to-frame! t (stm-landing-frame t r))
         (cond
           [(thrown? r)
            (unwind-to! t level)

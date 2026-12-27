@@ -10,7 +10,7 @@
     (vhc runtime primops-addr) (vhc runtime primops-bytearray)
     (vhc runtime primops-array) (vhc runtime primops-misc) (vhc runtime thread)
     (vhc runtime sched) (vhc runtime async) (vhc runtime control)
-    (vhc runtime mvar) (vhc runtime mutvar) (vhc runtime stm)
+    (vhc runtime cont) (vhc runtime mvar) (vhc runtime mutvar) (vhc runtime stm)
     (vhc runtime weak) (vhc runtime stable) (vhc runtime spt) (vhc runtime rtsflags)
     (vhc runtime stats) (vhc runtime rts) (vhc runtime gc) (vhc runtime entry)))
 

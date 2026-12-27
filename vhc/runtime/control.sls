@@ -29,9 +29,11 @@
 ;;; thread-handlers, the head where it was, and the mask. A crossed
 ;;; frame's escape is still live: the next Haskell raise resumes the
 ;;; dead catch#'s continuation. Its handler runs and whatever followed
-;;; that catch# runs again, silently. A landing restores the list seen
-;;; at entry, so frames left inside a live catch# go when it lands:
-;;; only frames above the outermost Scheme catcher stay stale.
+;;; that catch# runs again, silently. A landing pops to its frame's
+;;; outer, and on a normal return its frame is the top one (D300). So
+;;; after such an escape inside a live catch#, its normal return pops
+;;; a stale frame and its own stays. Frames stay stale until the
+;;; reset.
 ;;;
 ;;; The tool rule: code that catches at the Scheme level must call
 ;;; (reset-haskell-state!) before it runs more Haskell code. It resets
@@ -56,15 +58,16 @@
 ;;; and a tool's that forks. It lives here, not in sched, because it
 ;;; needs re-raise-update! (sched can't import control).
 ;;;
-;;; The landing writes the handler stack outside any interrupt
-;;; window. The re-raise update of all the thunks and the head cut are
-;;; one window (Note [The re-raise update]). An async exception (sched's
-;;; deliver-pending!) lands here too, through the same escape: then
-;;; the thunks above the frame are frozen already and the walk is
-;;; empty. restore-mask! is a safe point: with the mask back at 0 it
-;;; delivers a pending async exception (Note [Delivery] in (vhc
-;;; runtime sched)). with-interrupts-disabled is a dynamic-wind, so
-;;; use disable-interrupts and enable-interrupts.
+;;; The push reads the thread and its list in a window (D300 (6)). The
+;;; landing's pop, re-raise update of all the thunks and head cut are
+;;; one window (take-landing-window!, Note [The re-raise update]). An
+;;; async exception (sched's deliver-pending!) lands here too, through
+;;; the same escape: then the thunks above the frame are frozen
+;;; already and the walk is empty. restore-mask! is a safe point:
+;;; with the mask back at 0 it delivers a pending async exception
+;;; (Note [Delivery] in (vhc runtime sched)). with-interrupts-disabled
+;;; is a dynamic-wind, so use disable-interrupts and
+;;; enable-interrupts.
 ;;;
 ;;; The runtime is checked --no-types. So this library can break some
 ;;; STYLE rules, and does:
@@ -100,18 +103,24 @@
   ;; GHC does, so a raise while forcing it is caught here. Tools call
   ;; it too, with Scheme lambdas: (lambda (s) ...) and
   ;; (lambda (e s) ...).
+  ;;
+  ;; The push reads the thread and its list in a window (D300 (6)).
+  ;; Inside a thunk, a delivery can come just before it (the lambda's
+  ;; check). A resumer of that thunk then runs the rest, and the push
+  ;; must go on the resumer's list, not on the thread read at entry.
   (define (prim:catch^ io handler)
-    (let* ([t (current-thread)]
-           [outer (thread-handlers t)]
-           [r (call/1cc
-               (lambda (k)
-                 ;; Depth 0: no metacontinuation (D57).
-                 (thread-handlers-set!
-                  t
-                  (cons (make-handler-frame handler (update-list-head) (thread-mask t)
-                                            k 0 outer)
-                        outer))
-                 (apply1 (whnf io) 0)))])
+    (let ([r (call/1cc
+              (lambda (k)
+                (disable-interrupts)
+                (let* ([t (current-thread)]
+                       [hs (thread-handlers t)])
+                  (thread-handlers-set!
+                   t
+                   (cons (make-handler-frame handler (update-list-head) (thread-mask t)
+                                             k (metacont-depth t) hs)
+                         hs)))
+                (enable-interrupts)
+                (apply1 (whnf io) 0)))])
       ;; The landing. One window from the pop through the re-raise
       ;; walk and the head cut (take-landing-window! in (vhc runtime
       ;; exception)), so no restart (D288) or delivery lands between
@@ -119,11 +128,11 @@
       ;; the rest must not aim at this frame again (its escape is
       ;; shot). The thread is read again: a resumed computation can
       ;; land in another thread than the one that pushed (D278 (2)).
-      ;; outer is the list closed over here; S05 takes it from the
-      ;; frame.
+      ;; The pop goes to the frame's outer and cuts the
+      ;; metacontinuation to its depth (pop-to-frame!, D300).
       (take-landing-window!)
       (let ([t (current-thread)])
-        (thread-handlers-set! t outer)
+        (pop-to-frame! t (landing-frame t r))
         (if (thrown? r)
             (handle r)
             (begin (enable-interrupts) r)))))

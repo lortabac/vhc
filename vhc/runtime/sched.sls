@@ -716,8 +716,8 @@
   the delivery aborts the transaction. Frames left inside the frozen
   runs: the STM frames passed (their landings never run; their
   levels were aborted) and nothing else, since a catch# above af
-  would be f. The frames f's landing drops are popped by its own
-  restore of the list it closed over. The atomically# landing is the
+  would be f. The frames f's landing drops are popped by its own pop
+  to the frame's outer (D300). The atomically# landing is the
   one frame code that runs again, in a resumer of run 2: it tests
   stm-rerun-mark first and reads none of its closed-over state (Note
   [STM frames] in (vhc runtime stm)). So T04a's question (a frame
@@ -1873,6 +1873,8 @@
        (set-update-list-head! stop)
        (thread-trec-set! t #f)
        (thread-handlers-set! t (handler-frame-outer af))
+       ;; A prompt pushed in run 1 must not stay for run 2 (D300).
+       (cut-metacont! t (handler-frame-depth af))
        ;; A plain write: GHC replays the mask frames it strips.
        (thread-mask-set! t (handler-frame-mask af))
        (enable-interrupts)

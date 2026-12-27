@@ -640,8 +640,8 @@
   one. running is #f, the thread that resumed the record, or
   'retired. waiters is #f until the resume, then the queue of the
   threads that wait for the record to retire (Note [Resuming]).
-  metacont is the thread's metacontinuation at delivery ('() until
-  S05).
+  metacont is the thread's metacontinuation at delivery (its prompt
+  frames, D300).
 
   The run rule (D278 (3)). The walk meets a thunk y that this thread
   resumed (its code is a resumed record rr of ours): the thread was
