@@ -57,8 +57,9 @@
 ;;; - fields that hold #f or a value (label, saved-head, trec, cont,
 ;;;   blocked-on, wake-at, fd, a blackhole's owner, a throwto-msg's
 ;;;   source, a prompt frame's head and trec), and a handler-frame
-;;;   whose handler is an STM tag ((vhc runtime exception), stm.sls),
-;;;   not a function;
+;;;   whose handler is an STM tag ((vhc runtime exception), stm.sls)
+;;;   or the mask tag (control.sls), not a function, and whose escape
+;;;   is #f for a mask frame;
 ;;; - find-prompt-frame gives #f or a frame;
 ;;; - symbol tags in blocked-on ('delay, 'read, 'write, 'foreign) next
 ;;;   to MVar and blackhole waiters and threads: it is GHC's
@@ -105,6 +106,7 @@
           handler-frame-depth handler-frame-outer
           make-thrown thrown? thrown-frame thrown-payload thrown-message
           copy-handler-frames landing-frame pop-to-frame!
+          mask-frame-tag mask-frame? splice-handler-frames!
           ;; The metacontinuation
           make-prompt-tag prompt-tag? prompt-tag-id
           make-prompt-frame prompt-frame? prompt-frame-tag prompt-frame-outer
@@ -112,7 +114,7 @@
           prompt-frame-mask prompt-frame-trec
           make-end-of-region-frame end-of-region-frame?
           metacont-depth push-prompt-frame! pop-prompt-frame! cut-metacont!
-          find-prompt-frame copy-prompt-frame
+          find-prompt-frame copy-prompt-frame splice-prompt-frames!
           ;; Async exceptions
           make-throwto-msg throwto-msg? throwto-msg-source throwto-msg-target
           throwto-msg-payload throwto-msg-message throwto-msg-raised?
@@ -323,12 +325,14 @@
   ;; A catch# frame (control.sls): the handler (a function value:
   ;; Haskell's, or a Scheme lambda of two params from a tool; an STM
   ;; tag for the frames of atomically#, catchSTM# and catchRetry#,
-  ;; stm.sls, D285), the update-list head and the mask at the push,
-  ;; the call/1cc escape of the catch# call, and the metacontinuation
-  ;; depth at the push (metacont-depth, D57). outer: the handler list
-  ;; under this frame (thread-handlers at the push). A landing pops to
-  ;; outer (pop-to-frame!). All fields are immutable: a resume copies
-  ;; frames (copy-handler-frames), it never changes one (D300).
+  ;; stm.sls, D285; the mask tag for a mask frame, below), the
+  ;; update-list head and the mask at the push, the call/1cc escape
+  ;; of the catch# call (#f for a mask frame), and the
+  ;; metacontinuation depth at the push (metacont-depth, D57). outer:
+  ;; the handler list under this frame (thread-handlers at the push).
+  ;; A landing pops to outer (pop-to-frame!). All fields are
+  ;; immutable: a resume copies frames (copy-handler-frames), it never
+  ;; changes one (D300).
   (define-record-type handler-frame
     (fields handler head mask escape depth outer)
     (nongenerative vhc:handler-frame-4)
@@ -342,17 +346,40 @@
     (nongenerative vhc:thrown)
     (sealed #t))
 
+  ;; The mask frames' tag (control.sls). A mask frame is a
+  ;; handler-frame with this in the handler slot and escape #f: GHC's
+  ;; stg_maskAsyncExceptionszh_ret and friends. Its mask is the mask
+  ;; to go back to. Private, as the STM tags. The record is a -mark
+  ;; only because mask-frame-tag names the value.
+  (define-record-type mask-frame-mark
+    (fields name)
+    (nongenerative vhc:mask-frame-mark)
+    (sealed #t))
+
+  (define mask-frame-tag (make-mask-frame-mark 'mask))
+
+  ;; Is frame (a handler-frame) a mask frame?
+  (define (mask-frame? frame)
+    (eq? (handler-frame-handler frame) mask-frame-tag))
+
   ;; Copies of frames (top first) on top of hs, for a resume (D300):
-  ;; the same handler and escape, the given head and mask, depth + dm,
-  ;; and outer the list under the copy. Gives the new list. frames are
-  ;; not changed.
-  (define (copy-handler-frames frames head mask dm hs)
-    (fold-right (lambda (frame acc)
+  ;; the same handler and escape, depth + dm, and outer the list under
+  ;; the copy. heads and masks are lists, one per frame, top first:
+  ;; the copies' heads and masks. Gives the new list. frames are not
+  ;; changed.
+  (define (copy-handler-frames frames heads masks dm hs)
+    (fold-right (lambda (frame head mask acc)
                   (cons (make-handler-frame (handler-frame-handler frame) head mask
                                             (handler-frame-escape frame)
                                             (+ (handler-frame-depth frame) dm) acc)
                         acc))
-                hs frames))
+                hs frames heads masks))
+
+  ;; Puts copies of frames on t's handlers (copy-handler-frames). In
+  ;; the caller's window.
+  (define (splice-handler-frames! t frames heads masks dm)
+    (thread-handlers-set!
+     t (copy-handler-frames frames heads masks dm (thread-handlers t))))
 
   ;; The frame a landing pops: the thrown's frame for a thrown r, else
   ;; (a normal return) the top one. Reads only.
@@ -390,6 +417,10 @@
     must cover the read of (current-thread) too (D300 (6)).
   - Frames are immutable. A resume pushes copies (copy-prompt-frame),
     so a k can run many times.
+  - The handler list holds mask frames too (mask-frame?, control.sls).
+    A control0# resume (cont) and a frozen thunk's resume (thunk)
+    both put copies of frames back with splice-prompt-frames! and
+    splice-handler-frames! (D302).
   |#
 
   ;; newPromptTag#'s value. Compared with eq?. id is for printing and
@@ -462,6 +493,14 @@
     (make-prompt-frame (prompt-frame-tag f) (prompt-frame-outer f) head
                        (+ (prompt-frame-hdepth f) dh) (+ (prompt-frame-mdepth f) dm)
                        mask trec))
+
+  ;; Pushes copies of frames (top first), bottom first
+  ;; (copy-prompt-frame). heads and masks are lists, one per frame,
+  ;; top first. In the caller's window.
+  (define (splice-prompt-frames! t frames heads masks trec dh dm)
+    (for-each (lambda (f head mask)
+                (push-prompt-frame! t (copy-prompt-frame f head mask trec dh dm)))
+              (reverse frames) (reverse heads) (reverse masks)))
 
   ;;; Async exceptions
 

@@ -6,9 +6,10 @@
 ;;; (Note [The metacontinuation] there): control, stm and sched use
 ;;; them too. Nothing imports this library but the umbrella.
 ;;;
-;;; Not here yet: mask frames and GHC's mask rules 2 and 3 at a
-;;; resume, a prompt# inside a thunk frozen by a delivery (S05's next
-;;; tasks).
+;;; The mask follows GHC's three rules (D302): see Note [Delimited
+;;; continuations]. A prompt# inside a thunk frozen by a delivery
+;;; comes back on the resumer as a copy (Note [Resuming] in (vhc
+;;; runtime thunk)).
 ;;;
 ;;; The runtime is checked --no-types. So this library can break some
 ;;; STYLE rules, and does:
@@ -54,16 +55,30 @@
     resumer's continuation), then copies of the region's prompt
     frames, then copies of its handler frames, then runs m in kb. The
     copies are placed by counts: dh and dm are how much deeper the
-    resumer is than the capture. Copies get the resumer's head, mask
-    and trec. Nothing captured is ever changed, so k can run many
-    times, in any thread.
-  - The mask: GHC's rule 1. At capture the mask becomes the prompt's.
-    When that drops it to 0, a pending async exception is delivered
-    in outer, before f runs (not on kb's stack: kb would hold the
-    region). At a resume the thread keeps the resumer's mask: with no
-    mask frame in the region, GHC's rules 2 and 3 give that too.
-    captured keeps the mask at the capture: rule 2 (S05's mask-frame
-    task) reads it.
+    resumer is than the capture. Copies get the resumer's head and
+    trec, and the masks of rule 3. Nothing captured is ever changed,
+    so k can run many times, in any thread.
+  - The mask: GHC's three rules (Note [Continuations and async
+    exception masking] in rts/Continuation.c; D302). The region's
+    handler frames include its mask frames (Note [Mask frames] in
+    (vhc runtime control)).
+    1. At capture the mask becomes the prompt's. When that drops it
+       to 0, a pending async exception is delivered in outer, before
+       f runs (not on kb's stack: kb would hold the region). A mask
+       frame in the region changes nothing: GHC returns through the
+       outermost one, and its saved mask is the prompt's mask (the
+       invariant).
+    2. At a resume the mask becomes the capture mask iff the region
+       holds a mask frame (masked?), else the resumer's stays. When
+       that sets 0, pending entries are looked at in kb before m
+       (GHC returns through stg_unmaskAsyncExceptionszh_ret).
+    3. The copies of the outermost region mask frame and of every
+       handler frame below it get the resumer's mask; frames above it
+       keep theirs. With no mask frame they all get it (T23513). A
+       copied prompt frame gets the resumer's mask iff no region mask
+       frame sits below it.
+    region-masks, below-outermost-mask and above-mask are the spike's
+    (spikes/s10-cont/cont.ss).
   - Windows: every write of handlers or metacont, and the jump that
     goes with it, is one window that starts before the read of
     (current-thread). The capture, the resume and the exit end their
@@ -117,11 +132,12 @@
 
   ;; The body's exit, at count 0: pop the top frame (this prompt's, a
   ;; copy, or an end-of-region frame) and go to its outer with v. Its
-  ;; head must be the current head. It always is by nesting. A prompt#
-  ;; inside a thunk frozen by a delivery and resumed in another thread
-  ;; breaks it (S05's next tasks): a Chez error, not a jump to a wrong
-  ;; outer. The check comes before the pop, so the error changes
-  ;; nothing. No frame at all is pop-prompt-frame!'s error.
+  ;; head must be the current head. It always is by nesting: a
+  ;; prompt# inside a frozen thunk comes back on the resumer as a copy
+  ;; with the same head (Note [Resuming] in (vhc runtime thunk)). Else
+  ;; a Chez error, not a jump to a wrong outer. The check comes before
+  ;; the pop, so the error changes nothing. No frame at all is
+  ;; pop-prompt-frame!'s error.
   (define (exit-region! v)
     (disable-interrupts)
     (let* ([t (current-thread)]
@@ -163,11 +179,11 @@
   ;; What control0# keeps (k's data). kb: the body's continuation at
   ;; control0#. above: the prompt frames above the matching one, top
   ;; first. hframes: the handler frames of the region, top first.
-  ;; mask: the mask at the capture (rule 2 reads it, S05's mask-frame
-  ;; task). hdepth, mdepth: the matching frame's.
+  ;; mask: the mask at the capture. masked?: a mask frame in hframes
+  ;; (rule 2). hdepth, mdepth: the matching frame's.
   (define-record-type captured
-    (fields kb above hframes mask hdepth mdepth)
-    (nongenerative vhc:captured)
+    (fields kb above hframes mask masked? hdepth mdepth)
+    (nongenerative vhc:captured-2)
     (sealed #t))
 
   ;; The capture, count 1 at entry. Never returns: f's value goes to
@@ -180,7 +196,9 @@
         (error 'prim:control0^ "fewer handler frames than at the prompt" n))
       (let* ([capture-mask (thread-mask t)]
              [prompt-mask (prompt-frame-mask frame)]
-             [cap (make-captured kb above (list-head hs n) capture-mask
+             [hframes (list-head hs n)]
+             [cap (make-captured kb above hframes capture-mask
+                                 (exists mask-frame? hframes)
                                  (prompt-frame-hdepth frame)
                                  (prompt-frame-mdepth frame))])
         (thread-handlers-set! t (list-tail hs n))
@@ -219,17 +237,53 @@
               [dh (- len (captured-hdepth cap))])
          (push-prompt-frame!
           t (make-end-of-region-frame r head len end-depth mask trec))
-         ;; Every copy gets the resumer's mask (rule 3 with no mask
-         ;; frame in the region).
-         (for-each (lambda (frame)
-                     (push-prompt-frame!
-                      t (copy-prompt-frame frame head mask trec dh dm)))
-                   (reverse (captured-above cap)))
-         (thread-handlers-set!
-          t (copy-handler-frames (captured-hframes cap) head mask dm hs))
-         ;; The thread keeps the resumer's mask (rule 2 does nothing
-         ;; with no mask frame in the region).
-         (call-in-continuation (captured-kb cap)
-                               (lambda ()
-                                 (enable-interrupts)
-                                 (apply1 (whnf m) 0))))))))
+         ;; Rule 3 for the copies.
+         (let ([above (captured-above cap)]
+               [hframes (captured-hframes cap)])
+           (splice-prompt-frames! t above (make-list (length above) head)
+                                  (map (lambda (frame) (above-mask cap frame mask)) above)
+                                  trec dh dm)
+           (splice-handler-frames! t hframes (make-list (length hframes) head)
+                                   (region-masks cap mask) dm))
+         ;; Rule 2.
+         (let ([to-0? (and (captured-masked? cap) (= (captured-mask cap) 0))])
+           (when (captured-masked? cap) (thread-mask-set! t (captured-mask cap)))
+           (call-in-continuation (captured-kb cap)
+                                 (lambda ()
+                                   (enable-interrupts)
+                                   (when to-0? (restore-mask! (current-thread) 0))
+                                   (apply1 (whnf m) 0))))))))
+
+  ;; The masks of the copies of the region's handler frames, top first
+  ;; (rule 3): the outermost mask frame and every frame below it get
+  ;; resumer-mask, the frames above it keep theirs. No mask frame: all
+  ;; get it.
+  (define (region-masks cap resumer-mask)
+    (let ([frames (captured-hframes cap)])
+      (map (lambda (frame below?) (if below? resumer-mask (handler-frame-mask frame)))
+           frames (below-outermost-mask frames))))
+
+  ;; For frames, top first: #t for the outermost mask frame and the
+  ;; frames below it, #f for the others. All #t with no mask frame.
+  (define (below-outermost-mask frames)
+    ;; bottom: the frames bottom first. Up to and with the first mask
+    ;; frame seen from the bottom: #t.
+    (let loop ([bottom (reverse frames)] [acc '()] [seen? #f])
+      (if (null? bottom)
+          acc
+          (loop (cdr bottom) (cons (not seen?) acc)
+                (or seen? (mask-frame? (car bottom)))))))
+
+  ;; A copied prompt frame's mask (rule 3): resumer-mask when no
+  ;; mask frame of the region is below pf, else its own.
+  (define (above-mask cap pf resumer-mask)
+    (let ([pos (- (prompt-frame-hdepth pf) (captured-hdepth cap))])
+      ;; i: the place of a region frame from the bottom (1 is the
+      ;; first frame above the matching prompt). pf sits above the
+      ;; first pos frames.
+      (let loop ([bottom (reverse (captured-hframes cap))] [i 1])
+        (cond
+          [(null? bottom) resumer-mask]
+          [(mask-frame? (car bottom))
+           (if (< pos i) resumer-mask (prompt-frame-mask pf))]
+          [else (loop (cdr bottom) (+ i 1))])))))

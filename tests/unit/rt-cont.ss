@@ -3,10 +3,11 @@
 ;;; test: make test runs it against both variants.
 ;;;
 ;;; Most cases are spike S10 part 2's (spikes/s10-cont/cases.ss, the
-;;; fixed mode), with the same expected values. Not here: case 5 (the
-;;; mask rules 2 and 3, with mask frames), case 6's splice and case
-;;; 7's restart with a catch# inside the thunk (S05's next tasks).
-;;; The records and list helpers are tested in rt-thread.ss.
+;;; fixed mode and, for case 5, the mask-frames mode), with the same
+;;; expected values. Case 5's are GHC's own outputs
+;;; (spikes/s10-cont/ghc/expected/). Not here: case 7's restart with a
+;;; catch# inside the thunk (D303 (T03b)). The records and list
+;;; helpers are tested in rt-thread.ss.
 ;;;
 ;;; As rt-resume.ss: Haskell-ish code runs in forked threads, main
 ;;; only forks, waits (bounded) and checks. No guard or dynamic-wind
@@ -79,6 +80,8 @@
 
 (define (unmask io) (prim:unmaskAsyncExceptions^ (lambda (s) (io))))
 
+(define (mask1 io) (prim:maskUninterruptible^ (lambda (s) (io))))
+
 (define (get-mask) (prim:getMaskingState^))
 
 (define (mk body) (make-thunk1 (lambda (t fv1) (body)) 0))
@@ -100,6 +103,8 @@
 (define (kill t e) (prim:killThread^ t e))
 
 (define (cur) (current-thread))
+
+(define (kill-self e) (kill (cur) e))
 
 (define (metacont) (thread-metacont (current-thread)))
 
@@ -539,6 +544,8 @@
 ;; A prompt frame copied into the region, resumed under mask_, then
 ;; control0# to the copy: its region, and the resumer's mask (no mask
 ;; frame in the region). GHC's copied_prompt.hs gives the same mask.
+;; f sees one handler frame: the resumer's mask_ frame, under the
+;; copy (D302).
 (define (run-capture-to-copy)
   (let* ([tag1 (new-tag)] [tag2 (new-tag)] [ref #f]
          [y (prompt tag1
@@ -558,7 +565,7 @@
                        (list w (get-mask)))))])
     (list y v (get-mask) (length (handlers)) (length (metacont)))))
 
-(check-equal! "4: control0# to a copied prompt" '(0 ((ab 2 0) 2) 0 0 0)
+(check-equal! "4: control0# to a copied prompt" '(0 ((ab 2 1) 2) 0 0 0)
               (in-thread run-capture-to-copy))
 ;; The resumer has one handler frame more than the capture had: the
 ;; copy's hdepth is re-based by it (dh). f, at the copy, still sees
@@ -700,7 +707,8 @@
               (in-thread run-rule-1-under-mask))
 
 ;; A kill pending inside mask_ when control0# drops the mask to 0: it
-;; is delivered in outer, before f runs.
+;; is delivered in outer, before f runs. The handler, entered at 0,
+;; runs under a mask frame (D302): one frame.
 (define (run-rule-1-delivery)
   (let* ([tag (new-tag)]
          [body (lambda ()
@@ -713,9 +721,285 @@
 (let* ([r (in-thread run-rule-1-delivery)]
        [f-ran (seen-of 'f-ran)])
   (check-equal! "rule 1: a pending kill is delivered at the capture"
-                '((caught kill 0 0) none)
+                '((caught kill 0 1) none)
                 (list r f-ran)))
 (clean! "rule 1")
+
+;;; G2. Case 5: the mask rules 2 and 3, with mask frames (D302)
+
+;; The rows are GHC's programs in spikes/s10-cont/ghc/, with GHC's
+;; outputs (ghc/expected/), but nogrow.
+
+(fresh!)
+(in-thread
+ (lambda ()
+   (let ([tag (new-tag)])
+     (mask1
+      (lambda ()
+        (prompt tag
+                (lambda ()
+                  (unmask
+                   (lambda ()
+                     (mask2
+                      (lambda ()
+                        (control0 tag
+                                  (lambda (k)
+                                    (out! (get-mask))
+                                    (unmask
+                                     (lambda ()
+                                       (resume k (lambda () (out! (get-mask))))
+                                       (out! (get-mask)))))))))))))))))
+(check-equal! "5: cont_exn_masking" '(1 2 0) (printed))
+
+(fresh!)
+(in-thread
+ (lambda ()
+   (let ([tag (new-tag)] [ref #f])
+     (mask2 (lambda ()
+              (prompt tag
+                      (lambda ()
+                        (hcatch (lambda () (control0 tag (lambda (k) (set! ref k) 0)))
+                                (lambda (e) (out! (get-mask))))))))
+     (let ([exec (lambda ()
+                   (resume ref (lambda () (out! (get-mask)) (prim:raiseIO^ 'E)))
+                   (out! (get-mask)))])
+       (out! 'b1) (exec)
+       (out! 'b2) (mask2 exec)
+       (out! 'b3) (mask1 exec)))))
+(check-equal! "5: T23513" '(b1 0 2 0 b2 2 2 2 b3 1 1 1) (printed))
+
+;; The print between the outermost mask frame and the prompt runs at
+;; the resumer's mask.
+(fresh!)
+(in-thread
+ (lambda ()
+   (let ([tag (new-tag)] [ref #f])
+     (prompt tag
+             (lambda ()
+               (mask2 (lambda ()
+                        (control0 tag (lambda (k) (set! ref k) 0))
+                        (out! (get-mask))))
+               (out! (get-mask))))
+     (resume ref (lambda () 0))
+     (mask1 (lambda () (resume ref (lambda () 0)))))))
+(check-equal! "5: mask_between" '(2 0 2 1) (printed))
+
+;; mask_ then uninterruptibleMask_ in a catch#, resumed with pure ()
+;; and with a throw, at 0, 2 and 1.
+(fresh!)
+(in-thread
+ (lambda ()
+   (let ([tag (new-tag)] [ref #f])
+     (prompt tag
+             (lambda ()
+               (hcatch (lambda ()
+                         (mask2 (lambda ()
+                                  (mask1 (lambda ()
+                                           (control0 tag (lambda (k) (set! ref k) 0))
+                                           (out! (get-mask))))
+                                  (out! (get-mask))))
+                         (out! (get-mask)))
+                       (lambda (e) (out! (list 'h (get-mask)))))
+               (out! (get-mask))))
+     (let ([run (lambda ()
+                  (out! 'pure) (resume ref (lambda () 0))
+                  (out! 'throw) (resume ref (lambda () (prim:raiseIO^ 'E))))])
+       (out! 'r0) (run)
+       (out! 'r2) (mask2 run)
+       (out! 'r1) (mask1 run)))))
+(check-equal! "5: mask_two_catch"
+              '(r0 pure 1 2 0 0 throw (h 2) 0
+                r2 pure 1 2 2 2 throw (h 2) 2
+                r1 pure 1 2 1 1 throw (h 1) 1)
+              (printed))
+
+;; control0# inside a handler entered at mask 0: its mask-0 frame is
+;; in the region (GHC's unmask frame under the handler).
+(fresh!)
+(in-thread
+ (lambda ()
+   (let ([tag (new-tag)] [ref #f])
+     (prompt tag
+             (lambda ()
+               (hcatch (lambda () (prim:raiseIO^ 'E))
+                       (lambda (e)
+                         (out! (list 'h-before (get-mask)))
+                         (control0 tag (lambda (k) (set! ref k) 0))
+                         (out! (list 'h-after (get-mask)))))
+               (out! (list 'after-catch (get-mask)))))
+     (out! (list 'after-abort (get-mask)))
+     (out! 'r0)
+     (resume ref (lambda () 0))
+     (out! 'r2)
+     (mask2 (lambda ()
+              (resume ref (lambda () 0))
+              (out! (list 'resumer-after (get-mask))))))))
+(check-equal! "5: handler_cap"
+              '((h-before 2) (after-abort 0) r0 (h-after 2) (after-catch 0)
+                r2 (h-after 2) (after-catch 2) (resumer-after 2))
+              (printed))
+
+;; A mask primop at the mask it sets pushes a frame too.
+(fresh!)
+(in-thread
+ (lambda ()
+   (let ([tag (new-tag)] [ref #f])
+     (mask2 (lambda ()
+              (prompt tag
+                      (lambda ()
+                        (mask2 (lambda ()
+                                 (control0 tag (lambda (k) (set! ref k) 0))
+                                 (out! (list 'in-restore (get-mask)))))
+                        (out! (list 'in-mask (get-mask)))))))
+     (out! (list 'after-abort (get-mask)))
+     (resume ref (lambda () 0))
+     (out! (list 'after (get-mask))))))
+(check-equal! "5: same_mask" '((after-abort 0) (in-restore 2) (in-mask 0) (after 0))
+              (printed))
+
+;; A known difference (spec §11): GHC's mask# at 0 pops the unmask
+;; frame on top instead of pushing, so unmask (block X) leaves no frame
+;; in the region and X resumes at the resumer's mask. GHC prints (x 0)
+;; on the first resume. VHC keeps both frames, so rule 2 gives (x 2).
+(fresh!)
+(in-thread
+ (lambda ()
+   (let ([tag (new-tag)] [ref #f])
+     (mask2 (lambda ()
+              (prompt tag
+                      (lambda ()
+                        (unmask (lambda ()
+                                  (mask2 (lambda ()
+                                           (control0 tag (lambda (k) (set! ref k) 0))
+                                           (out! (list 'x (get-mask)))))))))))
+     (out! (list 'after-abort (get-mask)))
+     (resume ref (lambda () 0))
+     (out! (list 'after (get-mask)))
+     (mask2 (lambda () (resume ref (lambda () 0)) (out! (list 'after2 (get-mask))))))))
+(check-equal! "5: nogrow (known difference)"
+              '((after-abort 0) (x 2) (after 0) (x 2) (after2 2))
+              (printed))
+
+;; A prompt pushed inside the region's outermost mask frame, then
+;; control0# to its copy: the copy keeps its own mask.
+(fresh!)
+(in-thread
+ (lambda ()
+   (let ([tag1 (new-tag)] [tag2 (new-tag)] [ref #f])
+     (prompt tag1
+             (lambda ()
+               (mask2 (lambda ()
+                        (prompt tag2
+                                (lambda ()
+                                  (control0 tag1 (lambda (k) (set! ref k) 0))
+                                  (control0 tag2
+                                            (lambda (k2)
+                                              (out! (list 'ab (get-mask)))
+                                              0))))))))
+     (resume ref (lambda () 0)))))
+(check-equal! "5: prompt-above-mask" '((ab 2)) (printed))
+
+;; Rule 2 drops the mask to 0 at a resume (the region was captured at
+;; 0 under mask frames): a kill pending in the masked resumer is
+;; delivered there, before m runs.
+(fresh!)
+(let* ([ref #f]
+       [phase 'start]
+       [a (spawn
+           (lambda ()
+             (let ([tag (new-tag)])
+               (prompt tag
+                       (lambda ()
+                         (mask2 (lambda ()
+                                  (unmask (lambda ()
+                                            (control0 tag (lambda (k) (set! ref k) 0))))))
+                         0))
+               (hcatch
+                (lambda ()
+                  (mask2 (lambda ()
+                           (note! 'ready #t)
+                           (wait-until (lambda () (pair? (thread-pending (cur)))))
+                           (set! phase 'at-resume)
+                           (resume ref (lambda () (set! phase 'in-m) 0)))))
+                (lambda (e) (note! 'delivered-at phase))))))])
+  (check! "5: deliver-at-resume: A ready"
+          (wait-until (lambda () (eq? (seen-of 'ready) #t))))
+  (kill a 'kill)
+  (check! "5: deliver-at-resume: join" (join!))
+  (check-equal! "5: deliver-at-resume" 'at-resume (seen-of 'delivered-at)))
+
+;; mask_between with a kill pending while the resumer is masked: the
+;; region's mask frame goes back to the resumer's 2 (rule 3), so the
+;; kill waits for the resumer's own unmask.
+(fresh!)
+(let* ([ref #f]
+       [phase 'start]
+       [a (spawn
+           (lambda ()
+             (let ([tag (new-tag)])
+               (prompt tag
+                       (lambda ()
+                         (mask2 (lambda () (control0 tag (lambda (k) (set! ref k) 0))))
+                         0))
+               (hcatch
+                (lambda ()
+                  (mask2 (lambda ()
+                           (note! 'ready #t)
+                           (wait-until (lambda () (pair? (thread-pending (cur)))))
+                           (set! phase 'inside-region)
+                           (resume ref (lambda () 0))
+                           (set! phase 'after-unmask)))
+                  (note! 'end 'not-killed))
+                (lambda (e) (note! 'delivered-at (list phase e)))))))])
+  (check! "5: mask_between delivery: A ready"
+          (wait-until (lambda () (eq? (seen-of 'ready) #t))))
+  (kill a 'kill)
+  (check! "5: mask_between delivery: join" (join!))
+  (check-equal! "5: mask_between delivery" '(after-unmask kill) (seen-of 'delivered-at)))
+
+;; A catch# in the region, its copy at the resumer's mask 0 (rule 3):
+;; its handler re-raises past its mask-0 frame to the resumer.
+(define (run-region-catch-reraise)
+  (let* ([tag (new-tag)] [ref #f])
+    (prompt tag
+            (lambda ()
+              (hcatch (lambda () (control0 tag (lambda (k) (set! ref k) 0)))
+                      (lambda (e) (prim:raiseIO^ (list 're e))))))
+    (let ([v (hcatch (lambda () (resume ref (lambda () (prim:raiseIO^ 'E))))
+                     (lambda (e) e))])
+      (list v (length (handlers)) (length (metacont))))))
+
+(fresh!)
+(check-equal! "5: a region catch# re-raises to the resumer" '((re E) 0 0)
+              (in-thread run-region-catch-reraise))
+
+;; The same region, the handler returns with a kill queued: the pop of
+;; its mask-0 frame delivers it to the resumer's catch#.
+(define (run-region-catch-unmask)
+  (let* ([tag (new-tag)] [ref #f])
+    (prompt tag
+            (lambda ()
+              (hcatch (lambda () (control0 tag (lambda (k) (set! ref k) 0)))
+                      (lambda (e)
+                        (out! (list 'h (get-mask)))
+                        (queue-throwto! (cur) #f 'late "late")
+                        'h))))
+    (let ([v (hcatch (lambda () (resume ref (lambda () (prim:raiseIO^ 'E))))
+                     (lambda (e) e))])
+      (list v (length (handlers)) (length (metacont))))))
+
+(fresh!)
+(check-equal! "5: a region catch# handler returns, its unmask delivers" '(late 0 0)
+              (in-thread run-region-catch-unmask))
+(check-equal! "5: ... the handler ran at 2" '((h 2)) (printed))
+
+(define (run-mask-frame-on-list)
+  (list (mask2 (lambda () (list (length (handlers)) (mask-frame? (car (handlers))))))
+        (length (handlers))))
+
+(check-equal! "5: a mask frame is on the list inside mask_" '((1 #t) 0)
+              (in-thread run-mask-frame-on-list))
+(clean! "case 5")
 
 ;;; H. Landings, depths, the restart
 
@@ -782,7 +1066,7 @@
               (in-thread run-depths))
 
 ;; killThread# to a thread looping in a body under a catch# outside the
-;; prompt.
+;; prompt. The handler runs under its mask-0 frame (D302).
 (define (run-killed-in-body)
   (hcatch (lambda ()
             (prompt (new-tag)
@@ -799,7 +1083,8 @@
   (check! "kill: A in its body" (wait-until (lambda () (eq? (seen-of 'in) #t))))
   (kill a 'kill)
   (check! "kill: A ends" (join!))
-  (check-equal! "kill: caught outside the prompt, lists empty" '(kill 0 0) (seen-of 'r)))
+  (check-equal! "kill: caught outside the prompt, the handler's mask frame"
+                '(kill 0 1) (seen-of 'r)))
 
 (define (run-retry-out-of-body)
   (let ([tag (new-tag)])
@@ -904,24 +1189,100 @@
                 (list status-finished 'b-done)
                 (list (thread-status a) (seen-of 'b))))
 
-;; The known gap until S05's next tasks (T01's case 6 shape): A's
-;; prompt# inside a thunk, frozen by a kill caught outside; B forces
-;; the thunk inside its own prompt. The body's exit finds B's frame,
-;; with another head: a Chez error, not a jump into B's outer. The
-;; frozen-run splice flips this to B's value 11.
+;; Case 6: a prompt# inside a thunk under evaluation, a kill caught
+;; outside (spike S10 part 2's case 6). t2 kills itself inside prompt
+;; tag1 inside t1; A catches outside prompt tag0. B forces t1: the
+;; frozen run's prompt frame comes back on B as a copy (D302).
+(fresh!)
+(let* ([tag0 (new-tag)] [tag1 (new-tag)]
+       [t2 (mk (lambda ()
+                 (kill-self 'p)
+                 ;; Here only in the resumer.
+                 (note! 'b-mc-at-resume
+                        (map (lambda (f) (eq? (prompt-frame-tag f) tag1)) (metacont)))
+                 ;; The copy's depth is its place on B's metacont.
+                 (note! 'b-mdepth (map prompt-frame-mdepth (metacont)))
+                 ;; t2 is under evaluation between: control0# fails (the
+                 ;; copy keeps its head, t1).
+                 (note! 'b-control0
+                        (hcatch (lambda () (control0 tag1 (lambda (k) 'captured)))
+                                (lambda (e) (list 'caught e))))
+                 (note! 'p0-on-b (exists (lambda (f) (eq? (prompt-frame-tag f) tag0))
+                                         (metacont)))
+                 10))]
+       [t1 (mk (lambda ()
+                 (let ([v (prompt tag1 (lambda () (ev t2)))])
+                   (tick! 't1-post)
+                   (+ v 1))))])
+  (spawn (lambda ()
+           (note! 'a-r (hcatch (lambda () (prompt tag0 (lambda () (ev t1))))
+                               (lambda (e) (list 'caught e))))
+           (note! 'a-mc (length (metacont)))))
+  (check! "6: A ends" (join!))
+  (let ([rec (thunk-code t1)])
+    (check-equal! "6: A caught the kill, metacont 0 after" '((caught p) 0)
+                  (map seen-of '(a-r a-mc)))
+    (check-equal! "6: the record keeps the two prompt frames" 2
+                  (and (frozen? rec) (length (frozen-metacont rec)))))
+  (spawn (lambda ()
+           (note! 'b-value (ev t1))
+           (note! 'b-mc (length (metacont)))))
+  (check! "6: B ends" (join!))
+  (check-equal! "6: B's metacont at the resume: the copy of tag1" '(#t)
+                (seen-of 'b-mc-at-resume))
+  (check-equal! "6: tag0's frame never pushed on B" #f (seen-of 'p0-on-b))
+  (check-equal! "6: the copy's depth" '(1) (seen-of 'b-mdepth))
+  (check-equal! "6: control0# in B fails" '(caught NoMatchingContinuationPrompt)
+                (seen-of 'b-control0))
+  (check-equal! "6: B's value, metacont 0 after, t1's rest once" '(11 0 1)
+                (list (seen-of 'b-value) (seen-of 'b-mc) (count-of 't1-post)))
+  (check-equal! "6: no Chez error" '() child-errors))
+
+;; T01's shape: B forces the thunk inside its own prompt. The body's
+;; exit finds the copy, not B's frame: B's value 11 (no Chez error).
 (fresh!)
 (let ([t1 (mk (lambda ()
                 (+ 1 (prompt (new-tag)
                              (lambda () (kill (cur) 'p) 10)))))])
   (spawn (lambda ()
            (note! 'a (hcatch (lambda () (ev t1)) (lambda (e) (list 'caught e))))))
-  (check! "gap: A ends" (join!))
-  (check-equal! "gap: A caught the kill" '(caught p) (seen-of 'a))
+  (check! "6 in B's prompt: A ends" (join!))
+  (check-equal! "6 in B's prompt: A caught the kill" '(caught p) (seen-of 'a))
   (spawn (lambda () (note! 'b (prompt (new-tag) (lambda () (ev t1))))))
-  (check! "gap: B ends" (join!))
-  (check-equal! "gap: B's exit is a Chez error (S05's splice flips this)" '(1 none)
+  (check! "6 in B's prompt: B ends" (join!))
+  (check-equal! "6 in B's prompt: no Chez error, B's value 11" '(0 11)
                 (list (take-errors! "the top prompt frame is not this body's")
                       (seen-of 'b))))
+
+;; A kill inside a body, caught inside: the landing keeps the prompt.
+(define (run-kill-caught-inside)
+  (let ([v (prompt (new-tag)
+                   (lambda ()
+                     (hcatch (lambda () (kill-self 'k) 0)
+                             (lambda (e) (list 'caught e (length (metacont)))))))])
+    (list v (length (metacont)))))
+
+(check-equal! "6: a kill inside a body, caught inside" '((caught k 1) 0)
+              (in-thread run-kill-caught-inside))
+
+;; Only an STM frame outside the prompt: the kill ends A, the
+;; transaction is dropped.
+(fresh!)
+(let* ([tv (prim:newTVar^ 0)]
+       [a (spawn (lambda ()
+                   (atomically
+                    (lambda ()
+                      (prim:writeTVar^ tv 1)
+                      (prompt (new-tag)
+                              (lambda ()
+                                (note! 'ready #t)
+                                (wait-until (lambda () #f))
+                                0))))))])
+  (check! "6 STM only: A ready" (wait-until (lambda () (eq? (seen-of 'ready) #t))))
+  (kill a 'kill)
+  (check! "6 STM only: A died" (wait-until (status-is? a status-died)))
+  (check! "6 STM only: join" (join!))
+  (check-equal! "6 STM only: the TVar unchanged" 0 (prim:readTVarIO^ tv)))
 (clean! "threads")
 
 ;;; The push window (D300 (6))

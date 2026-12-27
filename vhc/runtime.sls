@@ -38,6 +38,7 @@
     remove-from-blackhole-queue! blackhole-waiters? blackhole-waiters-blackhole
     blackhole-waiters-length
     frozen? frozen-resume frozen-dhead frozen-stop frozen-running frozen-waiters
+    frozen-metacont frozen-frames
     freeze-update-list! resumed? resumed-owner resumed-rec resumed-outer retire-record!
     thunk-code thunk-code-set! thunk-s1 thunk-s1-set! thunk-state thunk1? thunk2-s2
     thunk2-s2-set! thunk2? thunk3-s2 thunk3-s2-set! thunk3-s3 thunk3-s3-set! thunk3?
@@ -290,6 +291,7 @@
     thread-saved-head-set! thread-status thread-status-set! thread-trec thread-trec-set!
     thrown-frame thrown-message thrown-payload thrown?
     handler-frame-outer copy-handler-frames landing-frame pop-to-frame!
+    mask-frame-tag mask-frame? splice-handler-frames! splice-prompt-frames!
     make-prompt-tag prompt-tag? prompt-tag-id
     make-prompt-frame prompt-frame? prompt-frame-tag prompt-frame-outer
     prompt-frame-head prompt-frame-hdepth prompt-frame-mdepth

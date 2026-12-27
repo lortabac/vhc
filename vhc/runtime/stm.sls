@@ -606,13 +606,14 @@
     (unless (= (thread-mask t) mask) (restore-mask! t mask)))
 
   ;; The frame an STM landing pops (pop-to-frame!, D300). A retry
-  ;; escapes past catchSTM# frames without their landings, so for a
-  ;; retry it is the first frame that is not a catchSTM# frame. Else
-  ;; landing-frame's.
+  ;; escapes past catchSTM# frames and mask frames without their
+  ;; landings or exits, so for a retry it is the first frame that is
+  ;; neither. Else landing-frame's.
   (define (stm-landing-frame t r)
     (if (eq? r retry-mark)
         (let loop ([fs (thread-handlers t)])
-          (if (eq? (handler-frame-handler (car fs)) catch-stm-frame-tag)
+          (if (or (eq? (handler-frame-handler (car fs)) catch-stm-frame-tag)
+                  (mask-frame? (car fs)))
               (loop (cdr fs))
               (car fs)))
         (landing-frame t r)))
@@ -696,7 +697,7 @@
             (prim:atomically^ stm)])])))
 
   ;; retry# s. Calls the escape of the innermost catchRetry# or
-  ;; atomically# frame, past catchSTM# frames (GHC's
+  ;; atomically# frame, past catchSTM# frames and mask frames (GHC's
   ;; findRetryFrameHelper). See Note [STM frames].
   (define (prim:retry^)
     (let ([t (current-thread)])
@@ -708,7 +709,7 @@
               (cond
                 [(or (eq? h atomically-frame-tag) (eq? h catch-retry-frame-tag))
                  ((handler-frame-escape f) retry-mark)]
-                [(eq? h catch-stm-frame-tag) (loop (cdr fs))]
+                [(or (eq? h catch-stm-frame-tag) (mask-frame? f)) (loop (cdr fs))]
                 [else
                  (error 'prim:retry^ "retry# across a catch# frame (unsupported)")])))
           (raise-blocked-on-stm))))

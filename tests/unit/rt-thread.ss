@@ -38,13 +38,14 @@
                  handler-frame-depth handler-frame-outer
                  make-thrown thrown? thrown-frame thrown-payload thrown-message
                  copy-handler-frames landing-frame pop-to-frame!
+                 mask-frame-tag mask-frame? splice-handler-frames!
                  make-prompt-tag prompt-tag? prompt-tag-id
                  make-prompt-frame prompt-frame? prompt-frame-tag prompt-frame-outer
                  prompt-frame-head prompt-frame-hdepth prompt-frame-mdepth
                  prompt-frame-mask prompt-frame-trec
                  make-end-of-region-frame end-of-region-frame?
                  metacont-depth push-prompt-frame! pop-prompt-frame! cut-metacont!
-                 find-prompt-frame copy-prompt-frame
+                 find-prompt-frame copy-prompt-frame splice-prompt-frames!
                  make-throwto-msg throwto-msg? throwto-msg-source throwto-msg-target
                  throwto-msg-payload throwto-msg-message throwto-msg-raised?
                  status-running status-blocked-on-mvar status-blocked-on-black-hole
@@ -422,11 +423,11 @@
        [f2 (make-handler-frame 'h2 'head2 2 k 1 '(o2))]
        [f1 (make-handler-frame 'h1 'head1 0 k 2 (list f2))]
        [hs '(base)]
-       [cs (copy-handler-frames (list f1 f2) 'new 1 3 hs)])
+       [cs (copy-handler-frames (list f1 f2) '(new1 new2) '(1 0) 3 hs)])
   (check-equal! "copy-handler-frames: two copies on hs" 3 (length cs))
   (check! "copy-handler-frames: hs is the tail" (eq? hs (cddr cs)))
   (check-equal! "copy-handler-frames: fields"
-                '((h1 new 1 5) (h2 new 1 4))
+                '((h1 new1 1 5) (h2 new2 0 4))
                 (map (lambda (c) (list (handler-frame-handler c) (handler-frame-head c)
                                        (handler-frame-mask c) (handler-frame-depth c)))
                      (list (car cs) (cadr cs))))
@@ -441,7 +442,7 @@
                 (map (lambda (f) (list (handler-frame-head f) (handler-frame-mask f)
                                        (handler-frame-depth f)))
                      (list f1 f2)))
-  (check-equal! "copy-handler-frames: none" hs (copy-handler-frames '() 'new 1 3 hs))
+  (check-equal! "copy-handler-frames: none" hs (copy-handler-frames '() '() '() 3 hs))
   ;; pop-to-frame!: handlers to the outer, the metacont cut to depth.
   (let* ([t (new-thread!)]
          [p1 (make-prompt-frame 'a 'o #f 0 1 0 #f)]
@@ -457,6 +458,38 @@
     (pop-to-frame! t (make-handler-frame 'h 'x 0 k 1 '()))
     (check-equal! "pop-to-frame!: cut to depth 1" (list p1) (thread-metacont t))))
 
+;;; Mask frames and the splice helpers (D302)
+
+(let* ([k (lambda (x) x)]
+       [m (make-handler-frame mask-frame-tag 'hd 0 #f 1 '())]
+       [c (make-handler-frame 'h 'hd 0 k 1 '())]
+       [stm (make-handler-frame (make-prompt-tag 9) 'hd 0 k 1 '())])
+  (check-equal! "mask-frame?: mask, catch, other tag" '(#t #f #f)
+                (map mask-frame? (list m c stm)))
+  (check-equal! "mask-frame-tag: uid" 'vhc:mask-frame-mark
+                (record-type-uid (record-rtd mask-frame-tag)))
+  (check! "mask-frame-tag: sealed" (record-type-sealed? (record-rtd mask-frame-tag))))
+
+(let* ([k (lambda (x) x)]
+       [t (new-thread!)]
+       [base (make-handler-frame 'b 'hb 0 k 0 '())]
+       [f2 (make-handler-frame 'h2 'head2 2 k 1 '(o2))]
+       [f1 (make-handler-frame mask-frame-tag 'head1 0 #f 2 (list f2))])
+  (thread-handlers-set! t (list base))
+  (disable-interrupts)
+  (splice-handler-frames! t (list f1 f2) '(n1 n2) '(1 2) 10)
+  (enable-interrupts)
+  (let ([hs (thread-handlers t)])
+    (check-equal! "splice-handler-frames!: fields, top first"
+                  '((#t n1 1 12) (#f n2 2 11) (#f hb 0 0))
+                  (map (lambda (f) (list (mask-frame? f) (handler-frame-head f)
+                                         (handler-frame-mask f) (handler-frame-depth f)))
+                       hs))
+    (check! "splice-handler-frames!: outers chained onto the list"
+            (and (eq? (cdr hs) (handler-frame-outer (car hs)))
+                 (eq? (cddr hs) (handler-frame-outer (cadr hs)))
+                 (eq? base (caddr hs))))))
+
 ;;; The metacontinuation's records and helpers
 
 ;; The 7 fields of a prompt frame, as a list.
@@ -464,6 +497,23 @@
   (list (prompt-frame-tag frame) (prompt-frame-outer frame) (prompt-frame-head frame)
         (prompt-frame-hdepth frame) (prompt-frame-mdepth frame) (prompt-frame-mask frame)
         (prompt-frame-trec frame)))
+
+;; splice-prompt-frames! (D302).
+(let* ([k (lambda (x) x)]
+       [t (new-thread!)]
+       [base (make-prompt-frame (make-prompt-tag 1) k #f 0 1 0 #f)]
+       [p2 (make-prompt-frame (make-prompt-tag 2) k 'o2 1 1 0 'tr)]
+       [p1 (make-prompt-frame (make-prompt-tag 3) k 'o1 2 2 0 'tr)])
+  (thread-metacont-set! t (list base))
+  (disable-interrupts)
+  (splice-prompt-frames! t (list p1 p2) '(h1 h2) '(2 1) 'trec 5 1)
+  (enable-interrupts)
+  (check-equal! "splice-prompt-frames!: bottom first, fields"
+                '((3 h1 7 3 2 trec) (2 h2 6 2 1 trec) (1 #f 0 1 0 #f))
+                (map (lambda (f)
+                       (cons (prompt-tag-id (prompt-frame-tag f))
+                             (cddr (prompt-frame-fields f))))
+                     (thread-metacont t))))
 
 (let* ([tag (make-prompt-tag 5)]
        [k (lambda (x) x)]

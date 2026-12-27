@@ -424,6 +424,40 @@
     (when err? (reset!))))
 (check-clean! "catch# in a thunk")
 
+;; The same with a mask_ inside the thunk (unsafePerformIO (mask_ ...)):
+;; its mask frame has head p, so the restart is skipped too (D288 (10),
+;; D302). D303 (T03b) flips this row with the catch# one.
+(let* ([tv (prim:newTVar^ 0)]
+       [runs 0]
+       [n (restart-count)]
+       [p (make-thunk1
+           (lambda (self fv)
+             (prim:maskAsyncExceptions^
+              (lambda (s)
+                (spawn-quiet (lambda () (set-tv! tv 1)))
+                (prim:yield^)
+                'body)))
+           0)]
+       [r (guard (e [(error? e) (list 'chez-error (condition-message e))])
+            (catch (lambda (s)
+                     (atomically
+                      (lambda (s)
+                        (set! runs (+ runs 1))
+                        (let* ([x (read-tv tv)]
+                               [v (whnf p)])
+                          (when (= runs 2) (prim:raiseIO^ 'after))
+                          (list x v)))))
+                   (lambda (e s) (list 'caught e))))])
+  (check-equal! "mask_ in a thunk: no restart, the commit re-ran, caught"
+                (list '(caught after) 2 0) (list r runs (- (restart-count) n)))
+  (let ([err? (eq? (car r) 'chez-error)])
+    (when err?
+      (thread-trec-set! me #f)
+      (thread-handlers-set! me '()))
+    (check! "mask_ in a thunk: join" (join!))
+    (when err? (reset!))))
+(check-clean! "mask_ in a thunk")
+
 ;;; restart-transaction!'s errors
 
 (check! "restart: count 0: a Chez error" (chez-error? restart-transaction!))

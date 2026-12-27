@@ -172,7 +172,7 @@ uses nothing from prims, so it is the same in both variants.
 | `(make-haskell-exception payload)` | a `&haskell-exception` condition. Its parent is `&serious` |
 | `(haskell-exception? c)` | is `c` one? |
 | `(haskell-exception-payload c)` | its payload |
-| `(raise-haskell-exception payload message)` | the funnel. With a `catch#` frame on the current thread: writes the frame's mask (1 stays 1, else 2; not for an STM frame), in one window with the read of the frame, then jumps to the innermost frame's escape with a `thrown` record (see (vhc runtime control)). The early write is GHC's `stg_raisezh`: no async exception can land at the old mask between `catch#`'s pop and `handle`'s own write (D278 (4)). GHC's `stg_raisezh` only touches the mask at a `CATCH_FRAME`, so STM frames get no write (D285). With none: raises a compound condition, `&haskell-exception` with payload and `&message` with message. Never returns |
+| `(raise-haskell-exception payload message)` | the funnel. With a `catch#` frame on the current thread: writes the frame's mask (1 stays 1, else 2; not for an STM frame), in one window with the read of the frame, then jumps to the innermost frame's escape with a `thrown` record (see (vhc runtime control)). The early write is GHC's `stg_raisezh`: no async exception can land at the old mask between `catch#`'s pop and `handle`'s own write (D278 (4)). GHC's `stg_raisezh` only touches the mask at a `CATCH_FRAME`, so STM frames get no write (D285). Mask frames are passed: the target is the innermost frame that is not one, and the landing's pop drops them (D302). With none: raises a compound condition, `&haskell-exception` with payload and `&message` with message. Never returns |
 | `(raise-haskell-exception-in-window payload message)` | the funnel for a caller whose window is open already (disable count 1): nothing runs between the caller's last write and the escape. The `atomically#` and `catchRetry#` landings use it, so no async exception is delivered between the end of the transaction (or the level's abort) and the re-raise |
 | `(take-landing-window!)` | the first form of every landing (`catch#`, `atomically#`, `catchRetry#`, `catchSTM#`): leaves the disable count at exactly 1. The funnel and `deliver-pending!` escape at 1, a retry, the re-run marker and a normal return come at 0. Small, so Chez inlines it at each call: no interrupt check comes before the disable, while the frame is not popped yet |
 | `atomically-frame-tag`, `catch-stm-frame-tag`, `catch-retry-frame-tag` | the STM frame tags: what `atomically#`, `catchSTM#` and `catchRetry#` put in their frame's handler slot (GHC's `ATOMICALLY_FRAME`, `CATCH_STM_FRAME`, `CATCH_RETRY_FRAME`). Shared constants of a private sealed record (uid `vhc:stm-frame-tag`), so no handler is `eq?` to one. The checker's type is the opaque `stm-frame-tag` (D285) |
@@ -266,7 +266,8 @@ Exports:
 | `(wake-thunk-waiters! q)` | wakes the waiters of `q`, newest first. For the update, control's re-raise update and the freeze |
 | `(remove-from-blackhole-queue! t)` | GHC's `removeFromQueues` for `BlockedOnBlackHole`, for throwTo and sched's `block!` entry. Interrupts off |
 | `frozen?`, `frozen-resume`, `frozen-dhead`, `frozen-stop`, `frozen-running`, `frozen-waiters` | the `frozen` record (below) |
-| `(freeze-update-list! head stop resume metacont)` | freezes the thunks from `head` down to `stop`: one `frozen` record per run (the run rule, below). Gives the top one (`#f` when `head` is `stop`). Count 1. sched's `deliver-pending!` calls it |
+| `(frozen-metacont rec)`, `(frozen-frames rec)` | the prompt frames and the mask frames of all of `rec`'s segments, top first. For the tests |
+| `(freeze-update-list! head stop resume metacont frames)` | freezes the thunks from `head` down to `stop`: one `frozen` record per run (the run rule, below), each with one segment of `metacont` and `frames`. Gives the top one (`#f` when `head` is `stop`). Count 1. sched's `deliver-pending!` calls it |
 | `resumed?`, `resumed-owner`, `resumed-rec`, `resumed-outer` | the `resumed` record (below) |
 | `(retire-record! rec)` | ends `rec`'s run: `running := 'retired`, its waiters woken. Interrupts off. For control's re-raise update |
 | `blackhole-waiters?`, `blackhole-waiters-blackhole`, `(blackhole-waiters-length q)` | the waiters record: the owner's blackhole, the number of waiters (tests) |
@@ -284,14 +285,20 @@ for 1…8 free variables; a `thunkv` is 32 plus its vector.
 The freeze (Note [Freezing] in `thunk.sls`; GHC's `raiseAsync`, which
 turns each update frame into an `AP_STACK`): an async exception
 gives every thunk from the head down to the handler frame's head one
-shared `frozen` record (sealed, uid `vhc:frozen`). Its fields:
+shared `frozen` record (sealed, uid `vhc:frozen-2`). Its fields:
 `resume`, a procedure that goes on in the continuation `K` taken at
 the delivery (count 1); `dhead`, the top thunk; `stop`, the link
 under the last one; `running`, `#f`, the resumer or `'retired`;
 `waiters`, `#f` until the resume, then the queue of the threads that
-wait for the record to retire; `metacont`, the thread's
-metacontinuation at delivery (its prompt frames, D300). `s1` and the slots
-stay as they are. A thunk whose code was a waiters record gets the
+wait for the record to retire; `segments`, the frames pushed inside
+the run, one segment per delivery, top first. A segment is a pair
+of the prompt frames above the delivery's target frame (D300) and
+the mask frames above it (D302), both top first, in that delivery's
+counts; live `catch#` frames are not kept yet (D303). Every record
+of one delivery gets the same segment (the resume keeps only the
+frames of its run); `frozen-metacont` and `frozen-frames` give all
+the segments' frames, for the tests. `s1` and the slots stay as
+they are. A thunk whose code was a waiters record gets the
 record too, and its waiters are woken in the same window: they force
 again and find the record.
 
@@ -307,20 +314,29 @@ thread runs, in `force-slow`'s window (count 1):
 4. `t`'s `code` := a `resumed` record (sealed, uid `vhc:resumed`:
    `kf`, `owner` me, `rec`, `outer` = `t`'s old link), `t`'s `s1` :=
    my head, head := `dhead`;
-5. call `rec`'s `resume`: `K` goes on in my thread, where the
+5. the run's prompt and mask frames come back on me as copies
+   (`splice-frozen-run!`): the frames of `metacont` and `frames`
+   whose head is a thunk from `dhead` down to `t` (the part that runs
+   again). They are placed by counts, as a `control0#` resume's
+   (thread's `splice-prompt-frames!` and `splice-handler-frames!`),
+   one segment at a time, the bottom one first, each by its own
+   counts; heads and masks are kept (D302);
+6. call `rec`'s `resume`: `K` goes on in my thread, where the
    delivery was (sched's `deliver-pending!` returns `'resume`, and its
    caller retries or returns: the retry contract, Note [Delivery] in
    `(vhc runtime sched)`).
 
-Nothing is done to the mask or the handler stack (D278 (2), (5)): the
-region runs at the resumer's mask, and a mask frame inside it writes
-its saved state on the resumer.
+Nothing is done to the mask (D278 (5)): the region runs at the
+resumer's mask, and a mask frame's exit inside it writes its saved
+state on the resumer. No `catch#` frame of the old thread is live in
+the region (D278 (2)).
 
 `t`'s update (`update-slow`'s resumed arm) does the writes, then:
 with no outer thunk left (`outer` is `rec`'s `stop`), `rec` retires
 and `kf` gets the value. Else the outer thunks get a fresh `frozen`
 record whose `resume` goes on right after this update (`call/cc`; it
-keeps `rec`'s `stop` and `metacont`), then `rec` retires and `kf` gets
+keeps `rec`'s `stop`, and the frames of `rec`'s segments whose head
+is still in its run), then `rec` retires and `kf` gets
 the value. A later forcer of an outer thunk resumes the fresh record:
 `t`'s value goes into the outer thunk's code in that forcer's thread,
 and no work is done twice (D57).
@@ -338,7 +354,11 @@ gets a new `code` in the same window; a retired record seen through
 The run rule (a delivery to the resumer inside the region whose
 handler frame is below `t`): the freeze's walk meets `t` (resumed by
 me). The run ends there: `t` and the old record's outer thunks join
-it, `t`'s `s1` := `outer`, and the old record retires. The walk goes
+it, `t`'s `s1` := `outer`, and the old record retires. The old
+record's segments, cut to the frames of the outer thunks, go under
+the new record's own: those frames never came onto me, and they are
+in the old thread's counts (GHC keeps them in the outer `AP_STACK`;
+D302). The walk goes
 on at `t`'s old link (my head before the resume) with a new record
 whose `resume` forces `t`, then gives the value to `kf`: my frames
 from before the resume live only in `kf`. So one delivery may make
@@ -2278,7 +2298,7 @@ Note [The thread guardian].
 | `label` | `#f` or a bytevector | `labelThread#` | `label` |
 | `status` | `threadStatus#`'s first result, GHC's code | sched's `block!` (the block reason), `wake!` and a round's `wake-to-front!` (running), `thread-exit!` (finished, died), `reset-scheduler!` | `what_next`, `why_blocked` |
 | `mask` | 0 unmasked, 1 uninterruptible, 2 interruptible (`getMaskingState#`) | the mask primops, `catch#`'s landing, `catchSTM#`'s landing, a retry landing in `catchRetry#` or `atomically#`, `reset-haskell-state!` | `flags` (BLOCKEX, INTERRUPTIBLE) |
-| `handlers` | handler frames (`catch#`, `atomically#`, `catchRetry#`, `catchSTM#`; the last three with an STM tag as handler, D285), innermost first; `'()` for none | `catch#`, `atomically#`, `catchRetry#`, `catchSTM#` (push and pop), cont's `control0#` (cut) and resume (copies), sched's `restart-from!`, `deliver-to!` and `raise-in!`, gc's `run-pending!` (hides and puts back the list), `reset-haskell-state!`, `kill-stale!` | the stack frames |
+| `handlers` | handler frames (`catch#`, `atomically#`, `catchRetry#`, `catchSTM#`; the last three with an STM tag as handler, D285; mask frames, with the mask tag, D302), innermost first; `'()` for none | `catch#`, `atomically#`, `catchRetry#`, `catchSTM#` (push and pop), the mask primops and `catch#`'s `handle` (mask frames), thunk's `resume!` (copies), cont's `control0#` (cut) and resume (copies), sched's `restart-from!`, `deliver-to!` and `raise-in!`, gc's `run-pending!` (hides and puts back the list), `reset-haskell-state!`, `kill-stale!` | the stack frames |
 | `saved-head` | the update-list head while the thread is not running; `#f` | sched's switch (`switch-out!`, `switch-in!`), `reset-scheduler!` | - |
 | `errno` | the thread's errno (D115) while it is not running; 0 at start | sched's switch | `saved_errno` |
 | `alloc-counter` | an exact integer, the bytes left. Other threads start at 0. The main thread runs from the start, so its field is seeded with the bytes allocated at load, and its first get gives about 0 | `setThreadAllocationCounter#`, `setOtherThreadAllocationCounter#` | `alloc_limit` |
@@ -2357,8 +2377,10 @@ blocked, unreachable main thread can be collected (§8.6, D103).
 | `make-blackhole`, `blackhole?`, `blackhole-owner` | a thread's blackhole: what a thunk's `code` holds while the thread evaluates it. The owner is the thread, or `#f` for thunk's no-thread blackhole. Sealed |
 | `(save-alloc-counter! t)`, `(load-alloc-counter! t)` | the switch's re-base of `alloc-counter`: to the raw bytes left, and back to an offset |
 | `status-running`, `status-blocked-on-mvar`, `status-blocked-on-black-hole`, `status-blocked-on-read`, `status-blocked-on-write`, `status-blocked-on-delay`, `status-blocked-on-msg-throw-to`, `status-blocked-on-mvar-read`, `status-finished`, `status-died` | the status codes: 0, 1, 2, 3, 4, 5, 12, 14, 16, 17 |
-| `make-handler-frame`, `handler-frame?`, `handler-frame-handler`, `-head`, `-mask`, `-escape`, `-depth`, `-outer` | a `catch#` frame: the handler, the update-list head and the mask at the push, the `call/1cc` escape, the metacontinuation depth at the push (`metacont-depth`, written at every push), and `outer`, the handler list under the frame. The handler is an STM tag in the frames of `atomically#`, `catchSTM#` and `catchRetry#` (D285). The landings pop to `outer` (D300). Immutable: a resume copies frames, it never changes one. Sealed, uid `vhc:handler-frame-4` |
+| `make-handler-frame`, `handler-frame?`, `handler-frame-handler`, `-head`, `-mask`, `-escape`, `-depth`, `-outer` | a `catch#` frame: the handler, the update-list head and the mask at the push, the `call/1cc` escape, the metacontinuation depth at the push (`metacont-depth`, written at every push), and `outer`, the handler list under the frame. The handler is an STM tag in the frames of `atomically#`, `catchSTM#` and `catchRetry#` (D285), and the mask tag in a mask frame, whose escape is `#f` (D302). The landings pop to `outer` (D300). Immutable: a resume copies frames, it never changes one. Sealed, uid `vhc:handler-frame-4` |
 | `(copy-handler-frames frames heads masks dm hs)` | for a resume: `hs` with a copy of each of `frames` (top first) on top, with the given head and mask (`heads`, `masks`: lists parallel to `frames`), `depth + dm`, and `outer` the list under the copy. Pure |
+| `(splice-handler-frames! t frames heads masks dm)` | `t`'s handlers := `copy-handler-frames` of them. In the caller's window. For cont's and thunk's resumes (D302) |
+| `mask-frame-tag`, `(mask-frame? f)` | the mask frames' tag (a private sealed record, uid `vhc:mask-frame-mark`) and its test. control pushes and pops mask frames; every walker of the handler list passes them (D302) |
 | `(landing-frame t r)` | the frame a landing pops: the thrown's frame for a `thrown` `r`, else the top one. Reads only |
 | `(pop-to-frame! t f)` | a landing's pop: handlers := `f`'s `outer`, metacont cut to `f`'s depth. In the caller's window |
 | `make-thrown`, `thrown?`, `thrown-frame`, `-payload`, `-message` | what an escape gets: the frame it aims at, the Haskell exception value, the message. Sealed, uid `vhc:thrown` |
@@ -2369,6 +2391,7 @@ blocked, unreachable main thread can be collected (§8.6, D103).
 | `(push-prompt-frame! t f)`, `(pop-prompt-frame! t)`, `(cut-metacont! t depth)` | push; pop and give the top (none: a Chez error); drop the frames whose `mdepth` is above `depth`. In the caller's window (count 1 or more) |
 | `(find-prompt-frame t tag)` | two values: the innermost frame with `tag` (or `#f`), and the frames above it, top first. In the caller's window |
 | `(copy-prompt-frame f head mask trec dh dm)` | a copy for a resume: the same tag and outer, the given head, mask and trec, `hdepth + dh`, `mdepth + dm`. Pure |
+| `(splice-prompt-frames! t frames heads masks trec dh dm)` | pushes `copy-prompt-frame`s of `frames` (top first), bottom first, with `heads` and `masks` (lists parallel to `frames`). In the caller's window. For cont's and thunk's resumes (D302) |
 | `make-throwto-msg`, `throwto-msg?`, `throwto-msg-source`, `-target`, `-payload`, `-message`, `-raised?` | one async exception (GHC's `MessageThrowTo`): the thrower or `#f` (the runtime's own), the target thread, the payload (not forced), the message, and `raised?`: `#t` when GHC would have raised it at the throw (`raiseAsync`), so the target only has to take it at its next step (at most one, always first; sched's Note [Delivery]). `pending` holds them; a thrower blocked in `throwTo` has its entry in `blocked-on`. Sealed, immutable, uid `vhc:throwto-msg-2` |
 | `(current-thread)`, `(set-current-thread! t)` | read and write the running thread. A top-level variable, like the update-list head (D38). At load it is the main thread; `#f` while sched itself runs. The setter is for sched and the tests |
 
@@ -2442,7 +2465,8 @@ across a GC, raw on another thread, Int64 wrap, "Other" on the
 running thread), the mutable slots round-trip (a bignum alloc
 counter), and the metacontinuation's records and helpers (uids,
 immutable frames, the copiers, `landing-frame`, `pop-to-frame!`, the
-list helpers in a window, `kill-stale!` clears `metacont`).
+list helpers in a window, `kill-stale!` clears `metacont`), and
+`mask-frame?` and the two splice helpers (D302).
 `tests/unit/primops-contract.ss` checks the arity and result count of the 13 primops against the table: its
 `special-args` gives them a thread where they need one.
 `tests/run/core/control/` runs `myThreadId#` and `threadStatus#` as
@@ -2583,13 +2607,13 @@ re-raise update] in the source.
 As GHC's `stg_raisezh`: the handler runs masked. Interruptible (2),
 unless the saved mask was uninterruptible (1 stays 1). The raise
 funnel writes this mask before the escape (D278 (4)); `handle`
-writes it again, which changes nothing. If the saved
-mask was 0, it is set back to 0 after the handler returns, so then
-the handler call is not in tail position (GHC pushes an unmask frame
-too). If the saved mask was not 0, the handler call is a tail call. A
-raise out of a handler lands at an outer frame, which sets its own
-mask. Observable in M3 only through `getMaskingState#` inside a
-handler.
+writes it again, which changes nothing. If the saved mask was 0,
+the handler runs under a mask frame (pushed in the landing's window)
+that goes back to 0 when it returns, so then the handler call is not
+in tail position (GHC pushes an unmask frame too, D302). If the
+saved mask was not 0, the handler call is a tail call. A raise out
+of a handler lands at an outer frame, which sets its own mask.
+Observable in M3 only through `getMaskingState#` inside a handler.
 
 ### One value
 
@@ -2611,37 +2635,54 @@ interruptible.
 
 Each one (the helper `with-mask`):
 
-1. sets the new mask. To 0 through `restore-mask!`: a pending async
-   exception is raised there, before `io`;
+1. in one window: pushes a mask frame (`push-mask-frame!`) that goes
+   back to the old mask, and sets the new one; to 0 it checks the
+   allocation limit and raises a pending async exception there,
+   before `io`. One window: inside a thunk a delivery between the
+   push and the write would let a resumer write the old thread's
+   mask (D300 (6));
 2. forces `io`, so a thunk `io` is evaluated under the new mask, as
    GHC applies it;
 3. runs `(apply1 io 0)`;
-4. on normal return, puts the old mask back (`restore-mask!`) and
-   returns the one value. This is GHC's return frame (`stg_*_ret`).
+4. on normal return, `pop-mask-frame!`: pops the top frame (a mask
+   frame, else a Chez error) and goes back to the mask read from the
+   frame, in a window, delivering at 0 as `restore-mask!`. When the
+   frame's mask is the current one it writes nothing and does not
+   look at the pending list. This is GHC's return frame
+   (`stg_*_ret`).
 
-If the old mask already equals the new one, step 3 is a tail call and
-there is no step 4. So a loop through a mask primop in tail position
-runs in constant stack.
+A mask frame is a `handler-frame` with thread's `mask-frame-tag` in
+the handler slot, escape `#f` and the mask to go back to (D302). One
+is pushed at every call, also when the mask stays, as GHC
+(`Exception.cmm` 161-275). The mask lives in the frame, not in a
+closure, so a `control0#` resume can re-base it (cont's rules 2 and
+3) and a frozen thunk's resume can put a copy on the forcer (thunk's
+Note [Resuming]). The raise funnel, `deliver-pending!`,
+`has-handler-frame?`, `retry#` and the STM landings on a retry pass
+mask frames; a landing pops to its frame's `outer`, which drops the
+mask frames above it. A Scheme-level escape out of a mask primop
+leaves its frame, as a `catch#` frame (the tool rule). A loop through
+a mask primop in tail position grows the Chez stack.
 
 An exception passing through needs nothing here: the `catch#` frame
 saved the mask at the push, and its landing restores it. This gives
 GHC's state (GHC replays the mask frames it crosses) because of one
 invariant: **every IO action returns normally with the mask it was
 entered with**. The mask primops restore it, the `catch#` landing ends
-at the saved state, and `reset-haskell-state!` is for tools only. It
-is also why the old = new tail call is safe: `io` returns at new,
-which is old. Every new writer of the mask (STM's `catchSTM#`, M4's
-resumption) must save and restore it the same way. stm does.
+at the saved state, and `reset-haskell-state!` is for tools only.
+Every new writer of the mask (STM's `catchSTM#`, a resume) must save
+and restore it the same way. stm does.
 
 Pending async exceptions are delivered (sched's `deliver-pending!`,
 Note [Delivery]) when the mask goes to 0: at
-`unmaskAsyncExceptions#`'s entry, and in `restore-mask!` when it
-restores 0 (after a mask primop called from unmasked code, and after
-a handler whose saved mask was 0). Inside a transaction too: the
-delivery aborts it (D290).
-Before it looks, `restore-mask!` to 0 checks the allocation limit
-(sched's `check-alloc-limit!`): a thread over it gets
-`AllocationLimitExceeded` queued, so it is raised there (D283).
+`unmaskAsyncExceptions#`'s entry, and in `pop-mask-frame!` and
+`restore-mask!` when they write 0 (after a mask primop called from
+unmasked code, and after a handler whose saved mask was 0). Inside a
+transaction too: the delivery aborts it (D290). Before it looks,
+each of them (`with-mask` at 0, `pop-mask-frame!`, `restore-mask!`)
+checks the allocation limit (sched's `check-alloc-limit!`): a thread
+over it gets `AllocationLimitExceeded` queued, so it is raised there
+(D283).
 The landing itself delivers nothing: the handler runs masked. The
 write and the look are one window: write 0 first, then look at the
 queue (GHC's `stg_unmaskAsyncExceptionszh`). GHC looks at unmask only
@@ -2758,15 +2799,15 @@ raises (a frozen or resumed thunk), nothing catches that, and
   updated only if the tool asks (`re-raise-update!`, as `vhc-run`
   does).
 - `catch#` returns one value by construction (GHC: by restriction).
-- The mask frames. GHC pushes a return frame even when the mask does
-  not change, so a raw mask-in-mask loop grows GHC's stack; ours is a
-  tail call. GHC pops the frame on top when it would set the state
-  being set now (mask from unmasked over a `mask_ret`, unmask over an
-  `unmask_ret`), so `mask`/`restore` alternation stays flat. That is
-  not ported: a Chez procedure can't see or pop its caller's frame
-  through documented Chez. So deep mask/unmask alternation in tail
-  position grows the Chez stack (heap memory, not a crash). Nothing
-  else is observable.
+- The mask frames are pushed as GHC's, also when the mask does not
+  change (D302). GHC pops the frame on top when it would set the
+  state being set now (mask from unmasked over a `mask_ret`, unmask
+  over an `unmask_ret`), so `mask`/`restore` alternation stays flat.
+  That is not ported (spec §11): a Chez procedure can't see its
+  caller's frame through documented Chez. So deep mask/unmask
+  alternation in tail position grows the Chez stack (heap memory, not
+  a crash), and inside a `control0#` region `unmask (block X)` keeps
+  both frames: X resumes at `block`'s mask, not the resumer's.
 - Panics are a Scheme condition, not a process abort.
 - An uncaught exception prints `displayException`'s text (in
   `vhc-run`). GHC's default uncaught handler prints
@@ -2803,10 +2844,13 @@ state with every primop (`io` sees the new mask, one value, the old
 mask after, a thunk `io` forced under the new mask), nesting as GHC
 (and `base`'s `mask` written in Scheme), the mask after a caught
 exception in eight nesting orders, a raise with no frame through a
-mask, constant depth for 10 and 100000 calls in tail position when
-old = new (`inspect/object`'s `depth`), 10000 mask/unmask
-alternations (the depth is printed, not checked), and a raise at the
-bottom of a deep tail loop. `tests/run/core/exceptions/` runs
+mask, the depth grows for 1000 and 100000 calls in tail position
+when old = new (a mask frame each, D302; `inspect/object`'s `depth`),
+10000 mask/unmask alternations (the depth is printed, not checked),
+a raise at the bottom of a deep tail loop, and the mask frames (one
+per call, also mask in mask and unmask in unmask; one under a
+handler entered at 0, none at 2; a Scheme escape leaves one, the
+reset clears it). `tests/run/core/exceptions/` runs
 compiled Core. So does `tests/run/core/control/`: a mask around an
 `MVar#` take and a raise, the value put back and the exception
 raised again, caught outside; and a retry under a mask. The contract test checks the seven primops' arity and
@@ -2998,11 +3042,13 @@ mask (a plain write: a `mask_` through
 `stm-rerun-mark`. The frames the body pushed in between (`catch#`
 ones too, with the atomically frame's head) are dropped without
 running, as GHC drops the frames right above its `ATOMICALLY_FRAME`.
-A frame pushed inside a thunk the transaction forced (another head)
-makes the restart skip (`restart-transaction!` gives `#f`): it would
-sit in the frozen run, and on resume its landing would write its
-stale `outer` back. GHC keeps such frames in the `AP_STACK`; VHC
-can't put them back until S05's splice. That zombie is caught at its
+A frame (a `catch#` or a mask frame, D302) pushed inside a thunk the
+transaction forced (another head) makes the restart skip
+(`restart-transaction!` gives `#f`): it would sit in the frozen run,
+and on resume its landing would write its stale `outer` back. GHC
+keeps such frames in the `AP_STACK`; the restart records none yet
+(`restart-from!` passes `'()` frames; T03b records them and drops
+the skip). That zombie is caught at its
 next `yield#`, slice end or commit, and one that loops forever there
 hangs (spec §11; the human's decision, 2026-12-18). The landing tests the marker first and only runs `atomically#` again
 (below, "(vhc runtime stm)"). A resumer of the frozen thunks continues
@@ -3147,7 +3193,8 @@ not current goes on at safe point (i) or (iv), so it takes the entry
 before any Haskell code. A target with no frame and nothing under
 evaluation (no saved head) dies at once in the thrower's window
 (GHC's `STOP_FRAME` case): `threadStatus#` gives 17 right after
-`killThread#`. Not main. `thread-exit!` wakes the throwers still
+`killThread#`. Not main. "A frame" here is `has-handler-frame?`'s:
+not an STM frame or a mask frame (D302). `thread-exit!` wakes the throwers still
 blocked on the thread's entries, with 0 (`awakenBlockedExceptionQueue`).
 
 `deliver-pending!` (count 1) pops the first entry, wakes its source
@@ -3169,7 +3216,11 @@ at them.
 Inside a transaction (D290; a port of GHC 9.14.1's `raiseAsync` at
 `ATOMICALLY_FRAME`, `CATCH_STM_FRAME` and `CATCH_RETRY_FRAME`, and
 of its `stg_atomically` closure, #5866). The frame `deliver-pending!`
-aims at is the innermost one that is not an STM frame. The STM
+aims at is the innermost one that is not an STM frame or a mask
+frame. The mask frames on the way go in the records' `frames` (above
+the atomically frame for run 1, below it for run 2), and a resume
+puts copies of the ones of its run back (thunk's resume, D302); the
+records' `metacont` is the prompt frames above the target. The STM
 frames on the way are passed, and stm's abort hook
 (`abort-transaction!`) handles their transaction: past the
 atomically frame the trec is dropped; else (a `catch#` inside the
@@ -3502,7 +3553,9 @@ and a stale errno. Main's `pending` is emptied too.
   any thunk, masked or not; inside one, three nested thunks (one
   record, the links and slots kept), and a thunk under `catch#` in
   another (only the inner frozen); no frame (status 17; a Chez error
-  in main); killed before it ran; the queued shape at each safe
+  in main); killed inside `unmask` under `mask_` with no `catch#`
+  (only mask frames: dies at once, D302); killed before it ran; the
+  queued shape at each safe
   point (`mask_`'s end, `unmask`, `block!`'s entry for a take, a
   delay and a blackhole, mask 1 waits); the source woken; two
   entries; the landing in another thread (S10's case 5b); the timer
@@ -3545,9 +3598,12 @@ and a stale errno. Main's `pending` is emptied too.
   the resume (it lands in the resumer's frame; the old thread's mask
   untouched); the mask across a resume (four rows) and an unmask
   inside the region with an entry pending (frozen again, finished
-  without a second take); T3279's steps; a delivery at the timer's
+  without a second take); the record's mask frame and its copy on
+  the resumer, and a `prompt#` with a `mask_` inside a frozen thunk
+  (D302); T3279's steps; a delivery at the timer's
   marked spot resumed by another thread; a delivery inside a resumed
-  region (the run rule, three orders, nested.hs); async001,
+  region (the run rule, three orders, nested.hs; and with a mask
+  frame or a prompt frame in the outer thunk, D302); async001,
   conc014 and conc015's shapes; a thunk killed at a yield and forced
   again by the same thread; a re-raise through a resumed thunk (with
   a waiter); `<<loop>>` for the runner; a dead runner (the orphan
@@ -3650,9 +3706,9 @@ The model (the spike's, `spikes/s10-cont/`, D299):
   `call/cc`, as a copy of the frame can exit through it again. The
   body's exit pops the top frame and goes to its outer. The top
   frame's head must be the current head: else a Chez error, raised
-  before the pop, so nothing changes (the shape
-  of a `prompt#` inside a thunk frozen by a delivery, until S05's
-  frozen-run splice).
+  before the pop, so nothing changes. A `prompt#` inside a thunk
+  frozen by a delivery passes: the resume puts a copy of its frame,
+  with the same head, on the resumer (thunk's resume, D302).
 - `control0#` fails with `NoMatchingContinuationPrompt` (by name,
   the placeholder symbol when `base` is not loaded, GHC's text) and
   changes nothing when there is no frame with the tag, the head moved
@@ -3662,16 +3718,24 @@ The model (the spike's, `spikes/s10-cont/`, D299):
   both lists and drops the matching frame too (GHC). The mask becomes
   the prompt's (GHC's rule 1); when that is 0, a pending async
   exception is delivered in the outer, before `f`. `f` is forced and
-  called in the outer, with `k`.
+  called in the outer, with `k`. `captured` notes whether the region
+  holds a mask frame (`masked?`).
 - `k` is a function value of arity 2 (the action, then `State#`), as
   GHC's `stg_CONTINUATION`: `(apply2 k m 0)`, or a PAP through
   `apply1`. It pushes an end-of-region frame (outer: the caller's
   continuation) and copies of the region's prompt and handler frames,
-  placed by counts. The copies get the caller's head, mask and trec.
-  The thread keeps the caller's mask (rules 2 and 3 need mask frames:
-  S05's next task). Nothing captured is changed: `k` can run many
-  times, in any thread. `k`'s data is a private `captured` record
-  (uid `vhc:captured`).
+  placed by counts (thread's `splice-prompt-frames!` and
+  `splice-handler-frames!`). The copies get the caller's head and
+  trec. The mask follows GHC's rules 2 and 3 (D302): the mask becomes
+  the capture mask iff the region holds a mask frame, else the
+  caller's stays, and when that sets 0 `restore-mask!` runs in the
+  region before `m`; the copies of the outermost region mask frame
+  and of the frames below it get the caller's mask, the ones above
+  keep theirs, and with no mask frame all get it; a copied prompt
+  frame gets the caller's mask iff no region mask frame is below it.
+  Nothing captured is changed: `k` can run many times, in any
+  thread. `k`'s data is a private `captured` record (uid
+  `vhc:captured-2`).
 - Windows: every write of `handlers` or `metacont`, with the jump
   that goes with it, is one window that starts before the read of
   `(current-thread)`. The capture, the resume and the exit end it in
@@ -3682,11 +3746,18 @@ Tests: `tests/unit/rt-cont.ss` (both variants): the spike's cases
 1-4 and 8 and its stress, a copy's handler count re-based and the
 order of two copies, a capture through a resumed region, `k`
 from another thread, a failure that changes nothing, `k` and `f` as
-function values, rule 1 with a delivery at the capture, the
-landings, depths and the restart, preemption, the known gap (a
-`prompt#` in a frozen thunk is a Chez error at the exit), the push
-window of `catch#` (a delivery just before the push, the thunk
-resumed in another thread), and the tool reset.
+function values, rule 1 with a delivery at the capture, case 5 (the
+mask rules 2 and 3 on GHC's programs `cont_exn_masking`, T23513,
+`mask_between`, `mask_two_catch`, `handler_cap`, `same_mask`,
+`nogrow` as a known difference, a prompt above a mask frame, the two
+deliveries, a region `catch#` that re-raises or returns with a kill
+queued, a mask frame on the list; D302), the landings, depths and
+the restart, preemption, case 6 (a `prompt#` in a frozen thunk comes
+back on the resumer: the copy, its depth, `control0#` fails, the
+value; a kill caught inside a body; a thread with only an STM frame
+outside the prompt), the push window of `catch#` (a delivery just
+before the push, the thunk resumed in another thread), and the tool
+reset.
 `tests/unit/primops-contract.ss`: `control0#` runs inside a
 `prompt#` of its tag and resumes `k` (D301). Through the backend:
 `tests/lower/cont.vcore` (the IR; two `newPromptTag#` from
@@ -4196,8 +4267,9 @@ validation after a block (the commit re-runs), Note [STM
 Validation]'s zombie loop ended through `yield#` and through the
 timer alone at `-C0`, the restart writes the push's mask and passes a
 `catch#` frame, a thunk forced inside a restarted transaction is
-frozen and resumed (in main, and in another thread), the kernel's
-Chez errors, conc045's shape at `-C0` (2000, 2001, with restarts).
+frozen and resumed (in main, and in another thread), no restart
+past a `catch#` or a `mask_` inside a forced thunk (D288 (10),
+D302), the kernel's Chez errors, conc045's shape at `-C0` (2000, 2001, with restarts).
 `tests/unit/rt-stm-kill.ss` (D290): GHC #5866's shape (a thunk whose
 code runs a transaction, killed inside under a `catch#` in A, then
 forced by main after A moved on: the transaction runs again in main,
@@ -5273,8 +5345,9 @@ Index only. Each line points to the section that has the detail.
   D293): "(vhc runtime gc)". `tests/run/ghc` batch 4 and the
   Finalizers program run them as whole programs (D298).
 - Delimited continuations are in (D300): "(vhc runtime cont)". The
-  mask frames, the frozen-run splice and live frames in restarts are
-  S05's next tasks.
+  mask frames and the frozen-run splice are in (D302): "(vhc runtime
+  control)", "(vhc runtime thunk)". Live `catch#` frames in restarts
+  are T03b.
 - `errno` on a context switch: "(vhc runtime ffi): errno".
 - Signal delivery is done (D296): "(vhc runtime rts)", "Signals".
 - The `__collect_safe` calls: "(vhc runtime ffi): foreign calls".
