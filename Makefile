@@ -10,7 +10,9 @@ endif
 CABAL ?= cabal
 TIMEOUT ?= timeout -k 10
 BUILD_TIMEOUT ?= 600
-TEST_TIMEOUT ?= 600
+# Per test pass. The main pass takes about 5 min here, more than 10 on
+# the 2-core CI runner.
+TEST_TIMEOUT ?= 1200
 GEN_TIMEOUT ?= 120
 CHECK_TIMEOUT ?= 300
 PLUGIN_TIMEOUT ?= 900
