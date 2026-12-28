@@ -20,7 +20,8 @@
         (vhc runtime exception)
         (vhc runtime mvar)
         (vhc runtime thunk)
-        (vhc runtime thread))
+        (vhc runtime thread)
+        (only (vhc runtime cont) prim:newPromptTag^ prim:prompt^ prim:control0^))
 
 ;;; Helpers
 
@@ -450,6 +451,66 @@
                           (call-with-values (lambda () (prim:tryTakeMVar^ m)) list))))))
 (clean! "case 6 unmask")
 
+;; The delivery keeps y's mask frame in the record (D302), and B's
+;; resume puts a copy on B's list: inside, B sees its own frames and
+;; the copy. z notes the frame count after the take.
+(fresh!)
+(let* ([m (prim:newMVar^)]
+       [y (mask-y m)])
+  (killed-in "case 6 frames" (lambda () (whnf y)) status-blocked-on-mvar)
+  (let ([fs (frozen-frames (thunk-code y))])
+    (check-equal! "case 6 frames: the record keeps y's mask frame, saved 0"
+                  '((#t 0))
+                  (map (lambda (f) (list (mask-frame? f) (handler-frame-mask f))) fs)))
+  (prim:putMVar^ m 0)
+  (spawn (lambda () (note! 'b (whnf y))))
+  (check! "case 6 frames: B ends" (join!))
+  (check-equal! "case 6 frames: B's value" '(0 . 0) (seen-of 'b)))
+
+(define (mask-z m)
+  (mk (lambda ()
+        (mask2 (lambda ()
+                 (prim:takeMVar^ m)
+                 (length (thread-handlers (current-thread))))))))
+
+(check-equal! "case 6 frames: under mask1, B's frame and the copy" '(2 0)
+              (mask-row "case 6 frames B1" mask-z
+                        (lambda (z) (whnf z))
+                        (lambda (z)
+                          (list (mask1 (lambda () (whnf z)))
+                                (length (thread-handlers (current-thread)))))))
+(check-equal! "case 6 frames: at 0, the copy only" '(1 0)
+              (mask-row "case 6 frames B0" mask-z
+                        (lambda (z) (whnf z))
+                        (lambda (z)
+                          (list (whnf z) (length (thread-handlers (current-thread)))))))
+(clean! "case 6 frames")
+
+;; A prompt# and a mask_ inside the thunk, A killed in the take at 0,
+;; B forces it under uninterruptibleMask_: the prompt frame and the
+;; mask frame come back as copies. The run runs at B's mask (1); the
+;; mask_'s exit writes A's 0 on B (D278 (5)).
+(define (metacont-length) (length (thread-metacont (current-thread))))
+
+(define (prompt-mask-x m)
+  (let ([tag (prim:newPromptTag^)])
+    (mk (lambda ()
+          (prim:prompt^
+           tag
+           (lambda (s)
+             (mask2 (lambda ()
+                      (prim:takeMVar^ m)
+                      (list (get-mask) (metacont-length))))))))))
+
+(check-equal! "case 6 prompt+mask" '((1 1) 0 0 0)
+              (mask-row "case 6 prompt+mask" prompt-mask-x
+                        (lambda (x) (whnf x))
+                        (lambda (x)
+                          (let ([r (mask1 (lambda ()
+                                            (let ([v (whnf x)]) (list v (get-mask)))))])
+                            (append r (list (get-mask) (metacont-length)))))))
+(clean! "case 6 prompt+mask")
+
 ;;; Case 9: T3279's steps
 
 ;; u's handler throws to its own thread (delivered at once, masked or
@@ -611,6 +672,179 @@
 (case-11 "case 11 DC" 'DC)
 (case-11 "case 11 W" 'W)
 (clean! "case 11")
+
+;; The same with a mask frame or a prompt frame pushed inside t1
+;; (D302). B's resume runs only r, so t1's frame is never put on B; the
+;; run rule must keep it in the new record (from A's record), and C's
+;; resume of t1 puts it back. order: CD, or W (C waits while B runs).
+(define (case-11-frame label kind order)
+  (fresh!)
+  (set! child-errors '())
+  (let* ([m (prim:newMVar^)]
+         [tag (prim:newPromptTag^)]
+         [r (mk (lambda () (prim:takeMVar^ m)))]
+         [inside (lambda (io)
+                   (if (eq? kind 'mask)
+                       (mask2 io)
+                       (prim:prompt^ tag (lambda (s) (io)))))]
+         [t1 (mk (lambda ()
+                   (let ([v (inside (lambda () (whnf r)))])
+                     (tick! 't1-post)
+                     (note! 't1-post-by (current-thread))
+                     (+ v 1))))]
+         [b1 (mk (lambda () (+ (whnf r) 10)))]
+         [frames-of (lambda ()
+                      (let ([rec (thunk-code t1)])
+                        (if (eq? kind 'mask)
+                            (length (frozen-frames rec))
+                            (length (frozen-metacont rec)))))])
+    (killed-in label (lambda () (whnf t1)) status-blocked-on-mvar)
+    (let* ([before (frames-of)]
+           [b (spawn-caught 'b (lambda () (whnf b1)))])
+      (check-status! (string-append label ": B blocks") b status-blocked-on-mvar)
+      (let ([w (and (eq? order 'W) (spawn (lambda () (note! 'c (whnf t1)))))])
+        (when w
+          (check! (string-append label ": W waits")
+                  (wait-until (status-is? w status-blocked-on-black-hole))))
+        (kill b 'kill)
+        (check! (string-append label ": B ends")
+                (wait-until (lambda () (not (eq? (seen-of 'b) 'none)))))
+        (when w
+          (check-status! (string-append label ": W resumes the top record")
+                         w status-blocked-on-mvar))
+        (unless w
+          (check-equal! (string-append label ": the record's frames before and after B")
+                        '(1 1) (list before (frames-of))))
+        (let* ([c (or w (spawn (lambda () (note! 'c (whnf t1)))))]
+               [d (spawn (lambda () (note! 'd (whnf b1))))])
+          (check! (string-append label ": C and D block")
+                  (wait-until (all-blocked? (list c d))))
+          (prim:putMVar^ m 5)
+          (check! (string-append label ": C and D end") (join!))
+          (check-equal! (string-append label ": no Chez error") '() child-errors)
+          (check-equal! (string-append label ": values, t1's rest once") '(6 15 1)
+                        (list (seen-of 'c) (seen-of 'd) (count-of 't1-post)))
+          (check! (string-append label ": t1's rest in C")
+                  (eq? (seen-of 't1-post-by) c)))))))
+
+(case-11-frame "case 11 mask frame CD" 'mask 'CD)
+(case-11-frame "case 11 mask frame W" 'mask 'W)
+(case-11-frame "case 11 prompt frame CD" 'prompt 'CD)
+(case-11-frame "case 11 prompt frame W" 'prompt 'W)
+(clean! "case 11 frames")
+
+;; The run's own segment has frames too: r pushes one inside, and so
+;; does t1 (the review's X and Y). Two segments with frames in C's run:
+;; the old one cut to t1's frames, spliced first, each by its own
+;; counts. X: r's mask frame saved 1, t1's saved 0; after r returns C
+;; reads 1 in t1. Y: the depths read in r. Gives nothing: it checks.
+(define (case-11-two-segments label make-r make-t1 expect-record expect-in)
+  (fresh!)
+  (set! child-errors '())
+  (let* ([m (prim:newMVar^)]
+         [r (make-r m)]
+         [t1 (make-t1 r)]
+         [b1 (mk (lambda () (+ (whnf r) 10)))])
+    (killed-in label (lambda () (whnf t1)) status-blocked-on-mvar)
+    (let ([b (spawn-caught 'b (lambda () (whnf b1)))])
+      (check-status! (string-append label ": B blocks") b status-blocked-on-mvar)
+      (kill b 'kill)
+      (check! (string-append label ": B ends")
+              (wait-until (lambda () (not (eq? (seen-of 'b) 'none))))))
+    (let ([rec (thunk-code t1)])
+      (check-equal! (string-append label ": the record's prompt, mask frames")
+                    expect-record
+                    (list (length (frozen-metacont rec)) (length (frozen-frames rec)))))
+    (let* ([c (spawn (lambda ()
+                       (note! 'c (whnf t1))
+                       (note! 'c-after (list (get-mask)
+                                             (length (thread-handlers (current-thread)))
+                                             (metacont-length)))))]
+           [d (spawn (lambda () (note! 'd (whnf b1))))])
+      (check! (string-append label ": C and D block")
+              (wait-until (all-blocked? (list c d))))
+      (prim:putMVar^ m 5)
+      (check! (string-append label ": C and D end") (join!))
+      (check-equal! (string-append label ": no Chez error") '() child-errors)
+      (check-equal! (string-append label ": values") '(6 15) (map seen-of '(c d)))
+      (check-equal! (string-append label ": seen inside, by C") expect-in (seen-of 'in))
+      (check-equal! (string-append label ": C's lists after") '(0 0 0)
+                    (seen-of 'c-after)))))
+
+(case-11-two-segments
+ "case 11 X: a mask frame in r and in t1"
+ (lambda (m) (mk (lambda () (mask2 (lambda () (prim:takeMVar^ m))))))
+ (lambda (r)
+   (mk (lambda ()
+         (mask1 (lambda ()
+                  (let ([v (whnf r)])
+                    (note! 'in (list (get-mask)
+                                     (length (thread-handlers (current-thread)))))
+                    (+ v 1)))))))
+ '(0 2) '(1 1))
+(case-11-two-segments
+ "case 11 Y: a prompt frame in r and in t1"
+ (lambda (m)
+   (let ([tag (prim:newPromptTag^)])
+     (mk (lambda ()
+           (prim:prompt^ tag
+                         (lambda (s)
+                           (let ([v (prim:takeMVar^ m)])
+                             (note! 'in (map prompt-frame-mdepth
+                                             (thread-metacont (current-thread))))
+                             v)))))))
+ (lambda (r)
+   (let ([tag (prim:newPromptTag^)])
+     (mk (lambda () (+ 1 (prim:prompt^ tag (lambda (s) (whnf r))))))))
+ '(2 0) '(2 1))
+(clean! "case 11 two segments")
+
+;; control0# inside a resumed region: the copies' hdepth (dh, base-h)
+;; must match the forcer's list. f gives the handler count after the
+;; capture and the mask (rule 1). B forces x at 0 (the review's P and
+;; Q).
+(define (resumed-capture label make-x)
+  (fresh!)
+  (set! child-errors '())
+  (let* ([m (prim:newMVar^)]
+         [x (make-x m)])
+    (killed-in label (lambda () (whnf x)) status-blocked-on-mvar)
+    (prim:putMVar^ m 0)
+    (spawn (lambda ()
+             (note! 'b (whnf x))
+             (note! 'b-after (list (length (thread-handlers (current-thread))) (get-mask)
+                                   (metacont-length)))))
+    (check! (string-append label ": B ends") (join!))
+    (check-equal! (string-append label ": no Chez error") '() child-errors)
+    (list (seen-of 'b) (seen-of 'b-after))))
+
+(define (capture-here tag)
+  (prim:control0^ tag (lambda (k s)
+                        (list (length (thread-handlers (current-thread))) (get-mask)))))
+
+(check-equal! "resumed capture: prompt over mask_" '((0 0) (0 0 0))
+              (resumed-capture
+               "resumed capture: prompt over mask_"
+               (lambda (m)
+                 (let ([tag (prim:newPromptTag^)])
+                   (mk (lambda ()
+                         (prim:prompt^ tag
+                                       (lambda (s)
+                                         (mask2 (lambda ()
+                                                  (prim:takeMVar^ m)
+                                                  (capture-here tag)))))))))))
+(check-equal! "resumed capture: mask_ over prompt" '((1 2) (0 0 0))
+              (resumed-capture
+               "resumed capture: mask_ over prompt"
+               (lambda (m)
+                 (let ([tag (prim:newPromptTag^)])
+                   (mk (lambda ()
+                         (mask2 (lambda ()
+                                  (prim:prompt^ tag
+                                                (lambda (s)
+                                                  (prim:takeMVar^ m)
+                                                  (capture-here tag)))))))))))
+(clean! "resumed capture")
 
 ;;; async001: the catch# inside the thunk lands first
 

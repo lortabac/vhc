@@ -104,7 +104,7 @@
           blackhole-waiters? blackhole-waiters-blackhole blackhole-waiters-length
           ;; Freezing (async exceptions) and resuming
           frozen? frozen-resume frozen-dhead frozen-stop frozen-running
-          frozen-waiters freeze-update-list!
+          frozen-waiters frozen-metacont frozen-frames freeze-update-list!
           resumed? resumed-owner resumed-rec resumed-outer retire-record!
           ;; Forcing
           force-thunk whnf
@@ -117,7 +117,11 @@
           (only (vhc runtime thread)
                 make-blackhole blackhole? blackhole-owner thread-blackhole
                 current-thread thread-status thread-blocked-on
-                status-finished status-died all-interrupts-on!))
+                status-finished status-died all-interrupts-on!
+                thread-handlers thread-metacont thread-trec metacont-depth
+                handler-frame-head handler-frame-mask handler-frame-depth
+                prompt-frame-head prompt-frame-mask prompt-frame-hdepth
+                prompt-frame-mdepth splice-handler-frames! splice-prompt-frames!))
 
   ;;; Records
 
@@ -640,8 +644,15 @@
   one. running is #f, the thread that resumed the record, or
   'retired. waiters is #f until the resume, then the queue of the
   threads that wait for the record to retire (Note [Resuming]).
-  metacont is the thread's metacontinuation at delivery ('() until
-  S05).
+  segments holds the frames pushed inside the run, as segments: one
+  per delivery, top first. A segment is a pair (metacont . frames):
+  the prompt frames above the delivery's target frame (D300) and the
+  mask frames above it (D302), both top first, in that delivery's
+  counts. Every record of one delivery gets the same segment: the
+  resume keeps only the frames of its run (by head). A restart's
+  segment has the catch# and mask frames above the atomically frame
+  pushed inside the run (D303); a delivery's has no catch# frame
+  (D290 (6): a delivery never freezes past a catch#).
 
   The run rule (D278 (3)). The walk meets a thunk y that this thread
   resumed (its code is a resumed record rr of ours): the thread was
@@ -651,7 +662,11 @@
   - the run ends at y. y and the old record's outer thunks (rr's
     outer down to the old stop) join it: code := rec. y's s1 :=
     outer (it was the resumer's head), and rec's stop := the old
-    stop. The old record retires: its waiters wake and find rec;
+    stop. The old record's segments, cut to the frames of the outer
+    thunks, go under rec's own: those frames were never put on this
+    thread, and they are in the old thread's counts. GHC keeps them
+    in the outer AP_STACK. The old record retires: its waiters wake
+    and find rec;
   - the walk goes on at y's old link (the resumer's head) with a new
     record. Its resume forces y, then gives the value to kf. The
     enable and disable around the force keep the count rule:
@@ -677,10 +692,19 @@
   - Call rec's resume: K goes on, in my thread, where the delivery
     was. Its frames read the current thread, not the one K was taken
     in (D278 (2)).
-  Nothing is done to the mask or the handlers. The region runs at my
-  mask, and a mask frame inside it writes its saved state on me
-  (D278 (5): GHC replays the mask frames). No handler frame of the
-  old thread is live in the region (D278 (2)).
+  - Before the resume, in the same window, the prompt and mask frames
+    pushed inside the part of the run that runs again come back on
+    me as copies (splice-frozen-run!): the frames whose head is a
+    thunk from rec's dhead down to t. GHC copies them back with the
+    stack. The copies are placed by counts, as a control0# resume's
+    (thread's splice helpers), one segment at a time, the bottom one
+    first. Heads and masks stay: the thunks are
+    on my list now, and the region runs at my mask. A mask frame's
+    exit then writes its saved state on me (D278 (5): GHC replays
+    the mask frames). A restart's catch# frames come back as copies
+    too: their landing pops the top frame, the copy, to its outer,
+    the resumer's list (D300, D303). Ported from spike S10 part 2
+    (spikes/s10-cont/cont.ss, frozen-splice!).
 
   t's update (update-slow's resumed arm) does the writes, then
   update-resumed!:
@@ -688,7 +712,8 @@
     and kf gets the value.
   - Else the outer thunks get a fresh record (refreeze!). Its resume
     is "go on here", taken with call/cc in the update. It keeps rec's
-    stop and metacont. Then rec retires, and kf gets the value. A
+    stop, and the frames of rec's segments whose head is still in its
+    run. Then rec retires, and kf gets the value. A
     later forcer of an outer thunk resumes the fresh record: t's
     update then returns the value into the outer thunk's code, in
     that forcer's thread. No work is done twice (D57). Without the
@@ -727,8 +752,8 @@
   ;; The frozen state of a run of thunks. See Note [Freezing].
   (define-record-type frozen
     (fields resume dhead (mutable stop) (mutable running) (mutable waiters)
-            metacont)
-    (nongenerative vhc:frozen)
+            (mutable segments))
+    (nongenerative vhc:frozen-2)
     (sealed #t))
 
   ;; The code of a frozen thunk that a thread resumed. kf is the
@@ -742,13 +767,14 @@
 
   ;; Freezes the update list from head down to stop: one record per
   ;; run (the run rule, Note [Freezing]). The top run's resume is
-  ;; resume. Gives the top record, or #f when head is stop. Count 1
+  ;; resume. Every record gets one segment of metacont and frames.
+  ;; Gives the top record, or #f when head is stop. Count 1
   ;; (interrupts off). The caller moves the head.
-  (define (freeze-update-list! head stop resume metacont)
+  (define (freeze-update-list! head stop resume metacont frames)
     (let run ([x head] [resume resume] [top #f])
       (if (eq? x stop)
           top
-          (let ([rec (make-frozen resume x stop #f #f metacont)])
+          (let ([rec (make-frozen resume x stop #f #f (segment metacont frames))])
             (let walk ([y x])
               (cond
                 [(eq? y stop) (or top rec)]
@@ -775,6 +801,14 @@
                             [kf (resumed-kf code)])
                         (thunk-code-set! y rec)
                         (recode-run! (resumed-outer code) (frozen-stop old) rec)
+                        ;; The old record's frames of the outer thunks
+                        ;; join rec, under this delivery's.
+                        (let ([outer-run (run-thunks (resumed-outer code)
+                                                     (frozen-stop old))])
+                          (frozen-segments-set!
+                           rec (append (frozen-segments rec)
+                                       (segments-in-run (frozen-segments old)
+                                                        outer-run))))
                         (thunk-s1-set! y (resumed-outer code))
                         (frozen-stop-set! rec (frozen-stop old))
                         (retire-record! old)
@@ -833,13 +867,82 @@
                   (frozen-waiters-set! rec (make-blackhole-waiters the-blackhole #f))
                   ;; The thunks above t are mine now (D122).
                   (recode-run! (frozen-dhead rec) t the-blackhole)
-                  ;; Read the old link before the relink.
-                  (thunk-code-set! t (make-resumed kf me rec (thunk-s1 t)))
-                  (thunk-s1-set! t head)
-                  (set! head (frozen-dhead rec))
+                  ;; Read the old link and the run before the relink.
+                  (let* ([outer (thunk-s1 t)]
+                         [run (run-thunks (frozen-dhead rec) outer)])
+                    (thunk-code-set! t (make-resumed kf me rec outer))
+                    (thunk-s1-set! t head)
+                    (set! head (frozen-dhead rec))
+                    (splice-frozen-run! rec me run))
                   ((frozen-resume rec))))])
         (enable-interrupts)
         v)))
+
+  ;; The thunks from x along s1 down to stop, stop not included. A #f
+  ;; before stop ends the list: the callers' walks check that. Count
+  ;; 1.
+  (define (run-thunks x stop)
+    (if (or (eq? x stop) (not x))
+        '()
+        (cons x (run-thunks (thunk-s1 x) stop))))
+
+  ;; The frames of frames (top first) whose head (head-of) is in run.
+  (define (frames-in-run frames run head-of)
+    (filter (lambda (f) (and (memq (head-of f) run) #t)) frames))
+
+;; A record's frames are segments, top first: one per delivery, a
+  ;; pair (metacont . frames), each in its own counts. The run rule
+  ;; puts the old record's segment under the new one (Note
+  ;; [Freezing]). No segment for no frame.
+  (define (segment metacont frames)
+    (if (and (null? metacont) (null? frames)) '() (list (cons metacont frames))))
+
+  ;; All the prompt frames, and all the handler frames (mask frames;
+  ;; a restart's catch# frames), of rec's segments, top first. For
+  ;; the tests.
+  (define (frozen-metacont rec) (apply append (map car (frozen-segments rec))))
+  (define (frozen-frames rec) (apply append (map cdr (frozen-segments rec))))
+
+  ;; The segments with only their frames whose head is in run. Empty
+  ;; segments go.
+  (define (segments-in-run segs run)
+    (fold-right (lambda (seg acc)
+                  (append (segment (frames-in-run (car seg) run prompt-frame-head)
+                                   (frames-in-run (cdr seg) run handler-frame-head))
+                          acc))
+                '() segs))
+
+  ;; resume!'s splice, in its window (count 1), before the resume: the
+  ;; prompt and mask frames of rec whose head is in run, and a
+  ;; restart's catch# frames, come back on me as copies. One segment
+  ;; at a time, the bottom one first: each is placed by its own
+  ;; counts. See Note [Resuming].
+  (define (splice-frozen-run! rec me run)
+    (for-each (lambda (seg) (splice-segment! me (car seg) (cdr seg)))
+              (reverse (segments-in-run (frozen-segments rec) run))))
+
+  ;; Copies of pfs and hfs (one segment, top first, not both empty) on
+  ;; me, re-based by counts. base-m and base-h are the metacont depth
+  ;; and the handler count under the lowest frame at the freeze; dm
+  ;; and dh move them to me's. Heads and masks stay. The spike's
+  ;; frozen-splice! (spikes/s10-cont/cont.ss).
+  (define (splice-segment! me pfs hfs)
+    (let-values ([(base-m base-h)
+                  (if (pair? pfs)
+                      (let ([low (car (last-pair pfs))])
+                        (values (- (prompt-frame-mdepth low) 1)
+                                (- (prompt-frame-hdepth low)
+                                   (length (filter (lambda (f)
+                                                     (< (handler-frame-depth f)
+                                                        (prompt-frame-mdepth low)))
+                                                   hfs)))))
+                      (values (handler-frame-depth (car (last-pair hfs))) 0))])
+      (let ([dm (- (metacont-depth me) base-m)]
+            [dh (- (length (thread-handlers me)) base-h)])
+        (splice-handler-frames! me hfs (map handler-frame-head hfs)
+                                (map handler-frame-mask hfs) dm)
+        (splice-prompt-frames! me pfs (map prompt-frame-head pfs)
+                               (map prompt-frame-mask pfs) (thread-trec me) dh dm))))
 
   ;; The update of resumed rr, after its writes. Count 1. Does not
   ;; return here: kf gets v, or, after a re-freeze, a later resumer of
@@ -864,11 +967,14 @@
                   v))))))
 
   ;; The thunks from outer down to rec's stop get a fresh record that
-  ;; goes on with resume. It keeps rec's stop and metacont. Count 1.
+  ;; goes on with resume. It keeps rec's stop, and the frames of rec
+  ;; whose head is still in the run. The splice filters again, but we
+  ;; must keep them: for a restart this is the only path that keeps an
+  ;; outer thunk's catch#. Count 1.
   (define (refreeze! outer rec resume)
-    (let ([stop (frozen-stop rec)])
-      (recode-run! outer stop
-                   (make-frozen resume outer stop #f #f (frozen-metacont rec)))))
+    (let* ([stop (frozen-stop rec)]
+           [segs (segments-in-run (frozen-segments rec) (run-thunks outer stop))])
+      (recode-run! outer stop (make-frozen resume outer stop #f #f segs))))
 
   ;; rec's run is over: no thunk has it as code any more. Its waiters
   ;; wake and force again. Interrupts off. For the update, the run

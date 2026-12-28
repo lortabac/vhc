@@ -4,7 +4,7 @@
         (vhc runtime exception)
         (only (vhc runtime thread) thread-handlers thread-handlers-set! current-thread
               thread-mask thread-mask-set! make-handler-frame thrown?
-              thrown-payload))
+              thrown-payload mask-frame-tag))
 
 ;;; Exports
 
@@ -77,20 +77,23 @@
 ;; With a frame: the mask is written before the escape (D278 (4)),
 ;; 2 for a saved 0 or 2, 1 for a saved 1. The escape here records the
 ;; mask it sees. Not for an STM frame (a tag as handler, D285): the
-;; mask is kept.
-(define (mask-at-escape handler saved)
+;; mask is kept. above: frames put on top of the frame (mask frames:
+;; the funnel passes them, D302).
+(define (mask-at-escape handler saved . above)
   (let* ([t (current-thread)]
          [r (call/1cc
              (lambda (k)
                (thread-handlers-set!
-                t (list (make-handler-frame handler #f saved
-                                            ;; The funnel escapes at count 1.
-                                            (lambda (th)
-                                              (let ([on? (interrupts-on?)])
-                                                (enable-interrupts)
-                                                (k (list (thread-mask t) (thrown? th)
-                                                         (thrown-payload th) on?))))
-                                            0 '())))
+                t (append above
+                          (list (make-handler-frame
+                                 handler #f saved
+                                 ;; The funnel escapes at count 1.
+                                 (lambda (th)
+                                   (let ([on? (interrupts-on?)])
+                                     (enable-interrupts)
+                                     (k (list (thread-mask t) (thrown? th)
+                                              (thrown-payload th) on?))))
+                                 0 '()))))
                (raise-haskell-exception 'boom "boom")))])
     (thread-handlers-set! t '())
     (thread-mask-set! t 0)
@@ -108,7 +111,20 @@
               (mask-at-escape catch-stm-frame-tag 2))
 (check-equal! "raise: catchRetry#'s frame: mask kept" '(0 #t boom #f)
               (mask-at-escape catch-retry-frame-tag 2))
+(define (a-mask-frame) (make-handler-frame mask-frame-tag #f 1 #f 0 '()))
+(check-equal! "raise: a mask frame on top is passed" '(2 #t boom #f)
+              (mask-at-escape 'h 0 (a-mask-frame) (a-mask-frame)))
 (check-clean! "raise with a frame")
+
+;; Only mask frames: the Scheme raise, as with no frame.
+(let ([c (raised (lambda ()
+                   (thread-handlers-set! (current-thread) (list (a-mask-frame)))
+                   (raise-haskell-exception 'boom "boom")))])
+  (check-equal! "raise: only a mask frame: a Scheme raise" '(#t boom #t)
+                (list (haskell-exception? c) (haskell-exception-payload c)
+                      (interrupts-on?)))
+  (thread-handlers-set! (current-thread) '()))
+(check-clean! "raise with only a mask frame")
 
 ;;; take-landing-window!
 

@@ -86,7 +86,11 @@
   ;; Raises the Haskell exception payload. message is the text a
   ;; Scheme-level catcher prints. With a catch# frame, jumps to the
   ;; innermost one. Else raises a &haskell-exception with a &message.
-  ;; Never returns.
+  ;; Never returns. Mask frames (thread.sls) are passed: they are
+  ;; never a target. The landing's pop drops them (GHC's unwind). GHC
+  ;; writes the flags as it passes them; the catch frame's saved mask
+  ;; gives the same state (Note [Mask frames] in (vhc runtime
+  ;; control)).
   ;;
   ;; Before the jump it writes the handler's mask (1 stays 1, else 2),
   ;; in one window with the read of the frame, as GHC's stg_raisezh
@@ -117,17 +121,19 @@
   ;; ATOMICALLY_FRAME and CATCH_RETRY_FRAME in one go).
   (define (raise-haskell-exception-in-window payload message)
     (let ([t (current-thread)])
-      (let ([frames (thread-handlers t)])
-        (if (null? frames)
-            (begin
-              (enable-interrupts)
-              (raise (condition (make-haskell-exception payload)
-                                (make-message-condition message))))
-            (let ([frame (car frames)])
-              (unless (stm-frame? frame)
-                (thread-mask-set! t (if (= (handler-frame-mask frame) 1) 1 2)))
-              ;; Count 1: the landing takes the window over.
-              ((handler-frame-escape frame) (make-thrown frame payload message)))))))
+      (let loop ([frames (thread-handlers t)])
+        (cond
+          [(null? frames)
+           (enable-interrupts)
+           (raise (condition (make-haskell-exception payload)
+                             (make-message-condition message)))]
+          [(mask-frame? (car frames)) (loop (cdr frames))]
+          [else
+           (let ([frame (car frames)])
+             (unless (stm-frame? frame)
+               (thread-mask-set! t (if (= (handler-frame-mask frame) 1) 1 2)))
+             ;; Count 1: the landing takes the window over.
+             ((handler-frame-escape frame) (make-thrown frame payload message)))]))))
 
   ;; The first form of every landing: catch#'s (control.sls),
   ;; atomically#'s, catchRetry#'s and catchSTM#'s (stm.sls). The raise
@@ -198,7 +204,7 @@
     'ghc-internal:GHC.Internal.Control.Exception.Base.noMatchingContinuationPrompt)
 
   ;; The mangled names the runtime looks up, for the roots (D99,
-  ;; S05.T06). In load order: the closure loads their modules in this
+  ;; S05). In load order: the closure loads their modules in this
   ;; order (D247 (2)). Sorted (tests/unit/rt-exception.ss checks it).
   (define runtime-roots
     (list run-handlers-ptr-name

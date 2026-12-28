@@ -29,9 +29,11 @@
 ;;; thread-handlers, the head where it was, and the mask. A crossed
 ;;; frame's escape is still live: the next Haskell raise resumes the
 ;;; dead catch#'s continuation. Its handler runs and whatever followed
-;;; that catch# runs again, silently. A landing restores the list seen
-;;; at entry, so frames left inside a live catch# go when it lands:
-;;; only frames above the outermost Scheme catcher stay stale.
+;;; that catch# runs again, silently. A landing pops to its frame's
+;;; outer, and on a normal return its frame is the top one (D300). So
+;;; after such an escape inside a live catch#, its normal return pops
+;;; a stale frame and its own stays. Frames stay stale until the
+;;; reset.
 ;;;
 ;;; The tool rule: code that catches at the Scheme level must call
 ;;; (reset-haskell-state!) before it runs more Haskell code. It resets
@@ -56,15 +58,16 @@
 ;;; and a tool's that forks. It lives here, not in sched, because it
 ;;; needs re-raise-update! (sched can't import control).
 ;;;
-;;; The landing writes the handler stack outside any interrupt
-;;; window. The re-raise update of all the thunks and the head cut are
-;;; one window (Note [The re-raise update]). An async exception (sched's
-;;; deliver-pending!) lands here too, through the same escape: then
-;;; the thunks above the frame are frozen already and the walk is
-;;; empty. restore-mask! is a safe point: with the mask back at 0 it
-;;; delivers a pending async exception (Note [Delivery] in (vhc
-;;; runtime sched)). with-interrupts-disabled is a dynamic-wind, so
-;;; use disable-interrupts and enable-interrupts.
+;;; The push reads the thread and its list in a window (D300 (6)). The
+;;; landing's pop, re-raise update of all the thunks and head cut are
+;;; one window (take-landing-window!, Note [The re-raise update]). An
+;;; async exception (sched's deliver-pending!) lands here too, through
+;;; the same escape: then the thunks above the frame are frozen
+;;; already and the walk is empty. restore-mask! is a safe point:
+;;; with the mask back at 0 it delivers a pending async exception
+;;; (Note [Delivery] in (vhc runtime sched)). with-interrupts-disabled
+;;; is a dynamic-wind, so use disable-interrupts and
+;;; enable-interrupts.
 ;;;
 ;;; The runtime is checked --no-types. So this library can break some
 ;;; STYLE rules, and does:
@@ -74,6 +77,8 @@
 ;;;   re-raise-update-in-window!);
 ;;; - guard with else, in handle-uncaught!: a base handler must
 ;;;   not raise;
+;;; - a handler-frame whose handler is the mask tag and whose escape
+;;;   is #f (push-mask-frame!, Note [Mask frames]);
 ;;; - names with `:` and `^` (Note [Primop names] in (vhc backend
 ;;;   names)).
 ;;; The source is the same in both variants.
@@ -100,18 +105,24 @@
   ;; GHC does, so a raise while forcing it is caught here. Tools call
   ;; it too, with Scheme lambdas: (lambda (s) ...) and
   ;; (lambda (e s) ...).
+  ;;
+  ;; The push reads the thread and its list in a window (D300 (6)).
+  ;; Inside a thunk, a delivery can come just before it (the lambda's
+  ;; check). A resumer of that thunk then runs the rest, and the push
+  ;; must go on the resumer's list, not on the thread read at entry.
   (define (prim:catch^ io handler)
-    (let* ([t (current-thread)]
-           [outer (thread-handlers t)]
-           [r (call/1cc
-               (lambda (k)
-                 ;; Depth 0: no metacontinuation (D57).
-                 (thread-handlers-set!
-                  t
-                  (cons (make-handler-frame handler (update-list-head) (thread-mask t)
-                                            k 0 outer)
-                        outer))
-                 (apply1 (whnf io) 0)))])
+    (let ([r (call/1cc
+              (lambda (k)
+                (disable-interrupts)
+                (let* ([t (current-thread)]
+                       [hs (thread-handlers t)])
+                  (thread-handlers-set!
+                   t
+                   (cons (make-handler-frame handler (update-list-head) (thread-mask t)
+                                             k (metacont-depth t) hs)
+                         hs)))
+                (enable-interrupts)
+                (apply1 (whnf io) 0)))])
       ;; The landing. One window from the pop through the re-raise
       ;; walk and the head cut (take-landing-window! in (vhc runtime
       ;; exception)), so no restart (D288) or delivery lands between
@@ -119,11 +130,11 @@
       ;; the rest must not aim at this frame again (its escape is
       ;; shot). The thread is read again: a resumed computation can
       ;; land in another thread than the one that pushed (D278 (2)).
-      ;; outer is the list closed over here; S05 takes it from the
-      ;; frame.
+      ;; The pop goes to the frame's outer and cuts the
+      ;; metacontinuation to its depth (pop-to-frame!, D300).
       (take-landing-window!)
       (let ([t (current-thread)])
-        (thread-handlers-set! t outer)
+        (pop-to-frame! t (landing-frame t r))
         (if (thrown? r)
             (handle r)
             (begin (enable-interrupts) r)))))
@@ -135,26 +146,27 @@
   ;;
   ;; The mask, as GHC's stg_raisezh: the handler runs masked,
   ;; interruptible unless the saved state is uninterruptible (1 stays
-  ;; 1, else 2). If the saved state was unmasked, it is unmasked again
-  ;; after the handler returns: then the handler call is not in tail
-  ;; position (GHC pushes a return frame too). A raise out of the
-  ;; handler lands at an outer frame, which sets its own mask. The
-  ;; raise funnel wrote the same mask before the escape
-  ;; (raise-haskell-exception): the write here does nothing new. The
-  ;; mask is the current thread's (D278 (2)).
+  ;; 1, else 2). If the saved state was unmasked, the handler runs
+  ;; under a mask frame that goes back to 0 (GHC pushes
+  ;; stg_unmaskAsyncExceptionszh_ret, Exception.cmm 596-604): then the
+  ;; handler call is not in tail position. The frame is pushed in the
+  ;; landing's window. A raise out of the handler lands at an outer
+  ;; frame, which sets its own mask. The raise funnel wrote the same
+  ;; mask before the escape (raise-haskell-exception): the write here
+  ;; does nothing new. The mask is the current thread's (D278 (2)).
   (define (handle th)
     (let* ([frame (thrown-frame th)]
            [payload (thrown-payload th)]
            [stop (handler-frame-head frame)])
       (re-raise-update-in-window! stop payload (thrown-message th))
-      (let ([saved (handler-frame-mask frame)])
-        (thread-mask-set! (current-thread) (if (= saved 1) 1 2))
+      (let ([saved (handler-frame-mask frame)]
+            [t (current-thread)])
+        (thread-mask-set! t (if (= saved 1) 1 2))
+        (when (= saved 0) (push-mask-frame! t 0))
         (enable-interrupts)
         (let ([h (whnf (handler-frame-handler frame))])
           (if (= saved 0)
-              (let ([v (apply2 h payload 0)])
-                (restore-mask! (current-thread) 0)
-                v)
+              (pop-mask-frame! (apply2 h payload 0))
               (apply2 h payload 0))))))
 
   #| Note [The re-raise update]
@@ -288,10 +300,29 @@
   numbers). maskAsyncExceptions# sets 2, maskUninterruptible# 1,
   unmaskAsyncExceptions# 0, whatever the old state was (as GHC).
 
-  - Set the new state first, then force io and run it: GHC applies io
-    under the new state, so a thunk io is evaluated there too.
-  - Normal return: GHC pushes a return frame (stg_*_ret) that puts the
-    old state back. Ours is the let in with-mask.
+  - Every call pushes a mask frame (D302): a handler-frame with the
+    mask tag (mask-frame? in (vhc runtime thread)), escape #f, and the
+    mask to go back to (the mask before the call). GHC pushes a
+    return frame (stg_*_ret) at every call too, also when the mask
+    stays (Exception.cmm 161-275). handle pushes one with mask 0
+    under a handler entered at saved mask 0.
+  - The push and the new mask are one window: inside a thunk a
+    delivery between them would let a resumer write the old thread's
+    mask (D300 (6)). Then io is forced and run: GHC applies io under
+    the new state, so a thunk io is evaluated there too.
+  - Normal return: pop-mask-frame! pops the top frame and goes back
+    to the mask read from the frame, not from a closure. So a
+    control0# resume can re-base it (rules 2 and 3 in (vhc runtime
+    cont)), and a frozen thunk's resume puts a copy back on the
+    forcer (Note [Resuming] in (vhc runtime thunk)). When the frame's
+    mask is the current one there is no write and no look at the
+    pending list: an entry pending at 0 -> 0 waits for the next safe
+    point.
+  - Every walker of the handler list passes mask frames: the raise
+    funnel, deliver-pending!, has-handler-frame?, retry#, the STM
+    landings on a retry. A restart records the ones pushed inside a
+    forced thunk (sched's frames-in-thunks, D303). A landing pops to
+    its frame's outer, so the mask frames above it go (GHC's unwind).
   - An exception passing through: nothing to do here. The catch#
     frame saved the mask when it was pushed, and its landing restores
     it. GHC 9.14 instead replays the mask frames it crosses
@@ -302,32 +333,29 @@
     crossed frames, is the mask at the catch# push. Every writer of
     the mask must keep this: the mask primops restore it, handle ends
     at the saved state, reset-haskell-state! is for tools only. A new
-    writer (STM's catch, M4's resumption) must save and restore the
-    mask like catch# (stm.sls does).
-  - Old = new: io is called in tail position, with no frame. By the
-    invariant io returns at new, which is old, so there is nothing to
-    restore. A loop through a mask primop in tail position then runs
-    in constant stack. GHC pushes a frame here, so a raw mask-in-mask
-    loop grows GHC's stack.
-  - GHC does something else to avoid growing the stack: when the
-    frame on top is the return frame that would set the state being
-    set now (mask from unmasked with a mask_ret on top, unmask with an
-    unmask_ret on top), it pops it and pushes nothing. Not ported: a
-    Chez procedure can't see or pop its caller's frame through
-    documented Chez. So deep mask/unmask alternation in tail position
-    grows the Chez stack (heap memory, not a crash). No difference is
-    observable otherwise.
-  - Several values: the tail case happens to pass them, the restore
-    case does not. Both are outside the contract, as GHC.
+    writer (STM's catch, a resume) must save and restore the mask
+    like catch# (stm.sls does).
+  - GHC also avoids growing the stack: when the frame on top is the
+    return frame that would set the state being set now (mask from
+    unmasked with a mask_ret on top, unmask with an unmask_ret on
+    top), it pops it and pushes nothing. Not ported (spec §11, D302):
+    a Chez procedure can't see its caller's frame through documented
+    Chez. So a mask primop loop in tail position grows the Chez stack
+    (heap memory, not a crash), and inside a control0# region
+    unmask (block X) resumes X at block's mask, not the resumer's.
+  - Several values: outside the contract, as GHC.
   - with-mask has no `!`: on a normal return it puts the old mask
     back, so the call leaves no change. An exception leaves the new
     mask, and the catch# landing restores it.
+  - A Scheme-level escape out of a mask primop leaves its mask frame
+    on the list, as a catch# frame (the tool rule, the header).
   - Pending async exceptions are delivered when the mask goes to 0:
-    at unmaskAsyncExceptions#'s entry, and in restore-mask! when it
-    restores 0 (the end of mask_, a handler that ran unmasked before).
-    Both write the mask first, then look, in one window: GHC's
-    stg_unmaskAsyncExceptionszh. GHC looks at unmask only when the
-    thread was masked; ours looks at mask 0 too, so a pending
+    at unmaskAsyncExceptions#'s entry, and in pop-mask-frame! and
+    restore-mask! when they write 0 (the end of mask_, a handler
+    that ran unmasked before). Both write the mask first, then look,
+    in one window: GHC's stg_unmaskAsyncExceptionszh and
+    stg_unmaskAsyncExceptionszh_ret. GHC looks at unmask only when
+    the thread was masked; ours looks at mask 0 too, so a pending
     exception there is raised a few steps earlier. Not observable.
   - The same window checks the allocation limit first (sched's
     check-alloc-limit!), so a thread over it gets
@@ -350,19 +378,49 @@
         (deliver-pending!)))
     (enable-interrupts))
 
-  ;; See Note [Mask frames].
-  (define (with-mask new io)
+  ;; Pushes a mask frame that goes back to mask m. In the caller's
+  ;; window. See Note [Mask frames].
+  (define (push-mask-frame! t m)
+    (let ([hs (thread-handlers t)])
+      (thread-handlers-set!
+       t (cons (make-handler-frame mask-frame-tag (update-list-head) m #f
+                                   (metacont-depth t) hs)
+               hs))))
+
+  ;; The exit of a mask primop, or of a handler entered at 0: pops the
+  ;; top frame (a mask frame, else a Chez error) and goes back to its
+  ;; mask. Count 0 at entry and exit. Gives v.
+  (define (pop-mask-frame! v)
+    (disable-interrupts)
     (let* ([t (current-thread)]
-           [old (thread-mask t)])
-      (if (= new 0)
-          (restore-mask! t 0)
-          (thread-mask-set! t new))
-      (let ([f (whnf io)])
-        (if (= old new)
-            (apply1 f 0)
-            (let ([v (apply1 f 0)])
-              (restore-mask! (current-thread) old)
-              v)))))
+           [hs (thread-handlers t)])
+      (unless (and (pair? hs) (mask-frame? (car hs)))
+        (all-interrupts-on!)
+        (error 'pop-mask-frame! "the top frame is not a mask frame"))
+      (let ([saved (handler-frame-mask (car hs))])
+        (thread-handlers-set! t (handler-frame-outer (car hs)))
+        (unless (= saved (thread-mask t))
+          (thread-mask-set! t saved)
+          ;; restore-mask!'s body, in this window.
+          (when (= saved 0)
+            (check-alloc-limit! t)
+            (when (pair? (thread-pending t)) (deliver-pending!))))
+        (enable-interrupts)
+        v)))
+
+  ;; See Note [Mask frames]. deliver-pending! returns only in a
+  ;; resumer: then the resumer goes on here.
+  (define (with-mask new io)
+    (disable-interrupts)
+    (let ([t (current-thread)])
+      (push-mask-frame! t (thread-mask t))
+      (thread-mask-set! t new)
+      ;; restore-mask!'s body, in this window.
+      (when (= new 0)
+        (check-alloc-limit! t)
+        (when (pair? (thread-pending t)) (deliver-pending!))))
+    (enable-interrupts)
+    (pop-mask-frame! (apply1 (whnf io) 0)))
 
   ;; maskAsyncExceptions# io s. State# is erased.
   (define (prim:maskAsyncExceptions^ io) (with-mask 2 io))

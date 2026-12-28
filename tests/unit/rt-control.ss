@@ -118,9 +118,11 @@
   (check-equal! "outermost handler raises: message" "Haskell exception"
                 (condition-message c))
   ;; The handler ran masked and the raise skipped the unmask: a
-  ;; Scheme-level escape leaves the mask too (the tool rule).
+  ;; Scheme-level escape leaves the mask too (the tool rule), and the
+  ;; handler's mask-0 frame (D302).
   (check-equal! "outermost handler raises: left masked" 2 (thread-mask me))
-  (check-equal! "outermost handler raises: no frame" '() (thread-handlers me))
+  (check-equal! "outermost handler raises: the stale mask frame" '(#t)
+                (map mask-frame? (thread-handlers me)))
   (reset!))
 
 ;;; The re-raise update
@@ -509,6 +511,66 @@
   (check-equal! "nest umask/mask: back to 1" 1 mid)
   (check-clean! "nest umask/mask"))
 
+;;; Mask frames (D302)
+
+;; Each call pushes a mask frame, also when the mask stays; the exit
+;; pops it and goes back to the frame's mask.
+(let ([inside #f])
+  (mask (lambda (s)
+          (let ([hs (thread-handlers me)])
+            (set! inside (list (length hs) (mask-frame? (car hs))
+                               (handler-frame-mask (car hs))
+                               (handler-frame-escape (car hs)))))
+          0))
+  (check-equal! "mask frame: one inside mask_, saved 0, no escape" '(1 #t 0 #f) inside)
+  (check-equal! "mask frame: none after, mask 0" '(() 0)
+                (list (thread-handlers me) (get)))
+  (check-clean! "mask frame"))
+
+(let ([inside #f])
+  (mask (lambda (s) (mask (lambda (s) (set! inside (length (thread-handlers me))) 0))))
+  (check-equal! "mask frame: mask_ in mask_ sees 2 frames" 2 inside)
+  (check-clean! "mask frame: mask_ in mask_"))
+
+(let ([inside #f])
+  (unmask (lambda (s)
+            (unmask (lambda (s) (set! inside (length (thread-handlers me))) 0))))
+  (check-equal! "mask frame: unmask in unmask sees 2 frames" 2 inside)
+  (check-clean! "mask frame: unmask in unmask"))
+
+;; A handler entered at saved mask 0 runs under a mask frame that goes
+;; back to 0 (GHC's unmask frame under the handler).
+(let ([inside #f])
+  (catch (lambda (s) (prim:raise^ 'q))
+         (lambda (e s)
+           (let ([hs (thread-handlers me)])
+             (set! inside (list (get) (length hs) (mask-frame? (car hs))
+                                (handler-frame-mask (car hs)))))
+           'h))
+  (check-equal! "mask frame: a handler at 0 runs under one" '(2 1 #t 0) inside)
+  (check-equal! "mask frame: none after the handler, mask 0" '(() 0)
+                (list (thread-handlers me) (get)))
+  (check-clean! "mask frame: handler at 0"))
+
+;; A handler entered at saved mask 2 has none.
+(let ([inside #f])
+  (mask (lambda (s)
+          (catch (lambda (s) (prim:raise^ 'q))
+                 (lambda (e s) (set! inside (length (thread-handlers me))) 'h))))
+  (check-equal! "mask frame: a handler at 2 has none (only mask_'s)" 1 inside)
+  (check-clean! "mask frame: handler at 2"))
+
+;; A Scheme-level escape out of mask_ leaves its frame (the tool rule);
+;; reset-haskell-state! clears it.
+(begin
+  (call/1cc (lambda (k) (mask (lambda (s) (k 0)))))
+  (check-equal! "mask frame: an escape leaves it" '(#t)
+                (map mask-frame? (thread-handlers me)))
+  (reset-haskell-state!)
+  (check-equal! "mask frame: the reset clears it" '(() 0)
+                (list (thread-handlers me) (get)))
+  (reset!))
+
 ;; base's mask: read the state, call the primop only when unmasked;
 ;; restore is the primop for the old state.
 (define (base-mask f)
@@ -651,17 +713,15 @@
 ;; Main's mask, and is main current?
 (define (main-state) (list (thread-mask me) (eq? me (current-thread))))
 
-;; Old = new is a tail call: the depth does not grow with n. Both
-;; loops start at mask 0 with main current, and go past the first
-;; call (the one that can push a frame, when the mask changes). On a
-;; failure the label shows the state before, between and after the
-;; loops. A flake once gave 21 against 20: an empty stack segment
-;; counted as a frame, fixed in stack-depth.
+;; Old = new pushes a mask frame too, as GHC (D302): the depth grows
+;; with n. GHC's same-kind pop is not ported (spec §11). Both loops
+;; start at mask 0 with main current. On a failure the label shows the
+;; state before, between and after the loops.
 (for-each
  (lambda (name+prim)
    (let* ([name (car name+prim)]
           [prim (cdr name+prim)]
-          [label (string-append "no growth: " name)]
+          [label (string-append "grows: " name)]
           [s1 (main-state)]
           [d1 (tail-loop prim 1000)]
           [s2 (main-state)]
@@ -669,11 +729,11 @@
           [s3 (main-state)])
      (check-equal! (string-append label ": mask 0, main current before each loop")
                    '((0 #t) (0 #t)) (list s1 s2))
-     (check! (if (= d1 d2)
+     (check! (if (< d1 d2)
                  label
                  (format "~a: depths ~a and ~a, (mask main-current?) ~a"
                          label d1 d2 (list s1 s2 s3)))
-             (= d1 d2))
+             (< d1 d2))
      (check-clean! label)))
  (list (cons "mask" mask) (cons "umask" umask) (cons "unmask" unmask)))
 

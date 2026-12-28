@@ -1,7 +1,7 @@
 ;;; (vhc backend codegen) and the .so of vhc-backend compile (spec §9.1,
 ;;; S04.T01 to T06c): forms of hand-built IR compared as datums, slot
 ;;; clearing, then tests/codegen/funs.vcore, thunks.vcore, data.vcore
-;;; (with datalib.vcore), tuples.vcore, foreign.vcore (with
+;;; (with datalib.vcore), tuples.vcore, cont.vcore, foreign.vcore (with
 ;;; tests/lower/foreign.vcore), labels.vcore and xcall.vcore (with
 ;;; xcalllib.vcore) compiled at levels 3 and 2, loaded in this process
 ;;; and called, a lazy list in constant memory, joins that make no
@@ -1796,6 +1796,59 @@
   (check-tuples! "tuples, level 3" so3)
   (compile-forms! tuples-forms so2 2)
   (check-tuples! "tuples, level 2" so2))
+
+;;; cont.vcore: the continuation primops (D301)
+
+(define cont-forms (lowered-forms "tests/codegen/cont.vcore"))
+
+;; The subforms of x that ok? accepts, x too.
+(define (subforms ok? x)
+  (append (if (ok? x) (list x) '())
+          (if (pair? x)
+              (let loop ([y x])
+                (cond
+                  [(pair? y) (append (subforms ok? (car y)) (loop (cdr y)))]
+                  [else '()]))
+              '())))
+
+;; A predicate: is x a call (head …)?
+(define (call-to head) (lambda (x) (and (pair? x) (eq? (car x) head))))
+
+(define (cont-define occ)
+  (let ([sym (string->symbol (string-append "main:Cont." occ))])
+    (find (lambda (f) (and (pair? f) (eq? (car f) 'define) (eq? (cadr f) sym)))
+          (cdr (unwrap cont-forms)))))
+
+(check-equal! "cont: distinct makes two tags" '((prim:newPromptTag^) (prim:newPromptTag^))
+              (subforms (call-to 'prim:newPromptTag^) (cont-define "distinct")))
+(check-equal! "cont: no stub" '()
+              (subforms (lambda (x) (and (pair? x) (eq? (car x) 'error) (pair? (cdr x))
+                                         (equal? (cadr x) ''vhc)))
+                        cont-forms))
+(let ([calls (append (subforms (call-to 'prim:prompt^) cont-forms)
+                     (subforms (call-to 'prim:control0^) cont-forms))])
+  (check-equal! "cont: 7 prompt# and control0# calls" 7 (length calls))
+  (check-equal! "cont: each takes a tag and a fun, no State#" '()
+                (filter (lambda (c) (not (= (length c) 3))) calls)))
+
+;; Loads the .so at path and calls the tops. name says which.
+(define (check-cont! name path)
+  (define (t what) (string-append name ": " what))
+  (define (f occ) (top-level-value (string->symbol (string-append "main:Cont." occ))))
+  (load path)
+  (check-equal! (t "distinct: two tags from one token stay two") '(7)
+                (values-of (lambda () ((f "distinct") 0))))
+  (check-equal! (t "atInt: control0# at Int#, resumed") '(42)
+                (values-of (lambda () ((f "atInt") 0))))
+  (check-equal! (t "twice: k resumed twice") '(5)
+                (values-of (lambda () ((f "twice") 0)))))
+
+(let ([so3 (string-append work "/Cont-3.so")]
+      [so2 (string-append work "/Cont-2.so")])
+  (compile-forms! cont-forms so3 3)
+  (check-cont! "cont, level 3" so3)
+  (compile-forms! cont-forms so2 2)
+  (check-cont! "cont, level 2" so2))
 
 ;;; foreign.vcore (and tests/lower/foreign.vcore), compiled and loaded
 ;;; here (S04.T05)

@@ -66,6 +66,14 @@ ghc-internal modules they link against.
   write-back of a field forced in a join rhs (data P = P Int Int); and
   clo (a join with free vars and two jumps) with esc (a fun that
   escapes, the control) for the closure test.
+- cont.vcore: the continuation primops (D301), module Cont: distinct
+  (two newPromptTag# calls from one token, prompt# inside prompt#, a
+  capture to the outer tag that drops the inner one: 7; one tag would
+  give 107), atInt (control0# at Int#, k resumed once: 42) and twice
+  (k resumed twice: 5). The test checks the forms (two
+  newPromptTag# calls in distinct, no stub, each prompt# and
+  control0# call takes a tag and a fun), then calls the tops at
+  levels 3 and 2.
 - foreign.vcore: foreign calls and stubs (S04.T05), module Ccall
   (not Foreign: tests/lower/foreign.vcore is loaded in the same
   process): strlen of a str (an addr arg, a word64 result), labs

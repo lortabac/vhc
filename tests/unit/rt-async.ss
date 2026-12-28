@@ -363,6 +363,26 @@
   (check-equal! "killed masked before it ran: delivered at the unmask" '(ran kill)
                 (reverse seen)))
 
+;; Killed inside unmask under mask_ with no catch#: only mask frames on
+;; its list, so it has no frame and dies at once, in the thrower's
+;; window (D302: has-handler-frame? passes mask frames).
+(let* ([in? #f]
+       [a (spawn (lambda ()
+                   (mask2 (lambda ()
+                            (unmask (lambda ()
+                                      (set! in? #t)
+                                      (let loop ([i 0])
+                                        (when (< i 100000)
+                                          (prim:yield^)
+                                          (loop (+ i 1))))))))))])
+  (check! "killed inside unmask, no catch#: A runs" (wait-until (lambda () in?)))
+  (check-equal! "killed inside unmask, no catch#: two mask frames" 2
+                (length (thread-handlers a)))
+  (prim:killThread^ a 'x)
+  (check-equal! "killed inside unmask, no catch#: died at once" status-died
+                (thread-status a))
+  (check! "killed inside unmask, no catch#: join" (join!)))
+
 ;;; 7: the queued shape (an entry with source #f)
 
 ;; At restore-mask! to 0: mask_'s end.
@@ -528,10 +548,9 @@
 ;;; 9: the landing reads the thread again (spike S10, case 5b)
 
 ;; A records its catch# frame and a continuation inside it, and ends.
-;; B splices the frame onto its own handlers and jumps in: the raise
-;; lands in B. The landing restores the outer list it closed over
-;; (A's '()). S05 restores from the frame's outer field instead, and
-;; changes the "outer" check to B's list.
+;; B pushes a copy of the frame on its own handlers (outer: B's list)
+;; and jumps in: the raise lands in B. The landing pops to the frame's
+;; outer field (D300), so B's list is back.
 (let* ([a-thread #f]
        [ka #f]
        [frame #f]
@@ -564,8 +583,14 @@
                            (lambda ()
                              (let ([mine (thread-handlers (current-thread))])
                                (set! b-before mine)
-                               (handler-frame-outer-set! frame mine)
-                               (thread-handlers-set! (current-thread) (cons frame mine))
+                               (thread-handlers-set!
+                                (current-thread)
+                                (cons (make-handler-frame (handler-frame-handler frame)
+                                                          (handler-frame-head frame)
+                                                          (handler-frame-mask frame)
+                                                          (handler-frame-escape frame)
+                                                          (handler-frame-depth frame) mine)
+                                      mine))
                                (let ([v (call/cc (lambda (k) (set! kb k) (ka 'second)))])
                                  (set! b-after (thread-handlers (current-thread)))
                                  v)))
@@ -574,7 +599,7 @@
     (check-equal! "landing: A returned normally" 'a-done a-r)
     (check-equal! "landing: the handler ran in B, masked" (list 'p3 b 2) h)
     (check-equal! "landing: A's mask untouched" 1 (thread-mask a))
-    (check-equal! "landing: outer is the closed-over list (S05: B's)" '() b-after)
+    (check! "landing: outer is the frame's (B's list)" (eq? b-before b-after))
     (check! "landing: B had its own frame" (pair? b-before))
     (check-equal! "landing: B's value" 'h3-done b-r)
     (check-equal! "landing: B unmasked after" 0 (thread-mask b))))

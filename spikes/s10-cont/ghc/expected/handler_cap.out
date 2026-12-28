@@ -1,0 +1,9 @@
+h-before MaskedInterruptible
+after-abort Unmasked
+resumer unmasked:
+h-after MaskedInterruptible
+after-catch Unmasked
+resumer masked:
+h-after MaskedInterruptible
+after-catch MaskedInterruptible
+resumer-after MaskedInterruptible

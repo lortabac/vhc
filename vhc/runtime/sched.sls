@@ -631,8 +631,8 @@
   without a frame. So while the first entry is raised, throwTo treats
   the target as masked (the thrower blocks), or as dead if it has no
   frame (0). Here and below, "a frame" means one that is not an STM
-  frame (has-handler-frame?): STM frames don't catch an async
-  exception. A thread has at most one raised entry. Every runnable
+  frame or a mask frame (has-handler-frame?): those don't catch an
+  async exception. A thread has at most one raised entry. Every runnable
   thread that is not current goes on at safe point (i) or (iv), so it
   takes the raised entry before any Haskell code.
 
@@ -649,8 +649,12 @@
   deliver-pending! (count exactly 1) takes the first entry and:
   - wakes its source with 0, if the source is blocked on this entry
     (a blocked thrower, GHC's tryWakeupThread);
-  - finds the target f: the innermost frame that is not an STM frame.
-    The STM frames on the way are passed (GHC's raiseAsync at
+  - finds the target f: the innermost frame that is not an STM frame
+    or a mask frame. The mask frames on the way are passed and kept:
+    the ones pushed inside a thunk that is frozen now go in the
+    records' frames, and a resume puts copies back (Note [Resuming]
+    in (vhc runtime thunk), D302). The STM frames on the way are
+    passed (GHC's raiseAsync at
     ATOMICALLY_FRAME, CATCH_STM_FRAME and CATCH_RETRY_FRAME): past
     the atomically# frame, the transaction is aborted, the trec just
     dropped; else the levels of the n catchSTM# and catchRetry#
@@ -714,19 +718,22 @@
 
   Inside a transaction every safe point delivers as outside (D290):
   the delivery aborts the transaction. Frames left inside the frozen
-  runs: the STM frames passed (their landings never run; their
-  levels were aborted) and nothing else, since a catch# above af
-  would be f. The frames f's landing drops are popped by its own
-  restore of the list it closed over. The atomically# landing is the
-  one frame code that runs again, in a resumer of run 2: it tests
-  stm-rerun-mark first and reads none of its closed-over state (Note
-  [STM frames] in (vhc runtime stm)). So T04a's question (a frame
-  pushed inside a forced thunk, Note [In-flight validation]) does
-  not come up here: a catch# inside such a thunk is f itself and is
-  not frozen. A frame inside a thunk under evaluation that calls STM
-  primops (catchSTM# from unsafePerformIO code) stays unsupported:
-  the level count could be wrong (stm-abort-hook raises a Chez error
-  when it runs out of levels).
+  runs: the STM frames passed (never re-entered: their levels were
+  aborted) and the mask frames passed (kept in the record's segment,
+  back as copies at a resume, D302). No catch#: a catch# above af
+  would be f. The restart is another story: it keeps catch# frames
+  pushed inside the forced thunks (D303). The frames f's landing
+  drops are popped by its own pop to the frame's outer (D300). The
+  atomically# landing is the one frame code that runs again, in a
+  resumer of run 2: it tests stm-rerun-mark first and reads none of
+  its closed-over state (Note [STM frames] in (vhc runtime stm)). So
+  T04a's question (a frame pushed inside a forced thunk, Note
+  [In-flight validation]) does not come up here: a catch# inside
+  such a thunk is f itself and is not frozen. A frame inside a
+  thunk under evaluation that calls STM primops (catchSTM# from
+  unsafePerformIO code) stays unsupported: the level count could be
+  wrong (stm-abort-hook raises a Chez error when it runs out of
+  levels).
 
   The self-throws:
   - throw-to-self! (killThread# on the current thread,
@@ -779,15 +786,14 @@
     leak). Enable, and call af's escape with stm-rerun-mark. The
     frames the body pushed between it and af (catch# ones too, head =
     af's head) are dropped without running, as GHC drops the frames
-    right above the ATOMICALLY_FRAME.
-  - A frame pushed inside a thunk the transaction forced (head not
-    af's) makes the restart skip: restart-transaction! gives #f. That
-    frame would sit in the frozen run, and on resume its landing
-    would write its stale outer (the old af) into the handlers. GHC
-    keeps such frames inside the AP_STACK; VHC can't put them back
-    until S05's splice. So that zombie is caught at its next yield#,
-    slice end or commit; one that loops forever in that shape hangs
-    (§11). The human's decision, 2026-12-18.
+    right above the ATOMICALLY_FRAME; the ones inside forced thunks
+    are kept (below).
+  - A frame pushed inside a thunk the transaction forced (a catch#
+    or a mask frame; head not af's) is kept: it goes in the frozen
+    record's segment, and the resume puts a copy on the resumer's
+    list (Note [Resuming] in (vhc runtime thunk)). Its landing pops
+    the top frame, the copy, so it never writes the old list back.
+    GHC keeps such frames in the AP_STACK (D303).
   - The landing tests stm-rerun-mark first and only runs
     prim:atomically^ again, reading nothing it closed over (Note [STM
     frames] in (vhc runtime stm)).
@@ -1743,10 +1749,11 @@
     (and (pair? (thread-pending t))
          (= (thread-mask t) 0)))
 
-  ;; Has t a frame that is not an STM frame? Without one an async
-  ;; exception kills t (raise-in!, async's throwTo).
+  ;; Has t a frame that is not an STM frame or a mask frame? Without
+  ;; one an async exception kills t (raise-in!, async's throwTo).
   (define (has-handler-frame? t)
-    (exists (lambda (f) (not (stm-frame? f))) (thread-handlers t)))
+    (exists (lambda (f) (not (or (stm-frame? f) (mask-frame? f))))
+            (thread-handlers t)))
 
   ;; Raises the first pending exception in the current thread. Count
   ;; exactly 1 (a Chez error else: a wrong count would hang later).
@@ -1767,29 +1774,42 @@
       ;; GHC's maybePerformBlockedException wakes the thrower.
       (when (and source (eq? (thread-blocked-on source) entry))
         (wake! source 0))
-      ;; f: the first frame that is not an STM frame, or #f. af: the
-      ;; atomically# frame on the way, or #f. n: the catchSTM# and
-      ;; catchRetry# frames on the way.
-      (let loop ([fs (thread-handlers t)] [af #f] [n 0])
+      ;; f: the first frame that is not an STM frame or a mask frame,
+      ;; or #f. af: the atomically# frame on the way, or #f. n: the
+      ;; catchSTM# and catchRetry# frames on the way. m1, m2: the mask
+      ;; frames on the way above af and below it, innermost first
+      ;; (reversed here). STM frames passed are not kept: their levels
+      ;; are aborted.
+      (let loop ([fs (thread-handlers t)] [af #f] [n 0] [m1 '()] [m2 '()])
         (cond
+          [(and (pair? fs) (mask-frame? (car fs)))
+           (if af
+               (loop (cdr fs) af n m1 (cons (car fs) m2))
+               (loop (cdr fs) af n (cons (car fs) m1) m2))]
           [(and (pair? fs) (stm-frame? (car fs)))
            (if (eq? (handler-frame-handler (car fs)) atomically-frame-tag)
-               (loop (cdr fs) (car fs) n)
-               (loop (cdr fs) af (+ n 1)))]
+               (loop (cdr fs) (car fs) n m1 m2)
+               (loop (cdr fs) af (+ n 1) m1 m2))]
           [else
            (when (or af (> n 0)) (stm-abort-hook t (and af #t) n))
-           (deliver-to! t entry (and (pair? fs) (car fs)) af)]))))
+           (deliver-to! t entry (and (pair? fs) (car fs)) af
+                        (reverse m1) (reverse m2))]))))
 
   ;; deliver-pending!'s freeze and escape to frame f (#f: none), past
-  ;; the atomically# frame af (#f: none). See Note [Delivery].
-  (define (deliver-to! t entry f af)
-    (let ([stop (and f (handler-frame-head f))])
+  ;; the atomically# frame af (#f: none). frames1, frames2: the mask
+  ;; frames passed above af and below it (all of them with no af),
+  ;; top first. See Note [Delivery].
+  (define (deliver-to! t entry f af frames1 frames2)
+    (let ([stop (and f (handler-frame-head f))]
+          ;; The prompt frames above f. Memory only: the resume keeps
+          ;; only the frames of its run anyway.
+          [mc (frames-above (thread-metacont t) (if f (handler-frame-depth f) 0))])
       (call/cc
        (lambda (k)
          (if af
-             (freeze-transaction! t af stop (lambda () (k 'resume)))
+             (freeze-transaction! t af stop (lambda () (k 'resume)) mc frames1 frames2)
              (freeze-update-list! (update-list-head) stop (lambda () (k 'resume))
-                                  (thread-metacont t)))
+                                  mc frames1))
          (set-update-list-head! stop)
          (cond
            [f
@@ -1809,20 +1829,27 @@
             (enable-interrupts)
             (thread-exit! status-died)])))))
 
+  ;; The prompt frames of mc (top first) whose mdepth is above depth.
+  (define (frames-above mc depth)
+    (if (and (pair? mc) (> (prompt-frame-mdepth (car mc)) depth))
+        (cons (car mc) (frames-above (cdr mc) depth))
+        '()))
+
   ;; A delivery past af freezes two runs. Run 1, the head down to
   ;; af's head: thunks forced inside the transaction; resume K. Run 2,
   ;; af's head down to stop: the thunk that called atomically# and
   ;; those under it; resume = af's escape with the re-run marker, so
   ;; the resumer runs the transaction again (GHC's stg_atomically,
   ;; #5866). The escape goes at count 1; the landing takes the window
-  ;; over. Count 1. See Note [Delivery].
-  (define (freeze-transaction! t af stop resume)
-    (let ([ha (handler-frame-head af)]
-          [mc (thread-metacont t)])
-      (freeze-update-list! (update-list-head) ha resume mc)
+  ;; over. mc: the prompt frames above the target. frames1, frames2:
+  ;; the mask frames for run 1 and run 2. Count 1. See Note
+  ;; [Delivery].
+  (define (freeze-transaction! t af stop resume mc frames1 frames2)
+    (let ([ha (handler-frame-head af)])
+      (freeze-update-list! (update-list-head) ha resume mc frames1)
       (freeze-update-list! ha stop
                            (lambda () ((handler-frame-escape af) stm-rerun-mark))
-                           mc)))
+                           mc frames2)))
 
   ;; The atomically# frame on t's handlers, the innermost one. None is
   ;; a Chez error named who.
@@ -1835,20 +1862,26 @@
         [(eq? (handler-frame-handler (car fs)) atomically-frame-tag) (car fs)]
         [else (loop (cdr fs))])))
 
-  ;; Is there a frame above af on t's handlers that was pushed inside a
-  ;; thunk the transaction forced? Its head is not af's.
-  (define (frame-inside-thunk? t af)
-    (let loop ([fs (thread-handlers t)])
-      (and (not (eq? (car fs) af))
-           (or (not (eq? (handler-frame-head (car fs)) (handler-frame-head af)))
-               (loop (cdr fs))))))
+  ;; The frames above af on t's handlers that were pushed inside a
+  ;; thunk the transaction forced (head not af's): catch# and mask
+  ;; frames, top first. GHC keeps them in the AP_STACK (RaiseAsync.c:
+  ;; a CATCH_FRAME is passed when there is no exception). An STM
+  ;; frame always has af's head: no thunk runs STM code, except
+  ;; through unsafeCoerce; then a Chez error at the copy's landing
+  ;; (GHC: undefined). Count 1.
+  (define (frames-in-thunks t af)
+    (let ([stop (handler-frame-head af)])
+      (let loop ([fs (thread-handlers t)])
+        (cond
+          [(eq? (car fs) af) '()]
+          [(eq? (handler-frame-head (car fs)) stop) (loop (cdr fs))]
+          [else (cons (car fs) (loop (cdr fs)))]))))
 
   ;; Runs the current thread's transaction again: stm's switch-in hook
   ;; found it invalid. Count exactly 1 (a Chez error else). Never
   ;; returns, except in a resumer of the thunks it froze: there it
-  ;; gives 'resume, count 1, and the caller enables. With a frame
-  ;; pushed inside a forced thunk it does nothing and gives #f, count
-  ;; 1. See Note [In-flight validation].
+  ;; gives 'resume, count 1, and the caller enables. See Note
+  ;; [In-flight validation].
   (define (restart-transaction!)
     (let ([n (disable-interrupts)])
       (enable-interrupts)
@@ -1856,23 +1889,28 @@
         (all-interrupts-on!)
         (error 'restart-transaction! "the disable count is not 1" (- n 1))))
     (let* ([t (current-thread)]
-           [af (atomically-frame-of t 'restart-transaction!)]
-           [stop (handler-frame-head af)])
-      (cond
-        [(frame-inside-thunk? t af) #f]
-        [else
-         (set! restarts (+ restarts 1))
-         (restart-from! t af stop)])))
+           [af (atomically-frame-of t 'restart-transaction!)])
+      (set! restarts (+ restarts 1))
+      (restart-from! t af (handler-frame-head af))))
 
   ;; restart-transaction!'s freeze and escape.
   (define (restart-from! t af stop)
     (call/cc
      (lambda (k)
+       ;; The frames pushed inside the forced thunks go in the
+       ;; record's segment; a resume puts copies back (Note [Resuming]
+       ;; in (vhc runtime thunk), D303). Before the handlers are cut.
+       ;; The whole metacont, where deliver-to! keeps only the frames
+       ;; above f: both are right, since the resume keeps only the
+       ;; frames whose head is in its run. deliver-to!'s cut just
+       ;; saves memory.
        (freeze-update-list! (update-list-head) stop (lambda () (k 'resume))
-                            (thread-metacont t))
+                            (thread-metacont t) (frames-in-thunks t af))
        (set-update-list-head! stop)
        (thread-trec-set! t #f)
        (thread-handlers-set! t (handler-frame-outer af))
+       ;; A prompt pushed in run 1 must not stay for run 2 (D300).
+       (cut-metacont! t (handler-frame-depth af))
        ;; A plain write: GHC replays the mask frames it strips.
        (thread-mask-set! t (handler-frame-mask af))
        (enable-interrupts)

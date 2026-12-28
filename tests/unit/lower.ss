@@ -2480,19 +2480,31 @@
               (check-equal! (string-append "Unsupported: " (car e)) (cdr e) (cdr r)))
             expect res))
 
+;; Helpers of the reppoly and cont blocks below.
+(define (zero-l occ n) (var-l occ n 'zero #t))
+(define (int-l occ n) (var-l occ n 'int #t))
+(define (int-lit k) (list 'lit (list 'num 'int k)))
+;; (# s, x #)
+(define (vals-of s x) (list 'values (list (u s) x)))
+(define (prim-call occ as eff ool) (list 'prim (list 'primop occ) as eff ool))
+;; let-values (s1, i) = rhs in eval a = i +# 1# in (# s1, a #)
+(define (bump-ir s1 i1 an rhs)
+  (list 'let-values (list (zero-l "s1" s1) (int-l "i" i1)) rhs
+        (list 'eval (int-l "a" an)
+              (prim-call "+#" (list (u (int-l "i" i1)) (int-lit 1)) 'no_effect #f)
+              (vals-of (zero-l "s1" s1) (u (int-l "a" an))))))
+
 ;; reppoly.vcore: rep-polymorphic primop results, one value, as GHC
 ;; (#21868). Each top lowered with the others stubbed: cTwo gives the
 ;; diag.
 (let* ([res (lower-each (read-clean "tests/lower/reppoly.vcore"))]
        [m "Reppoly"]
-       [z (lambda (occ n) (var-l occ n 'zero #t))]
-       [i (lambda (occ n) (var-l occ n 'int #t))]
+       ;; Short local names for the helpers above, so the body reads as before.
+       [z zero-l]
        [a (lambda (n) (var-l "a" n 'lifted #t))]
-       [u (lambda (x) (list 'use x))]
-       [int (lambda (k) (list 'lit (list 'num 'int k)))]
-       [fun (lambda (ps body) (list 'fun ps body #f))]
-       [vals (lambda (s x) (list 'values (list (u s) x)))]
-       [prim (lambda (occ as eff ool) (list 'prim (list 'primop occ) as eff ool))]
+       [int int-lit]
+       [vals vals-of]
+       [prim prim-call]
        ;; let a = \s -> (# s, k #) in body
        [io-let (lambda (an sn k body)
                  (list 'let (a an)
@@ -2515,12 +2527,7 @@
                        (prim "keepAlive#"
                              (list (u (var-l "x" 0 'lifted #f)) (u (z "s" 1)) (u (a an)))
                              'read_write_effect #t)))]
-       ;; let-values (s1, i) = rhs in eval a = i +# 1# in (# s1, a #)
-       [bump (lambda (s1 i1 an rhs)
-               (list 'let-values (list (z "s1" s1) (i "i" i1)) rhs
-                     (list 'eval (i "a" an)
-                           (prim "+#" (list (u (i "i" i1)) (int 1)) 'no_effect #f)
-                           (vals (z "s1" s1) (u (i "a" an))))))]
+       [bump bump-ir]
        [x-s (list (var-l "x" 0 'lifted #f) (z "s" 1))]
        [expect
         (list
@@ -2539,6 +2546,63 @@
   (check-equal! "Reppoly: the tops" (map car expect) (map car res))
   (for-each (lambda (e r)
               (check-equal! (string-append "Reppoly: " (car e)) (cdr e) (cdr r)))
+            expect res))
+
+;; cont.vcore: the continuation primops. Each top lowered with the
+;; others stubbed: cTwo gives the diag. The two newPromptTag# calls of
+;; tags take the same token and stay two prims.
+(let* ([res (lower-each (read-clean "tests/lower/cont.vcore"))]
+       [m "Cont"]
+       [z zero-l]
+       [unl (lambda (occ n) (var-l occ n 'unlifted #t))]
+       [lz (lambda (occ n) (var-l occ n 'lifted #f))]
+       [rw (lambda (occ as) (prim-call occ as 'read_write_effect #t))]
+       [new-tag (rw "newPromptTag#" (list (u (z "s" 0))))]
+       ;; \t x s, x named occ
+       [t-x-s (lambda (occ) (list (unl "t" 0) (lz occ 1) (z "s" 2)))]
+       [prompt (rw "prompt#" (list (u (unl "t" 0)) (u (lz "m" 1)) (u (z "s" 2))))]
+       ;; let a = \k s1 -> (# s1, d #) in control0# t a s
+       [control (lambda (an)
+                  (let ([a (var-l "a" an 'lifted #t)])
+                    (list 'let a
+                          (fun (list (lz "k" 3) (z "s1" 4))
+                               (vals-of (z "s1" 4) (u (lz "d" 1))))
+                          (rw "control0#" (list (u (unl "t" 0)) (u a) (u (z "s" 2)))))))]
+       [expect
+        (list
+         (cons "tags"
+               (list 'top (top m "tags" #t)
+                     (fun (list (z "s" 0))
+                          (list 'let-values (list (z "s1" 2) (unl "x" 3)) new-tag
+                                (list 'let-values (list (z "s1" 5) (unl "x" 6)) new-tag
+                                      (list 'values (list (u (z "s1" 5)) (u (unl "x" 3))
+                                                          (u (unl "x" 6)))))))))
+         ;; In tail: m is not forced.
+         (cons "pTail" (list 'top (top m "pTail" #t) (fun (t-x-s "m") prompt)))
+         (cons "pBound"
+               (list 'top (top m "pBound" #t)
+                     (fun (t-x-s "m")
+                          (list 'let-values (list (z "s1" 4) (lz "x" 5)) prompt
+                                (list 'eval (var-l "b" 6 'lifted #t)
+                                      (list 'atom (u (lz "x" 5)))
+                                      (list 'eval (int-l "i" 7)
+                                            (list 'atom (u (var-l "b" 6 'lifted #t)))
+                                            (list 'eval (int-l "a" 8)
+                                                  (prim-call "+#" (list (u (int-l "i" 7))
+                                                                        (int-lit 1))
+                                                             'no_effect #f)
+                                                  (vals-of (z "s1" 4)
+                                                           (u (int-l "a" 8))))))))))
+         ;; One value at Int#, in tail.
+         (cons "cTail" (list 'top (top m "cTail" #t) (fun (t-x-s "d") (control 5))))
+         ;; Bound: the let-values of one value.
+         (cons "cBound" (list 'top (top m "cBound" #t)
+                              (fun (t-x-s "d") (bump-ir 6 7 9 (control 8)))))
+         (cons "cTwo" (string-append "unsupported in M2: control0# with a result of more "
+                                     "than one value (#21868)")))])
+  (check-equal! "Cont: the tops" (map car expect) (map car res))
+  (for-each (lambda (e r)
+              (check-equal! (string-append "Cont: " (car e)) (cdr e) (cdr r)))
             expect res))
 
 ;; FFI.vcore, real GHC output, binding by binding: the $wccall workers
