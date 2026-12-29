@@ -1886,7 +1886,7 @@ A `"wrapper"` import calls `createAdjustor sp sig ts` and
 `freeHaskellFunctionPtr` frees what it gives. Both live in (vhc
 runtime callback) (Note [Adjustors] there), not here: they need the
 incall levels. `sp` is the stable pointer to the Haskell function,
-`sig` a signature string (codegen's, where GHC passes its C stub's
+`sig` a signature string (lowering's, where GHC passes its C stub's
 label), `ts` GHC's typestring, only checked against `sig` (callback's
 section has the rule). The result is the `FunPtr`: a locked Chez callable. The free
 unlocks it and frees `sp`, as GHC's. An address that is not an entry
@@ -3789,9 +3789,10 @@ args only). `ARG` is a rep of `foreign-call` (`int`, `int8` to
 `bool` (C's `HsBool`, an int64: nonzero gives 1); `RES` is an `ARG`
 or `void`. So `"io int32 int32 > int32"`, `"io > void"`, `"pure
 double > double"`. A bad token or shape is a Chez error. A
-`Char` is `word32` (C's `HsChar`; a `Char#` is its code point). It is the format codegen
-is to write for a `"wrapper"` import: one string literal per
-import. Each
+`Char` is `word32` (C's `HsChar`; a `Char#` is its code point).
+Lowering writes it for a `"wrapper"` import, from the import's
+`fwrapper` TYPE: the stub label becomes a string literal of the
+signature (spec §7.3 "Literals"). Each
 signature has one callable maker, built by `eval` and cached by its
 Chez types (as ffi's foreign procedures). The callable is
 `__collect_safe __disable_interrupts`.

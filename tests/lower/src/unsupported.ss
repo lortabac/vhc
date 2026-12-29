@@ -847,10 +847,11 @@
               (tcon (e "ghc-internal" "GHC.Internal.Prim" "Int#")))))
         (var (l "s" 0)))))
 
-  ;; fwrp = \g -> g &<wrapper>: a foreign import wrapper label. Unsupported in M2.
+  ;; fwtv = \g -> g &<wrapper>, of TYPE forall a. a -> Int: a type var has
+  ;; no C type. Unsupported in M2.
   (nonrec
     (id
-      (e "main" "Foreign" "fwrp")
+      (e "main" "Foreign" "fwtv")
       (arrow tt many
         (arrow tt many
           (tcon (e "ghc-internal" "GHC.Internal.Prim" "Addr#"))
@@ -866,9 +867,92 @@
            (tcon (e "ghc-internal" "GHC.Internal.Types" "Int")))
          lifted
          #f))
-      (app (var (l "g" 0)) (lit (label "zdmainzdForeignzdForeignzumkCb" isfunction)))))
-  (fwrapper "zdmainzdForeignzdForeignzumkCb"
+      (app (var (l "g" 0)) (lit (label "zdmainzdForeignzdForeignzuwTv" isfunction)))))
+
+  ;; fwlev: the same, of TYPE Levity -> Int: two cons, no box.
+  (nonrec
+    (id
+      (e "main" "Foreign" "fwlev")
+      (arrow tt many
+        (arrow tt many
+          (tcon (e "ghc-internal" "GHC.Internal.Prim" "Addr#"))
+          (tcon (e "ghc-internal" "GHC.Internal.Types" "Int")))
+        (tcon (e "ghc-internal" "GHC.Internal.Types" "Int")))
+      lifted
+      #f)
+    (lam
+      ((id
+         (l "g" 0)
+         (arrow tt many
+           (tcon (e "ghc-internal" "GHC.Internal.Prim" "Addr#"))
+           (tcon (e "ghc-internal" "GHC.Internal.Types" "Int")))
+         lifted
+         #f))
+      (app (var (l "g" 0)) (lit (label "zdmainzdForeignzdForeignzuwLev" isfunction)))))
+
+  ;; fwprm: the same, of TYPE Int# -> Int: a prim, no box.
+  (nonrec
+    (id
+      (e "main" "Foreign" "fwprm")
+      (arrow tt many
+        (arrow tt many
+          (tcon (e "ghc-internal" "GHC.Internal.Prim" "Addr#"))
+          (tcon (e "ghc-internal" "GHC.Internal.Types" "Int")))
+        (tcon (e "ghc-internal" "GHC.Internal.Types" "Int")))
+      lifted
+      #f)
+    (lam
+      ((id
+         (l "g" 0)
+         (arrow tt many
+           (tcon (e "ghc-internal" "GHC.Internal.Prim" "Addr#"))
+           (tcon (e "ghc-internal" "GHC.Internal.Types" "Int")))
+         lifted
+         #f))
+      (app (var (l "g" 0)) (lit (label "zdmainzdForeignzdForeignzuwPrm" isfunction)))))
+
+  ;; fwres: the same, of TYPE Int -> [Int]: the result has no C type.
+  (nonrec
+    (id
+      (e "main" "Foreign" "fwres")
+      (arrow tt many
+        (arrow tt many
+          (tcon (e "ghc-internal" "GHC.Internal.Prim" "Addr#"))
+          (tcon (e "ghc-internal" "GHC.Internal.Types" "Int")))
+        (tcon (e "ghc-internal" "GHC.Internal.Types" "Int")))
+      lifted
+      #f)
+    (lam
+      ((id
+         (l "g" 0)
+         (arrow tt many
+           (tcon (e "ghc-internal" "GHC.Internal.Prim" "Addr#"))
+           (tcon (e "ghc-internal" "GHC.Internal.Types" "Int")))
+         lifted
+         #f))
+      (app (var (l "g" 0)) (lit (label "zdmainzdForeignzdForeignzuwRes" isfunction)))))
+  (fwrapper "zdmainzdForeignzdForeignzuwTv"
+    (forall (tybndr (l "a" 0)
+              (tcon (e "ghc-internal" "GHC.Internal.Prim" "TYPE")
+                (tprom (e "ghc-internal" "GHC.Internal.Types" "BoxedRep")
+                  (tprom (e "ghc-internal" "GHC.Internal.Types" "Lifted")))))
+      specified
+      (arrow tt many (tv (l "a" 0))
+        (tcon (e "ghc-internal" "GHC.Internal.Types" "Int"))))
+    ccall)
+  (fwrapper "zdmainzdForeignzdForeignzuwLev"
+    (arrow tt many
+      (tcon (e "ghc-internal" "GHC.Internal.Types" "Levity"))
+      (tcon (e "ghc-internal" "GHC.Internal.Types" "Int")))
+    ccall)
+  (fwrapper "zdmainzdForeignzdForeignzuwPrm"
+    (arrow tt many
+      (tcon (e "ghc-internal" "GHC.Internal.Prim" "Int#"))
+      (tcon (e "ghc-internal" "GHC.Internal.Types" "Int")))
+    ccall)
+  (fwrapper "zdmainzdForeignzdForeignzuwRes"
     (arrow tt many
       (tcon (e "ghc-internal" "GHC.Internal.Types" "Int"))
-      (tcon (e "ghc-internal" "GHC.Internal.Types" "Int")))
+      (tcon (e "ghc-internal" "GHC.Internal.Types" "List")
+        (tcon (e "ghc-internal" "GHC.Internal.Types" "Int"))))
     ccall))

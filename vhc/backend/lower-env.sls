@@ -8,7 +8,12 @@
     make-lower-env make-type-env
     ;; Names
     lookup-con lookup-ext extinfo-kind lookup-top topinfo-var selector-class
-    lookup-prim-head tycon-decl no-atom-name? fwrapper-label? unboxed-worker
+    lookup-prim-head tycon-decl no-atom-name? unboxed-worker
+    ;; Wrapper labels (Note [Wrapper signatures])
+    fwrapper-label? wrapper-string-index wrapper-problem
+    ;; Foreign types (Note [Foreign types])
+    split-foreign-type foreign-type-io? foreign-type-args foreign-type-res
+    c-arg-token c-res-token
     ;; Strings (Note [String table])
     string-index collected-strings
     ;; capi entries (Note [capi calls] in (vhc backend lower))
@@ -35,6 +40,7 @@
   (import (chezscheme)
           (vhc std)
           (vhc match)
+          (only (vhc core print) print-fragment print-ty)
           (only (vhc backend names) top-symbol capi-c-name)
           (only (vhc backend capi) same-capi?)
           (only (vhc backend rep) box-con? ex-co-count no-atom-var? nospec-name?
@@ -153,11 +159,12 @@
   ;; binders in scope, by serial (Note [Reps from types]). dictsels:
   ;; the class of each own class-op selector, by symbol (its dictsel
   ;; mark). classes: the UNARY flag of each class decl, by symbol.
-  ;; decls: the decl of each tycon, by symbol. wrappers: the labels of
-  ;; the fwrapper entries. strings: the index of each string literal, by
-  ;; its bytes; string-list: the literals, last first (Note [String
-  ;; table]). lazy: in the lazy-floats mode, the serials of the rec
-  ;; group's value defs, else none (Note [Recursive lets] in (vhc backend
+  ;; decls: the decl of each tycon, by symbol. wrappers: the signature
+  ;; of each fwrapper entry, by label (Note [Wrapper signatures]).
+  ;; strings: the index of each string literal, by its bytes;
+  ;; string-list: the literals, last first (Note [String table]).
+  ;; lazy: in the lazy-floats mode, the serials of the rec group's
+  ;; value defs, else none (Note [Recursive lets] in (vhc backend
   ;; lower)). aliases: the target of each own alias top, by symbol
   ;; (Note [Alias tops]). capis: the module's capi entries, last first.
   (define-record-type env
@@ -221,11 +228,13 @@
                           imports (make-eq-hashtable) (make-vector 0 none) 0
                           (make-eqv-hashtable) (make-eq-hashtable) (make-eq-hashtable)
                           (make-eq-hashtable)
-                          (map core:fwrapper-label (cf:vcore-fwrappers v))
+                          (make-hashtable string-hash string=?)
                           (make-hashtable equal-hash equal?) '() none
                           (make-eq-hashtable) '())])
       (for-each (lambda (d) (add-decl! env d)) (cf:vcore-decls v))
       (for-each (lambda (x) (add-decl! env (core:extdecl-decl x))) (cf:vcore-extdecls v))
+      ;; After the decls: a signature reads them.
+      (for-each (lambda (w) (add-wrapper! env w)) (cf:vcore-fwrappers v))
       env))
 
   ;;; Constructors and tycons
@@ -695,10 +704,187 @@
       [(core:e _ _ _) (hashtable-lookup (env-tops env) (top-symbol name))]
       [(core:l _ _) none]))
 
+  ;;; Wrapper labels
+
+  #| Note [Wrapper signatures]
+
+  A foreign import wrapper's binding passes the label of GHC's C stub
+  to createAdjustor (the fwrapper's STRING). We have no stubs: the
+  runtime wants the signature string instead (spec §8.7, the callback
+  section of docs/runtime.md). So the label lowers to a str atom of
+  the signature, made from the fwrapper's TYPE (Note [Foreign types]):
+
+    RUN ARG* > RES, tokens one space apart
+
+  e.g. "io int32 > int32" for Int32 -> IO Int32. The rule does not
+  care where the label sits. Each signature is made once, when the
+  env is built, and interned at the label's place in Core order
+  (Note [String table]). A TYPE with no C type for some part (only
+  hand-written Core: GHC checks the types) keeps the diag text
+  instead, and lowering raises it at the binding that uses the label.
+  A label that no binding uses gives no diag. The plugin writes an
+  fwrapper only for a binding that holds its label, so that never
+  happens in real Core.
+  |#
+
+  ;; An fwrapper's signature: its bytes, or the diag when its TYPE has
+  ;; no signature. Exactly one of the two is set.
+  (define-record-type wsig
+    (fields bytes problem)
+    (sealed #t))
+
+  (define (add-wrapper! env w)
+    (match w
+      [(core:fwrapper label type _)
+       (hashtable-set! (env-wrappers env) label (wrapper-sig env label type))]))
+
+  ;; The signature of the fwrapper of label and TYPE ty.
+  (define (wrapper-sig env label ty)
+    ;; The diag: t has no C type.
+    (define (no-c t)
+      (make-wsig none (some (string-append "foreign import wrapper " label
+                                           ": no C type for "
+                                           (print-fragment print-ty t)))))
+    ;; RUN ARG* > RES, tokens one space apart.
+    (define (sig-text io? toks res-tok)
+      (call-with-string-output-port
+       (lambda (out)
+         (put-string out (if io? "io" "pure"))
+         (for-each (lambda (tok) (put-string out " ") (put-string out tok)) toks)
+         (put-string out " > ")
+         (put-string out res-tok))))
+    (let* ([ft (split-foreign-type ty)]
+           [args (map (lambda (t) (pair t (c-arg-token env t))) (foreign-type-args ft))]
+           [res (foreign-type-res ft)]
+           [res-token (c-res-token env res)]
+           [bad (find (lambda (a) (not (snd a))) args)])
+      (cond
+        [bad (no-c (fst bad))]
+        [res-token
+         ;; No arg token is missing here (bad is none): the "" is never
+         ;; used.
+         (make-wsig (some (string->utf8
+                           (sig-text (foreign-type-io? ft)
+                                     (map (lambda (a) (or (snd a) "")) args)
+                                     res-token)))
+                    none)]
+        [else (no-c res)])))
+
   ;; Is label the label of an fwrapper entry (a foreign import
   ;; wrapper's stub)?
   (define (fwrapper-label? env label)
-    (some? (memp (lambda (w) (string=? w label)) (env-wrappers env))))
+    (hashtable-contains? (env-wrappers env) label))
+
+  ;; The bytes of the signature of the fwrapper label, or none (no
+  ;; wrapper, or no signature).
+  (define (wrapper-bytes env label)
+    (let ([w (hashtable-lookup (env-wrappers env) label)])
+      (and w (wsig-bytes w))))
+
+  ;; The strings index of the signature of the fwrapper label, or none
+  ;; when its TYPE has none (wrapper-problem has the diag).
+  (define (wrapper-string-index env label)
+    (let ([bv (wrapper-bytes env label)])
+      (and bv (some (string-index env bv)))))
+
+  ;; Why the fwrapper label has no signature: the diag text, after
+  ;; "unsupported in M2: ".
+  (define (wrapper-problem env label)
+    (let* ([w (or (hashtable-lookup (env-wrappers env) label)
+                  (error 'wrapper-problem "not an fwrapper label" label))]
+           [p (wsig-problem w)])
+      (or p (error 'wrapper-problem "the wrapper has a signature" label))))
+
+  ;;; Foreign types
+
+  #| Note [Foreign types]
+
+  The C view of a foreign TYPE, as GHC's stub makes it
+  (HsToCore/Foreign/C.hs mkFExportCBits, getPrimTyOf). The TYPE is
+  already FFI-normalised by GHC: newtypes like CInt are gone, IO and
+  FunPtr stay.
+
+  - split-foreign-type drops the leading foralls and splits the
+    arrows. A result IO t is io (runIO), with t as the result; else
+    pure (runNonIO).
+  - c-arg-token gives a type's token (spec §8.7): Bool is bool, Char
+    is word32 (Char# is WordRep, so the box rule would say word), and
+    a box (box-con? in (vhc backend rep)) is the token of its field's
+    rep: int ... double, addr (Ptr, FunPtr and StablePtr too).
+    Anything else has none: a type var, a two-con data, a prim.
+  - c-res-token is the same, and () is void.
+  |#
+
+  ;; A foreign TYPE split: io? (the result was IO t), the arg types and
+  ;; the result type (t for IO t).
+  (define-record-type foreign-type
+    (fields io? args res)
+    (sealed #t))
+
+  ;; The foreign TYPE ty split (Note [Foreign types]).
+  (define (split-foreign-type ty)
+    (match ty
+      [(core:forall (core:tybndr _ _) _ body) (split-foreign-type body)]
+      [else
+       (let loop ([t ty] [args '()])
+         (match t
+           [(core:arrow _ _ arg res) (loop res (cons arg args))]
+           [(core:tcon name (cons r ()))
+            (if (ghc-name? name "GHC.Internal.Types" "IO")
+                (make-foreign-type #t (reverse args) r)
+                (make-foreign-type #f (reverse args) t))]
+           [else (make-foreign-type #f (reverse args) t)]))]))
+
+  ;; The signature token of the arg type ty, or none.
+  (define (c-arg-token env ty)
+    (match ty
+      [(core:tcon name _)
+       (cond
+         [(ghc-name? name "GHC.Internal.Types" "Bool") (some "bool")]
+         [(ghc-name? name "GHC.Internal.Types" "Char") (some "word32")]
+         [else (let ([d (tycon-decl env name)]) (and d (box-token d)))])]
+      [else none]))
+
+  ;; The same for a result type: () is void.
+  (define (c-res-token env ty)
+    (match ty
+      [(core:tcon name ())
+       (if (ghc-name? name "GHC.Internal.Tuple" "Unit")
+           (some "void")
+           (c-arg-token env ty))]
+      [else (c-arg-token env ty)]))
+
+  ;; The token of a box decl d: its field's rep. none when d is no box.
+  (define (box-token d)
+    (match d
+      [(core:data _ _ _ (cons c ()))
+       (if (box-con? d c)
+           (rep-token (core:reparg-rep (car (core:con-repargs c))))
+           none)]
+      [else none]))
+
+  ;; The token of a box field's rep. none for unlifted (a heap object
+  ;; has no C type).
+  (define (rep-token r)
+    (match r
+      [(core:int) (some "int")]
+      [(core:int8) (some "int8")]
+      [(core:int16) (some "int16")]
+      [(core:int32) (some "int32")]
+      [(core:int64) (some "int64")]
+      [(core:word) (some "word")]
+      [(core:word8) (some "word8")]
+      [(core:word16) (some "word16")]
+      [(core:word32) (some "word32")]
+      [(core:word64) (some "word64")]
+      [(core:addr) (some "addr")]
+      [(core:float) (some "float")]
+      [(core:double) (some "double")]
+      [(core:unlifted) none]
+      [(core:lifted) none]
+      [(core:zero) none]
+      [(core:tuple _) none]
+      [(core:sum _) none]))
 
   ;; The message prefix is the tag of an unsupported-m2 raise: the
   ;; checker has no condition types. Keep unsupported-m2 the only code
@@ -749,7 +935,9 @@
   bytevector the next index. Same bytes, same index. So the order is
   Core's and does not depend on the order lowering looks at things.
   Types, binder infos (unfoldings) and alits are not walked: they
-  never reach the IR (a string alit is unsupported in M2).
+  never reach the IR (a string alit is unsupported in M2). An fwrapper
+  label counts as its signature string (Note [Wrapper signatures]):
+  its bytes get an index at the label's place.
 
   Lowering may drop dead code (a default next to a box acon), so an
   entry may be unused. That is fine.
@@ -781,16 +969,21 @@
 
   (define (intern-lit! env l)
     (match l
-      [(core:string bv)
-       (let ([t (env-strings env)])
-         (unless (hashtable-contains? t bv)
-           (hashtable-set! t bv (hashtable-size t))
-           (env-string-list-set! env (cons bv (env-string-list env)))))]
+      [(core:string bv) (intern-bytes! env bv)]
       [(core:num _ _) (void)]
       [(core:bignat _) (void)]
       [(core:char _) (void)]
       [(core:nulladdr) (void)]
-      [(core:label _ _) (void)]))
+      [(core:label name _)
+       (let ([bv (wrapper-bytes env name)])
+         (when bv (intern-bytes! env bv)))]))
+
+  ;; Gives bv the next index, unless it has one.
+  (define (intern-bytes! env bv)
+    (let ([t (env-strings env)])
+      (unless (hashtable-contains? t bv)
+        (hashtable-set! t bv (hashtable-size t))
+        (env-string-list-set! env (cons bv (env-string-list env))))))
 
   ;; The index of the string literal bv in the module's strings.
   (define (string-index env bv)

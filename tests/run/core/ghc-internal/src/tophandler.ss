@@ -13,7 +13,7 @@
 ;;;
 ;;; - runIO and runNonIO run a callback under catch# with topHandler,
 ;;;   as base's: roots of the runtime (D307), so every program needs
-;;;   them. Nothing runs them yet.
+;;;   them. The main/ffi-* cases run them.
 ;;;
 ;;; Beyond them it only covers the exit paths. runMainIO skips base's myThreadId,
 ;;; mkWeakThreadId, rts_setMainThread and the SIGINT setHandler.

@@ -1,0 +1,8 @@
+labs unsafe 7
+labs safe 8
+callback 42
+second callback 42
+True
+bool 1
+pure 49
+char 66

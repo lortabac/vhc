@@ -2443,10 +2443,14 @@
                (let-in (lt "f" 2) (fcall-fun (list eta) op (list (u ds) (u eta)))
                        (use (lt "f" 2)))))))
 
-;; foreign.vcore: the calls M2 lowers, as a whole.
+;; foreign.vcore: the calls M2 lowers, as a whole. fwrp's wrapper label
+;; is a str of its signature, before the typestring "L" (Core order).
 (let* ([ds (var-l "ds" 0 'double #t)]
        [s1 (var-l "s" 1 'zero #t)]
-       [d-res '(tuple (zero double))])
+       [d-res '(tuple (zero double))]
+       [m (lowered-module "tests/lower/foreign.vcore")])
+  (check-equal! "Foreign: the strings" (map string->utf8 '("pure int > int" "L"))
+                (ir:module-strings m))
   (check-equal! "Foreign"
                 (list
                  (wccall-top "Foreign" "fsin" 'double
@@ -2485,8 +2489,40 @@
                          (fcall-fun (list x)
                                     (foreign-op 'primcall 'safe "stg_vhcProbe"
                                                 '(int) 'int)
-                                    (list (u x))))))
-                (lowered "tests/lower/foreign.vcore")))
+                                    (list (u x)))))
+                 ;; fwrp: createAdjustor sp (str 0) (str 1) s
+                 (let ([sp (var-l "sp" 0 'addr #t)]
+                       [s (var-l "s" 1 'zero #t)])
+                   (list 'top (top "Foreign" "fwrp" #t)
+                         (fcall-fun (list sp s)
+                                    (foreign-op 'ccall 'unsafe "createAdjustor"
+                                                '(addr addr addr zero)
+                                                '(tuple (zero addr)))
+                                    (list (u sp) '(str 0) '(str 1) (u s))))))
+                (map ir->datum (ir:module-binds m))))
+
+;; wrappers.vcore: one fwrapper per kind of token. Each label is a str
+;; of its signature, in Core order; w8's TYPE is w0's, so it shares its
+;; string.
+(let* ([m (lowered-module "tests/lower/wrappers.vcore")]
+       [tops (map ir->datum (ir:module-binds m))])
+  (check-equal! "Wrappers: the signatures"
+                (map string->utf8
+                     '("io int32 > int32" "pure double > double" "io bool > bool"
+                       "io word32 > word32" "io > void" "io addr addr > int32"
+                       "io addr addr word8 float int > int" "pure int > void"))
+                (ir:module-strings m))
+  (for-each
+   (lambda (k n)
+     (let ([occ (string-append "w" (number->string n))]
+           [g (var-l "g" 0 'lifted #f)])
+       (check-equal! (string-append "Wrappers: " occ)
+                     (list 'top (top "Wrappers" occ #t)
+                           (fun1 g (eval-in (lt "h" 1) (use g)
+                                            (apply-ir (lt "h" 1) (list 'str k)))))
+                     (list-ref tops n))))
+   '(0 1 2 3 4 5 6 7 0)
+   (iota 9)))
 
 ;; unsupported.vcore: one unsupported construct per top, each lowered
 ;; with the others stubbed.
@@ -2496,8 +2532,22 @@
         (cons "fcap" "unsupported in M2: dynamic capi foreign call")
         (cons "fdynd" "unsupported in M2: dynamic foreign call with no Addr# first arg")
         (cons "fval" "unsupported in M2: foreign import of the value errno")
-        (cons "fwrp" (string-append "unsupported in M2: foreign import wrapper "
-                                    "zdmainzdForeignzdForeignzumkCb")))])
+        (cons "fwtv" (string-append "unsupported in M2: foreign import wrapper "
+                                    "zdmainzdForeignzdForeignzuwTv: no C type for "
+                                    "(tv (l \"a\" 0))"))
+        (cons "fwlev" (string-append "unsupported in M2: foreign import wrapper "
+                                     "zdmainzdForeignzdForeignzuwLev: no C type for "
+                                     "(tcon (e \"ghc-internal\" \"GHC.Internal.Types\""
+                                     " \"Levity\"))"))
+        (cons "fwprm" (string-append "unsupported in M2: foreign import wrapper "
+                                     "zdmainzdForeignzdForeignzuwPrm: no C type for "
+                                     "(tcon (e \"ghc-internal\" \"GHC.Internal.Prim\""
+                                     " \"Int#\"))"))
+        (cons "fwres" (string-append "unsupported in M2: foreign import wrapper "
+                                     "zdmainzdForeignzdForeignzuwRes: no C type for "
+                                     "(tcon (e \"ghc-internal\" \"GHC.Internal.Types\""
+                                     " \"List\") (tcon (e \"ghc-internal\""
+                                     " \"GHC.Internal.Types\" \"Int\")))")))])
   (check-equal! "Unsupported: the tops" (map car expect) (map car res))
   (for-each (lambda (e r)
               (check-equal! (string-append "Unsupported: " (car e)) (cdr e) (cdr r)))
@@ -2631,7 +2681,8 @@
 ;; FFI.vcore, real GHC output, binding by binding: the $wccall workers
 ;; and the probe primcall are prims (each safety kept); labels are lit
 ;; atoms; $wccall_5 is a dynamic ccall (an eta fun, the address
-;; first); the wrapper is unsupported in M2; the rest
+;; first); mkCb is bindIO of newStablePtr and a fun that calls
+;; createAdjustor with the signature as a str; the rest
 ;; lowers (the c_* wrappers bind the (# State#, a #) result with
 ;; let-values).
 ;; $trModule is a CAF: TrNameS of a str is no atom (no hoisting).
@@ -2714,6 +2765,56 @@
                                                   (list (u (ds 18 'zero))
                                                         (u (lt "a" 22)))))))
                         (use (lt "f" 20)))))))))]
+       ;; mkCb: bindIO (newStablePtr ds0) (\ds1 -> case ds1 of
+       ;; StablePtr ds3 -> \ds4 -> case createAdjustor ds3 sig "W"# ds4
+       ;; of (# ds6, ds7 #) -> (# ds6, FunPtr ds7 #)). Lowered alone,
+       ;; so sig is str 0 and "W" str 1.
+       [mk-cb
+        (let ([d0 (lx "ds" 0)]
+              [d1 (lx "ds" 1)]
+              [d4 (ds 4 'zero)]
+              [h8 (lt "h" 8)]
+              [a10 (lx "a" 10)])
+          (list 'top (top "FFI" "mkCb" #t)
+                (fun1 d0
+                      (eval-in
+                       h8
+                       (use (list 'var (ghc-e "GHC.Internal.Base" "bindIO") 'lifted #f))
+                       (let-in
+                        a10
+                        (thunk (eval-in (lt "h" 9)
+                                        (use (list 'var (ghc-e "GHC.Internal.Stable"
+                                                               "newStablePtr")
+                                                   'lifted #f))
+                                        (apply-ir (lt "h" 9) (u d0))))
+                        (let-in
+                         (lt "a" 13)
+                         (fun1 d1
+                               (eval-in
+                                (lt "ds" 2) (use d1)
+                                (eval-in
+                                 (ds 3 'addr) (use (lt "ds" 2))
+                                 (let-in
+                                  (lt "f" 11)
+                                  (fun1 d4
+                                        (list 'let-values (list (ds 6 'zero) (ds 7 'addr))
+                                              (list 'prim
+                                                    (foreign-op 'ccall 'unsafe
+                                                                "createAdjustor"
+                                                                '(addr addr addr zero)
+                                                                '(tuple (zero addr)))
+                                                    (list (u (ds 3 'addr)) '(str 0)
+                                                          '(str 1) (u d4))
+                                                    'read_write_effect #t)
+                                              (let-in (lt "a" 12)
+                                                      (con-ir (ghc-e "GHC.Internal.Ptr"
+                                                                     "FunPtr")
+                                                              (u (ds 7 'addr)))
+                                                      (list 'values
+                                                            (list (u (ds 6 'zero))
+                                                                  (u (lt "a" 12)))))))
+                                  (use (lt "f" 11))))))
+                         (apply-ir h8 (u a10) (u (lt "a" 13)))))))))]
        [expect
         (list (cons "$trModule"
                     (let ([a0 (lt "a" 0)]
@@ -2750,7 +2851,7 @@
                                                     (list (u d0) (u d1) (u eta)))
                                          (use (lt "f" 3)))))))
               (cons "callCb" call-cb)
-              (cons "mkCb" (m2 "foreign import wrapper zdmainzdFFIzdFFIzumkCb"))
+              (cons "mkCb" mk-cb)
               (cons "c_prim"
                     (let ([ds (var-l "ds" 0 'int #t)])
                       (list 'top (top "FFI" "c_prim" #t)
@@ -2767,6 +2868,13 @@
   (for-each (lambda (occ) (check! (string-append "FFI: " occ " lowers")
                                   (pair? (lookup-occ occ res))))
             rest))
+
+;; FFI.vcore as a whole: mkCb's signature comes after $trModule's two
+;; strings, then its typestring.
+(check-equal! "FFI: the strings"
+              (map string->utf8 '("main" "FFI" "io int32 > int32" "W"))
+              (ir:module-strings
+               (lower-with-stubs (read-ok "tests/core/golden/main/FFI.vcore"))))
 
 ;;; capi calls (Note [capi calls])
 
@@ -4194,7 +4302,7 @@
            (lints-clean! path v m))
          (note-heads! heads flags (list (ir:module-binds m) (ir:module-capis m))))))
    (append (vcores-in "tests/lower") (vcores-in "tests/core/golden/main")))
-  (check-equal! "goldens: 35 lower as a whole" 35 whole)
+  (check-equal! "goldens: 37 lower as a whole" 37 whole)
   (let* ([schema (call-with-input-file ir-schema-path read)]
          [tagged? (lambda (tag) (lambda (x) (and (pair? x) (eq? (car x) tag))))]
          [functors (fold-right

@@ -459,19 +459,9 @@
 
 ;;; compile: the golden Core (real exporter output), in one run
 
-;; The diags of FFI and FFIUse: foreign calls M2 does not lower (the
-;; wrapper; FFI's dynamic call at line 81 lowers).
-(define ffi-diag
-  (string-append (golden-file "FFI")
-                 ":83:1: error: unsupported in M2: foreign import wrapper"
-                 " zdmainzdFFIzdFFIzumkCb\n"))
-(define ffi-use-diag
-  (string-append (golden-file "FFIUse") ":53:1: error: unsupported in M2: foreign import"
-                 " wrapper zdmainzdFFIUsezdFFIUsezumkCb\n"))
-
-;; The goldens that compile: all but the FFI files.
-(define golden-compiled
-  (filter (lambda (m) (not (member m '("FFI" "FFIUse")))) (map path-root golden-names)))
+;; The goldens that compile: all of them (FFI's fexports are not
+;; compiled yet: they are ignored).
+(define golden-compiled (map path-root golden-names))
 
 ;; The .so of golden module m.
 (define (golden-so m) (string-append work "/golden/main/" m ".so"))
@@ -495,22 +485,20 @@
                           stubs-nomain (map (lambda (f) (string-append " " f)) files))))
 
 ;; Every file is lowered and linted, in one run with no main stubs and
-;; no hand order (the hs-boot pairs need each other). The two FFI
-;; files get a diag, so the run exits 1, and stderr has nothing else
-;; (no IR lint problem, no codegen error). Every other file gets its
-;; .so.
+;; no hand order (the hs-boot pairs need each other). Every file gets
+;; its .so, and stderr is empty (no diag, no IR lint problem, no
+;; codegen error).
 (let-values ([(status o e) (apply compile-nomain "golden" golden-files)])
-  (let ([lines (map (lambda (l) (string-append l "\n")) (split-lines e))])
-    (check-equal! "golden: status 1" 1 status)
-    (check-equal! "golden: only the FFI diags" (list ffi-diag ffi-use-diag) lines)
-    (check-equal! "golden: a .so for every other file" '()
-                  (filter (lambda (m) (not (file-exists? (golden-so m))))
-                          golden-compiled))
-    (check-equal! "golden: 35 files compile" 35
-                  (length (filter (lambda (f) (string=? (path-extension f) "so"))
-                                  (directory-list (string-append work "/golden/main")))))
-    (check! "golden: no FFI.vbi"
-            (not (file-exists? (string-append work "/golden/main/FFI.vbi"))))))
+  (check-equal! "golden: status 0" 0 status)
+  (check-equal! "golden: no stderr" "" e)
+  (check-equal! "golden: a .so for every file" '()
+                (filter (lambda (m) (not (file-exists? (golden-so m))))
+                        golden-compiled))
+  (check-equal! "golden: 37 files compile" 37
+                (length (filter (lambda (f) (string=? (path-extension f) "so"))
+                                (directory-list (string-append work "/golden/main")))))
+  (check! "golden: FFI.vbi"
+          (file-exists? (string-append work "/golden/main/FFI.vbi"))))
 
 ;; The main modules that golden module m depends on (its header's
 ;; deps) and that compile.
@@ -775,24 +763,50 @@
   (check! "mixed: good file written"
           (file-exists? (string-append work "/mixed/main/Funs.vbi"))))
 
+;; FFI.vcore with a wrapper TYPE that has no C type (Int# -> IO Int32),
+;; at bad-ffi. Only hand-written Core has one.
+(define bad-ffi (string-append work "/bad-ffi/FFI.vcore"))
+(let* ([head "(fwrapper \"zdmainzdFFIzdFFIzumkCb\" (arrow tt many "]
+       [good (string-append head "(tcon (e \"ghc-internal\" \"GHC.Internal.Int\""
+                            " \"Int32\"))")]
+       [bad (string-append head "(tcon (e \"ghc-internal\" \"GHC.Internal.Prim\""
+                           " \"Int#\"))")]
+       [lines (map (lambda (l)
+                     (if (starts-with? l good)
+                         (string-append bad (substring l (string-length good)
+                                                       (string-length l)))
+                         l))
+                   (split-lines (slurp (golden-file "FFI"))))])
+  (check-equal! "bad FFI: one line changed" 1
+                (length (filter (lambda (l) (starts-with? l bad)) lines)))
+  (ensure-directory! (string-append work "/bad-ffi"))
+  (call-with-output-file bad-ffi
+    (lambda (p) (for-each (lambda (l) (display l p) (newline p)) lines))
+    'replace))
+
+;; The diag of bad-ffi, at mkCb's line (83), where the label is.
+(define ffi-diag
+  (string-append bad-ffi ":83:1: error: unsupported in M2: foreign import wrapper"
+                 " zdmainzdFFIzdFFIzumkCb: no C type for (tcon (e \"ghc-internal\""
+                 " \"GHC.Internal.Prim\" \"Int#\"))\n"))
+
 ;; A construct M2 does not lower: exit 1, the diag at its entry's line,
 ;; no .vbi.
 (let* ([dir (string-append work "/ffi")]
-       [ftan (line-of (golden-file "FFI")
-                      "(nonrec (id (e \"main\" \"FFI\" \"p_free\")")])
+       [mkcb (line-of bad-ffi "(nonrec (id (e \"main\" \"FFI\" \"mkCb\")")])
   (let-values ([(status o e)
-                (vhc-backend (compile-args "--out" dir (golden-file "FFI")))])
+                (vhc-backend (compile-args "--out" dir bad-ffi))])
     (check-equal! "FFI: status 1" 1 status)
     (check-equal! "FFI: no stdout" "" o)
     (check-equal! "FFI: the diag" ffi-diag e)
-    (check-equal! "FFI: line 79 is the entry" ftan
-                  (list-ref (split-lines (slurp (golden-file "FFI"))) 78))
+    (check-equal! "FFI: line 83 is the entry" mkcb
+                  (list-ref (split-lines (slurp bad-ffi)) 82))
     (check! "FFI: no .vbi" (not (file-exists? dir)))))
 
 ;; The same, then a good file: exit 1, the good file written.
 (let ([dir (string-append work "/ffi-good")])
   (let-values ([(status o e)
-                (vhc-backend (compile-args "--out" dir (golden-file "FFI") funs))])
+                (vhc-backend (compile-args "--out" dir bad-ffi funs))])
     (check-equal! "FFI, Funs: status 1" 1 status)
     (check-equal! "FFI, Funs: the diag" ffi-diag e)
     (check-equal! "FFI, Funs: only Funs" '("Funs.so" "Funs.vbi")
@@ -1043,7 +1057,7 @@
 
 ;; An unsupported construct (status 1): no module lines either, though
 ;; the module is known (spec §2.2). Its imports were read (iface).
-(let-values ([(status lines e) (timings-run (golden-file "FFI"))])
+(let-values ([(status lines e) (timings-run bad-ffi)])
   (check-equal! "--timings, FFI: status 1" 1 status)
   (check-equal! "--timings, FFI: only totals"
                 '(("timing-total" "read") ("timing-total" "lower")
@@ -1116,7 +1130,7 @@
 ;; A file with a diag prints no IR.
 (let-values ([(status o e)
               (vhc-backend (compile-args "--out" (string-append work "/dump3") "--dump-ir"
-                                         (golden-file "FFI")))])
+                                         bad-ffi))])
   (check-equal! "--dump-ir, FFI: status 1" 1 status)
   (check-equal! "--dump-ir, FFI: no stdout" "" o))
 

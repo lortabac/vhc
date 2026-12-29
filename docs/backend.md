@@ -1157,7 +1157,32 @@ A label literal `&sym` (`(lit (label "sym" FOD))` in Core: GHC's
 - A top that holds a label (`finalizerFree = FunPtr &free`) is a caf,
   never a static con: a static con is built at load. The IR lint
   checks it (IR-G4).
-- A foreign import wrapper's label is still "unsupported in M2".
+- A foreign import wrapper's label (the `fwrapper` STRING) is not a
+  `lit`. It becomes a `str` of the wrapper's signature string, which
+  `rts:createAdjustor` reads (see Wrapper labels).
+
+## Wrapper labels
+
+A `foreign import ccall "wrapper"` binding is GHC's: `newStablePtr`,
+then an unsafe ccall of `createAdjustor` with the C stub's label and
+GHC's typestring. We have no stubs. Lowering turns the label into a
+`str` of the signature string (`RUN ARG* > RES`, spec §8.7), made
+from the `fwrapper` TYPE (Note [Wrapper signatures] and Note
+[Foreign types] in (vhc backend lower-env)):
+
+- `Int32 -> IO Int32` is `"io int32 > int32"`, `Double -> Double` is
+  `"pure double > double"`, `IO ()` is `"io > void"`.
+- `Bool` is `bool`, `Char` is `word32`, a box is its field's rep
+  (`Ptr`, `FunPtr`, `StablePtr`: `addr`).
+- Each string is made once, and goes in the module's strings at the
+  label's place, as a string literal would. `--dump-ir` shows it as
+  a `(str K BYTES)` line.
+- A TYPE with no C type for some part is a diag (exit 1),
+  "unsupported in M2: foreign import wrapper L: no C type for T". GHC
+  checks the types, so only hand-written Core gets it.
+
+The `createAdjustor` call is an ordinary ccall; at run time it calls
+`rts:createAdjustor` (docs/runtime.md, callback).
 
 ## Rep-polymorphic primop results
 

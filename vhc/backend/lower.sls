@@ -40,7 +40,8 @@
     literal is a str atom, its index in the module's strings
     (Note [String table] in (vhc backend lower-env)). A bignat and a
     label stay lit atoms (Note [Label atoms] in (vhc backend rep)),
-    but not an fwrapper label: that one is unsupported.
+    but an fwrapper label is a str atom of its signature (Note
+    [Wrapper signatures] in (vhc backend lower-env)).
   - lower-tail: an expr in tail position is in WHNF (D123). See Note
     [Tail force] in ir.chr. lower-tail only looks at the node it
     gets, so every tail position is lowered with lower-tail: fun and
@@ -287,13 +288,20 @@
   static call: GHC leaves State# out, so $wccall = \ds0 ds1 -> fcall
   ds0 ds1, addr first.
 
+  A foreign import wrapper's binding is GHC's: newStablePtr, then an
+  unsafe ccall of createAdjustor with the stub label (the fwrapper
+  label) and GHC's typestring. The ccall lowers as any other. The
+  label is a str atom of the wrapper's signature string (Note
+  [Wrapper signatures] in (vhc backend lower-env)), which
+  rts:createAdjustor reads.
+
   Unsupported in M2, at the binding: a dynamic capi call, a dynamic
   primcall (GHC has no foreign import prim "dynamic"), a ccall of a
   static value (#f), a capi header that can't be included or a capi
-  label that is no C identifier (Note [capi calls]), and the label of
-  a foreign import wrapper's stub (an fwrapper label). Any other
-  label literal (&sym) is a lit atom (Note [Label atoms] in (vhc
-  backend rep)).
+  label that is no C identifier (Note [capi calls]), and an fwrapper
+  label whose TYPE has no signature (only hand-written Core). Any
+  other label literal (&sym) is a lit atom (Note [Label atoms] in
+  (vhc backend rep)).
   |#
 
   #| Note [capi calls]
@@ -893,8 +901,8 @@
             [(core:fcall _ _ _ _ _)
              (lower-fcall-app env e e '() (lambda (rhs) (bind-result env rhs)))]))))
 
-  ;; A literal that is not an atom: only an fwrapper label (the stub
-  ;; of a foreign import wrapper), unsupported in M2.
+  ;; A literal that is not an atom: only an fwrapper label whose TYPE
+  ;; has no signature, unsupported in M2.
   (define (lower-lit env l)
     (match l
       [(core:num _ _) (error 'lower-lit "literal that should be an atom" l)]
@@ -904,7 +912,7 @@
       [(core:nulladdr) (error 'lower-lit "literal that should be an atom" l)]
       [(core:label name _)
        (if (fwrapper-label? env name)
-           (unsupported-m2 (string-append "foreign import wrapper " name) l)
+           (unsupported-m2 (wrapper-problem env name) l)
            (error 'lower-lit "literal that should be an atom" l))]))
 
   ;;; Applications
@@ -3123,9 +3131,11 @@
       [(core:l _ _) #f]))
 
   ;; The atom of the literal l. Every literal is one, as static-lit? in
-  ;; (vhc backend rep) assumes; an fwrapper label is the one exception:
-  ;; none (lower-lit raises the diag). A string is a str of its index
-  ;; (Note [String table] in (vhc backend lower-env)). A label is a lit.
+  ;; (vhc backend rep) assumes; an fwrapper label with no signature is
+  ;; the one exception: none (lower-lit raises the diag). A string is a
+  ;; str of its index (Note [String table] in (vhc backend lower-env)),
+  ;; and so is an fwrapper label, of its signature. Another label is a
+  ;; lit.
   (define (lit-atom env l)
     (match l
       [(core:num _ _) (some (ir:make-lit l))]
@@ -3134,4 +3144,7 @@
       [(core:string bv) (some (ir:make-str (string-index env bv)))]
       [(core:nulladdr) (some (ir:make-lit l))]
       [(core:label name _)
-       (if (fwrapper-label? env name) none (some (ir:make-lit l)))])))
+       (if (fwrapper-label? env name)
+           (let ([k (wrapper-string-index env name)])
+             (and k (some (ir:make-str k))))
+           (some (ir:make-lit l)))])))

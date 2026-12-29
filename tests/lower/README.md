@@ -122,8 +122,10 @@ source again and compares it with the committed .vcore.
   fun, as GHC's $wccall), ccall safe cos (safe kept), a safe dynamic
   ccall under-applied (fdyn: the eta fun, the address first) and an
   unsafe one fully applied (fdynu), primcall stg_paniczh (res (tuple
-  zero zero)) and stg_vhcProbe (any static primcall). Lowers as a
-  whole.
+  zero zero)) and stg_vhcProbe (any static primcall), and fwrp, a
+  wrapper's createAdjustor call with its fwrapper entry: the label is
+  str 0, its signature "pure int > int", before the typestring "L"
+  (str 1). Lowers as a whole; lower.ss checks the strings.
 - capi.vcore: capi calls with the store's shapes (Note [capi calls]):
   fcntl with 3 and 2 args (two entries), write unsafe and safe (one
   entry, each op keeps its safety), read with two headers (two
@@ -135,10 +137,11 @@ source again and compares it with the committed .vcore.
   tests/codegen/Capi.capi.c.golden.
 - unsupported.vcore: what M2 does not lower (D191 (7) 6), one top
   each: dynamic capi, a dynamic ccall whose first arg is a Double#
-  (no address), a static value, a foreign import wrapper label. Each
-  is lowered with the others stubbed and gives its "unsupported in
-  M2: …" message. Same header and extdecls as foreign.vcore (module
-  Foreign).
+  (no address), a static value, and four wrapper labels whose
+  fwrapper TYPE has no C type (a type var, Levity: two cons, Int#: a
+  prim, and a [Int] result). Each is lowered with the others stubbed
+  and gives its "unsupported in M2: …" message. Same header and
+  extdecls as foreign.vcore (module Foreign).
 - reppoly.vcore: rep-polymorphic primop results, one value, as GHC
   (#21868): catch# at Int# (in tail, and bound: a let-values of one
   value), keepAlive# at (# State# s, Int# #) (in tail, and bound),
@@ -231,6 +234,15 @@ source again and compares it with the committed .vcore.
   for the diag line of a new top (tests/unit/statics.ss, through
   bin/vhc-backend), and an unpackCString# extid the float must not
   add twice.
+- wrappers.vcore: fwrapper labels, one wrapper per kind of token
+  (Note [Wrapper signatures] in (vhc backend lower-env)). Its own
+  boxes (Dbl, Flt, FunPtr, I32, Ptr, StablePtr, W8) and IO as an
+  abstract extdecl. Each top w0 … w8 is \g -> g &<wrapper>; the label
+  is a str of the signature. The TYPEs give "io int32 > int32",
+  "pure double > double", "io bool > bool", "io word32 > word32"
+  (Char), "io > void", "io addr addr > int32" (a forall), "io addr
+  addr word8 float int > int", "pure int > void", and w8's is w0's
+  (the same string). lower.ss checks the strings in order.
 - labels.vcore: label literals (S05.T01c), each a lit atom. Its own
   box Ptr. Tops: flags = Ptr &RtsFlags and finalizerFree = /\a. Ptr
   &free (cafs that build the con), a label as a prim arg (caps) and
@@ -318,6 +330,7 @@ Other lowering topics (Notes in (vhc backend lower)):
 | Tops and statics (Note [Top kinds]) | statics.vcore:27, statics.vcore:43 |
 | Magic ids | magic.vcore:41 (seq), magic.vcore:48 (coerce), magic.vcore:59 (unsafeEqualityProof) |
 | Foreign calls | foreign.vcore:20; dynamic foreign.vcore:22, foreign.vcore:23, FFI:81 |
+| Wrapper labels: a str of the signature (Note [Wrapper signatures] in (vhc backend lower-env)) | foreign.vcore:27 (createAdjustor), FFI:83; wrappers.vcore:44 to wrappers.vcore:52, one per kind of token |
 | Unary classes | unary.vcore:28, unary.vcore:33 |
 | Alias tops (Note [Alias tops]) | aliases.vcore:20, aliases.vcore:44 (alias of a CAF), aliases.vcore:58 (unary dict) |
 | Transparent boxes | box.vcore:23 |
@@ -331,7 +344,7 @@ Other lowering topics (Notes in (vhc backend lower)):
 | dynamic capi call | `dynamic capi foreign call` | unsupported.vcore:20 |
 | dynamic ccall with no Addr# first arg | `dynamic foreign call with no Addr# first arg` | unsupported.vcore:21 |
 | ccall of a value | `foreign import of the value errno` | unsupported.vcore:22 |
-| wrapper | `foreign import wrapper …` | unsupported.vcore:23; FFI:83 |
+| wrapper whose TYPE has no C type | `foreign import wrapper L: no C type for T` | unsupported.vcore:23 (a type var), unsupported.vcore:24 (two cons), unsupported.vcore:25 (a prim), unsupported.vcore:26 (the result) |
 | dynamic primcall | `dynamic primcall` | none |
 | capi header that can't be included | `capi header H` | none (lower.ss edits capi.vcore) |
 | capi label that is no C identifier | `capi label L` | none (lower.ss edits capi.vcore) |
