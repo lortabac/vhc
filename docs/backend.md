@@ -37,7 +37,8 @@ Per module, `OUT` being compile's `--out` (or vhc-run's `--obj`):
 
     OUT/<unit>/<Module>.so      the Chez object (vfasl, D257)
     OUT/<unit>/<Module>.vbi     the backend interface (fasl)
-    OUT/<unit>/<Module>.capi.c  the C stub, only with capi calls
+    OUT/<unit>/<Module>.capi.c  the C stub, only with capi calls or
+                                foreign exports
 
 The names come from the .vcore header, not the path (`A.B` is
 `A.B.so`, no subdirs). `object-path`, `iface-path` and `capi-path` in
@@ -181,7 +182,8 @@ entry. A static entry is `(static #xK1 #xK2 "TOP")`: the 128-bit key
 of one static form, as two 64-bit halves, and the binder that holds
 its `StaticPtr` (Note [Static entries] in `vhc/chr/iface.chr`), one
 per `$static:K` binder, in K order (see Static forms). The capi
-flag is `#t` when the module has a capi stub (see capi stubs). A
+flag is `#t` when the module has a C stub: capi calls or foreign
+exports (see capi stubs and Foreign exports). A
 .vbi of an older version is exit 2:
 "vhc-backend: PATH: backend interface version 2, this vhc-backend
 reads 3: compile the module again".
@@ -1052,21 +1054,25 @@ and the Haskell side calls the wrapper with a plain ccall.
   mtime stays. The C library must be rebuilt whenever a stub
   changes: K has no hash, so an old library would call the wrong
   wrapper with no error.
-- compile writes `OUT/<unit>/<Module>.capi.c` with the wrappers,
-  through a `.tmp` and a rename, as the `.so`. A module with no capi
-  call gets no stub, and an old one is deleted. `--dump-ir` shows the
-  entries as `(capi K LABEL HEADER ISFUN (REP …) RES)` lines.
+- compile writes `OUT/<unit>/<Module>.capi.c` with the wrappers
+  and the export stubs (see Foreign exports), through a `.tmp` and a
+  rename, as the `.so`. A module with no capi call and no foreign
+  export gets no stub, and an old one is deleted. `--dump-ir` shows
+  the entries as `(capi K LABEL HEADER ISFUN (REP …) RES)` lines.
 - The file: a comment, `#define _GNU_SOURCE 1` inside `#ifndef
   _GNU_SOURCE … #endif` (HsBase.h needs it, and it must come before
-  any system header), `#include <stdint.h>`,
-  one `#include "H"` per distinct header, then the wrappers. Types
+  any system header), `#include <stdint.h>`, `#include <stdlib.h>`
+  when there are exports,
+  one `#include "H"` per distinct header, the `errorBelch` prototype
+  when there are exports, then the wrappers and the export stubs. Types
   are `<stdint.h>` ones (`int32_t`, `uint64_t`, `void *` for `Addr#`
   and unlifted args, `float`, `double`), matching what `foreign-call`
   passes. A function is called with `a1 … an`, a value is read, and
   the result is cast to its type. No `HsFFI.h`, so no GHC include dir
   is needed unless a header asks for one (`HsBase.h` does). Note
   [capi stubs] in `(vhc backend capi)`.
-- The .vbi's capi flag is `#t` when the module has a stub.
+- The .vbi's capi flag is `#t` when the module has a stub: a capi
+  call or a foreign export.
 - vhc-backend never runs cc. `tools/native-lib.sh` compiles the
   stubs into the unit's C library (see below). Without that library
   the module still loads, but the first call of a stub raises Chez's
@@ -1183,6 +1189,48 @@ from the `fwrapper` TYPE (Note [Wrapper signatures] and Note
 
 The `createAdjustor` call is an ordinary ccall; at run time it calls
 `rts:createAdjustor` (docs/runtime.md, callback).
+
+## Foreign exports
+
+A `foreign export ccall "foo" f :: T` is an `fexport` of the vcore,
+on a binder `$fstable…` that GHC binds to `f`. Lowering makes one
+entry of the IR module's `fexports` per `fexport`, in order, K its
+position (Note [Foreign exports] in `(vhc backend lower)`):
+
+- the C name, the C signature from T as for a wrapper (a rep, or
+  `bool`; a `()` result is void), io (`IO t`) or pure, and the
+  binder's var;
+- `--dump-ir` shows it as `(fexport K CNAME (CTYPE …) RES IO BNDR)`,
+  RES `#f` for void;
+- a C name that is no ASCII C identifier or starts with `vhc_capi_`
+  or `vhc_export_`, or a part of T with no C type, is a diag (exit 1)
+  at the binder's line: "unsupported in M2: foreign export C name
+  not an ASCII C identifier: N", "unsupported in M2: foreign export
+  C name with a reserved prefix: N", "unsupported in M2: foreign
+  export N: no C type for T";
+- the IR lint checks it (IR-M2).
+
+The stub gets, per export K, a slot and the C function (Note [Export
+stubs] in `(vhc backend capi)`):
+
+    int32_t (*vhc_export_main_FFI_0)(int32_t) = 0;
+
+    int32_t vhc_twice(int32_t a1)
+    {
+      if (vhc_export_main_FFI_0 == 0) {
+        errorBelch("%s: foreign export called before the Haskell side is loaded", "vhc_twice");
+        exit(1);
+      }
+      return vhc_export_main_FFI_0(a1);
+    }
+
+The slot name is `vhc_export_<zU>_<zM>_<K>` (Note [capi names] in
+`(vhc backend names)`). `errorBelch` is the seed's, so the library
+must link the seed (`native-lib.sh lib --seed`). Codegen adds one
+`(register-foreign-export! "SLOT" "CNAME" "SIG" U:M.x)` per export
+at the end of the module, after the `spt-insert!`s, but only when
+the runtime exports `register-foreign-export!`. SIG is the signature
+string, as a wrapper's.
 
 ## Rep-polymorphic primop results
 

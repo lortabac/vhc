@@ -14,7 +14,8 @@
           (only (vhc core print) print-name print-literal print-fragment)
           (vhc backend ir-print)
           (only (vhc backend names) top-symbol root-main? capi-c-name)
-          (only (vhc backend capi) capi-header-ok? c-identifier? same-capi? c-leaves)
+          (only (vhc backend capi) capi-header-ok? c-identifier? reserved-c-name?
+                same-capi? c-leaves)
           (only (vhc backend rep) flat-reps rep-width box-con? erased-decl? rep=?
                 strict-leaves?)
           (only (vhc backend primops) lookup-primop prep-rep one-value-primop?)
@@ -149,6 +150,16 @@
     "capi rep": a lifted or zero arg, a lifted, zero or unlifted
     result, or a tuple or sum. "capi entry twice": the same as an
     earlier entry. An unused entry is fine (dead code), as a string.
+
+  foreign exports (ir.chr, MODULE), at module level (the problem's
+  top is "fexport K"):
+  - IR-M2 "fexport name": the cname is not a C identifier, or it has
+    a reserved prefix (reserved-c-name?). "fexport
+    rep": a c_rep arg or result that is not int … word64, addr, float
+    or double. "fexport binder": the bndr is not an own top of the
+    module, or its var is not the top's record (Note [Var records at
+    uses] in ir.chr), or it is not lifted. A cname used twice is not
+    checked: cc rejects it, as with GHC.
 
   values (ir.chr Note [Multiple values]):
   - IR-V1 "values outside a fun or let-values tail".
@@ -320,7 +331,7 @@
 
   ;;; Problems
 
-  ;; A broken rule: where it is (the top's name, or "capi K"), the
+  ;; A broken rule: where it is (the top's name, "capi K" or "fexport K"), the
   ;; rule's message, and the term as text (cut to about 200
   ;; characters).
   (define-record-type lint-problem
@@ -329,7 +340,8 @@
 
   (define max-text 200)
 
-  ;; IR lint: WHERE: MESSAGE: TERM. WHERE is the top's name or "capi K".
+  ;; IR lint: WHERE: MESSAGE: TERM. WHERE is the top's name, "capi K"
+  ;; or "fexport K".
   (define (lint-problem->string p)
     (string-append "IR lint: " (lint-problem-where p) ": "
                    (lint-problem-message p) ": " (lint-problem-text p)))
@@ -398,6 +410,7 @@
                            (hashtable-set! (lint-tops l) s t)))]
                       [(core:l _ _) (void)])))
                 (ir:module-binds m))
+      (fexport-entries! l (ir:module-fexports m))
       (for-each (lambda (t) (top! l t)) (ir:module-binds m))
       (static-cycles! l (ir:module-binds m))
       (reverse (lint-problems l))))
@@ -428,11 +441,77 @@
 
   ;; Can r be a C arg of a stub: a non-zero leaf that is not lifted?
   (define (capi-arg-rep? r)
-    (not (or (core:lifted? r) (core:zero? r) (core:tuple? r) (core:sum? r))))
+    (match r
+      [(core:unlifted) #t]
+      [(core:lifted) #f]
+      [else (fexport-rep? r)]))
 
   ;; Can r be a stub's C result: an arg rep that is not unlifted?
   (define (capi-res-rep? r)
     (and (capi-arg-rep? r) (not (core:unlifted? r))))
+
+  ;;; Foreign exports
+
+  ;; IR-M2 on each entry of xs. The tops table is filled.
+  (define (fexport-entries! l xs)
+    (for-each
+     (lambda (x k)
+       (let* ([where (string-append "fexport " (number->string k))]
+              [text (call-with-string-output-port
+                     (lambda (out) (print-ir-fexport out x k)))]
+              [bad (lambda (msg) (add-problem! l where msg text))]
+              [r (ir:fexport_entry-res x)])
+         (unless (and (c-identifier? (ir:fexport_entry-cname x))
+                      (not (reserved-c-name? (ir:fexport_entry-cname x))))
+           (bad "fexport name"))
+         (unless (and (for-all fexport-ctype? (ir:fexport_entry-args x))
+                      (or (not r) (fexport-ctype? r)))
+           (bad "fexport rep"))
+         (unless (fexport-binder? l (ir:fexport_entry-bndr x))
+           (bad "fexport binder"))))
+     xs
+     (iota (length xs))))
+
+  ;; Can t be a C arg or result of a foreign export: bool, or a leaf
+  ;; rep int … word64, addr, float or double?
+  (define (fexport-ctype? t)
+    (match t
+      [(ir:c_bool) #t]
+      [(ir:c_rep r) (fexport-rep? r)]))
+
+  ;; Is r int … word64, addr, float or double: a leaf with a C type
+  ;; that is no heap object?
+  (define (fexport-rep? r)
+    (match r
+      [(core:int) #t]
+      [(core:int8) #t]
+      [(core:int16) #t]
+      [(core:int32) #t]
+      [(core:int64) #t]
+      [(core:word) #t]
+      [(core:word8) #t]
+      [(core:word16) #t]
+      [(core:word32) #t]
+      [(core:word64) #t]
+      [(core:addr) #t]
+      [(core:float) #t]
+      [(core:double) #t]
+      [(core:unlifted) #f]
+      [(core:lifted) #f]
+      [(core:zero) #f]
+      [(core:tuple _) #f]
+      [(core:sum _) #f]))
+
+  ;; Is x a lifted own top of the module, as at its binding?
+  (define (fexport-binder? l x)
+    (match (ir:var-name x)
+      [(core:e u m _)
+       (and (string=? u (lint-unit l))
+            (string=? m (lint-module l))
+            (let ([t (hashtable-lookup (lint-tops l) (top-symbol (ir:var-name x)))])
+              (and t (var=? x (ir:top-bndr t))))
+            (lifted? x))]
+      [(core:l _ _) #f]))
 
   ;; IR-P8: the ccall of label with reps args and res, when label is a
   ;; stub's.

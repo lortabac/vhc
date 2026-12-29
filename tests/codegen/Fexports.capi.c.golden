@@ -1,0 +1,117 @@
+/* C stubs of main:Fexports, written by vhc-backend. Do not edit. */
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE 1
+#endif
+#include <stdint.h>
+#include <stdlib.h>
+void errorBelch(const char *s, ...);
+
+int32_t (*vhc_export_main_Fexports_0)(int32_t) = 0;
+
+int32_t fx_i32(int32_t a1)
+{
+  if (vhc_export_main_Fexports_0 == 0) {
+    errorBelch("%s: foreign export called before the Haskell side is loaded", "fx_i32");
+    exit(1);
+  }
+  return vhc_export_main_Fexports_0(a1);
+}
+
+double (*vhc_export_main_Fexports_1)(double) = 0;
+
+double fx_dbl(double a1)
+{
+  if (vhc_export_main_Fexports_1 == 0) {
+    errorBelch("%s: foreign export called before the Haskell side is loaded", "fx_dbl");
+    exit(1);
+  }
+  return vhc_export_main_Fexports_1(a1);
+}
+
+int64_t (*vhc_export_main_Fexports_2)(int64_t) = 0;
+
+int64_t fx_bool(int64_t a1)
+{
+  if (vhc_export_main_Fexports_2 == 0) {
+    errorBelch("%s: foreign export called before the Haskell side is loaded", "fx_bool");
+    exit(1);
+  }
+  return vhc_export_main_Fexports_2(a1);
+}
+
+uint32_t (*vhc_export_main_Fexports_3)(uint32_t) = 0;
+
+uint32_t fx_char(uint32_t a1)
+{
+  if (vhc_export_main_Fexports_3 == 0) {
+    errorBelch("%s: foreign export called before the Haskell side is loaded", "fx_char");
+    exit(1);
+  }
+  return vhc_export_main_Fexports_3(a1);
+}
+
+void (*vhc_export_main_Fexports_4)(void) = 0;
+
+void fx_unit(void)
+{
+  if (vhc_export_main_Fexports_4 == 0) {
+    errorBelch("%s: foreign export called before the Haskell side is loaded", "fx_unit");
+    exit(1);
+  }
+  vhc_export_main_Fexports_4();
+}
+
+int32_t (*vhc_export_main_Fexports_5)(void *, void *) = 0;
+
+int32_t fx_ptrs(void * a1, void * a2)
+{
+  if (vhc_export_main_Fexports_5 == 0) {
+    errorBelch("%s: foreign export called before the Haskell side is loaded", "fx_ptrs");
+    exit(1);
+  }
+  return vhc_export_main_Fexports_5(a1, a2);
+}
+
+int64_t (*vhc_export_main_Fexports_6)(void *, void *, uint8_t, float, int64_t) = 0;
+
+int64_t fx_mixed(void * a1, void * a2, uint8_t a3, float a4, int64_t a5)
+{
+  if (vhc_export_main_Fexports_6 == 0) {
+    errorBelch("%s: foreign export called before the Haskell side is loaded", "fx_mixed");
+    exit(1);
+  }
+  return vhc_export_main_Fexports_6(a1, a2, a3, a4, a5);
+}
+
+void (*vhc_export_main_Fexports_7)(int64_t) = 0;
+
+void fx_pure_unit(int64_t a1)
+{
+  if (vhc_export_main_Fexports_7 == 0) {
+    errorBelch("%s: foreign export called before the Haskell side is loaded", "fx_pure_unit");
+    exit(1);
+  }
+  vhc_export_main_Fexports_7(a1);
+}
+
+uint64_t (*vhc_export_main_Fexports_8)(int8_t, int16_t, int64_t, uint64_t, uint16_t, uint32_t, uint64_t) = 0;
+
+uint64_t fx_ints(int8_t a1, int16_t a2, int64_t a3, uint64_t a4, uint16_t a5, uint32_t a6, uint64_t a7)
+{
+  if (vhc_export_main_Fexports_8 == 0) {
+    errorBelch("%s: foreign export called before the Haskell side is loaded", "fx_ints");
+    exit(1);
+  }
+  return vhc_export_main_Fexports_8(a1, a2, a3, a4, a5, a6, a7);
+}
+
+int64_t (*vhc_export_main_Fexports_9)(void) = 0;
+
+int64_t fx_const(void)
+{
+  if (vhc_export_main_Fexports_9 == 0) {
+    errorBelch("%s: foreign export called before the Haskell side is loaded", "fx_const");
+    exit(1);
+  }
+  return vhc_export_main_Fexports_9();
+}

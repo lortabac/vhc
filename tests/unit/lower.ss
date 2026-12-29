@@ -2525,8 +2525,10 @@
    (iota 9)))
 
 ;; unsupported.vcore: one unsupported construct per top, each lowered
-;; with the others stubbed.
-(let ([res (lower-each (read-clean "tests/lower/unsupported.vcore"))]
+;; with the others stubbed. The fexports are left out here: each one
+;; is lowered alone below.
+(let ([res (lower-each
+            (cf:vcore-with-fexports (read-clean "tests/lower/unsupported.vcore") '()))]
       [expect
        (list
         (cons "fcap" "unsupported in M2: dynamic capi foreign call")
@@ -2547,11 +2549,68 @@
                                      "zdmainzdForeignzdForeignzuwRes: no C type for "
                                      "(tcon (e \"ghc-internal\" \"GHC.Internal.Types\""
                                      " \"List\") (tcon (e \"ghc-internal\""
-                                     " \"GHC.Internal.Types\" \"Int\")))")))])
+                                     " \"GHC.Internal.Types\" \"Int\")))"))
+        (cons "xarg" "no error")
+        (cons "xres" "no error")
+        (cons "xname" "no error"))])
   (check-equal! "Unsupported: the tops" (map car expect) (map car res))
   (for-each (lambda (e r)
-              (check-equal! (string-append "Unsupported: " (car e)) (cdr e) (cdr r)))
+              (check-equal! (string-append "Unsupported: " (car e)) (cdr e)
+                            (if (string? (cdr r)) (cdr r) "no error")))
             expect res))
+
+;; unsupported.vcore's fexports, each alone: the diag is at the index
+;; of the entry that binds its NAME (xarg, xres and xname are the
+;; last three entries), so at its binder's line.
+(let* ([v (read-clean "tests/lower/unsupported.vcore")]
+       [n (length (cf:vcore-binds v))]
+       ;; Every entry stubbed, so only the fexport can raise.
+       [w (cf:vcore-with-binds v (map stub (cf:vcore-binds v)))]
+       ;; try-lower-vcore on u with the fexports fxs.
+       [result-of (lambda (u fxs)
+                    (match (try-lower-with-stubs (cf:vcore-with-fexports u fxs))
+                      [(lower:lowered _) (list 'lowered)]
+                      [(lower:unsupported k message) (list 'unsupported k message)]))]
+       [result (lambda (fx) (result-of w (list fx)))]
+       [fxs (cf:vcore-fexports v)]
+       [xname (list-ref fxs 2)]
+       [m2 (lambda (what) (string-append "unsupported in M2: " what))]
+       [expect
+        (list (list 'unsupported (- n 3)
+                    (m2 (string-append "foreign export x_arg: no C type for (tcon (e "
+                                       "\"ghc-internal\" \"GHC.Internal.Types\""
+                                       " \"Levity\"))")))
+              (list 'unsupported (- n 2)
+                    (m2 (string-append "foreign export x_res: no C type for (tcon (e "
+                                       "\"ghc-internal\" \"GHC.Internal.Types\""
+                                       " \"List\") (tcon (e \"ghc-internal\""
+                                       " \"GHC.Internal.Types\" \"Int\")))")))
+              (list 'unsupported (- n 1)
+                    (m2 "foreign export C name not an ASCII C identifier: a.b")))])
+  (check-equal! "Unsupported: three fexports" 3 (length fxs))
+  (for-each (lambda (fx e)
+              (check-equal! (string-append "Unsupported: fexport "
+                                           (core:fexport-cname fx))
+                            e (result fx)))
+            fxs expect)
+  ;; Two bad fexports: the first in vcore order gives the diag.
+  (check-equal! "Unsupported: two bad fexports, xarg first" (car expect)
+                (result-of w (list (car fxs) xname)))
+  (check-equal! "Unsupported: two bad fexports, xname first" (caddr expect)
+                (result-of w (list xname (car fxs))))
+  ;; A bad entry and a bad fexport: the entries are lowered first, so
+  ;; the entry's diag wins (fcap, entry 0).
+  (check-equal! "Unsupported: a bad entry and a bad fexport"
+                (list 'unsupported 0 (m2 "dynamic capi foreign call"))
+                (result-of v (list xname)))
+  ;; A C name with a reserved prefix, which only stubs use.
+  (for-each (lambda (cname)
+              (check-equal! (string-append "Unsupported: fexport " cname)
+                            (list 'unsupported (- n 1)
+                                  (m2 (string-append "foreign export C name with a"
+                                                     " reserved prefix: " cname)))
+                            (result (core:fexport-with-cname xname cname))))
+            '("vhc_capi_x" "vhc_export_main_Foreign_0")))
 
 ;; Helpers of the reppoly and cont blocks below.
 (define (zero-l occ n) (var-l occ n 'zero #t))
@@ -2927,6 +2986,88 @@
                 (iface:iface-capi (ir->iface m 0 0)))
   (check-equal! "Capi: no capi flag without entries" #f
                 (iface:iface-capi (ir->iface (ir:module-with-capis m '()) 0 0))))
+
+;;; Foreign exports (Note [Foreign exports])
+
+;; The lines of the IR text of m that start with (fexport, as datums.
+(define (fexport-lines m)
+  (map (lambda (l) (read (open-string-input-port l)))
+       (filter (lambda (l) (starts-with? l "(fexport "))
+               (split-lines (call-with-string-output-port
+                             (lambda (p) (print-ir-module p m)))))))
+
+;; Is the binder of each fexport entry of m the var record of its top?
+(define (fexport-binders-are-tops? m)
+  (for-all (lambda (x)
+             (exists (lambda (t) (eq? (ir:top-bndr t) (ir:fexport_entry-bndr x)))
+                     (ir:module-binds m)))
+           (ir:module-fexports m)))
+
+;; fexports.vcore: one entry per fexport, in vcore order, each binder
+;; the var of its top. The module has no capi entry, but its capi flag
+;; is #t: it has a stub.
+(let* ([m (lowered-module "tests/lower/fexports.vcore")]
+       [f (lambda (n) (top "Fexports" (string-append "f" (number->string n)) #t))]
+       [r (lambda (rep) (list 'c_rep rep))]
+       [x (lambda (cname args res io n) (list 'fexport_entry cname args res io (f n)))])
+  (check-equal! "Fexports: the entries"
+                (list (x "fx_i32" (list (r 'int32)) (r 'int32) #t 0)
+                      (x "fx_dbl" (list (r 'double)) (r 'double) #f 1)
+                      (x "fx_bool" '(c_bool) 'c_bool #t 2)
+                      (x "fx_char" (list (r 'word32)) (r 'word32) #t 3)
+                      (x "fx_unit" '() #f #t 4)
+                      (x "fx_ptrs" (list (r 'addr) (r 'addr)) (r 'int32) #t 5)
+                      (x "fx_mixed"
+                         (list (r 'addr) (r 'addr) (r 'word8) (r 'float) (r 'int))
+                         (r 'int) #t 6)
+                      (x "fx_pure_unit" (list (r 'int)) #f #f 7)
+                      (x "fx_ints" (map r '(int8 int16 int64 word word16 word32 word64))
+                         (r 'word64) #t 8)
+                      (x "fx_const" '() (r 'int) #f 9))
+                (ir->datum (ir:module-fexports m)))
+  (check! "Fexports: each binder is its top's var" (fexport-binders-are-tops? m))
+  (check-equal! "Fexports: no capi entries, no strings" '(() ())
+                (list (ir:module-capis m) (ir:module-strings m)))
+  (check-equal! "Fexports: the IR lines"
+                (list (list 'fexport 0 "fx_i32" '(int32) 'int32 #t (f 0))
+                      (list 'fexport 2 "fx_bool" '(bool) 'bool #t (f 2))
+                      (list 'fexport 4 "fx_unit" '() #f #t (f 4)))
+                (let ([ls (fexport-lines m)])
+                  (list (list-ref ls 0) (list-ref ls 2) (list-ref ls 4))))
+  (check-equal! "Fexports: the iface's capi flag" #t
+                (iface:iface-capi (ir->iface m 0 0)))
+  (check-equal! "Fexports: no capi flag without entries" #f
+                (iface:iface-capi (ir->iface (ir:module-with-fexports m '()) 0 0))))
+
+;; FFI.vcore, real GHC output: its two fexports, vhc_twice pure at K 0
+;; and vhc_neg in IO at K 1, each on its $fstable binder. Their lines
+;; come after the capi lines.
+(let* ([m (lower-with-stubs (read-ok "tests/core/golden/main/FFI.vcore"))]
+       [b (lambda (occ) (list 'var (list 'e "main" "FFI" occ) 'lifted #f))]
+       [twice (b "$fstableZC1ZCmainZCFFIZCtwice")]
+       [neg (b "$fstableZC0ZCmainZCFFIZCneg")])
+  (check-equal! "FFI: the fexports"
+                (list (list 'fexport_entry "vhc_twice" '((c_rep int32)) '(c_rep int32) #f
+                            twice)
+                      (list 'fexport_entry "vhc_neg" '((c_rep int)) '(c_rep int) #t neg))
+                (ir->datum (ir:module-fexports m)))
+  (check! "FFI: each binder is its top's var" (fexport-binders-are-tops? m))
+  (check-equal! "FFI: the IR lint" '()
+                (lint-lines (read-ok "tests/core/golden/main/FFI.vcore") m))
+  (check-equal! "FFI: the fexport lines"
+                (list (list 'fexport 0 "vhc_twice" '(int32) 'int32 #f twice)
+                      (list 'fexport 1 "vhc_neg" '(int) 'int #t neg))
+                (fexport-lines m))
+  (check! "FFI: the fexport lines come after the capi lines"
+          (let ([ls (split-lines (call-with-string-output-port
+                                  (lambda (p) (print-ir-module p m))))])
+            (let loop ([ls ls] [seen-fexport? #f])
+              (cond
+                [(null? ls) seen-fexport?]
+                [(starts-with? (car ls) "(fexport ") (loop (cdr ls) #t)]
+                [(starts-with? (car ls) "(capi ")
+                 (and (not seen-fexport?) (loop (cdr ls) #f))]
+                [else (loop (cdr ls) seen-fexport?)])))))
 
 ;; b, a nonrec \xs -> fcall … xs, with f applied to its fcall.
 (define (map-fcall f b)
@@ -4300,7 +4441,8 @@
          (when (starts-with? path "tests/core/golden")
            (set! whole (+ whole 1))
            (lints-clean! path v m))
-         (note-heads! heads flags (list (ir:module-binds m) (ir:module-capis m))))))
+         (note-heads! heads flags (list (ir:module-binds m) (ir:module-capis m)
+                                        (ir:module-fexports m))))))
    (append (vcores-in "tests/lower") (vcores-in "tests/core/golden/main")))
   (check-equal! "goldens: 37 lower as a whole" 37 whole)
   (let* ([schema (call-with-input-file ir-schema-path read)]

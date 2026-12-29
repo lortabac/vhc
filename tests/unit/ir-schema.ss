@@ -52,6 +52,8 @@
                 (alt alt)
                 (top top)
                 (capi_entry capi_entry)
+                (ctype c_rep c_bool)
+                (fexport_entry fexport_entry)
                 (module module))
               (map (lambda (t) (cons (cadr t) (map cadr (type-constructors t)))) types))
 
@@ -94,9 +96,14 @@
     (top (bndr ir:var) (rhs ir:rhs))
     (capi_entry (label string) (header (scheme:opt string)) (isfun bool)
                 (args (list core:rep)) (res (scheme:opt core:rep)))
+    (c_rep (rep core:rep))
+    (c_bool)
+    (fexport_entry (cname string) (args (list ir:ctype)) (res (scheme:opt ir:ctype))
+                   (io bool) (bndr ir:var))
     (module (unit string) (module string) (level int) (exports (list core:export))
             (decls (list core:decl)) (binds (list ir:top))
-            (strings (list scheme:bytevector)) (capis (list ir:capi_entry)))))
+            (strings (list scheme:bytevector)) (capis (list ir:capi_entry))
+            (fexports (list ir:fexport_entry)))))
 
 (check-equal! "constructors and their fields" constructor-table
               (map (lambda (k) (cons (cadr k) (map cdr (entry-fields k)))) constructors))
@@ -120,7 +127,8 @@
                 msgs))
 
 ;;; The library: a module with f = \x -> x, a top-level Addr# string
-;;; s, a prim that calls strlen on it and a data declaration.
+;;; s, a prim that calls strlen on it, a data declaration, a capi
+;;; entry and a foreign export.
 
 (define xvar (ir:make-var (core:make-l "x" 0) core:lifted #f))
 (define fvar (ir:make-var (core:make-e "main" "M" "f") core:lifted #t))
@@ -142,7 +150,9 @@
                        (ir:make-prim strlen (list (ir:make-use svar) ir:void)
                                      ir:read_write_effect #t))))
    (list #vu8(104 105 0))
-   (list (ir:make-capi_entry "S_ISDIR" "sys/stat.h" #t (list core:word32) core:int32))))
+   (list (ir:make-capi_entry "S_ISDIR" "sys/stat.h" #t (list core:word32) core:int32))
+   (list (ir:make-fexport_entry "foo" (list (ir:make-c_rep core:int32) ir:c_bool) #f #t
+                                nvar))))
 
 (check! "module-type?" (ir:module-type? m))
 (check! "var-rep is Core's lifted" (core:lifted? (ir:var-rep xvar)))
@@ -183,6 +193,15 @@
     (check-equal! "fasl capi header" "sys/stat.h" (ir:capi_entry-header c))
     (check! "fasl capi args" (core:word32? (car (ir:capi_entry-args c))))
     (check! "fasl capi res" (core:int32? (ir:capi_entry-res c))))
+  (let* ([x (car (ir:module-fexports m2))]
+         [args (ir:fexport_entry-args x)])
+    (check-equal! "fasl fexport cname" "foo" (ir:fexport_entry-cname x))
+    (check! "fasl fexport c_rep" (core:int32? (ir:c_rep-rep (car args))))
+    (check! "fasl fexport c_bool" (ir:c_bool? (cadr args)))
+    (check-equal! "fasl fexport res" #f (ir:fexport_entry-res x))
+    (check-equal! "fasl fexport io" #t (ir:fexport_entry-io x))
+    (check-equal! "fasl fexport bndr" "n"
+                  (core:e-occ (ir:var-name (ir:fexport_entry-bndr x)))))
   (check-equal! "fasl string rhs" 0 (and (ir:string? srhs) (ir:string-index srhs)))
   (check! "fasl foreign" (and (ir:foreign? op) (core:ccall? (ir:foreign-conv op))
                               (core:word? (ir:foreign-res op))))

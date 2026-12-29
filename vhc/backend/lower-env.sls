@@ -13,7 +13,7 @@
     fwrapper-label? wrapper-string-index wrapper-problem
     ;; Foreign types (Note [Foreign types])
     split-foreign-type foreign-type-io? foreign-type-args foreign-type-res
-    c-arg-token c-res-token
+    c-arg-token c-res-token fexport-entry
     ;; Strings (Note [String table])
     string-index collected-strings
     ;; capi entries (Note [capi calls] in (vhc backend lower))
@@ -42,9 +42,9 @@
           (vhc match)
           (only (vhc core print) print-fragment print-ty)
           (only (vhc backend names) top-symbol capi-c-name)
-          (only (vhc backend capi) same-capi?)
+          (only (vhc backend capi) same-capi? c-identifier? reserved-c-name?)
           (only (vhc backend rep) box-con? ex-co-count no-atom-var? nospec-name?
-                erased-decl? flat-reps rep-width
+                rep-token token-rep erased-decl? flat-reps rep-width
                 sum-slot-reps make-top-facts value-kind? new-kind-memo memo-kind!
                 memo-own-kind! param-reps alias-var)
           (only (vhc backend primops) lookup-primop lookup-pseudoop)
@@ -813,6 +813,10 @@
     rep: int ... double, addr (Ptr, FunPtr and StablePtr too).
     Anything else has none: a type var, a two-con data, a prim.
   - c-res-token is the same, and () is void.
+
+  The same rules give a foreign export's C signature (fexport-entry):
+  bool is c_bool, void (a result) is none, any other token is the
+  c_rep of the rep of the same name.
   |#
 
   ;; A foreign TYPE split: io? (the result was IO t), the arg types and
@@ -854,6 +858,51 @@
            (c-arg-token env ty))]
       [else (c-arg-token env ty)]))
 
+  ;; The IR entry of the fexport fx (Note [Foreign types]). Raises
+  ;; unsupported-m2 on a C name that is no ASCII C identifier or has a
+  ;; reserved prefix, or a type with no C type. GHC's isCLabelString also takes unicode
+  ;; letters, `.` and `@`; we don't, as for capi labels.
+  (define (fexport-entry env fx)
+    (match fx
+      [(core:fexport name ty cname _)
+       (unless (c-identifier? cname)
+         (unsupported-m2
+          (string-append "foreign export C name not an ASCII C identifier: " cname)
+          cname))
+       (when (reserved-c-name? cname)
+         (unsupported-m2 (string-append "foreign export C name with a reserved prefix: "
+                                        cname)
+                         cname))
+       (let* ([ft (split-foreign-type ty)]
+              ;; The diag when t has no C type.
+              [no-c (lambda (t)
+                      (string-append "foreign export " cname ": no C type for "
+                                     (print-fragment print-ty t)))]
+              ;; Left to right, so the first bad arg gives the diag.
+              [args (let loop ([ts (foreign-type-args ft)])
+                      (if (null? ts)
+                          '()
+                          (let ([tok (c-arg-token env (car ts))])
+                            (if tok
+                                (cons (token-ctype tok) (loop (cdr ts)))
+                                (unsupported-m2 (no-c (car ts)) (car ts))))))]
+              [res (let* ([rt (foreign-type-res ft)]
+                          [tok (c-res-token env rt)])
+                     (cond
+                       [(not tok) (unsupported-m2 (no-c rt) rt)]
+                       [(string=? tok "void") none]
+                       [else (some (token-ctype tok))]))]
+              [t (or (lookup-top env name)
+                     (error 'fexport-entry "fexport of no own top" name))])
+         (ir:make-fexport_entry cname args res (foreign-type-io? ft) (topinfo-var t)))]))
+
+  ;; The C type of the signature token tok (not void).
+  (define (token-ctype tok)
+    (if (string=? tok "bool")
+        ir:c_bool
+        (ir:make-c_rep (token-rep tok))))
+
+
   ;; The token of a box decl d: its field's rep. none when d is no box.
   (define (box-token d)
     (match d
@@ -862,29 +911,6 @@
            (rep-token (core:reparg-rep (car (core:con-repargs c))))
            none)]
       [else none]))
-
-  ;; The token of a box field's rep. none for unlifted (a heap object
-  ;; has no C type).
-  (define (rep-token r)
-    (match r
-      [(core:int) (some "int")]
-      [(core:int8) (some "int8")]
-      [(core:int16) (some "int16")]
-      [(core:int32) (some "int32")]
-      [(core:int64) (some "int64")]
-      [(core:word) (some "word")]
-      [(core:word8) (some "word8")]
-      [(core:word16) (some "word16")]
-      [(core:word32) (some "word32")]
-      [(core:word64) (some "word64")]
-      [(core:addr) (some "addr")]
-      [(core:float) (some "float")]
-      [(core:double) (some "double")]
-      [(core:unlifted) none]
-      [(core:lifted) none]
-      [(core:zero) none]
-      [(core:tuple _) none]
-      [(core:sum _) none]))
 
   ;; The message prefix is the tag of an unsupported-m2 raise: the
   ;; checker has no condition types. Keep unsupported-m2 the only code

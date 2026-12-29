@@ -931,6 +931,63 @@
          lifted
          #f))
       (app (var (l "g" 0)) (lit (label "zdmainzdForeignzdForeignzuwRes" isfunction)))))
+  ;; xarg, xres and xname = \x -> x, of Int -> Int: the binders of the
+  ;; three fexports below. Each diag goes at its binder's line.
+  (nonrec
+    (id
+      (e "main" "Foreign" "xarg")
+      (arrow tt many
+        (tcon (e "ghc-internal" "GHC.Internal.Types" "Int"))
+        (tcon (e "ghc-internal" "GHC.Internal.Types" "Int")))
+      lifted
+      #f)
+    (lam
+      ((id (l "x" 0) (tcon (e "ghc-internal" "GHC.Internal.Types" "Int")) lifted #f))
+      (var (l "x" 0))))
+  (nonrec
+    (id
+      (e "main" "Foreign" "xres")
+      (arrow tt many
+        (tcon (e "ghc-internal" "GHC.Internal.Types" "Int"))
+        (tcon (e "ghc-internal" "GHC.Internal.Types" "Int")))
+      lifted
+      #f)
+    (lam
+      ((id (l "x" 0) (tcon (e "ghc-internal" "GHC.Internal.Types" "Int")) lifted #f))
+      (var (l "x" 0))))
+  (nonrec
+    (id
+      (e "main" "Foreign" "xname")
+      (arrow tt many
+        (tcon (e "ghc-internal" "GHC.Internal.Types" "Int"))
+        (tcon (e "ghc-internal" "GHC.Internal.Types" "Int")))
+      lifted
+      #f)
+    (lam
+      ((id (l "x" 0) (tcon (e "ghc-internal" "GHC.Internal.Types" "Int")) lifted #f))
+      (var (l "x" 0))))
+  ;; xarg: TYPE Levity -> Int, the arg has no C type. Unsupported in M2.
+  (fexport (e "main" "Foreign" "xarg")
+    (arrow tt many
+      (tcon (e "ghc-internal" "GHC.Internal.Types" "Levity"))
+      (tcon (e "ghc-internal" "GHC.Internal.Types" "Int")))
+    "x_arg"
+    ccall)
+  ;; xres: TYPE Int -> [Int], the result has no C type. Unsupported in M2.
+  (fexport (e "main" "Foreign" "xres")
+    (arrow tt many
+      (tcon (e "ghc-internal" "GHC.Internal.Types" "Int"))
+      (tcon (e "ghc-internal" "GHC.Internal.Types" "List")
+        (tcon (e "ghc-internal" "GHC.Internal.Types" "Int"))))
+    "x_res"
+    ccall)
+  ;; xname: the C name a.b is no C identifier. Unsupported in M2.
+  (fexport (e "main" "Foreign" "xname")
+    (arrow tt many
+      (tcon (e "ghc-internal" "GHC.Internal.Types" "Int"))
+      (tcon (e "ghc-internal" "GHC.Internal.Types" "Int")))
+    "a.b"
+    capi)
   (fwrapper "zdmainzdForeignzdForeignzuwTv"
     (forall (tybndr (l "a" 0)
               (tcon (e "ghc-internal" "GHC.Internal.Prim" "TYPE")

@@ -70,7 +70,7 @@
 
 ;; The module main:M with the tops and the strings.
 (define (module-of tops strings)
-  (ir:make-module "main" "M" 1 '() '() tops strings '()))
+  (ir:make-module "main" "M" 1 '() '() tops strings '() '()))
 
 ;; The forms of a module with a top f, a fun with params and body,
 ;; then a top io that f may call.
@@ -849,7 +849,7 @@
 
 ;; The unwrapped forms of a module of the own types and the tops.
 (define (data-forms tops)
-  (unwrap (module->forms (ir:make-module "main" "M" 1 '() own-decls tops '() '())
+  (unwrap (module->forms (ir:make-module "main" "M" 1 '() own-decls tops '() '() '())
                          list-imports runtime-names)))
 
 ;; The body of f = fun params body, with the own types.
@@ -2392,3 +2392,61 @@
     (check-equal! "cli static: --dump-scheme prints the forms"
                   (module->forms static-ir static-imports runtime-names)
                   (read-datums o))))
+
+;;; Foreign exports: step 8 of Note [Module forms]. Only when the
+;;; runtime exports register-foreign-export!.
+
+(define names-no-reg
+  (filter (lambda (s) (not (eq? s 'register-foreign-export!))) runtime-names))
+(define names-reg (cons 'register-foreign-export! names-no-reg))
+
+(define fexports-v (read-vcore "tests/lower/fexports.vcore"))
+(define fexports-ir (lower-with-stubs fexports-v))
+(define fexports-imports (stub-imports fexports-v))
+
+;; The register form of export k of main:Fexports, its C name and
+;; signature string.
+(define (reg-form k cname sig)
+  (list 'register-foreign-export!
+        (string-append "vhc_export_main_Fexports_" (number->string k)) cname sig
+        (string->symbol (string-append "main:Fexports.f" (number->string k)))))
+
+(let* ([forms (unwrap (module->forms fexports-ir fexports-imports names-reg))]
+       [n (length forms)])
+  (check-equal! "fexports: the registers come last, in K order"
+                (list (reg-form 0 "fx_i32" "io int32 > int32")
+                      (reg-form 1 "fx_dbl" "pure double > double")
+                      (reg-form 2 "fx_bool" "io bool > bool")
+                      (reg-form 3 "fx_char" "io word32 > word32")
+                      (reg-form 4 "fx_unit" "io > void")
+                      (reg-form 5 "fx_ptrs" "io addr addr > int32")
+                      (reg-form 6 "fx_mixed" "io addr addr word8 float int > int")
+                      (reg-form 7 "fx_pure_unit" "pure int > void")
+                      (reg-form 8 "fx_ints"
+                                (string-append "io int8 int16 int64 word word16 word32"
+                                               " word64 > word64"))
+                      (reg-form 9 "fx_const" "pure > int"))
+                (list-tail forms (- n 10)))
+  (check! "fexports: before them, the defines"
+          (eq? (car (list-ref forms (- n 11))) 'define)))
+
+(check-equal! "fexports: no register-foreign-export! in the runtime, no register" '()
+              (filter (lambda (f) (and (pair? f) (eq? (car f) 'register-foreign-export!)))
+                      (unwrap (module->forms fexports-ir fexports-imports names-no-reg))))
+
+;; Static.vcore with an export of val: the register comes after the
+;; spt-insert!s.
+(let* ([val (find (lambda (t) (string=? (core:e-occ (ir:var-name (ir:top-bndr t))) "val"))
+                  (ir:module-binds static-ir))]
+       [m (ir:module-with-fexports
+           static-ir
+           (list (ir:make-fexport_entry "val_c" '() (ir:make-c_rep core:int) #f
+                                        (ir:top-bndr val))))]
+       [forms (unwrap (module->forms m static-imports (cons 'register-foreign-export!
+                                                            names-spt)))]
+       [n (length forms)])
+  (check-equal! "fexports: after the spt-insert!s"
+                (list (spt-form 0) (spt-form 1)
+                      (list 'register-foreign-export! "vhc_export_main_Static_0" "val_c"
+                            "pure > int" (string->symbol "main:Static.val")))
+                (list-tail forms (- n 3))))

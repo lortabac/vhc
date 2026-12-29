@@ -1,13 +1,13 @@
-;;; capi stubs (spec §5.5, D61): the C file of a module's capi
-;;; entries. vhc-backend compile writes it next to the .so. See Note
-;;; [capi stubs].
+;;; C stubs (spec §5.5, D61): the C file of a module's capi entries
+;;; and foreign exports. vhc-backend compile writes it next to the .so.
+;;; See Notes [capi stubs] and [Export stubs].
 (library (vhc backend capi)
-  (export capi-stub-text capi-c-type capi-header-ok? c-identifier? same-capi?
-          c-leaves)
+  (export capi-stub-text capi-c-type ctype-c-type capi-header-ok? c-identifier?
+          reserved-c-name? same-capi? c-leaves)
   (import (chezscheme)
           (vhc std)
           (vhc match)
-          (only (vhc backend names) capi-c-name)
+          (only (vhc backend names) capi-c-name export-slot-name)
           (only (vhc backend rep) flat-reps rep=?)
           (prefix (ychr ground-types core) core:)
           (prefix (ychr ground-types ir) ir:))
@@ -25,19 +25,25 @@
 
   The text:
 
-    /* capi stubs of UNIT:MODULE, written by vhc-backend. Do not edit. */
+    /* C stubs of UNIT:MODULE, written by vhc-backend. Do not edit. */
     #ifndef _GNU_SOURCE
     #define _GNU_SOURCE 1
     #endif
     #include <stdint.h>
+    #include <stdlib.h>           only with foreign exports
     #include "H"                  one per distinct header, in K order
+    void errorBelch(const char *s, ...);    only with foreign exports
 
     int32_t vhc_capi_…_0(int32_t a1, int64_t a2)
     {
       return (int32_t)(fcntl(a1, a2));
     }
 
-  A blank line goes before each wrapper. The file ends with an LF.
+    the export stubs (Note [Export stubs])
+
+  A blank line goes before each wrapper and each export stub. The
+  file ends with an LF. A module with no capi entry and no foreign
+  export has no stub.
 
   - A function (isfun #t) is called with a1 … an. This works for a
     macro too (S_ISDIR). A value (isfun #f) is read: `return
@@ -71,28 +77,106 @@
   another one; the IR lint checks it again.
   |#
 
-  ;; The stub of the IR module m, or none when it has no capi entries.
+  #| Note [Export stubs]
+
+  A `foreign export ccall "N" f :: T` (an fexport_entry of the IR
+  module, ir.chr) is a C function N in the module's stub, as GHC's
+  _stub.c has. C code calls N; N calls the Haskell side through a
+  slot, a global function pointer that the runtime fills when the
+  module and the library are both loaded. Entry K, args A1 … An,
+  result R:
+
+    R (*vhc_export_…_K)(A1, …, An) = 0;
+
+    R N(A1 a1, …, An an)
+    {
+      if (vhc_export_…_K == 0) {
+        errorBelch("%s: foreign export called before the Haskell side is loaded", "N");
+        exit(1);
+      }
+      return vhc_export_…_K(a1, …, an);
+    }
+
+  - The slot is not static, so the runtime finds it by name (Note
+    [capi names] in (vhc backend names)).
+  - C types: capi-c-type of a c_rep; int64_t for c_bool (GHC's
+    HsBool is an StgInt). A void result is a plain call, no return.
+    No args give (void) in the slot type and in N.
+  - errorBelch is the seed's (vhcrts.c), so the library must link
+    the seed, as every libvhc-*.so does (tools/native-lib.sh). Its
+    prototype here is compatible with Rts.h's.
+  - Not GHC's: no Hs* types and no Rts.h, no _stub.h header, no
+    constructor that registers a stable pointer. The top keeps the
+    closure alive, and the slot stands for GHC's &f_closure.
+  |#
+
+  ;; The stub of the IR module m, or none when it has no capi entries
+  ;; and no foreign exports.
   (define (capi-stub-text m)
-    (let ([es (ir:module-capis m)])
-      (if (null? es)
+    (let ([es (ir:module-capis m)]
+          [xs (ir:module-fexports m)])
+      (if (and (null? es) (null? xs))
           none
           (some (call-with-string-output-port
-                 (lambda (out) (put-stub! out m es)))))))
+                 (lambda (out) (put-stub! out m es xs)))))))
 
-  (define (put-stub! out m es)
+  (define (put-stub! out m es xs)
     (let ([unit (ir:module-unit m)]
-          [mname (ir:module-module m)])
-      (put-string out (string-append "/* capi stubs of " unit ":" mname
+          [mname (ir:module-module m)]
+          [exports? (pair? xs)])
+      (put-string out (string-append "/* C stubs of " unit ":" mname
                                      ", written by vhc-backend. Do not edit. */\n"))
       (put-string out "#ifndef _GNU_SOURCE\n#define _GNU_SOURCE 1\n#endif\n")
       (put-string out "#include <stdint.h>\n")
+      (when exports?
+        (put-string out "#include <stdlib.h>\n"))
       (for-each (lambda (h) (put-string out (string-append "#include \"" h "\"\n")))
                 (stub-headers es))
+      (when exports?
+        (put-string out "void errorBelch(const char *s, ...);\n"))
       (for-each (lambda (e k)
                   (put-string out "\n")
                   (put-wrapper! out (capi-c-name unit mname k) e))
                 es
-                (iota (length es)))))
+                (iota (length es)))
+      (for-each (lambda (x k)
+                  (put-string out "\n")
+                  (put-export! out (export-slot-name unit mname k) x))
+                xs
+                (iota (length xs)))))
+
+  ;; Writes the slot `slot` and the C function of foreign export x
+  ;; (Note [Export stubs]).
+  (define (put-export! out slot x)
+    (let* ([args (map ctype-c-type (ir:fexport_entry-args x))]
+           [params (map (lambda (i) (string-append "a" (number->string (+ i 1))))
+                        (iota (length args)))]
+           [r (ir:fexport_entry-res x)]
+           [res (if r (ctype-c-type r) "void")]
+           [name (ir:fexport_entry-cname x)])
+      (put-string out (string-append res " (*" slot ")("))
+      (if (null? args) (put-string out "void") (put-joined! out args))
+      (put-string out ") = 0;\n\n")
+      (put-string out (string-append res " " name "("))
+      (if (null? args)
+          (put-string out "void")
+          (put-joined! out (map (lambda (t p) (string-append t " " p)) args params)))
+      (put-string out ")\n{\n")
+      (put-string out (string-append "  if (" slot " == 0) {\n"))
+      (put-string out (string-append "    errorBelch(\"%s: foreign export called before"
+                                     " the Haskell side is loaded\", \"" name "\");\n"))
+      (put-string out "    exit(1);\n  }\n  ")
+      (when r
+        (put-string out "return "))
+      (put-string out (string-append slot "("))
+      (put-joined! out params)
+      (put-string out ");\n}\n")))
+
+  ;; The C type of the foreign export C type t.
+  (define (ctype-c-type t)
+    (match t
+      [(ir:c_rep r) (capi-c-type r)]
+      [(ir:c_bool) "int64_t"]))
 
   ;; The distinct headers of es, in first-use order.
   (define (stub-headers es)
@@ -190,6 +274,14 @@
                          (not (char=? c #\"))
                          (not (char=? c #\\))))
                   (string->list h))))
+
+  ;; Does s start with a C prefix that only stubs may use, vhc_capi_ or
+  ;; vhc_export_ (Note [capi names] in (vhc backend names))?
+  (define (reserved-c-name? s)
+    (exists (lambda (p)
+              (and (>= (string-length s) (string-length p))
+                   (string=? (substring s 0 (string-length p)) p)))
+            '("vhc_capi_" "vhc_export_")))
 
   ;; Is s a C identifier: an ASCII letter or `_`, then letters, digits
   ;; and `_`?

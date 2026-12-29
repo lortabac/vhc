@@ -302,6 +302,29 @@
   label whose TYPE has no signature (only hand-written Core). Any
   other label literal (&sym) is a lit atom (Note [Label atoms] in
   (vhc backend rep)).
+
+  A foreign export is no call: it is an entry of the IR module (Note
+  [Foreign exports]).
+  |#
+
+  #| Note [Foreign exports]
+
+  Each fexport of the vcore gives one fexport_entry of the IR module
+  (ir.chr), in vcore order, K from 0, no dedup. fexport-entry in
+  (vhc backend lower-env) makes it: the C signature from the TYPE
+  (Note [Foreign types] there), io? from an IO result, and the var
+  of the binder NAME, the same record as its top's. NAME is an own
+  top (Core Lint S6), so another name is an internal error. CONV
+  ccall and capi are the same, as in GHC's dsFExport.
+
+  Unsupported in M2, at the entry that binds NAME: a C name that is
+  no ASCII C identifier, a C name with a prefix only stubs may use
+  (vhc_capi_, vhc_export_: Note [capi names] in (vhc backend
+  names)), and a part of the TYPE with no C type (only hand-written
+  Core: GHC checks the types). The entries are lowered first, so a
+  bad entry's diag wins over a bad fexport's; among the fexports,
+  the first bad one in vcore order gives it. The stub is the capi
+  stub's file (Note [Export stubs] in (vhc backend capi)).
   |#
 
   #| Note [capi calls]
@@ -634,7 +657,8 @@
   ;; entry before it is lowered.
   (define (lower-module! env v at)
     (let* ([h (cf:vcore-header v)]
-           [tops (lower-binds! env (cf:vcore-binds v) at 0)])
+           [tops (lower-binds! env (cf:vcore-binds v) at 0)]
+           [fexports (lower-fexports! env v at)])
       (join-points
        (ir:make-module (core:header-unit h) (core:header-module h)
                        (core:flags-level (core:header-flags h))
@@ -642,7 +666,45 @@
                        (cf:vcore-decls v)
                        tops
                        (collected-strings env)
-                       (collected-capis env)))))
+                       (collected-capis env)
+                       fexports))))
+
+  ;; The fexport entries of v, in order (Note [Foreign exports]). at
+  ;; gets the index of the entry that binds each one's NAME before it
+  ;; is lowered, so a diag goes at that line. In order, so the first
+  ;; bad fexport gives the diag.
+  (define (lower-fexports! env v at)
+    (let loop ([fxs (cf:vcore-fexports v)])
+      (if (null? fxs)
+          '()
+          (let ([fx (car fxs)])
+            (set-box! at (bind-index (cf:vcore-binds v) (core:fexport-name fx)))
+            (let ([x (fexport-entry env fx)])
+              (cons x (loop (cdr fxs))))))))
+
+  ;; The index of the entry of bs that binds the e name `name`.
+  (define (bind-index bs name)
+    (let loop ([bs bs] [k 0])
+      (cond
+        [(null? bs) (error 'bind-index "fexport of no own top" name)]
+        [(binds-name? (car bs) name) k]
+        [else (loop (cdr bs) (+ k 1))])))
+
+  ;; Does the entry b bind the e name `name`?
+  (define (binds-name? b name)
+    (match b
+      [(core:nonrec bndr _) (same-e-name? (bndr-name bndr) name)]
+      [(core:rec defs)
+       (exists (lambda (d) (same-e-name? (bndr-name (core:def-bndr d)) name)) defs)]))
+
+  ;; Are a and b the same e name?
+  (define (same-e-name? a b)
+    (match a
+      [(core:e u m o)
+       (match b
+         [(core:e u2 m2 o2) (and (string=? u u2) (string=? m m2) (string=? o o2))]
+         [(core:l _ _) #f])]
+      [(core:l _ _) #f]))
 
   ;; The tops of the entries bs, in order, k the index of the first.
   ;; at gets the index of the entry being lowered. let* keeps the

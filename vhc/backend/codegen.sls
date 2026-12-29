@@ -10,7 +10,7 @@
           (vhc backend names)
           (vhc backend literal)
           (only (vhc backend primops) lookup-primop prep-rep)
-          (only (vhc backend rep) flat-reps strict-leaves? leaf-slots)
+          (only (vhc backend rep) flat-reps strict-leaves? leaf-slots rep-token)
           (only (vhc backend core-iface) named-tycons e-occ)
           (only (vhc backend imports) imports-tycons imports-fun-arity)
           (only (vhc backend statics) static-entries)
@@ -52,7 +52,16 @@
      still loads, and its static pointers are not in the table. They
      come last, so each $static:K top holds its thunk by then. The
      module is a top-level program loaded with load, so they run at
-     load.
+     load;
+  8. one (register-foreign-export! "SLOT" "CNAME" "SIG" U:M.x) per
+     foreign export, in K order (ir.chr, MODULE), only when the
+     runtime exports register-foreign-export! (the same rule as
+     step 7). SLOT is export-slot-name's (Note [Export stubs] in
+     (vhc backend capi)), x the export's binder, SIG the signature
+     string of spec §8.7: io or pure, the arg tokens (a rep name or
+     bool), " > ", the result token or void, one space apart, e.g.
+     "io int > int". The runtime fills the slot with a C entry that
+     calls x. Every top exists by then.
 
   vhc-backend compiles the forms as one program (compile-to-port), so
   each define is a Chez top-level variable. A reference to another
@@ -612,7 +621,8 @@
                           '()
                           (filter (lambda (t) (not (con-top? t))) tops))
               (con-top-defines top-cg (filter con-top? tops))
-              (static-inserts m runtime))))
+              (static-inserts m runtime)
+              (export-registers m runtime))))
 
   (define (con-top? t) (ir:con? (ir:top-rhs t)))
 
@@ -629,6 +639,43 @@
                                (map (lambda (t) (e-occ (ir:var-name (ir:top-bndr t))))
                                     (ir:module-binds m))))
           '())))
+
+  ;; Step 8 of Note [Module forms]: the register-foreign-export! of
+  ;; each foreign export of m, when runtime has it.
+  (define (export-registers m runtime)
+    (let ([unit (ir:module-unit m)]
+          [mname (ir:module-module m)]
+          [xs (ir:module-fexports m)])
+      (if (hashtable-contains? runtime 'register-foreign-export!)
+          (map (lambda (x k)
+                 `(register-foreign-export! ,(export-slot-name unit mname k)
+                                            ,(ir:fexport_entry-cname x)
+                                            ,(export-signature x)
+                                            ,(top-symbol
+                                              (ir:var-name (ir:fexport_entry-bndr x)))))
+               xs
+               (iota (length xs)))
+          '())))
+
+  ;; The signature string of the foreign export x (Note [Module forms],
+  ;; step 8).
+  (define (export-signature x)
+    (call-with-string-output-port
+     (lambda (out)
+       (put-string out (if (ir:fexport_entry-io x) "io" "pure"))
+       (for-each (lambda (t) (put-string out " ") (put-string out (ctype-token t)))
+                 (ir:fexport_entry-args x))
+       (put-string out " > ")
+       (let ([r (ir:fexport_entry-res x)])
+         (put-string out (if r (ctype-token r) "void"))))))
+
+  ;; The signature token of the C type t. A rep with no token is an
+  ;; internal error (IR-M2 rejects it).
+  (define (ctype-token t)
+    (match t
+      [(ir:c_bool) "bool"]
+      [(ir:c_rep r)
+       (or (rep-token r) (error 'ctype-token "export rep with no token" r))]))
 
   ;; The define of the top t, not a con.
   (define (top->datum g t)

@@ -488,3 +488,9 @@
 (check! "capi-c-name: z and Z"
         (not (string=? (capi-c-name "z" "M" 0) (capi-c-name "Z" "M" 0))))
 (check-error! "capi-c-name: not an index" (lambda () (capi-c-name "u" "M" -1)))
+(check-equal! "export-slot-name ghc-internal"
+              "vhc_export_ghczminternal_GHCziInternalziConcziBound_0"
+              (export-slot-name "ghc-internal" "GHC.Internal.Conc.Bound" 0))
+(check-equal! "export-slot-name main" "vhc_export_main_FFI_1"
+              (export-slot-name "main" "FFI" 1))
+(check-error! "export-slot-name: not an index" (lambda () (export-slot-name "u" "M" -1)))

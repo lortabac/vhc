@@ -6,7 +6,9 @@
           ex-co-count no-atom-var? nospec-name? erased-decl? rep=?
           ;; Top kinds (Note [Top kinds])
           make-top-facts value-kind? new-kind-memo memo-kind! memo-own-kind!
-          alias-var peel value-bndr? param-reps bndr-rep)
+          alias-var peel value-bndr? param-reps bndr-rep
+          ;; Signature tokens
+          rep-token token-rep)
   (import (chezscheme)
           (only (vhc std) some none some? fst snd hashtable-lookup)
           (vhc match)
@@ -42,6 +44,10 @@
   - static-lit?: a literal that a static top may hold. top-kind uses
     it. Every literal is an IR atom (lowering's lit-atom), but a label
     is never a static one (Note [Label atoms]).
+  - rep-token, token-rep: the signature token of a leaf rep (spec
+    §8.7) and back. Lowering makes the C types of wrappers and
+    foreign exports by them, and codegen writes the export
+    signature strings by them.
   - top-kind: the kind of a top (Note [Top kinds]). The iface's
     binder kinds come from it, and lowering builds each top by it.
     Callers reach it through the kind memo (memo-kind!, which calls
@@ -50,6 +56,46 @@
 
   Don't copy them.
   |#
+
+  ;;; Signature tokens
+
+  ;; The signature token of the leaf rep r (spec §8.7), or none: an
+  ;; unlifted value (a heap object) has no C type, nor has a lifted,
+  ;; zero, tuple or sum rep.
+  (define (rep-token r)
+    (match r
+      [(core:int) (some "int")]
+      [(core:int8) (some "int8")]
+      [(core:int16) (some "int16")]
+      [(core:int32) (some "int32")]
+      [(core:int64) (some "int64")]
+      [(core:word) (some "word")]
+      [(core:word8) (some "word8")]
+      [(core:word16) (some "word16")]
+      [(core:word32) (some "word32")]
+      [(core:word64) (some "word64")]
+      [(core:addr) (some "addr")]
+      [(core:float) (some "float")]
+      [(core:double) (some "double")]
+      [(core:unlifted) none]
+      [(core:lifted) none]
+      [(core:zero) none]
+      [(core:tuple _) none]
+      [(core:sum _) none]))
+
+  ;; The rep whose token is tok: rep-token's inverse. Raises on
+  ;; another string.
+  (define (token-rep tok)
+    (or (find (lambda (r)
+                (let ([t (rep-token r)])
+                  (and t (string=? t tok))))
+              token-reps)
+        (error 'token-rep "not a rep token" tok)))
+
+  ;; The reps that have a token.
+  (define token-reps
+    (list core:int core:int8 core:int16 core:int32 core:int64 core:word core:word8
+          core:word16 core:word32 core:word64 core:addr core:float core:double))
 
   ;; The reps of a value of rep after flattening (D89), in order: a
   ;; tuple's leaves (nested ones too), a sum's slots, else rep. A zero

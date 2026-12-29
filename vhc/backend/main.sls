@@ -406,7 +406,8 @@
   ;; - The .so is compiled to PATH.fasl.tmp, converted to vfasl in
   ;;   PATH.tmp (Note [Compiling the code]), then renamed.
   ;; - The stub goes through its .tmp and a rename too, unless it has
-  ;;   the same bytes. With no capi entries, a stale stub is deleted.
+  ;;   the same bytes. With no stub (no capi entries, no foreign
+  ;;   exports), a stale stub is deleted.
   ;; - The .vbi last (write-iface! has its own .tmp and rename).
   ;; A raise before a rename deletes that .tmp; a later raise deletes
   ;; the new .so and the new stub. So a module that fails gets none of
@@ -626,7 +627,8 @@
   tests check it over the fixtures.
 
   The capi flag is not compared. The Core-only iface says #f, the IR
-  one #t when lowering made a capi entry. That is fine:
+  one #t when the module has a C stub (a capi entry or a foreign
+  export). That is fine:
   - files compiled against a Core-only iface read only its binders,
     tycons and statics. Nothing reads the capi flag at compile time;
   - a Core-only iface is never written: the .vbi on disk always comes
@@ -680,15 +682,16 @@
 
   The iface is built from the IR before the code. The .so goes to
   PATH.fasl.tmp, then (as vfasl) to PATH.tmp, which is renamed, then
-  the capi stub (<Module>.capi.c, Note
-  [capi stubs] in (vhc backend capi)) the same way, then the .vbi is
+  the C stub (<Module>.capi.c, Notes [capi stubs] and [Export stubs]
+  in (vhc backend capi)) the same way, then the .vbi is
   written (write-module!). A stub with the same bytes as the one on
   disk is not written again, so its mtime stays: the C library is
-  rebuilt only when a stub changed. A module with no capi entry gets
-  no stub: an old one at its path is deleted, so a stub never
-  outlives its capi calls. A raise deletes the .tmp files, or the new
-  files once renamed, so a failure leaves none of them. A module that fails
-  before (a diag, a lint problem) keeps its old .so, .vbi and stub.
+  rebuilt only when a stub changed. A module with no capi entry and no
+  foreign export gets no stub: an old one at its path is deleted, so a
+  stub never outlives its capi calls and exports. A raise deletes the
+  .tmp files, or the new files once renamed, so a failure leaves none
+  of them. A module that fails before (a diag, a lint problem) keeps
+  its old .so, .vbi and stub.
 
   --dump-ir prints the module's IR on stdout once it is lowered,
   before the lint, so a lint problem still shows the IR. The dump is
@@ -748,7 +751,7 @@
   A vfasl file can't be stripped or converted again: strip's reader
   rejects a vfasl entry. Load it or copy its bytes, nothing else.
 
-  The capi stub's text is made before any file is written, timed as
+  The C stub's text is made before any file is written, timed as
   codegen. vhc-backend never runs cc on it: the package build does.
 
   (import (vhc runtime)) is resolved at compile time through

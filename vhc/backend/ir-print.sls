@@ -7,7 +7,7 @@
     print-ir-module for-each-ir-line
     ;; One printer per IR type
     print-ir-var print-ir-atom print-ir-rhs print-ir-expr print-ir-alt
-    print-ir-jbind print-ir-top print-ir-capi)
+    print-ir-jbind print-ir-top print-ir-capi print-ir-fexport)
   (import (chezscheme)
           (vhc match)
           (only (vhc core text) put-int! put-string-atom! put-bool! put-bytes!)
@@ -26,10 +26,12 @@
 
   A module is a line (module UNIT MODULE LEVEL), a line (str INDEX
   BYTES) per strings entry, a line (capi K LABEL HEADER ISFUN (REP …)
-  RES) per capi entry (HEADER and RES #f when missing), then a line
-  per top. Its exports and decls are left out: they are the vcore's,
-  unchanged. There is no
-  format line: the text is for people, not a stable format.
+  RES) per capi entry (HEADER and RES #f when missing), a line
+  (fexport K CNAME (CTYPE …) RES IO BNDR) per foreign export (a
+  CTYPE is a rep, or bool; RES is a CTYPE, or #f for void), then a
+  line per top. Its exports and decls are left out: they are the
+  vcore's, unchanged. There is no format line: the text is for
+  people, not a stable format.
   vhc-backend compile --dump-ir prints it, each line laid out by
   pretty-entry of (vhc core pretty).
 
@@ -90,6 +92,9 @@
     (for-each (lambda (x k) (f (line-text (lambda (out) (print-ir-capi out x k)))))
               (ir:module-capis m)
               (iota (length (ir:module-capis m))))
+    (for-each (lambda (x k) (f (line-text (lambda (out) (print-ir-fexport out x k)))))
+              (ir:module-fexports m)
+              (iota (length (ir:module-fexports m))))
     (for-each (lambda (t) (f (line-text (lambda (out) (print-ir-top out t)))))
               (ir:module-binds m)))
 
@@ -109,6 +114,26 @@
           (field out print-rep r)
           (field out put-bool! #f)))
     (close! out))
+
+  ;; Writes foreign export x, number k.
+  (define (print-ir-fexport out x k)
+    (open-form! out "fexport")
+    (field out put-int! k)
+    (field out put-string-atom! (ir:fexport_entry-cname x))
+    (list-field out print-ctype (ir:fexport_entry-args x))
+    (let ([r (ir:fexport_entry-res x)])
+      (if r
+          (field out print-ctype r)
+          (field out put-bool! #f)))
+    (field out put-bool! (ir:fexport_entry-io x))
+    (field out print-ir-var (ir:fexport_entry-bndr x))
+    (close! out))
+
+  ;; A C type of a foreign export: its rep, or bool.
+  (define (print-ctype out t)
+    (match t
+      [(ir:c_rep r) (print-rep out r)]
+      [(ir:c_bool) (put-string out "bool")]))
 
   ;; The text that put! writes.
   (define (line-text put!)

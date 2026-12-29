@@ -86,7 +86,8 @@
   (append (map pass-file '("decls" "exprs" "externals-types" "foreign" "full" "info"
                            "rules" "literals"))
           golden-files
-          (list funs "tests/lower/tail.vcore" datalib data "tests/lower/capi.vcore")))
+          (list funs "tests/lower/tail.vcore" datalib data "tests/lower/capi.vcore"
+                "tests/lower/fexports.vcore")))
 
 (write-stub-ifaces! stubs (map read-vcore stub-files))
 
@@ -459,8 +460,7 @@
 
 ;;; compile: the golden Core (real exporter output), in one run
 
-;; The goldens that compile: all of them (FFI's fexports are not
-;; compiled yet: they are ignored).
+;; The goldens that compile: all of them.
 (define golden-compiled (map path-root golden-names))
 
 ;; The .so of golden module m.
@@ -498,7 +498,13 @@
                 (length (filter (lambda (f) (string=? (path-extension f) "so"))
                                 (directory-list (string-append work "/golden/main")))))
   (check! "golden: FFI.vbi"
-          (file-exists? (string-append work "/golden/main/FFI.vbi"))))
+          (file-exists? (string-append work "/golden/main/FFI.vbi")))
+  ;; FFI's stub has its capi wrappers and its two export stubs.
+  (let ([stub (string-append work "/golden/main/FFI.capi.c")])
+    (check! "golden: FFI.capi.c has the vhc_twice stub"
+            (string? (line-of stub "int32_t vhc_twice(int32_t a1)")))
+    (check! "golden: FFI.capi.c has the vhc_neg stub"
+            (string? (line-of stub "int64_t vhc_neg(int64_t a1)")))))
 
 ;; The main modules that golden module m depends on (its header's
 ;; deps) and that compile.
@@ -864,6 +870,64 @@
       (check-equal! "capi: again, status 0" 0 status)
       (check! "capi: again, the stub keeps its mtime"
               (time=? before (file-modification-time (stub "Capi")))))))
+
+;; Fexports has foreign exports and no capi call: it gets a stub, and
+;; its .vbi says capi #t. The same module with its fexports gone: the
+;; stale stub is deleted, the .vbi says #f.
+(let* ([dir (string-append work "/fexports")]
+       [stub (string-append dir "/main/Fexports.capi.c")]
+       [vbi (string-append dir "/main/Fexports.vbi")]
+       [no-exports (string-append work "/fexports-src/Fexports.vcore")])
+  (let-values ([(status o e)
+                (vhc-backend (compile-args "--out" dir "tests/lower/fexports.vcore"))])
+    (check-equal! "fexports: status 0" 0 status)
+    (check-equal! "fexports: no stderr" "" e)
+    (check-equal! "fexports: the files"
+                  '("Fexports.capi.c" "Fexports.so" "Fexports.vbi")
+                  (list-sort string<? (directory-list (string-append dir "/main"))))
+    (check! "fexports: the stub has the first export"
+            (string? (line-of stub "int32_t fx_i32(int32_t a1)")))
+    (check-equal! "fexports: the capi flag" #t
+                  (iface:iface-capi (read-iface vbi "main" "Fexports"))))
+  (ensure-directory! (string-append work "/fexports-src"))
+  (call-with-output-file no-exports
+    (lambda (p)
+      (for-each (lambda (l)
+                  (unless (starts-with? l "(fexport ")
+                    (display l p)
+                    (newline p)))
+                (split-lines (slurp "tests/lower/fexports.vcore"))))
+    'replace)
+  (let-values ([(status o e) (vhc-backend (compile-args "--out" dir no-exports))])
+    (check-equal! "fexports: none left, status 0" 0 status)
+    (check-equal! "fexports: none left, no stderr" "" e)
+    (check! "fexports: none left, the stale stub is gone" (not (file-exists? stub)))
+    (check-equal! "fexports: none left, the capi flag" #f
+                  (iface:iface-capi (read-iface vbi "main" "Fexports")))))
+
+;; fexports.vcore with the C name of f5's export (f5 is a rec) made
+;; a.b: exit 1, the diag at the line of f5's binding, no stub.
+(let* ([dir (string-append work "/fexports-bad")]
+       [src (string-append work "/fexports-bad-src/Fexports.vcore")]
+       [lines (map (lambda (l) (replace l "\"fx_ptrs\"" "\"a.b\""))
+                   (split-lines (slurp "tests/lower/fexports.vcore")))]
+       [f5 (let loop ([ls lines] [i 1])
+             (if (starts-with? (car ls) "(rec (def (id (e \"main\" \"Fexports\" \"f5\")")
+                 i
+                 (loop (cdr ls) (+ i 1))))])
+  (ensure-directory! (string-append work "/fexports-bad-src"))
+  (call-with-output-file src
+    (lambda (p) (for-each (lambda (l) (display l p) (newline p)) lines))
+    'replace)
+  (let-values ([(status o e) (vhc-backend (compile-args "--out" dir src))])
+    (check-equal! "fexports, bad C name: status 1" 1 status)
+    (check-equal! "fexports, bad C name: the diag at f5's line"
+                  (string-append src ":" (number->string f5) ":1: error:"
+                                 " unsupported in M2: foreign export C name not an"
+                                 " ASCII C identifier: a.b\n")
+                  e)
+    (check! "fexports, bad C name: no stub"
+            (not (file-exists? (string-append dir "/main/Fexports.capi.c"))))))
 
 ;;; Exit 2
 

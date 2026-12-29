@@ -1,0 +1,41 @@
+/* C stubs of main:FFI, written by vhc-backend. Do not edit. */
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE 1
+#endif
+#include <stdint.h>
+#include <stdlib.h>
+#include "math.h"
+#include "limits.h"
+void errorBelch(const char *s, ...);
+
+double vhc_capi_main_FFI_0(double a1)
+{
+  return (double)(tan(a1));
+}
+
+int32_t vhc_capi_main_FFI_1(void)
+{
+  return (int32_t)(INT_MAX);
+}
+
+int32_t (*vhc_export_main_FFI_0)(int32_t) = 0;
+
+int32_t vhc_twice(int32_t a1)
+{
+  if (vhc_export_main_FFI_0 == 0) {
+    errorBelch("%s: foreign export called before the Haskell side is loaded", "vhc_twice");
+    exit(1);
+  }
+  return vhc_export_main_FFI_0(a1);
+}
+
+int64_t (*vhc_export_main_FFI_1)(int64_t) = 0;
+
+int64_t vhc_neg(int64_t a1)
+{
+  if (vhc_export_main_FFI_1 == 0) {
+    errorBelch("%s: foreign export called before the Haskell side is loaded", "vhc_neg");
+    exit(1);
+  }
+  return vhc_export_main_FFI_1(a1);
+}

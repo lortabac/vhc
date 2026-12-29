@@ -167,3 +167,11 @@ ghc-internal modules they link against.
 - Capi.capi.c.golden, Capisys.capi.c.golden: the stubs of
   tests/lower/capi.vcore and capisys.vcore (UPDATE_GOLDEN=1 rewrites
   them).
+- Fexports.capi.c.golden: the stub of tests/lower/fexports.vcore,
+  export stubs only. FFI.capi.c.golden: the stub of
+  tests/core/golden/main/FFI.vcore (real GHC Core), two capi
+  wrappers (tan, INT_MAX) and two export stubs (vhc_twice, vhc_neg),
+  so it shows the full prelude order. With cc on PATH, capi.ss checks
+  both with `cc -fsyntax-only -Wall`, builds FFI's into a .so with
+  the seed (tools/native-lib.sh), and calls vhc_twice in a fresh
+  process: the slot is empty, so it exits 1 with the message.

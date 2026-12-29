@@ -14,7 +14,7 @@
     ;; RTS entries
     rts-symbol
     ;; capi stubs
-    z-encode capi-c-name
+    z-encode capi-c-name export-slot-name
     ;; Layout
     unit-dir iface-path object-path capi-path
     ;; Table keys
@@ -148,6 +148,19 @@
 
   The C prefix vhc_capi_ is reserved: no other C symbol may start with
   it. The IR lint takes a ccall of such a label for a stub call.
+
+  Each foreign export K of a module has a slot in the same stub: a
+  global C function pointer that the runtime fills with the Haskell
+  side (Note [Export stubs] in (vhc backend capi)). It is named
+
+    vhc_export_<zU>_<zM>_<K>
+
+  the same way. ghc-internal:GHC.Internal.Conc.Bound, K 0:
+  vhc_export_ghczminternal_GHCziInternalziConcziBound_0. The prefix
+  vhc_export_ is reserved too. A foreign export's C name with either
+  prefix is a diag (reserved-c-name? in (vhc backend capi)): its C
+  function could clash with a stub's, and the runtime finds a slot
+  by name.
   |#
 
   #| Note [Object layout]
@@ -528,6 +541,13 @@
   (define (capi-c-name unit module k)
     (check-index 'capi-c-name k)
     (string-append "vhc_capi_" (z-encode unit) "_" (z-encode module) "_"
+                   (number->string k)))
+
+  ;; The C name of the slot of the k-th foreign export of unit:module:
+  ;; vhc_export_<zU>_<zM>_<K>.
+  (define (export-slot-name unit module k)
+    (check-index 'export-slot-name k)
+    (string-append "vhc_export_" (z-encode unit) "_" (z-encode module) "_"
                    (number->string k)))
 
   ;;; Layout
