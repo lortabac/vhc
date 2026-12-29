@@ -42,7 +42,8 @@
                  set-stm-switch-in-hook! set-stm-abort-hook! restart-transaction!
                  restart-count has-handler-frame?
                  safe-call-enter! safe-call-leave!
-                 fork! fork-on! spawn-thread! thread-exit! run-main-thread! main-thread?
+                 fork! fork-on! spawn-thread! thread-exit! finish-thread! run-main-thread!
+                 main-thread? set-thread-died-hook! set-reset-hook!
                  set-deadlock-hooks!
                  reset-scheduler!
                  timer-expired! set-scheduler-quantum! scheduler-quantum

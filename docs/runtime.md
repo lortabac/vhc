@@ -10,14 +10,14 @@ The checker runs `--no-types` on them
 `vhc/runtime.sls` is the one library generated code imports: each
 module starts with `(import (vhc runtime))` (spec §9.1). It
 re-exports exception, thunk, apply, data, ffi, thread, sched, async,
-control, cont, mvar, mutvar, stm, weak, stable, spt, rtsflags, stats, rts,
-gc, entry and every primops- library. Not prims (Chez internals, for the runtime only), not
-version and not platform (the C constants, generated under
-build/gen; see (vhc runtime platform)). R6RS has no "export all",
-so its export list is written out: `tests/unit/rt-umbrella.ss`
-checks that it is exactly the union of the parts, and that every
-runtime file but prims and version is a part. A new runtime export
-or library goes in there too.
+control, cont, mvar, mutvar, stm, weak, stable, spt, rtsflags, stats,
+rts, gc, callback, entry and every primops- library. Not prims (Chez
+internals, for the runtime only), not version and not platform (the
+C constants, generated under build/gen; see (vhc runtime platform)).
+R6RS has no "export all", so its export list is written out:
+`tests/unit/rt-umbrella.ss` checks that it is exactly the union of
+the parts, and that every runtime file but prims and version is a
+part. A new runtime export or library goes in there too.
 
 It is a trusted library for the checker, like prims and exception:
 never checked (a checked library can't re-export). Its signature
@@ -1191,6 +1191,8 @@ function get two (D306).
 |---|---|
 | `(foreign-call name arg-reps res-rep [safety])` | a procedure that calls label `name` (a string): one arg per rep of `arg-reps`, the result as `res-rep`. `safety` is `'unsafe`, `'safe` or `'interruptible`. Without it the call is unsafe: the runtime's own calls use that form. Another safety is an error at once. The reps are checked at once too. At the first call it finds `rts:name` in `(vhc runtime)`, else the C function. An `rts:` entry runs as it is, with no hooks. A safe or interruptible C call runs between sched's hooks (below) |
 | `(set-safe-call-hooks! enter leave)` | sched gives `safe-call-enter!` and `safe-call-leave!` at load (ffi can't import sched). Until then a safe call is a Chez error "no scheduler". The wrappers call the hooks as they are at each call, so the tests can wrap them |
+| `(rep->arg-type r)`, `(rep->result-type r)` | the Chez type of an arg or result of rep `r`, or `#f` (the rep map below). callback reads its signatures with them |
+| `(c-finalizer-running?)` | is a `call-c-finalizer` call in C now (GHC's `running_finalizers`)? A callback that sees `#t` exits with GHC's error (callback below). A raise from the C call takes the count back down: `call-c-finalizer` guards the call and raises again |
 | `(foreign-procedure-for name arg-reps res-rep)` | the raw Chez foreign procedure of that signature, made once per process. No errno: for the runtime's own C calls |
 | `(foreign-procedure-cache-count)` | how many procedures `foreign-procedure-for` has built. For the tests (rt-signals: the signal handler builds none, D296) |
 | `(current-errno)`, `(set-current-errno! e)` | read and write the running thread's errno, the cache (see errno below) |
@@ -1904,7 +1906,9 @@ The start, in order (Note [Program start]): the
 `collect-request-handler` becomes gc's `gc-request-handler` (first,
 so `-s` wraps it), rts gets the exit's C finalizers, sched gets the
 deadlock hooks (`(set-deadlock-hooks! deadlock-step!
-no-threads-exit!)`, D297), `set-program-arguments!`,
+no-threads-exit!)`, D297), callback's exit flag (a callback from
+an unsafe call and a dead callback thread exit 1),
+`set-program-arguments!`,
 `split-program-arguments!` and the RTS options (below),
 `setlocale(LC_CTYPE, "")` as `hs_init_ghc`, the default signal
 handlers (`init-signal-handlers!`: with
@@ -1938,7 +1942,7 @@ the fallback.
 
 | How main ends | What happens | Status | `-s` report |
 |---|---|---|---|
-| returns | `shutdownHaskellAndExit 0 0`, as the main thread: the other runnable threads get one turn, as GHC's `hs_exit`, then flush, the timer off, the C finalizers (D293), exit. Threads still alive are dropped, not waited for | 0 | yes |
+| returns | first `wait-for-incalls!` (callback's main wait: main waits, marked finished, while callback levels are on), then `shutdownHaskellAndExit 0 0`, as the main thread: the other runnable threads get one turn, as GHC's `hs_exit`, then flush, the timer off, the C finalizers (D293), exit. Threads still alive are dropped, not waited for | 0 | yes |
 | `exitWith`, an uncaught exception | `base`'s `topHandler`, in Haskell | n, 0 or 1 | yes |
 | `ExitFailure` < 0 | `topHandler`, `shutdownHaskellAndSignal` | the signal | yes, before the kill |
 | a Haskell exception escapes (no `runMainIO`) | `<prog>: main thread exited (uncaught exception)`, then `shutdownHaskellAndExit 250 0`. The reset before it empties the run queue, so other threads get no turn (GHC gives them one: a kept difference) | 250 | yes, after the message |
@@ -1946,6 +1950,8 @@ the fallback.
 | a panic or a Chez error, in any thread or in the scheduler | the tool rule, a flush (its raises dropped), `WHO: internal error: [panic: ]MSG` | 2 | no (GHC's `barf`): a `-s<file>` keeps only its first line |
 | `fast` set | either shutdown entry: no flush, no C finalizers | | no |
 | an RTS option error, `--info`, a start failure | before `main` | 1, 0, 2 | no |
+| a callback thread dies ((vhc runtime callback) below) | `<prog>: foreign callback: uncaught exception` when its level is the top, exit with no flush (GHC's `rts_checkSchedStatus`) | 1 | no |
+| a callback from an unsafe call | `<prog>: schedule: re-entered unsafely.` and GHC's hint line, exit with no flush | 1 | no |
 | nothing to run and no signal to wait for (D297) | rts's `no-threads-exit!`: a new thread flushes, writes `<prog>: no threads to run: infinite loop or deadlock?`, then `shutdownHaskellAndExit 1 0`; if the flush blocks, the message, then the exit with no flush (the C finalizers still run) | 1 | yes |
 
 A panic or Chez error in the exit's own flush takes the "panic or
@@ -2908,7 +2914,7 @@ don't parameterize it: the empty continuation undoes a parameterize).
 |---|---|---|
 | Primops | `prim:fork^`, `prim:forkOn^`, `prim:yield^` | below |
 | | `prim:delay^`, `prim:waitRead^`, `prim:waitWrite^` | below, "Timers and IO" |
-| The kernel | `(enqueue! t)` | `t` at the back of the run queue |
+| The kernel | `(enqueue! t)` | `t` at the back of the run queue: a thread, or a work item (below, "Work items") |
 | | `(switch-out! t)`, `(switch-in! t)` | the switch, below. `switch-in!` never returns |
 | | `(run-next!)` | a round of the waiters, then the next thread; the idle loop if only waiters are left; the deadlock loop if nothing is left (below, "Deadlock"). Never returns |
 | | `(suspend! resume)` | the one capture point: stores the `call/1cc` continuation, switches out, runs the next thread. Gives the wake value. `resume` is a procedure of no arguments: how the caller goes on when an async exception took the thread off its queue (GHC's `stg_block_*` return frames). An MVar op runs again; the others pass `return-0`. Called only in a resumer (D278 (1)). The return is safe point (i) |
@@ -2917,10 +2923,13 @@ don't parameterize it: the empty continuation undoes a parameterize).
 | | `(fork! action)`, `(fork-on! action)` | a new queued thread that runs `(action s)`, then exits. `fork-on!`'s is locked |
 | | `(spawn-thread! action)` | a thread the runtime starts (gc's finalizer batch; rts's signal handler threads, D296): runs `(action s)`, then exits. Mask 0 (GHC's `createIOThread`), at the back of the run queue, no `quick-switch!`. Works at any count and with no current thread |
 | | `(thread-exit! status)` | ends the current thread with status 16 or 17, runs the next. Never returns. Wakes with 0 every thrower blocked on one of its entries and empties `pending` (GHC's `awakenBlockedExceptionQueue`) |
+| | `(finish-thread! t status)` | `thread-exit!`'s part that ends `t` (not switched out, nothing run): status, no `cont`, one live thread less, the throwers woken; a death goes to the died hook. Interrupts off. callback ends its threads with it |
 | | `(run-main-thread! body)` | for `hs-main`: runs `body` as the main thread, in an empty continuation. Never returns |
 | | `(main-thread? t)` | is `t` the main thread? control's `handle-uncaught!` uses it |
 | Safe calls | `(safe-call-enter! status)` | ffi's enter hook (set at load): opens the window, the count must go from 0 to 1 (else a Chez error "a safe call inside a window"); marks the current thread with `status` (10 or 11) and `blocked-on` `'foreign`. No current thread: a Chez error. Below, "Safe calls" |
 | | `(safe-call-leave!)` | ffi's leave hook, count 1: status 0, `blocked-on` `#f`, then `deliver-pending!` if the thread is deliverable (pending, mask 0), then the window shuts |
+| Callbacks | `(set-thread-died-hook! p)` | callback gives `callback-died!` at load: `(p t)` for every thread that dies (status 17, in `finish-thread!`'s window) |
+| | `(set-reset-hook! p)` | callback gives `reset-incalls!` at load: called at the end of `reset-scheduler!`'s window |
 | Deadlock | `(set-deadlock-hooks! step give-up)` | hs-main gives gc's `deadlock-step!` and rts's `no-threads-exit!` (D297). Unset in tools: a deadlock is then the Chez error, in the blocking thread's stack. Below, "Deadlock" |
 | The timer | `(timer-expired!)` | the `timer-interrupt-handler`, set at load |
 | | `(set-scheduler-quantum! ns)`, `(scheduler-quantum)` | `-C`, in ns; 0 is `-C0` |
@@ -2951,11 +2960,10 @@ don't parameterize it: the empty continuation undoes a parameterize).
 
 Who uses the kernel exports today: mvar and thunk call `block!` and
 `wake!`; entry calls `run-main-thread!`; control calls `main-thread?`;
-gc calls `spawn-thread!`.
-`enqueue!`, `switch-out!`, `switch-in!`, `run-next!` and `suspend!` are
-internal API: no runtime library calls them now, only the tests
-(through the umbrella). Later stages may build on them (S06's nested
-loop wants `run-next!`); generated code never calls them. thread's
+gc calls `spawn-thread!`; callback calls `enqueue!`, `switch-out!`,
+`switch-in!`, `run-next!`, `spawn-thread!` and `finish-thread!`.
+`suspend!` is internal API: only the tests call it (through the
+umbrella). Generated code never calls these. thread's
 `thread-blackhole-set!` is for `rt-thread.ss` only.
 
 ### The primops
@@ -2988,6 +2996,19 @@ pending exceptions and the metacontinuation are read through
 `(current-thread)`: nothing to move. `call/1cc` for the switch;
 `deliver-pending!`'s `call/cc` promotes the thread's one-shot
 continuations to multi-shot ones, which still work (D278 (4)).
+
+### Work items
+
+Note [Work items]. The run queue holds threads and work items. A work
+item is a procedure of no args; callback queues one to return a
+parked callback result. The four places that run what `dequeue!`
+gives (`run-next!`, the idle loop, two in the deadlock loop) go
+through `run-queued!`: a thread is switched in, a work item is
+called, at count 1 with no current thread. It never returns.
+`unqueue!` and `promote!` compare with `eq?` against a thread, so
+they never match an item; `run-queue-length` counts items;
+`reset-scheduler!` drops them. `listThreads#` reads the registry, so
+it never shows one.
 
 ### Windows
 
@@ -3034,9 +3055,9 @@ safe runs with no hooks (`rts:shutdownHaskellAndExit` yields).
 
 A callable that C calls back from a safe call runs inside the window:
 a `__disable_interrupts` one starts at count 2, at count 1 from an
-unsafe call (D306 amends D305 (5); `rt-ffi.ss` checks both). T03a's
-callbacks will have to put the caller back as the current thread
-before C returns, so the leave hook reads the right thread.
+unsafe call (D306 amends D305 (5); `rt-ffi.ss` checks both). A
+callback puts the caller back as the current thread before C
+returns, so the leave hook reads the right thread (callback below).
 
 ### The timer
 
@@ -3531,7 +3552,8 @@ main's M4 fields are cleared, the timer is off. If main was
 collected, a new thread takes its place. A main that is not current
 is taken as switched out: a caller that made another thread current
 with `set-current-thread!` alone gets main's counter re-based twice
-and a stale errno. Main's `pending` is emptied too.
+and a stale errno. Main's `pending` is emptied too. Last, the reset
+hook: callback drops its incall levels.
 
 ### Differences from GHC
 
@@ -3558,6 +3580,15 @@ and a stale errno. Main's `pending` is emptied too.
   deadlock among threads a CAF holds waits for a signal (above).
 - The slice is a tick count, not GHC's 10 ms ticks; a loop that never
   allocates is preempted, also under `-C0` (spec §11, D274).
+- A parked callback result waits in its record, not in a queued
+  thread (callback below). GHC re-queues the finished bound thread,
+  so its scheduler never sees an empty queue while a level is parked.
+  So our deadlock step can run while a level is parked. The only
+  effect: an earlier `BlockedIndefinitely` for a thread that nothing
+  could wake anyway (D305). The same holds while main waits for the
+  levels (callback's main wait): GHC re-queues main and spins, we
+  can reach the deadlock step, and then "no threads to run" or a
+  `BlockedIndefinitely`.
 - After `fork#` the parent runs at most 1000 more ticks (GHC: to the
   end of its nursery block).
 - `listThreads#`'s order after a collection (above).
@@ -3697,6 +3728,141 @@ and a stale errno. Main's `pending` is emptied too.
   `fork#`, `forkOn#`, `yield#`, `delay#`, `waitRead#`, `waitWrite#`,
   `threadStatus#`, `listThreads#` and `killThread#` (on the current
   thread, under `catch#`).
+
+## (vhc runtime callback)
+
+`vhc/runtime/callback.sls`: C calling back into Haskell (spec §8.7,
+D307). A port of GHC's incall stack (`rts/Task.c`) and of the
+bound-thread rule of `scheduleHandleThreadFinished`, with one
+capability; spike S11 (D305) is the prototype. It imports thread,
+sched, ffi (the rep map, the C finalizer count), thunk, apply and
+rts (`error-belch!`). entry imports it; sched and ffi can't (cycle),
+so sched has two hooks for it, set at load. The source is the same in
+both variants.
+
+| Export | What it does |
+|---|---|
+| `(make-callback-entry sig f)` | a C entry address for Scheme procedure `f`, signature string `sig` (below). Each C call of it is a callback. The code is locked until `free-callback-entry!`. For the tests |
+| `(free-callback-entry! addr)` | unlocks the entry's code and forgets it. A Chez error if `addr` is not one |
+| `(callback-entry-count)` | the entries not freed |
+| `(wait-for-incalls!)` | for `hs-main` when `main` returns: waits until no level is left (main's wait, below). Count 0 |
+| `(set-callback-exits! on?)` | `hs-main` turns it on: a callback from an unsafe call and a callback thread that dies exit 1, as GHC |
+| `(incall-depth)`, `(top-incall-thread)` | the number of levels; the top level's callback thread or `#f`. For the tests |
+
+The signature string: tokens one space apart, `RUN ARG* > RES`.
+`RUN` is `io` (`f` takes the args and the state token) or `pure` (the
+args only). `ARG` is a rep of `foreign-call` (`int`, `int8` to
+`int64`, `word`, `word8` to `word64`, `addr`, `float`, `double`) or
+`bool` (C's `HsBool`, an int64: nonzero gives 1); `RES` is an `ARG`
+or `void`. So `"io int32 int32 > int32"`, `"io > void"`, `"pure
+double > double"`. A bad token or shape is a Chez error. Each
+signature has one callable maker, built by `eval` and cached by its
+Chez types (as ffi's foreign procedures). The callable is
+`__collect_safe __disable_interrupts`.
+
+Note [Incall levels]. All green threads share one C stack, and Chez
+wants C frames to return LIFO. So each callback is a level on a stack
+(top first), and only the top level returns.
+
+The entry checks, in order:
+
+1. A C finalizer is running (ffi's `c-finalizer-running?`): GHC's
+   `rts_lock` error, four lines, then exit 1 with no flush.
+2. Another OS thread than the loader's: a Chez error.
+3. Count 1 with the current thread at 0: an unsafe caller. With the
+   exit flag on, GHC's non-threaded error (`schedule()`):
+   `PROG: schedule: re-entered unsafely.` and its hint line, exit 1
+   with no flush. With it off (tools, the tests), the callback runs
+   and the caller gets status 10 on `'foreign`.
+4. Count 2 with the current thread at 10 or 11 on `'foreign`: a safe
+   caller. It enables once first (D306 (9)).
+5. Anything else ("a callback inside a window", "with no current
+   thread"): a Chez error, with interrupts fully on.
+
+Then, at count 1:
+
+- `kc` comes from `call/1cc`, and the caller is switched out.
+- A record is pushed. It holds `kc` and the caller strongly, and the
+  callback thread weakly.
+- The callback thread is spawned (`spawn-thread!`: mask 0, no
+  handlers, no prompt, errno 0, at the back of the queue). The next
+  thread runs.
+
+The callback thread runs `f` on the args (a thunk of the application)
+and forces the result. Then:
+
+- Its record is on top. The thread is finished and the record pops.
+  The caller is switched in with a cont that gives the result to
+  `kc`; a safe caller's cont disables once more first. So the caller
+  is the current thread, with its head, errno and counter, before C
+  returns.
+- Else it parks. The result goes in the record, and the thread is
+  finished at once (16; `killThread#` on it gives 0).
+
+A pop that leaves a parked (or dead, below) record on top queues a
+work item for it (sched's "Work items"). If the record is still the
+top, the item returns the result (or exits, for a dead one). Else a
+new level came first: it does nothing, and the next pop queues
+another.
+
+Main's wait. `hs-main` calls `wait-for-incalls!` after `main`. With
+levels left, main is marked finished (16, its throwers woken: GHC's
+`ThreadComplete`), held, and switched out. The pop that empties the
+stack queues it again. A thread that runs first may call back again,
+so main looks again, and waits again until no level is left. Then
+the exit.
+
+A callback thread that dies (an uncaught Haskell exception, a kill
+before it ran) goes to sched's died hook. With the exit flag on, it
+is GHC's `Killed` status: `PROG: foreign callback: uncaught
+exception`, exit 1 with no flush. On top, the exit is at once. Below
+the top, the level is marked dead, and its work item exits when it is
+the top: the levels above return first, as in GHC. With the flag off
+(tools), the level stays, with its caller at 10, until the reset.
+
+The tool reset drops the levels (sched's reset hook). Their C frames
+stay on the C stack, about 320 bytes each (D305 (8)). The next return
+below them drops them.
+
+This part has no `runIO`: `f`'s IO action runs as it is, so an
+uncaught exception kills the callback thread.
+
+### Differences from GHC
+
+- In a tool (the exit flag off), a callback from an unsafe call runs.
+  A pending exception of such a caller is delivered at its next safe
+  point after the return. GHC's non-threaded RTS exits 1 (programs do
+  too).
+- The death message says `foreign callback`. GHC names the stub's C
+  function there.
+- A Chez error in a callback thread is an internal error in a
+  program; in a tool it leaves the level until the reset.
+- A result that doesn't fit its C type is a Chez error at the return
+  (GHC truncates). Well-typed Haskell can't give one.
+
+### Tests
+
+- `tests/unit/rt-callback.ss`: the signature errors and the entry
+  count; one call from an unsafe and a safe caller (what the callback
+  thread sees: a fresh thread, mask 0, no frame or prompt, interrupts
+  on, errno 0, the caller at 10 on `'foreign`; the caller's state
+  after: current, head, errno, status, mask, interrupts); every token
+  once; libc `qsort`, safe and unsafe (sorted, a fresh thread per
+  comparison, at the back of the queue), and at `-C0` with a timer
+  switch inside; nested levels (2 and 51); the park (status 16,
+  `killThread#` 0, B returns before A), the re-park, a `-C0` sweep of
+  two callers; a callback blocked on an MVar with a third thread on
+  the caller's thunk; a child that outlives its callback; `control0#`
+  against the caller's prompt, `mask_` inside; `throwTo` to the
+  caller (safe: the leave hook delivers; masked: the mask's end;
+  unsafe: the next yield); the reset; a kill before the thread runs;
+  the deadlock step resurrects a blocked callback thread; the
+  guardian never hands the caller back; `wait-for-incalls!` from
+  main, also with a second call back before main runs; the entry
+  errors; the C finalizer flag, also after a raise. In a child
+  process through `hs-main`: main's wait, the death exit (a kill
+  before the thread runs, and an uncaught exception below the top),
+  and the exit on a callback from an unsafe call.
 
 ## (vhc runtime async)
 
@@ -4495,10 +4661,11 @@ atomically]). Why:
 - GHC runs C finalizers inside the RTS with no Haskell scheduling
   (`runCFinalizers`), so GHC never preempts one either.
 
-An explicit `yield#` or a block inside a callback still switches,
-and the other threads then run with interrupts off (the count leaks
-to them) until the callback's thread finishes its C call. That is
-S06's (D62: a callback runs its own nested scheduler loop).
+A callback of (vhc runtime callback) from a C finalizer exits at
+once with GHC's error (`call-c-finalizer` counts the call, D307). A
+plain Chez callable can still `yield#` or block there: the other
+threads then run with interrupts off (the count leaks to them) until
+it finishes its C call.
 Wherever C finalizers run, the C call must stay atomic: call them
 through `call-c-finalizer`. Its `fptr` cache (D293) keeps the C call
 alone in the window. Two more points:
@@ -4675,7 +4842,7 @@ main) dies there.
 | 2 (blackhole) | `nonTermination`, also when the owner is in the same batch: the owner freezes at its own next step, so the waiter is still blocked (conc034's knot) |
 | 6 (STM) | `blockedIndefinitelyOnSTM`, an empty read set too |
 | 12 (throwTo), 0 | nothing, GHC's `continue`. 0: a thrower woken when its target, earlier in the batch, died; or a main reused by a tool reset |
-| 10, 11 (a safe C call) | nothing: it is the current thread, never in a batch (T03a's callbacks will hold it strongly too, GHC's `suspended_ccalls`) |
+| 10, 11 (a safe C call) | nothing: it is the current thread, never in a batch. While a callback runs, its incall record holds it strongly (GHC's `suspended_ccalls`) |
 | any other | nothing. GHC stops; here it can't happen (sleepers and IO waiters are held, the reset rule kills a tool's leftovers), and the handler must never raise |
 
 `raise-in!` runs at count 1 or more and needs no current thread, so

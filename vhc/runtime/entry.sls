@@ -37,6 +37,7 @@
           (only (vhc runtime stats) stats-start! stats-init-done!)
           (only (vhc runtime gc) gc-request-handler run-exit-c-finalizers!
                 deadlock-step!)
+          (only (vhc runtime callback) wait-for-incalls! set-callback-exits!)
           (only (vhc runtime platform) lc-ctype))
 
   #| Note [Program start]
@@ -49,7 +50,9 @@
      hands run-exit-c-finalizers! to rts (set-exit-c-finalizers!),
      and sets sched's deadlock hooks: gc's deadlock-step! and rts's
      no-threads-exit! (D297, Note [Deadlock] in (vhc runtime
-     sched)).
+     sched)). Then callback's exit flag: a callback from an unsafe
+     call and a callback thread that dies exit 1, as GHC (Note
+     [Incall levels] in (vhc runtime callback)).
   1. The args:
      - set-program-arguments! with argv, when given. #f keeps
        (command-line), which is right under `scheme --script EXE`.
@@ -108,8 +111,11 @@
   handle-uncaught! ((vhc runtime control)) with uncaught! as
   the fallback.
 
-  - main returns: (rts:shutdownHaskellAndExit 0 0), as the main
-    thread, unmasked. That flushes, then exits 0, in hs_exit's order.
+  - main returns: first, while callback levels are still on, main
+    waits for them (wait-for-incalls!, Note [Incall levels] in (vhc
+    runtime callback)). Then (rts:shutdownHaskellAndExit 0 0), as
+    the main thread, unmasked. That flushes, then exits 0, in
+    hs_exit's order.
     Before the flush the other runnable threads get one turn, as
     GHC's hs_exit (exit-turn! in (vhc runtime rts)); then they are
     dropped, not waited for (GHC's exitScheduler). After the flush
@@ -179,6 +185,7 @@
     (run-main-thread!
      (lambda ()
        (apply1 (whnf (top-level-value main-sym)) 0)
+       (wait-for-incalls!)
        (rts:shutdownHaskellAndExit 0 0))))
 
   ;; The base handler's fallback (Note [Program exit]): c reached no
@@ -197,6 +204,7 @@
     (collect-request-handler gc-request-handler)
     (set-exit-c-finalizers! run-exit-c-finalizers!)
     (set-deadlock-hooks! deadlock-step! no-threads-exit!)
+    (set-callback-exits! #t)
     (when argv
       (set-program-arguments! argv))
     (let-values ([(prog rts) (split-program-arguments!)])

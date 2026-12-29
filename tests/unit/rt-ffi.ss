@@ -49,6 +49,8 @@
               (sort-symbols
                '(make-string-literal string-literal-address foreign-call
                  foreign-procedure-for call-c-finalizer set-safe-call-hooks!
+                 rep->arg-type rep->result-type
+                 c-finalizer-running?
                  c-finalizer-cache-count
                  foreign-procedure-cache-count
                  foreign-label c-string->bytevector

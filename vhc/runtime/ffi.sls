@@ -27,12 +27,14 @@
 ;;;   tables by fptr, filled through cache!), the libc flag, the C
 ;;;   finalizer makers, the (vhc runtime) environment of the rts:
 ;;;   lookup (with its flag), the errno cache, the errno address and
-;;;   the two safe-call hooks (set by sched at load). The caches
+;;;   the two safe-call hooks (set by sched at load), and the count
+;;;   of C finalizers running (c-finalizer-running?). The caches
 ;;;   change in interrupt windows (Note [Foreign calls]). M12 needs a
 ;;;   lock on them, one errno address per OS thread and one errno
 ;;;   cache per capability;
 ;;; - guard in rts-value, so a missing (vhc runtime) leaves the C path
-;;;   (Note [RTS dispatch]);
+;;;   (Note [RTS dispatch]), and in call-c-finalizer, to take its
+;;;   count back down on a raise (it raises again);
 ;;; - eval, to build a foreign-procedure form (Note [Foreign calls]);
 ;;; - ($primitive 3 foreign-set!) in the eval'd errno wrapper, an
 ;;;   unsafe op by hand. The wrapper is compiled at run time at the
@@ -48,6 +50,9 @@
     make-string-literal string-literal-address
     ;; Foreign calls
     foreign-call foreign-procedure-for call-c-finalizer set-safe-call-hooks!
+    rep->arg-type rep->result-type
+    ;; Callbacks
+    c-finalizer-running?
     ;; For the tests
     c-finalizer-cache-count foreign-procedure-cache-count
     ;; errno
@@ -196,10 +201,14 @@
   error naming the label and the arg, raised before the window. An
   unsafe call takes any bytevector: no collection runs until it
   returns. C must not keep the pointer in either case.
+
+  C calls back into Haskell through a callable of (vhc runtime
+  callback), which reads the reps through rep->arg-type and
+  rep->result-type (Note [Incall levels] there).
   |#
 
   ;; The Chez type of an arg of rep r (a symbol), or #f.
-  (define (arg-type r)
+  (define (rep->arg-type r)
     (case r
       [(int int64) 'integer-64]
       [(int8) 'integer-8]
@@ -217,11 +226,11 @@
 
   ;; The Chez type of a result of rep r, or #f. void: the result has
   ;; no non-zero part.
-  (define (result-type r)
+  (define (rep->result-type r)
     (case r
       [(void) 'void]
       [(unlifted) #f]
-      [else (arg-type r)]))
+      [else (rep->arg-type r)]))
 
   ;; The Chez type of each of reps. Raises on a rep that has none
   ;; (zero, lifted, tuple, sum, ...).
@@ -230,14 +239,14 @@
     (unless (list? reps)
       (error who "arg reps are not a list" reps))
     (map (lambda (r)
-           (or (and (symbol? r) (arg-type r))
+           (or (and (symbol? r) (rep->arg-type r))
                (error who "bad arg rep" r)))
          reps))
 
   ;; The Chez type of result rep r. Raises if it has none. who names
   ;; the caller.
   (define (check-result-type who r)
-    (or (result-type r)
+    (or (rep->result-type r)
         (error who "bad result rep" r)))
 
   ;; Raises unless name is a non-empty string. who names the caller.
@@ -687,6 +696,16 @@
   (define (c-finalizer-cache-count)
     (+ (hashtable-size c-finalizer-procs-1) (hashtable-size c-finalizer-procs-2)))
 
+  ;; How many call-c-finalizer calls are in C now. A callback reads
+  ;; it (c-finalizer-running?): GHC's running_finalizers, which
+  ;; rts_lock checks. It is only changed inside call-c-finalizer's
+  ;; window, and a raise from the C call takes it back down.
+  (define c-finalizers-running 0)
+
+  ;; Is a C finalizer running (in C) now? A callback that sees #t
+  ;; gives GHC's "a C finalizer called back into Haskell" error.
+  (define (c-finalizer-running?) (> c-finalizers-running 0))
+
   ;; The procedure for fptr in table, made by maker on a miss. The
   ;; lookup and the make are outside any window, the insert is in
   ;; one (cache!, Note [Foreign calls]).
@@ -703,7 +722,10 @@
   ;; eval has interrupt checks, so another thread can call in
   ;; between. The C call itself runs with interrupts off: the timer
   ;; must not switch threads inside a callback (Note [C finalizers
-  ;; run atomically] in (vhc runtime weak), D289).
+  ;; run atomically] in (vhc runtime weak), D289). The call is counted
+  ;; in c-finalizers-running. A raise from it takes the count back
+  ;; down (the guard) and goes on; the disable count stays up, for
+  ;; the catch site to fix.
   (define (call-c-finalizer fptr ptr flag eptr)
     (unless c-finalizer-2
       (let ([m1 (eval '(lambda (f) (foreign-procedure f (uptr) void))
@@ -716,7 +738,12 @@
                  (c-finalizer-proc c-finalizer-procs-1 c-finalizer-1 fptr)
                  (c-finalizer-proc c-finalizer-procs-2 c-finalizer-2 fptr))])
       (disable-interrupts)
-      (if (= flag 0) (f ptr) (f eptr ptr))
+      (set! c-finalizers-running (+ c-finalizers-running 1))
+      (guard (e [else
+                 (set! c-finalizers-running (- c-finalizers-running 1))
+                 (raise e)])
+        (if (= flag 0) (f ptr) (f eptr ptr)))
+      (set! c-finalizers-running (- c-finalizers-running 1))
       (enable-interrupts)))
 
   ;;; C strings

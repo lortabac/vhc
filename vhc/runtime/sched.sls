@@ -66,7 +66,10 @@
 ;;; - mvar-remove-hook, stm-remove-hook, stm-switch-in-hook and
 ;;;   stm-abort-hook, set! by mvar and stm at load (both import
 ;;;   sched); deadlock-step and deadlock-give-up, set! by hs-main
-;;;   (Note [Deadlock]);
+;;;   (Note [Deadlock]); thread-died-hook and reset-hook, set! by
+;;;   callback at load (Note [Work items]);
+;;; - the run queue holds threads and work items (procedures), told
+;;;   apart with procedure? (Note [Work items]);
 ;;; - cond tests with an effect: the -K and allocation limit arms of
 ;;;   check-only! and slice-expired! raise, or reset the counter
 ;;;   (Note [The stack limit], Note [The allocation limit]);
@@ -90,7 +93,10 @@
           ;; Safe calls
           safe-call-enter! safe-call-leave!
           ;; Threads
-          fork! fork-on! spawn-thread! thread-exit! run-main-thread! main-thread?
+          fork! fork-on! spawn-thread! thread-exit! finish-thread! run-main-thread!
+          main-thread?
+          ;; Callbacks
+          set-thread-died-hook! set-reset-hook!
           ;; Deadlock
           set-deadlock-hooks!
           ;; The tool rule
@@ -132,7 +138,8 @@
   does not. run-next! pops the next thread and switch-in!s it: the
   live state comes back from its fields, cont is cleared (a second
   resume is then a named error, and the stack can go), and cont is
-  called with the wake value. A blocked thread is resumed by wake!:
+  called with the wake value. A work item popped there is called
+  instead (Note [Work items]). A blocked thread is resumed by wake!:
   it sets the wake value and queues the thread. Only switch-in!
   calls a continuation.
 
@@ -792,9 +799,13 @@
     async), RaiseAsync.c's BlockedOnCCall). The leave hook delivers
     and wakes it. Without THREADED_RTS GHC treats
     BlockedOnCCall_Interruptible the same;
-  - raise-in!, remove-blocked! and the deadlock step never get one;
-  - gc's resurrect! does nothing for one (the caller is the current
-    thread);
+  - raise-in! and remove-blocked! never get one: throwTo blocks
+    instead;
+  - gc's resurrect! does nothing for one. Mostly it is the current
+    thread. While a callback runs, the caller (safe, or unsafe and
+    marked 10 by the callback) is switched out, but its incall
+    record holds it strongly, and resurrect!'s else arm leaves it
+    alone (Note [Incall levels] in (vhc runtime callback));
   - threadStatus# gives 10 or 11 (BlockedOnForeignCall in base).
 
   Not needed with one capability: the capability release, the lazy
@@ -803,9 +814,32 @@
 
   A callable that C calls back from a safe call runs inside the
   window: a __disable_interrupts one starts at count 2, at count 1
-  from an unsafe call (D306; rt-ffi.ss checks both). T03a's
-  callbacks will have to put the caller back as the current thread
-  before C returns, so the leave hook reads the right thread.
+  from an unsafe call (D306; rt-ffi.ss checks both). A callback puts
+  the caller back as the current thread before C returns, so the
+  leave hook reads the right thread (Note [Incall levels] in (vhc
+  runtime callback)).
+  |#
+
+  #| Note [Work items]
+
+  The run queue holds threads and work items. A work item is a
+  procedure of no args: (vhc runtime callback) queues one to return a
+  parked callback result (Note [Incall levels] there). The four
+  places that run what dequeue! gives (run-next!, idle-loop! and two
+  in deadlock-loop!) go through run-queued!: a thread is switched in,
+  a work item is called. A work item runs with interrupts off (count
+  1) and no current thread, as switch-in! would. It never returns:
+  it ends in switch-in! or run-next!.
+
+  Everything else that reads the queue compares with eq? against a
+  thread (unqueue!, promote!), so it never matches a work item.
+  run-queue-length counts them. reset-scheduler! drops them with the
+  rest.
+
+  Two hooks for callback, which sched can't import (callback imports
+  sched): thread-died-hook, called by finish-thread! when a thread
+  dies, and reset-hook, called at the end of reset-scheduler!'s
+  window. Both are no-ops until callback loads.
   |#
 
   #| Note [In-flight validation]
@@ -1326,7 +1360,8 @@
 
   ;;; The run queue
 
-  ;; Puts t at the back of the run queue.
+  ;; Puts t at the back of the run queue. t is a thread or a work
+  ;; item (Note [Work items]).
   (define (enqueue! t)
     (disable-interrupts)
     (let ([cell (list t)])
@@ -1336,8 +1371,8 @@
       (set! run-tail cell))
     (enable-interrupts))
 
-  ;; Takes the first thread off the queue, or #f if it is empty.
-  ;; Interrupts off.
+  ;; Takes the first thread or work item off the queue, or #f if it
+  ;; is empty. Interrupts off.
   (define (dequeue!)
     (if (null? run-head)
         #f
@@ -1380,6 +1415,12 @@
       (arm-timer!)
       (k v)))
 
+  ;; Runs x, taken off the queue: switches a thread in, or calls a
+  ;; work item (Note [Work items]). Interrupts off, no current thread.
+  ;; Never returns.
+  (define (run-queued! x)
+    (if (procedure? x) (x) (switch-in! x)))
+
   ;; Puts t at the front of the run queue. Interrupts off.
   (define (push! t)
     (let ([cell (cons t run-head)])
@@ -1394,7 +1435,7 @@
     (when (waiters?) (check-waiters!))
     (let ([t (dequeue!)])
       (cond
-        [t (switch-in! t)]
+        [t (run-queued! t)]
         [(waiters?)
          (set-timer 0)
          (run-in-empty-continuation idle-loop!)]
@@ -1409,7 +1450,7 @@
     (wait-for-waiters!)
     (let ([t (dequeue!)])
       (cond
-        [t (switch-in! t)]
+        [t (run-queued! t)]
         [deadlock-step (deadlock-loop!)]
         [else (no-runnable!)])))
 
@@ -1435,17 +1476,17 @@
     (enable-interrupts)
     (disable-interrupts)
     (if (pair? run-head)
-        (switch-in! (dequeue!))
+        (run-queued! (dequeue!))
         (let ([wait? (deadlock-step)])
           (cond
-            [(pair? run-head) (switch-in! (dequeue!))]
+            [(pair? run-head) (run-queued! (dequeue!))]
             [wait?
              (wait-for-signal!)
-             (switch-in! (dequeue!))]
+             (run-queued! (dequeue!))]
             [else
              (deadlock-give-up)
              (let ([t (dequeue!)])
-               (if t (switch-in! t) (no-runnable!)))]))))
+               (if t (run-queued! t) (no-runnable!)))]))))
 
   ;; Waits until a signal handler queues a thread: one window, then
   ;; poll with no fd and no timeout, until the queue is not empty.
@@ -2151,7 +2192,8 @@
   ;; t is done, with status (finished or died): no cont, one live
   ;; thread less. The throwers blocked on its entries wake with 0, and
   ;; pending is emptied (GHC's awakenBlockedExceptionQueue, called for
-  ;; every thread that ends). Interrupts off.
+  ;; every thread that ends). A death goes to thread-died-hook last.
+  ;; Interrupts off.
   (define (finish-thread! t status)
     (thread-status-set! t status)
     (thread-cont-set! t #f)
@@ -2161,7 +2203,8 @@
                   (when (and source (eq? (thread-blocked-on source) entry))
                     (wake! source 0))))
               (thread-pending t))
-    (thread-pending-set! t '()))
+    (thread-pending-set! t '())
+    (when (= status status-died) (thread-died-hook t)))
 
   ;; Runs body as the main thread and never returns. For hs-main: the
   ;; current thread must be main. Its live state goes into its fields,
@@ -2228,6 +2271,17 @@
       (append-io-waiter! t))
     (block! reason status return-0))
 
+  ;;; Callbacks
+  ;;; See Note [Work items].
+
+  ;; Called by finish-thread! with a thread that died, and by
+  ;; reset-scheduler!, in their windows. callback sets both at load.
+  (define thread-died-hook (lambda (t) (void)))
+  (define reset-hook (lambda () (void)))
+
+  (define (set-thread-died-hook! p) (set! thread-died-hook p))
+  (define (set-reset-hook! p) (set! reset-hook p))
+
   ;;; The tool rule
 
   ;; Back to one thread: the main thread is current again (its live
@@ -2235,7 +2289,8 @@
   ;; empty (the threads in it are dropped), main has no pending async
   ;; exception, listThreads# gives main only, the timer is off, no
   ;; stack limit (-K: hs-main sets it after), the allocation limit
-  ;; flags are GHC's defaults and main's limit is off. If main was
+  ;; flags are GHC's defaults and main's limit is off. Then
+  ;; reset-hook (callback's: no incall level left). If main was
   ;; collected, a new thread takes its place. reset-haskell-state! in
   ;; (vhc runtime control) calls it first.
   ;;
@@ -2277,6 +2332,7 @@
       (thread-metacont-set! m '())
       (thread-status-set! m status-running)
       (set-timer 0)
+      (reset-hook)
       (enable-interrupts)))
 
   ;;; For the tests

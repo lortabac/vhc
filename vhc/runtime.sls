@@ -62,6 +62,7 @@
     foreign-procedure-cache-count current-errno
     foreign-call foreign-label
     foreign-procedure-for make-string-literal rts:__hscore_get_errno
+    rep->arg-type rep->result-type c-finalizer-running?
     rts:__hscore_set_errno rts:stg_absentErrorzh rts:stg_paniczh set-current-errno!
     string-literal-address write-fd!
     ;; (vhc runtime primops-int)
@@ -305,7 +306,8 @@
     throwto-msg-payload throwto-msg-message throwto-msg-raised?
     ;; (vhc runtime sched)
     prim:fork^ prim:forkOn^ prim:yield^ enqueue! switch-out! switch-in! run-next!
-    suspend! block! wake! fork! fork-on! spawn-thread! thread-exit! run-main-thread!
+    suspend! block! wake! fork! fork-on! spawn-thread! thread-exit! finish-thread!
+    run-main-thread! set-thread-died-hook! set-reset-hook!
     set-deadlock-hooks! safe-call-enter! safe-call-leave!
     reset-scheduler! run-queue-length live-thread-count main-thread?
     timer-expired! set-scheduler-quantum! scheduler-quantum timer-counts
@@ -391,6 +393,9 @@
     rts:performGC rts:performMajorGC
     rts:performBlockingMajorGC pending-c-finalizer-count run-finalizers-fallback
     reset-gc-for-tests!
+    ;; (vhc runtime callback)
+    wait-for-incalls! set-callback-exits! incall-depth
+    make-callback-entry free-callback-entry! callback-entry-count top-incall-thread
     ;; (vhc runtime entry)
     hs-main)
   (import (vhc runtime exception)
@@ -420,4 +425,5 @@
           (vhc runtime stats)
           (vhc runtime rts)
           (vhc runtime gc)
+          (vhc runtime callback)
           (vhc runtime entry)))
