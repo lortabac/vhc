@@ -1183,12 +1183,14 @@ is the same in both variants.
 
 A `ccall` of a static C function is a procedure from `foreign-call`.
 Codegen binds one per distinct signature (label, arg reps, result
-rep) per module, at module load: `(define U:M.%fK (foreign-call …))`.
-A safe and an unsafe call share one (before M4 all calls run as unsafe).
+rep, safety) per module, at module load: `(define U:M.%fK
+(foreign-call … 'SAFETY))`. A safe and an unsafe call of one C
+function get two (D306).
 
 | Export | What it does |
 |---|---|
-| `(foreign-call name arg-reps res-rep)` | a procedure that calls label `name` (a string): one arg per rep of `arg-reps`, the result as `res-rep`. The reps are checked now. At the first call it finds `rts:name` in `(vhc runtime)`, else the C function |
+| `(foreign-call name arg-reps res-rep [safety])` | a procedure that calls label `name` (a string): one arg per rep of `arg-reps`, the result as `res-rep`. `safety` is `'unsafe`, `'safe` or `'interruptible`. Without it the call is unsafe: the runtime's own calls use that form. Another safety is an error at once. The reps are checked at once too. At the first call it finds `rts:name` in `(vhc runtime)`, else the C function. An `rts:` entry runs as it is, with no hooks. A safe or interruptible C call runs between sched's hooks (below) |
+| `(set-safe-call-hooks! enter leave)` | sched gives `safe-call-enter!` and `safe-call-leave!` at load (ffi can't import sched). Until then a safe call is a Chez error "no scheduler". The wrappers call the hooks as they are at each call, so the tests can wrap them |
 | `(foreign-procedure-for name arg-reps res-rep)` | the raw Chez foreign procedure of that signature, made once per process. No errno: for the runtime's own C calls |
 | `(foreign-procedure-cache-count)` | how many procedures `foreign-procedure-for` has built. For the tests (rt-signals: the signal handler builds none, D296) |
 | `(current-errno)`, `(set-current-errno! e)` | read and write the running thread's errno, the cache (see errno below) |
@@ -1270,10 +1272,24 @@ A safe and an unsafe call share one (before M4 all calls run as unsafe).
   `petite.boot`. Before that exists: embed `scheme.boot` too, or let
   codegen emit a `(lambda () (foreign-procedure …))` maker per site
   and drop the eval.
-- Before M4 every call runs as unsafe: `safe` and `interruptible` too. So an
-  unpinned bytevector may go to C: no collection runs until the call
-  returns. C must not keep the pointer. M4's `__collect_safe` calls
-  need GHC's rule (pinned arrays only).
+- A safe or interruptible C call (Note [Foreign calls], D306) is a
+  plain `__errno` foreign procedure, not `__collect_safe`: with one
+  capability no other OS thread runs Haskell code. The wrapper does
+  the pinned checks, then `(enter 10)` (11 for interruptible: the
+  window opens, the thread is marked), the errno write, the call, the
+  errno store, `(leave)` (status 0, delivery, the window shuts). So
+  the thread is never runnable at 10 or 11. A blocking safe call
+  blocks every thread, as GHC's non-threaded RTS. Codegen is the same
+  for M12, which can switch to `__collect_safe` at link time (D77).
+  A Chez arg error inside the window (a value that doesn't fit its
+  type) leaves the window open: codegen's reps make it impossible,
+  so it is an internal error.
+- The pinned rule (GHC's): an unlifted arg (a byte array) of a safe
+  or interruptible call must be a pinned bytevector, else a Chez
+  error "NAME: arg K of a safe call is not a pinned byte array",
+  before the window (K from 0). A callback may collect and move it.
+  An unsafe call takes any bytevector: no collection runs until it
+  returns. C must not keep the pointer either way.
 - A C call of `foreign-call` carries the thread's `errno` (see errno
   below, §8.7, D245).
 - `(call-c-finalizer fptr ptr flag eptr)` calls the C function at
@@ -1321,8 +1337,9 @@ any allocation, so the real one is only a transport.
   before any event check, so no handler (the SIGPIPE one, say) runs
   in between. The gap before the call is wider: the arg checks run
   after our write (a bignum arg calls a library compare), and under
-  M4's `__collect_safe` so does `deactivate-thread`. GHC writes
-  `errno` right before the call too.
+  M12's `__collect_safe` so does `deactivate-thread`. A safe call
+  writes it inside its window, so no event check runs there. GHC
+  writes `errno` right before the call too.
 - Which calls carry `errno`: the Haskell ones. That is `foreign-call`'s
   C path: codegen's ccalls, the capi stubs, primops-float's libm
   calls, primops-addr's `memmove` and `memset`, sched's `poll` (it
@@ -2322,12 +2339,14 @@ Note [The thread guardian].
   `status-blocked-on-read` (3, BlockedOnRead),
   `status-blocked-on-write` (4, BlockedOnWrite),
   `status-blocked-on-delay` (5, BlockedOnDelay),
+  `status-blocked-on-foreign-call` (10, BlockedOnCCall) and
+  `status-blocked-on-foreign-call-interruptible` (11,
+  BlockedOnCCall_Interruptible; both set by sched's safe-call hooks),
   `status-blocked-on-msg-throw-to` (12, BlockedOnMsgThrowTo; set by
   `killThread#` when the thrower blocks), `status-blocked-on-mvar-read` (14, BlockedOnMVarRead),
   `status-finished` (16, ThreadComplete), `status-died` (17,
-  ThreadKilled). sched's `block!` takes the code, `wake!` sets 0. The
-  rest of M4 adds the other block reasons (6, 10, 11). The table
-  is in "(vhc runtime sched)", Status codes.
+  ThreadKilled). sched's `block!` takes the code, `wake!` sets 0.
+  The table is in "(vhc runtime sched)", Status codes.
 - `saved-head`: while a thread runs, thunk's `update-list-head` is
   the live one (the capability's cache, §8.2). sched's switch saves
   the head there when the thread stops, and puts it back when it runs
@@ -2378,7 +2397,7 @@ blocked, unreachable main thread can be collected (§8.6, D103).
 | `(all-interrupts-on!)` | the disable count to 0, whatever windows are open. sched and thunk call it before a Chez error |
 | `make-blackhole`, `blackhole?`, `blackhole-owner` | a thread's blackhole: what a thunk's `code` holds while the thread evaluates it. The owner is the thread, or `#f` for thunk's no-thread blackhole. Sealed |
 | `(save-alloc-counter! t)`, `(load-alloc-counter! t)` | the switch's re-base of `alloc-counter`: to the raw bytes left, and back to an offset |
-| `status-running`, `status-blocked-on-mvar`, `status-blocked-on-black-hole`, `status-blocked-on-read`, `status-blocked-on-write`, `status-blocked-on-delay`, `status-blocked-on-msg-throw-to`, `status-blocked-on-mvar-read`, `status-finished`, `status-died` | the status codes: 0, 1, 2, 3, 4, 5, 12, 14, 16, 17 |
+| `status-running`, `status-blocked-on-mvar`, `status-blocked-on-black-hole`, `status-blocked-on-read`, `status-blocked-on-write`, `status-blocked-on-delay`, `status-blocked-on-stm`, `status-blocked-on-foreign-call`, `status-blocked-on-foreign-call-interruptible`, `status-blocked-on-msg-throw-to`, `status-blocked-on-mvar-read`, `status-finished`, `status-died` | the status codes: 0, 1, 2, 3, 4, 5, 6, 10, 11, 12, 14, 16, 17 |
 | `make-handler-frame`, `handler-frame?`, `handler-frame-handler`, `-head`, `-mask`, `-escape`, `-depth`, `-outer` | a `catch#` frame: the handler, the update-list head and the mask at the push, the `call/1cc` escape, the metacontinuation depth at the push (`metacont-depth`, written at every push), and `outer`, the handler list under the frame. The handler is an STM tag in the frames of `atomically#`, `catchSTM#` and `catchRetry#` (D285), and the mask tag in a mask frame, whose escape is `#f` (D302). The landings pop to `outer` (D300). Immutable: a resume copies frames, it never changes one. Sealed, uid `vhc:handler-frame-4` |
 | `(copy-handler-frames frames heads masks dm hs)` | for a resume: `hs` with a copy of each of `frames` (top first) on top, with the given head and mask (`heads`, `masks`: lists parallel to `frames`), `depth + dm`, and `outer` the list under the copy. Pure |
 | `(splice-handler-frames! t frames heads masks dm)` | `t`'s handlers := `copy-handler-frames` of them. In the caller's window. For cont's and thunk's resumes (D302) |
@@ -2864,8 +2883,8 @@ result shape.
 D276, D279): the run queue, the switch, `fork#`, `forkOn#`, `yield#`,
 thread exit, the block and wake API that `MVar#`, blackholes and
 `throwTo` build on, the timer, `delay#`, `waitRead#`, `waitWrite#`,
-and the delivery of async exceptions (below, "Async exceptions"). It imports thread, thunk, apply, ffi (`foreign-call`
-and the errno cache), platform (the poll constants), prims
+and the delivery of async exceptions (below, "Async exceptions"). It imports thread, thunk, apply, ffi (`foreign-call`,
+the errno cache and `set-safe-call-hooks!`), platform (the poll constants), prims
 (`run-in-empty-continuation`), rtsflags (`default-quantum-ns`) and
 stats (the clock). The source is the same in both
 variants. The checker checks it (`--no-types`).
@@ -2900,6 +2919,8 @@ don't parameterize it: the empty continuation undoes a parameterize).
 | | `(thread-exit! status)` | ends the current thread with status 16 or 17, runs the next. Never returns. Wakes with 0 every thrower blocked on one of its entries and empties `pending` (GHC's `awakenBlockedExceptionQueue`) |
 | | `(run-main-thread! body)` | for `hs-main`: runs `body` as the main thread, in an empty continuation. Never returns |
 | | `(main-thread? t)` | is `t` the main thread? control's `handle-uncaught!` uses it |
+| Safe calls | `(safe-call-enter! status)` | ffi's enter hook (set at load): opens the window, the count must go from 0 to 1 (else a Chez error "a safe call inside a window"); marks the current thread with `status` (10 or 11) and `blocked-on` `'foreign`. No current thread: a Chez error. Below, "Safe calls" |
+| | `(safe-call-leave!)` | ffi's leave hook, count 1: status 0, `blocked-on` `#f`, then `deliver-pending!` if the thread is deliverable (pending, mask 0), then the window shuts |
 | Deadlock | `(set-deadlock-hooks! step give-up)` | hs-main gives gc's `deadlock-step!` and rts's `no-threads-exit!` (D297). Unset in tools: a deadlock is then the Chez error, in the blocking thread's stack. Below, "Deadlock" |
 | The timer | `(timer-expired!)` | the `timer-interrupt-handler`, set at load |
 | | `(set-scheduler-quantum! ns)`, `(scheduler-quantum)` | `-C`, in ns; 0 is `-C0` |
@@ -2985,7 +3006,37 @@ preemption a window is the only thing that keeps another thread out:
 don't keep a read of shared state from one window to the next.
 `deliver-pending!` runs at exactly 1 (it checks); it turns interrupts
 on before its escape or the thread's exit, and returns only in a
-resumer, at 1 again, so its caller enables as if it had not run.
+resumer, at 1 again, so its caller enables as if it had not run. A
+safe C call is one window, from before the errno write to after its
+delivery (below, "Safe calls").
+
+### Safe calls
+
+Note [Safe calls] is a port of GHC's `suspendThread` and
+`resumeThread` (`rts/Schedule.c`) with one capability (D306). ffi's
+wrapper of a safe or interruptible C call calls `safe-call-enter!`
+before the errno write and `safe-call-leave!` after the errno store
+(ffi's Note [Foreign calls]). The whole call is one window. So a
+thread at 10 or 11 is never runnable: it is in C, not queued, held by
+the C side. GHC has no gap either: `suspendThread`, the call and
+`resumeThread` follow each other in the code `StgToCmm` makes. So:
+
+- `throwTo` blocks the thrower, whatever the mask (async's case 4);
+  the leave hook delivers at the return when the thread is unmasked
+  (GHC's `maybePerformBlockedException`) and wakes the thrower;
+- `raise-in!`, `remove-blocked!` and the deadlock step never see such
+  a thread; gc's resurrect does nothing for it;
+- `threadStatus#` gives 10 or 11.
+
+Not needed with one capability: the capability release, the lazy
+blackholing and the errno save in the TSO. An `rts:` entry called
+safe runs with no hooks (`rts:shutdownHaskellAndExit` yields).
+
+A callable that C calls back from a safe call runs inside the window:
+a `__disable_interrupts` one starts at count 2, at count 1 from an
+unsafe call (D306 amends D305 (5); `rt-ffi.ss` checks both). T03a's
+callbacks will have to put the caller back as the current thread
+before C returns, so the leave hook reads the right thread.
 
 ### The timer
 
@@ -3418,7 +3469,7 @@ each code that exists.
 | 4 | `BlockedOnWrite` | `waitWrite#` | `ThreadBlocked BlockedOnOther` |
 | 5 | `BlockedOnDelay` | `delay#` | `ThreadBlocked BlockedOnOther` |
 | 6 | `BlockedOnSTM` | a `retry#` that reaches `atomically#` (stm's Note [The wait]) | `ThreadBlocked BlockedOnSTM` |
-| 10, 11 | `BlockedOnCCall`, `BlockedOnCCall_Interruptible` | not yet (S06, safe calls) | `ThreadBlocked BlockedOnForeignCall` |
+| 10, 11 | `BlockedOnCCall`, `BlockedOnCCall_Interruptible` | a safe or interruptible C call (`safe-call-enter!`, Note [Safe calls]); never queued | `ThreadBlocked BlockedOnForeignCall` |
 | 12 | `BlockedOnMsgThrowTo` | `killThread#` when the thrower blocks (async's Note [Throwing]) | `ThreadBlocked BlockedOnException` |
 | 14 | `BlockedOnMVarRead` | `readMVar#` on empty | `ThreadBlocked BlockedOnMVar` |
 | 16 | `ThreadComplete` | `thread-exit!` after the action returns | `ThreadFinished` |
@@ -3671,7 +3722,7 @@ order:
 | 1 | the current thread | `throw-to-self!` |
 | 2 | status 16 or 17 | 0 |
 | 3 | its first entry is raised | no frame (STM frames don't count): 0; else as 6 |
-| 4 | a status other than 0, 1, 2, 3, 4, 5, 6, 12, 14 | a Chez error (10, 11 are S06's: GHC blocks the thrower on a C call) |
+| 4 | status 10 or 11 (a safe C call) | `queue-throwto!` and the thrower blocks, status 12, whatever the mask (GHC's `BlockedOnCCall`). The target's leave hook delivers at the return if it is unmasked. Any other status but 0, 1, 2, 3, 4, 5, 6, 12, 14: a Chez error |
 | 5 | `interruptible-now?` (mask 0; mask 2 and status 1, 14, 3, 4, 5, 6, 12; inside a transaction too, D290) | `raise-in!`, 0 |
 | 6 | else (mask 1; mask 2 and runnable or on a blackhole) | `queue-throwto!`, and the thrower blocks on the entry, status 12 |
 
@@ -4624,6 +4675,7 @@ main) dies there.
 | 2 (blackhole) | `nonTermination`, also when the owner is in the same batch: the owner freezes at its own next step, so the waiter is still blocked (conc034's knot) |
 | 6 (STM) | `blockedIndefinitelyOnSTM`, an empty read set too |
 | 12 (throwTo), 0 | nothing, GHC's `continue`. 0: a thrower woken when its target, earlier in the batch, died; or a main reused by a tool reset |
+| 10, 11 (a safe C call) | nothing: it is the current thread, never in a batch (T03a's callbacks will hold it strongly too, GHC's `suspended_ccalls`) |
 | any other | nothing. GHC stops; here it can't happen (sleepers and IO waiters are held, the reset rule kills a tool's leftovers), and the handler must never raise |
 
 `raise-in!` runs at count 1 or more and needs no current thread, so
@@ -5360,7 +5412,10 @@ Index only. Each line points to the section that has the detail.
   frames inside forced thunks (D303).
 - `errno` on a context switch: "(vhc runtime ffi): errno".
 - Signal delivery is done (D296): "(vhc runtime rts)", "Signals".
-- The `__collect_safe` calls: "(vhc runtime ffi): foreign calls".
+- Safe and interruptible calls are in (D306): "(vhc runtime ffi):
+  foreign calls" and "(vhc runtime sched)", "Safe calls". With one
+  capability they are plain calls between the hooks;
+  `__collect_safe` is M12's.
 - `"wrapper"` imports and `freeHaskellFunctionPtr`: "(vhc runtime
   rts)", the entries table and "Wrappers".
 - `-K` is done (D282): "(vhc runtime sched)", "The stack limit",

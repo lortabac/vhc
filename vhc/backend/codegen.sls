@@ -363,22 +363,25 @@
   the runtime got OCC keeps its stub until it is compiled again.
   tagToEnum# never gets here (IR-P1): lowering makes it an eval.
 
-  A ccall of static label L, with arg reps ARGS and result RES:
+  A ccall of static label L, with arg reps ARGS, result RES and
+  safety S:
 
-    (define U:M.%fK (foreign-call "L" '(R …) 'RES*))   ; item 3
-    … (U:M.%fK A …) …                                   ; the site
+    (define U:M.%fK (foreign-call "L" '(R …) 'RES* 'S))   ; item 3
+    … (U:M.%fK A …) …                                       ; the site
 
   The kept args are the ones whose leaf of the flat ARGS (as IR-P4
   counts them) is not zero; R … are their reps, as symbols. RES* is
-  void when the flat RES has no non-zero leaf, else the one leaf. One
-  define per distinct (L, R …, RES*), K from 0 in first-use order:
-  tops in module order, IR field order in a top (as the thunk sites).
-  conv and safety don't count: M2 runs every call unsafe, so a safe
-  and an unsafe cos share one define. A rep that foreign-call would
-  reject when the module loads (lifted, an unlifted result, two
-  non-zero results) is an internal error here, so a .so always loads
-  (D116). A missing C symbol is the runtime's: "unresolved foreign
-  symbol L" at the first call.
+  void when the flat RES has no non-zero leaf, else the one leaf. S
+  is unsafe, safe or interruptible. One define per distinct (L, R …,
+  RES*, S), K from 0 in first-use order: tops in module order, IR
+  field order in a top (as the thunk sites). The safety counts: a
+  safe call runs between the scheduler's hooks, an unsafe one does
+  not (Note [Foreign calls] in (vhc runtime ffi)), so a safe and an
+  unsafe cos get two defines. The conv doesn't count. A rep that
+  foreign-call would reject when the module loads (lifted, an
+  unlifted result, two non-zero results) is an internal error here,
+  so a .so always loads (D116). A missing C symbol is the runtime's:
+  "unresolved foreign symbol L" at the first call.
 
   A capi call gets here as the ccall of its C stub, vhc_capi_… (Note
   [capi calls] in (vhc backend lower)), so it is a ccall like any
@@ -442,9 +445,11 @@
     (sealed #t))
 
   ;; A ccall signature (Note [Prims]): the C label, the reps of the
-  ;; kept args and of the result, as foreign-call takes them.
+  ;; kept args and of the result, and the safety, as foreign-call
+  ;; takes them. The safety is a symbol, not core:safety: equality is
+  ;; a plain eq?, and it goes into the datum as it is.
   (define-record-type fsig
-    (fields label args res)
+    (fields label args res safety)
     (sealed #t))
 
   ;; A con, for codegen (Note [Data]). name: its e name. repr: the
@@ -1365,10 +1370,10 @@
   (define (prim->datum g op as)
     (match op
       [(ir:primop occ) (primop->datum g occ as)]
-      [(ir:foreign conv _ target args res)
+      [(ir:foreign conv safety target args res)
        (let ([kept-as (atoms->datums g (foreign-args args as))])
          (match conv
-           [(core:ccall) `(,(sig-symbol g (ccall-sig target args res)) ,@kept-as)]
+           [(core:ccall) `(,(sig-symbol g (ccall-sig target args res safety)) ,@kept-as)]
            [(core:primcall)
             (let* ([label (static-label target)]
                    [sym (rts-symbol label)])
@@ -1419,11 +1424,19 @@
   ;; The signature of a ccall. Raises on a lifted arg or result, an
   ;; unlifted result, or two non-zero results: foreign-call would
   ;; reject them at load.
-  (define (ccall-sig target args res)
+  (define (ccall-sig target args res safety)
     (make-fsig (static-label target)
                (map foreign-rep-symbol (filter (lambda (r) (not (core:zero? r)))
                                                (flat-args args)))
-               (foreign-result res)))
+               (foreign-result res)
+               (safety-symbol safety)))
+
+  ;; foreign-call's name of a safety.
+  (define (safety-symbol safety)
+    (match safety
+      [(core:unsafe) 'unsafe]
+      [(core:safe) 'safe]
+      [(core:interruptible) 'interruptible]))
 
   ;; foreign-call's name of the non-zero rep r of a foreign arg.
   (define (foreign-rep-symbol r)
@@ -1461,6 +1474,7 @@
   (define (same-sig? a b)
     (and (string=? (fsig-label a) (fsig-label b))
          (eq? (fsig-res a) (fsig-res b))
+         (eq? (fsig-safety a) (fsig-safety b))
          (= (length (fsig-args a)) (length (fsig-args b)))
          (for-all eq? (fsig-args a) (fsig-args b))))
 
@@ -1484,7 +1498,8 @@
   (define (foreign-defines m sigs)
     (map (lambda (f k)
            `(define ,(foreign-symbol (ir:module-unit m) (ir:module-module m) k)
-              (foreign-call ,(fsig-label f) '(,@(fsig-args f)) ',(fsig-res f))))
+              (foreign-call ,(fsig-label f) '(,@(fsig-args f)) ',(fsig-res f)
+                            ',(fsig-safety f))))
          sigs
          (iota (length sigs))))
 
@@ -1530,10 +1545,10 @@
   (define (op-sigs op acc)
     (match op
       [(ir:primop _) acc]
-      [(ir:foreign conv _ target args res)
+      [(ir:foreign conv safety target args res)
        (match conv
          [(core:ccall)
-          (let ([f (ccall-sig target args res)])
+          (let ([f (ccall-sig target args res safety)])
             (if (sig-index acc f) acc (cons f acc)))]
          [(core:primcall) acc]
          [(core:capi) (error 'op-sigs "can't happen: a capi conv" target)])]))

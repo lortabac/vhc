@@ -77,13 +77,13 @@ ghc-internal modules they link against.
 - foreign.vcore: foreign calls and stubs (S04.T05), module Ccall
   (not Foreign: tests/lower/foreign.vcore is loaded in the same
   process): strlen of a str (an addr arg, a word64 result), labs
-  called unsafe and safe (one %f define), srand (a void result, one
-  value), a missing C symbol (loads, raises at the call), sin under an
-  eta fun ($wccall), the stg_paniczh primcall (a panic),
-  the stg_vhcProbe primcall and closureSize# (stubs: the runtime
-  lacks them), and two writeCharArray# at one index then a read (order) or
-  at two (both): the order of effects, and no eval dropped. The test
-  passes the byte array in.
+  called unsafe and safe (two %f defines: the safety counts), srand
+  (a void result, one value), a missing C symbol (loads, raises at
+  the call), sin under an eta fun ($wccall), the stg_paniczh
+  primcall (a panic), the stg_vhcProbe primcall and closureSize#
+  (stubs: the runtime lacks them), and two writeCharArray# at one
+  index then a read (order) or at two (both): the order of effects,
+  and no eval dropped. The test passes the byte array in.
 - labels.vcore: label literals (S05.T01c), module Labels, with its
   own box Ptr: user reads the TraceFlags bytes of &RtsFlags (0), caps
   reads &enabled_capabilities (1), pfree gives &free (libc's), flags

@@ -22,7 +22,8 @@
         (vhc runtime mvar)
         (only (vhc runtime stm) prim:atomically^ prim:retry^ prim:newTVar^
               prim:readTVar^ prim:writeTVar^)
-        (only (vhc runtime ffi) foreign-call))
+        (only (vhc runtime ffi) foreign-call)
+        (only (vhc runtime prims) make-pinned-bytevector))
 
 ;;; Helpers
 
@@ -166,6 +167,33 @@
   (check! "12: join" (join!))
   (check-equal! "12: both finished" '((16 0 0) (16 0 0))
                 (list (status-of a) (status-of b))))
+
+;;; threadStatus# of the current thread in a safe C call: read from
+;;; a C callback (a plain callable, from qsort)
+
+;; threadStatus# of the current thread at the comparator's last call.
+(define in-call #f)
+
+(define status-compare
+  (let ([c (foreign-callable (lambda (a b)
+                               (set! in-call (status-of (current-thread)))
+                               (- (foreign-ref 'integer-32 a 0)
+                                  (foreign-ref 'integer-32 b 0)))
+                             (uptr uptr) int)])
+    (lock-object c)
+    (foreign-callable-entry-point c)))
+
+;; threadStatus# seen inside a qsort of safety.
+(define (status-in-call safety)
+  (let ([bv (make-pinned-bytevector 8 0)])
+    (set! in-call #f)
+    ((foreign-call "qsort" '(unlifted word word addr) 'void safety) bv 2 4 status-compare)
+    in-call))
+
+(check-equal! "safe call: 10" '(10 0 0) (status-in-call 'safe))
+(check-equal! "interruptible call: 11" '(11 0 0) (status-in-call 'interruptible))
+(check-equal! "unsafe call: 0" '(0 0 0) (status-in-call 'unsafe))
+(check-equal! "after the calls: 0" '(0 0 0) (status-of (current-thread)))
 
 ;;; The locked bit (GHC's conc071: threadCapability gives (0, True)
 ;;; for forkOn)

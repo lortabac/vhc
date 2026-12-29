@@ -123,6 +123,7 @@
           status-blocked-on-mvar-read status-blocked-on-read
           status-blocked-on-write status-blocked-on-delay
           status-blocked-on-stm status-blocked-on-msg-throw-to
+          status-blocked-on-foreign-call status-blocked-on-foreign-call-interruptible
           status-finished status-died
           ;; The current thread
           current-thread set-current-thread!
@@ -547,6 +548,15 @@
   ;; changes a TVar it read (BlockedOnSTM). blocked-on is the trec.
   ;; Set by (vhc runtime stm).
   (define status-blocked-on-stm 6)
+
+  ;; In a safe foreign call (BlockedOnCCall). blocked-on is 'foreign.
+  ;; Set by sched's safe-call hooks (Note [Safe calls] in (vhc runtime
+  ;; sched)): never queued, the C side holds it.
+  (define status-blocked-on-foreign-call 10)
+
+  ;; In an interruptible foreign call (BlockedOnCCall_Interruptible).
+  ;; As 10: with one capability nothing interrupts the call.
+  (define status-blocked-on-foreign-call-interruptible 11)
 
   ;; Blocked in throwTo, until the target takes the exception
   ;; (BlockedOnMsgThrowTo). blocked-on is the throwto-msg. Set by

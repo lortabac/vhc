@@ -27,8 +27,13 @@
      sched)): GHC raised already, so the target is masked now, or dead
      if it has no frame. No frame (STM frames don't count: GHC's
      raise aborted the transaction): 0. Else as 6.
-  4. A status not handled yet: a Chez error. A C call (10, 11)
-     blocks the thrower in GHC, and S06 must add it.
+  4. A safe or interruptible C call (10, 11): the entry goes in the
+     target's pending and the thrower blocks, as 6, whatever the mask
+     (RaiseAsync.c: BlockedOnCCall; without THREADED_RTS
+     BlockedOnCCall_Interruptible is the same). The target's leave
+     hook delivers it when the call returns, if the target is
+     unmasked then (Note [Safe calls] in (vhc runtime sched)). An
+     unknown status (7, 13): a Chez error.
   5. It can take the exception now (sched's interruptible-now?: mask
      0, or mask 2 and an interruptible block; inside a transaction
      too, which the delivery aborts): raise-in!, 0. A blackhole wait
@@ -68,8 +73,11 @@
                    (block-thrower! target e))]
               [(not (known-status? status))
                (all-interrupts-on!)
-               (error 'prim:killThread^ "throwTo a thread in this state: S06"
+               (error 'prim:killThread^ "throwTo a thread in an unknown state"
                       (thread-id target) status)]
+              [(or (= status status-blocked-on-foreign-call)
+                   (= status status-blocked-on-foreign-call-interruptible))
+               (block-thrower! target e)]
               [(interruptible-now? target status)
                (raise-in! target (current-thread) e kill-message)
                (enable-interrupts)
@@ -82,15 +90,16 @@
       (and (pair? pending) (throwto-msg-raised? (car pending)))))
 
   ;; The statuses throwTo handles (thread's status-* codes): running,
-  ;; the MVar ops, a blackhole, read, write, delay, STM, throwTo.
+  ;; the MVar ops, a blackhole, read, write, delay, STM, a C call,
+  ;; throwTo.
   (define (known-status? status)
     (case status
-      [(0 1 2 3 4 5 6 12 14) #t]
+      [(0 1 2 3 4 5 6 10 11 12 14) #t]
       [else #f]))
 
-  ;; Case 6: queues e for target and blocks the current thread on the
-  ;; entry, status 12. Count 1 (the window of prim:killThread^). Gives
-  ;; block!'s value: 0 when woken. resume runs killThread# again
+  ;; Cases 4 and 6: queues e for target and blocks the current thread
+  ;; on the entry, status 12. Count 1 (the window of prim:killThread^).
+  ;; Gives block!'s value: 0 when woken. resume runs killThread# again
   ;; (stg_block_throwto).
   (define (block-thrower! target e)
     (let ([entry (queue-throwto! target (current-thread) e kill-message)])

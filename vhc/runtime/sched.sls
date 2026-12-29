@@ -40,6 +40,9 @@
 ;;; Nothing to run and no waiter: the deadlock loop, when hs-main set
 ;;; the hooks; else (tools) a Chez error (Note [Deadlock]).
 ;;;
+;;; A safe foreign call runs between two hooks here (Note [Safe
+;;; calls]).
+;;;
 ;;; The runtime is checked --no-types. So this library can break some
 ;;; STYLE rules, and does:
 ;;; - top-level variables that are set! (the queue, the sleepers, the
@@ -47,8 +50,8 @@
 ;;;   timer's state);
 ;;; - work at load: main-cell holds the current thread then, the
 ;;;   blackhole hooks are set in thunk (Note [Blackholes and waiters]
-;;;   in (vhc runtime thunk)), and timer-interrupt-handler is set to
-;;;   timer-expired!;
+;;;   in (vhc runtime thunk)), the safe-call hooks in ffi (Note [Safe
+;;;   calls]), and timer-interrupt-handler is set to timer-expired!;
 ;;; - set-cdr! on the queue's pairs: the last one (enqueue!), and a
 ;;;   middle one and the moved one (promote!, unqueue!); and on the IO
 ;;;   waiters' last pair (append-io-waiter!);
@@ -84,6 +87,8 @@
           has-handler-frame? set-mvar-remove-hook! set-stm-remove-hook!
           ;; Transactions
           set-stm-switch-in-hook! set-stm-abort-hook! restart-transaction!
+          ;; Safe calls
+          safe-call-enter! safe-call-leave!
           ;; Threads
           fork! fork-on! spawn-thread! thread-exit! run-main-thread! main-thread?
           ;; Deadlock
@@ -106,7 +111,8 @@
           (vhc runtime thread)
           (vhc runtime thunk)
           (vhc runtime apply)
-          (only (vhc runtime ffi) foreign-call current-errno set-current-errno!)
+          (only (vhc runtime ffi) foreign-call current-errno set-current-errno!
+                set-safe-call-hooks!)
           (only (vhc runtime platform) pollin pollout const-eintr)
           (only (vhc runtime rtsflags) default-quantum-ns)
           (only (vhc runtime stats) time->ns monotonic-ns)
@@ -183,6 +189,10 @@
   enable-interrupts then disable-interrupts, so Chez runs the
   handlers it deferred (signals, a collect request). In practice only
   the idle wait gets EINTR: a poll with timeout 0 does not on Linux.
+
+  A safe foreign call is one window, from before the C call to after
+  its delivery (Note [Safe calls]). It is opened at count 0 only,
+  and it delivers at count 1, as suspend!'s return.
 
   The errors (nothing to run, a thread with no continuation, a poll
   that failed) turn interrupts on first. wake!'s error ("not
@@ -751,6 +761,51 @@
   Memory: a frozen record holds K, so the whole Chez stack below the
   handler stays alive while a frozen thunk does (GHC keeps AP_STACKs
   of the same size).
+  |#
+
+  #| Note [Safe calls]
+
+  A port of GHC 9.14.1's suspendThread and resumeThread
+  (rts/Schedule.c), with one capability. ffi's wrapper of a safe or
+  interruptible C call calls the two hooks (Note [Foreign calls] in
+  (vhc runtime ffi)); sched sets them at load (ffi can't import
+  sched):
+
+  - safe-call-enter! status: opens the window (the count must go
+    from 0 to 1, else a Chez error), and marks the current thread:
+    status 10 (11 for interruptible), blocked-on 'foreign. A safe
+    call with no current thread is a Chez error too.
+  - safe-call-leave!: status 0, blocked-on #f. Then, if the thread
+    is deliverable (something pending, mask 0), deliver-pending! at
+    count 1: it escapes to the handler, or returns in a resumer.
+    Then it shuts the window. This is resumeThread's
+    maybePerformBlockedException, which delivers only when
+    TSO_BLOCKEX is clear.
+
+  The errno write, the C call and the errno store are inside the
+  window. So the thread is never runnable at 10 or 11: no timer
+  switch, no event check, nothing in between. GHC has no such gap
+  either: suspendThread, the call and resumeThread follow each other
+  in the code StgToCmm makes. So "10 or 11" means "in C, not queued,
+  held by the C side", and only these see such a thread:
+  - throwTo blocks the thrower, whatever the mask ((vhc runtime
+    async), RaiseAsync.c's BlockedOnCCall). The leave hook delivers
+    and wakes it. Without THREADED_RTS GHC treats
+    BlockedOnCCall_Interruptible the same;
+  - raise-in!, remove-blocked! and the deadlock step never get one;
+  - gc's resurrect! does nothing for one (the caller is the current
+    thread);
+  - threadStatus# gives 10 or 11 (BlockedOnForeignCall in base).
+
+  Not needed with one capability: the capability release, the lazy
+  blackholing of threadPaused and the errno save in the TSO (nothing
+  runs between the hooks).
+
+  A callable that C calls back from a safe call runs inside the
+  window: a __disable_interrupts one starts at count 2, at count 1
+  from an unsafe call (D306; rt-ffi.ss checks both). T03a's
+  callbacks will have to put the caller back as the current thread
+  before C returns, so the leave hook reads the right thread.
   |#
 
   #| Note [In-flight validation]
@@ -2265,9 +2320,36 @@
   ;; The rounds of the waiters so far.
   (define (waiter-rounds) rounds)
 
+  ;;; Safe calls
+  ;;; See Note [Safe calls].
+
+  ;; The enter hook: opens the window and marks the current thread
+  ;; with status (10 or 11). The count must be 0 at entry. The who of
+  ;; the errors is 'foreign-call, the public name, as in ffi.
+  (define (safe-call-enter! status)
+    (let* ([n (disable-interrupts)] [t (current-thread)])
+      (unless (= n 1)
+        (all-interrupts-on!)
+        (error 'foreign-call "a safe call inside a window" (- n 1)))
+      (unless t
+        (all-interrupts-on!)
+        (error 'foreign-call "a safe call with no current thread"))
+      (thread-status-set! t status)
+      (thread-blocked-on-set! t 'foreign)))
+
+  ;; The leave hook: count 1. Status 0, then the pending exception
+  ;; if the thread takes one now, then the window shuts.
+  (define (safe-call-leave!)
+    (let ([t (current-thread)])
+      (thread-status-set! t status-running)
+      (thread-blocked-on-set! t #f)
+      (when (deliverable? t) (deliver-pending!))
+      (enable-interrupts)))
+
   ;;; At load
 
   (set-blackhole-hooks! block-on-blackhole! wake!)
+  (set-safe-call-hooks! safe-call-enter! safe-call-leave!)
   ;; mvar and stm set their remove hooks when they load.
   ;; A thread parameter, not bound in a continuation: the empty
   ;; continuation keeps it.

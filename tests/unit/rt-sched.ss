@@ -41,6 +41,7 @@
                  set-mvar-remove-hook! set-stm-remove-hook!
                  set-stm-switch-in-hook! set-stm-abort-hook! restart-transaction!
                  restart-count has-handler-frame?
+                 safe-call-enter! safe-call-leave!
                  fork! fork-on! spawn-thread! thread-exit! run-main-thread! main-thread?
                  set-deadlock-hooks!
                  reset-scheduler!

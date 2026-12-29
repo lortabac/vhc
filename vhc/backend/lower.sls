@@ -267,8 +267,9 @@
   drops the zero args and splits the result. The arity is the TYPE's
   arrows. Fewer args give an eta fun (GHC's desugarer often leaves
   State# out: $wccall = \ds -> fcall ds), more are a bug. The safety
-  is Core's: M2's codegen runs every call as unsafe, M4 needs the
-  real one (D191 (7) 6).
+  is Core's: codegen passes it to foreign-call, where a safe or
+  interruptible call runs between the scheduler's hooks (D191 (7) 6,
+  D306).
   Lowered: a ccall of a static function, any static primcall, and a
   static capi call, which becomes a ccall of its C stub (Note [capi
   calls]). The runtime has entries for the two panics (stg_paniczh,
@@ -298,7 +299,9 @@
   header, isfun and the C signature. The C args are the non-zero
   leaves of the flat ARG-REPS, the C result the non-zero leaf of the
   flat RES-REP, if any. Calls with the same entry share it, so a safe
-  and an unsafe write of one header call one stub. The same label
+  and an unsafe write of one header call one stub. Each ccall of the
+  stub keeps its import's safety, so a safe capi call runs between
+  the hooks too (Note [Prims] in (vhc backend codegen)). The same label
   with another header or other reps is another entry (fcntl has 2 and
   3 args in the store). K counts from 0 in lowering order, so in
   entry order. Names: Note [capi names] in (vhc backend names).

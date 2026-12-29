@@ -26,10 +26,11 @@
 ;;;   procedure caches, the C finalizer procedure caches (two eqv
 ;;;   tables by fptr, filled through cache!), the libc flag, the C
 ;;;   finalizer makers, the (vhc runtime) environment of the rts:
-;;;   lookup (with its flag), the errno cache and the errno address.
-;;;   The caches change in interrupt windows (Note [Foreign
-;;;   calls]). M12 needs a lock on them, one errno address per OS
-;;;   thread and one errno cache per capability;
+;;;   lookup (with its flag), the errno cache, the errno address and
+;;;   the two safe-call hooks (set by sched at load). The caches
+;;;   change in interrupt windows (Note [Foreign calls]). M12 needs a
+;;;   lock on them, one errno address per OS thread and one errno
+;;;   cache per capability;
 ;;; - guard in rts-value, so a missing (vhc runtime) leaves the C path
 ;;;   (Note [RTS dispatch]);
 ;;; - eval, to build a foreign-procedure form (Note [Foreign calls]);
@@ -46,7 +47,7 @@
     ;; String literals
     make-string-literal string-literal-address
     ;; Foreign calls
-    foreign-call foreign-procedure-for call-c-finalizer
+    foreign-call foreign-procedure-for call-c-finalizer set-safe-call-hooks!
     ;; For the tests
     c-finalizer-cache-count foreign-procedure-cache-count
     ;; errno
@@ -60,7 +61,10 @@
     ;; RTS primcall entries
     rts:stg_paniczh rts:stg_absentErrorzh
     rts:__hscore_get_errno rts:__hscore_set_errno)
-  (import (chezscheme) (vhc runtime prims) (vhc runtime exception))
+  (import (chezscheme) (vhc runtime prims) (vhc runtime exception)
+          (only (vhc runtime thread) all-interrupts-on!
+                status-blocked-on-foreign-call
+                status-blocked-on-foreign-call-interruptible))
 
   #| Note [Literal registry]
 
@@ -107,11 +111,15 @@
 
   #| Note [Foreign calls]
 
-  (foreign-call NAME ARG-REPS RES-REP) is what codegen binds once per
-  ccall signature of a module, at module load (Note [Prims] in (vhc
-  backend codegen)). It gives a procedure that takes one arg
-  per rep. Nothing is looked up yet, so a module with an import that
-  this process can't resolve (debugBelch, say) still loads (D116).
+  (foreign-call NAME ARG-REPS RES-REP SAFETY) is what codegen binds
+  once per ccall signature of a module, at module load (Note [Prims]
+  in (vhc backend codegen)). SAFETY is 'unsafe, 'safe or
+  'interruptible; anything else is an error when foreign-call is
+  called. The 3-arg form is 'unsafe, for the runtime's own calls
+  (sched's poll, primops-float, primops-addr). It gives a procedure
+  that takes one arg per rep.
+  Nothing is looked up yet, so a module with an import that this
+  process can't resolve (debugBelch, say) still loads (D116).
 
   At the first call it looks for an rts: entry (Note [RTS dispatch]).
   If there is none, it asks errno-procedure-for for the C function
@@ -149,10 +157,45 @@
   §9.1's standalone packaging embeds scheme.boot too (D202), so eval
   works everywhere.
 
-  Before M4 every call runs as unsafe (no __collect_safe). So a bytevector
-  (unlifted) can go to C even if it is not pinned: no collection runs
-  until the call returns. C must not keep the pointer. M4's safe calls
-  need GHC's rule: pinned arrays only.
+  The safety is part of the cache key: a safe and an unsafe call of
+  one C function are two procedures.
+
+  An unsafe call is the plain wrapper of Note [errno]. A safe or
+  interruptible call to C (never an rts: entry: it runs as it is)
+  adds the two hooks that sched sets at load (Note [Safe calls] in
+  (vhc runtime sched)). ffi can't import sched (sched imports ffi),
+  so the hooks are variables here, as thunk's blackhole hooks. The
+  wrapper calls them through safe-enter! and safe-leave!, so a new
+  set-safe-call-hooks! reaches the procedures built before it:
+
+    (lambda (a0 ...)
+      (unless (pinned? aK) (raise-unpinned NAME K))   ; per unlifted arg
+      (enter STATUS)                ; window open, status 10 or 11
+      ERRNO-WRITE
+      (let-values ([(r e) (p a0 ...)])
+        (set-box! cell e)
+        (leave)                     ; status 0, delivery, window shut
+        r))
+
+  p is a plain __errno foreign procedure, not __collect_safe: with
+  one capability no other OS thread runs Haskell code, so nothing
+  needs the collector while C runs. Codegen is the same either way,
+  so M12 can switch to __collect_safe at link time (D77, D306). A
+  safe call blocks every thread while C runs, as in GHC's
+  non-threaded RTS.
+
+  The whole call runs in one window: the thread is never runnable at
+  status 10 or 11. A Chez arg error (a value that doesn't fit its
+  type) would be raised inside it, with the window open and the
+  status left at 10. Codegen's reps make that impossible from
+  Haskell code, so it is an internal error, not guarded.
+
+  The pinned rule (GHC's): a byte array (unlifted) passed to a safe
+  call must be pinned. A callback from C may run the collector, which
+  moves a bytevector that is not pinned. So an unpinned one is a Chez
+  error naming the label and the arg, raised before the window. An
+  unsafe call takes any bytevector: no collection runs until it
+  returns. C must not keep the pointer in either case.
   |#
 
   ;; The Chez type of an arg of rep r (a symbol), or #f.
@@ -285,10 +328,12 @@
   The gap before the call is wider. cp0 moves the foreign
   procedure's arg checks after our write. With fixnum args nothing
   runs there; a bignum arg (a word64 >= 2^60) calls a library
-  compare, which may have an event check. Under __collect_safe (M4),
-  deactivate-thread, a C call, also runs between the write and the
-  C function, so the write must survive it. GHC writes errno right
-  before the call too, with the same kind of gap.
+  compare, which may have an event check. A safe call writes errno
+  inside its window (Note [Foreign calls]), so no event check runs
+  in that gap there. Under __collect_safe (M12), deactivate-thread, a C call,
+  also runs between the write and the C function, so the write must
+  survive it. GHC writes errno right before the call too, with the
+  same kind of gap.
 
   errno-address is __errno_location() (__error() on macOS), fetched
   at the first build. It is per OS thread: fine for M3's one OS
@@ -361,33 +406,87 @@
           (set! errno-address a)
           a)))
 
-  ;; Signature (name res . types) -> procedure that carries errno.
+  ;; Signature (name status res . types) -> procedure that carries
+  ;; errno.
   (define errno-procedures (make-hashtable equal-hash equal?))
 
   ;; As foreign-procedure-for, but the procedure carries the cached
   ;; errno across the call (Note [errno]). It returns one value.
-  (define (errno-procedure-for name arg-reps res-rep)
+  ;; status: #f for an unsafe call, else the status of the safe call
+  ;; (10 or 11), with the hooks and the pinned check around it (Note
+  ;; [Foreign calls]).
+  (define (errno-procedure-for name arg-reps res-rep status)
     (check-name 'foreign-call name)
     (let* ([types (arg-types 'foreign-call arg-reps)]
            [res (check-result-type 'foreign-call res-rep)]
-           [key (cons name (cons res types))])
+           [key (cons name (cons status (cons res types)))])
       (or (hashtable-ref errno-procedures key #f)
           (begin
             (unless (ensure-entry! name)
               (errorf 'foreign-call "unresolved foreign symbol ~a" name))
             (let* ([args (map (lambda (i) (string->symbol (format "a~a" i)))
                               (iota (length types)))]
-                   [maker (eval `(lambda (cell addr)
-                                   (let ([p (foreign-procedure __errno ,name ,types ,res)])
-                                     (lambda ,args
-                                       (($primitive 3 foreign-set!) 'int addr 0
-                                                                    (unbox cell))
-                                       (let-values ([(r e) (p ,@args)])
-                                         (set-box! cell e)
-                                         r))))
+                   [call `(let-values ([(r e) (p ,@args)])
+                            (set-box! cell e)
+                            ,@(if status '((leave)) '())
+                            r)]
+                   [write-errno '(($primitive 3 foreign-set!) 'int addr 0 (unbox cell))]
+                   [body (if status
+                             `(,@(pinned-checks name arg-reps args)
+                               (enter ,status)
+                               ,write-errno
+                               ,call)
+                             `(,write-errno ,call))]
+                   [maker (eval `(lambda (cell addr enter leave pinned? raise-unpinned)
+                                   (let ([p (foreign-procedure __errno ,name ,types
+                                                               ,res)])
+                                     (lambda ,args ,@body)))
                                 (scheme-environment))]
-                   [p (maker errno-cell (get-errno-address))])
+                   [p (maker errno-cell (get-errno-address) safe-enter! safe-leave!
+                             pinned-bytevector? raise-unpinned)])
               (cache! errno-procedures key p))))))
+
+  ;; The pinned checks of a safe call: one per unlifted arg (Note
+  ;; [Foreign calls]). args are the wrapper's arg names.
+  (define (pinned-checks name arg-reps args)
+    (let loop ([reps arg-reps] [args args] [k 0] [acc '()])
+      (cond
+        [(null? reps) (reverse acc)]
+        [(eq? (car reps) 'unlifted)
+         (loop (cdr reps) (cdr args) (+ k 1)
+               (cons `(unless (pinned? ,(car args)) (raise-unpinned ,name ,k))
+                     acc))]
+        [else (loop (cdr reps) (cdr args) (+ k 1) acc)])))
+
+  ;; The error of an unpinned byte array as arg k (from 0) of a safe
+  ;; call of name. The who of every error here is 'foreign-call, the
+  ;; public name, as the other checks of this library.
+  (define (raise-unpinned name k)
+    (errorf 'foreign-call "~a: arg ~a of a safe call is not a pinned byte array"
+            name k))
+
+  ;;; The safe-call hooks (Note [Foreign calls])
+
+  ;; (enter-hook status) opens the call's window and marks the
+  ;; current thread. (leave-hook) undoes it, delivers what is pending
+  ;; and shuts the window. sched sets them at load. Until then, a
+  ;; Chez error.
+  (define (enter-hook status)
+    (all-interrupts-on!)
+    (error 'foreign-call "no scheduler"))
+
+  (define (leave-hook)
+    (all-interrupts-on!)
+    (error 'foreign-call "no scheduler"))
+
+  ;; For sched, at load. The tests wrap them too.
+  (define (set-safe-call-hooks! enter leave)
+    (set! enter-hook enter)
+    (set! leave-hook leave))
+
+  ;; What the wrappers call: the hooks as they are now.
+  (define (safe-enter! status) (enter-hook status))
+  (define (safe-leave!) (leave-hook))
 
   #| Note [RTS dispatch]
 
@@ -476,20 +575,35 @@
 
   ;; A procedure that calls label name: one arg per rep of arg-reps
   ;; (zero reps dropped by codegen), the result as res-rep (void: one
-  ;; unspecified value). Checks the reps now. At the first call it
-  ;; finds the rts: entry (Note [RTS dispatch]) or the C function
-  ;; (Note [Foreign calls]).
-  (define (foreign-call name arg-reps res-rep)
+  ;; unspecified value). safety: 'unsafe (the default), 'safe or
+  ;; 'interruptible. Checks the reps and the safety now. At the first
+  ;; call it finds the rts: entry (Note [RTS dispatch]) or the C
+  ;; function (Note [Foreign calls]).
+  (define foreign-call
+    (case-lambda
+      [(name arg-reps res-rep) (build-foreign-call name arg-reps res-rep 'unsafe)]
+      [(name arg-reps res-rep safety) (build-foreign-call name arg-reps res-rep safety)]))
+
+  ;; The status a C call of safety runs at: #f for unsafe.
+  (define (safety-status safety)
+    (case safety
+      [(unsafe) #f]
+      [(safe) status-blocked-on-foreign-call]
+      [(interruptible) status-blocked-on-foreign-call-interruptible]
+      [else (error 'foreign-call "not unsafe, safe or interruptible" safety)]))
+
+  ;; foreign-call with the safety given.
+  (define (build-foreign-call name arg-reps res-rep safety)
     (check-name 'foreign-call name)
     (arg-types 'foreign-call arg-reps)
     (check-result-type 'foreign-call res-rep)
-    (let ([proc #f])
+    (let ([status (safety-status safety)] [proc #f])
       ;; The rts: entry or the foreign procedure, found at the first
       ;; call.
       (define (get)
         (or proc
             (let ([p (or (rts-entry name (length arg-reps))
-                         (errno-procedure-for name arg-reps res-rep))])
+                         (errno-procedure-for name arg-reps res-rep status))])
               (set! proc p)
               p)))
       (let ([n (length arg-reps)])

@@ -1039,7 +1039,8 @@ and the Haskell side calls the wrapper with a plain ccall.
   from 0. One entry per distinct (label, header, function or value,
   arg reps, result rep): two calls of
   `write` share one, `fcntl` with 2 and 3 args gets two. The safety
-  stays on the call (it is ignored until M4). Note [capi calls] in
+  stays on the call, so a safe capi call runs between the
+  scheduler's hooks (D306). Note [capi calls] in
   `(vhc backend lower)`, Note [capi names] in `(vhc backend names)`.
 - A dynamic capi call is still "unsupported in M2" (exit 1). So is a
   header that can't go inside `#include "…"` (empty, a `"`, a `\`,

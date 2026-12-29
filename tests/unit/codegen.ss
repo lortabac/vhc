@@ -314,7 +314,7 @@
 
 (check-equal! "a ccall: a define, the zero arg goes"
               '((import (vhc runtime))
-                (define main:M.%f0 (foreign-call "sin" '(double) 'double))
+                (define main:M.%f0 (foreign-call "sin" '(double) 'double 'unsafe))
                 (define main:M.f (lambda (d%3 s%1) (main:M.%f0 d%3))))
               (unwrapped-forms (module-of (list (top "f" (double-fun "sin" core:unsafe)))
                                           '())))
@@ -329,18 +329,22 @@
                            '())))))
 
 (check-equal! "ccall results: one non-zero part, none"
-              '((foreign-call "f" '() 'int) (foreign-call "f" '() 'void))
+              '((foreign-call "f" '() 'int 'unsafe) (foreign-call "f" '() 'void 'unsafe))
               (map result-of (list (core:make-tuple (list core:zero core:int))
                                    (core:make-tuple (list core:zero core:zero)))))
 
-(check-equal! "ccalls: one define per signature, safety ignored, in pre-order"
+(check-equal! "ccalls: one define per signature and safety, in pre-order"
               '((import (vhc runtime))
-                (define main:M.%f0 (foreign-call "cos" '(double) 'double))
-                (define main:M.%f1 (foreign-call "sin" '(double) 'double))
+                (define main:M.%f0 (foreign-call "cos" '(double) 'double 'unsafe))
+                (define main:M.%f1 (foreign-call "sin" '(double) 'double 'unsafe))
+                (define main:M.%f2 (foreign-call "cos" '(double) 'double 'safe))
+                (define main:M.%f3 (foreign-call "cos" '(double) 'double 'interruptible))
                 (define main:M.f
                   (lambda (d%3 s%1)
                     (let ([a%5 (main:M.%f0 d%3)]) (let ([b%6 (main:M.%f1 a%5)]) b%6))))
-                (define main:M.g (lambda (d%3 s%1) (main:M.%f0 d%3))))
+                (define main:M.g (lambda (d%3 s%1) (main:M.%f2 d%3)))
+                (define main:M.h (lambda (d%3 s%1) (main:M.%f3 d%3)))
+                (define main:M.i (lambda (d%3 s%1) (main:M.%f0 d%3))))
               (let ([a (local-var "a" 5 core:double #t)]
                     [b (local-var "b" 6 core:double #t)]
                     [op (lambda (label)
@@ -354,7 +358,9 @@
                                        (ir:make-eval
                                         b (fprim (op "sin") (list (use a) (use state)))
                                         (atom (use b))))))
-                        (top "g" (double-fun "cos" core:safe)))
+                        (top "g" (double-fun "cos" core:safe))
+                        (top "h" (double-fun "cos" core:interruptible))
+                        (top "i" (double-fun "cos" core:unsafe)))
                   '()))))
 
 (let* ([addr (local-var "p" 8 core:addr #t)]
@@ -1918,15 +1924,17 @@
   (let ([sym (string->symbol (string-append "main:Ccall." occ))])
     (find (lambda (f) (eq? (cadr f) sym)) (cdr (unwrap ccall-forms)))))
 
-(check-equal! "foreign: one define per signature, labs once"
-              '((define main:Ccall.%f0 (foreign-call "strlen" '(addr) 'word64))
-                (define main:Ccall.%f1 (foreign-call "labs" '(int) 'int))
-                (define main:Ccall.%f2 (foreign-call "srand" '(word32) 'void))
-                (define main:Ccall.%f3 (foreign-call "vhc_no_such_symbol" '(int) 'int))
-                (define main:Ccall.%f4 (foreign-call "sin" '(double) 'double)))
-              (map ccall-define '("%f0" "%f1" "%f2" "%f3" "%f4")))
-(check-equal! "foreign: cabs2 (safe) shares %f1"
-              '(define main:Ccall.cabs2 (lambda (x%0 s%1) (main:Ccall.%f1 x%0)))
+(check-equal! "foreign: one define per signature and safety, labs twice"
+              '((define main:Ccall.%f0 (foreign-call "strlen" '(addr) 'word64 'unsafe))
+                (define main:Ccall.%f1 (foreign-call "labs" '(int) 'int 'unsafe))
+                (define main:Ccall.%f2 (foreign-call "labs" '(int) 'int 'safe))
+                (define main:Ccall.%f3 (foreign-call "srand" '(word32) 'void 'unsafe))
+                (define main:Ccall.%f4
+                  (foreign-call "vhc_no_such_symbol" '(int) 'int 'unsafe))
+                (define main:Ccall.%f5 (foreign-call "sin" '(double) 'double 'unsafe)))
+              (map ccall-define '("%f0" "%f1" "%f2" "%f3" "%f4" "%f5")))
+(check-equal! "foreign: cabs2 (safe) has its own %f2"
+              '(define main:Ccall.cabs2 (lambda (x%0 s%1) (main:Ccall.%f2 x%0)))
               (ccall-define "cabs2"))
 (check-equal! "foreign: order's writes are nested lets"
               '(define main:Ccall.order

@@ -58,7 +58,7 @@
     data->tag force-car! force-cdr! force-field! make-con-rtd register-tag-table!
     value->number
     ;; (vhc runtime ffi)
-    c-string->bytevector call-c-finalizer c-finalizer-cache-count
+    c-string->bytevector call-c-finalizer c-finalizer-cache-count set-safe-call-hooks!
     foreign-procedure-cache-count current-errno
     foreign-call foreign-label
     foreign-procedure-for make-string-literal rts:__hscore_get_errno
@@ -300,12 +300,13 @@
     metacont-depth push-prompt-frame! pop-prompt-frame! cut-metacont!
     find-prompt-frame copy-prompt-frame
     status-blocked-on-msg-throw-to status-blocked-on-stm
+    status-blocked-on-foreign-call status-blocked-on-foreign-call-interruptible
     make-throwto-msg throwto-msg? throwto-msg-source throwto-msg-target
     throwto-msg-payload throwto-msg-message throwto-msg-raised?
     ;; (vhc runtime sched)
     prim:fork^ prim:forkOn^ prim:yield^ enqueue! switch-out! switch-in! run-next!
     suspend! block! wake! fork! fork-on! spawn-thread! thread-exit! run-main-thread!
-    set-deadlock-hooks!
+    set-deadlock-hooks! safe-call-enter! safe-call-leave!
     reset-scheduler! run-queue-length live-thread-count main-thread?
     timer-expired! set-scheduler-quantum! scheduler-quantum timer-counts
     set-stack-limit-words! stack-limit-words check-expiry-count slice-state thread-stack-words

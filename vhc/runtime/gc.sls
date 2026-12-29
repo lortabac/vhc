@@ -137,6 +137,10 @@
     nothing, as GHC's continue. A 0 is a thrower that was woken when
     its target, earlier in the batch, died. Or it is a main reused by
     a tool reset;
+  - status-blocked-on-foreign-call (10) and its interruptible form
+    (11): nothing. Such a thread is in a safe C call: it is the
+    current thread, so it is never in a batch. T03a's callbacks will
+    hold it strongly too (GHC's suspended_ccalls);
   - anything else: nothing. GHC calls barf there. Here it can't
     happen: the sleepers and the IO waiters are held, and the reset
     rule kills a tool's leftovers. And the handler must never raise.
