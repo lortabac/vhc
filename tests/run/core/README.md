@@ -17,7 +17,8 @@ forms), and for main/: Exception.Type, Control.Exception.Base,
 IO.Exception (the names the runtime looks up, with a closed
 SomeException = ErrorMsg Addr# | ExitOk | ExitFail Int#),
 TopHandler (runMainIO, topHandler, a block-buffered stdout through
-putBuf and flushStdHandles), Conc.Signal (a stub IO (): runHandlersPtr
+putBuf and flushStdHandles, and runIO and runNonIO, the roots a
+callback runs under), Conc.Signal (a stub IO (): runHandlersPtr
 is a runtime root, so it must be there) and Weak.Finalize
 (runFinalizerBatch, GHC's loop: n-1 down to 0, each finalizer of the
 Array# under catch#). Every runtime root needs a binder

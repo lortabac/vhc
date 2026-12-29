@@ -118,7 +118,7 @@
           (vhc runtime thunk)
           (vhc runtime apply)
           (only (vhc runtime ffi) foreign-call current-errno set-current-errno!
-                set-safe-call-hooks!)
+                set-safe-call-hooks! reset-c-finalizer-count!)
           (only (vhc runtime platform) pollin pollout const-eintr)
           (only (vhc runtime rtsflags) default-quantum-ns)
           (only (vhc runtime stats) time->ns monotonic-ns)
@@ -2332,6 +2332,7 @@
       (thread-metacont-set! m '())
       (thread-status-set! m status-running)
       (set-timer 0)
+      (reset-c-finalizer-count!)
       (reset-hook)
       (enable-interrupts)))
 

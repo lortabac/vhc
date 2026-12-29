@@ -28,7 +28,7 @@
     blocked-on-mvar-value blocked-on-stm-value non-termination-value
     blocked-on-mvar-message blocked-on-stm-message non-termination-message
     stack-overflow-name allocation-limit-exceeded-name run-finalizer-batch-name
-    run-handlers-ptr-name no-matching-continuation-prompt-name
+    run-handlers-ptr-name no-matching-continuation-prompt-name run-io-name run-non-io-name
     atomically-frame-tag catch-stm-frame-tag catch-retry-frame-tag stm-frame?
     stm-rerun-mark
     ;; (vhc runtime thunk)
@@ -62,7 +62,7 @@
     foreign-procedure-cache-count current-errno
     foreign-call foreign-label
     foreign-procedure-for make-string-literal rts:__hscore_get_errno
-    rep->arg-type rep->result-type c-finalizer-running?
+    rep->arg-type rep->result-type c-finalizer-running? reset-c-finalizer-count!
     rts:__hscore_set_errno rts:stg_absentErrorzh rts:stg_paniczh set-current-errno!
     string-literal-address write-fd!
     ;; (vhc runtime primops-int)
@@ -377,7 +377,7 @@
     reset-signals-for-tests! any-user-handlers? install-signal-handlers?
     set-install-signal-handlers! reset-default-signal-handlers! init-signal-handlers!
     rts:lockFile rts:unlockFile reset-locks-for-tests!
-    rts:newArena rts:arenaAlloc rts:arenaFree rts:freeHaskellFunctionPtr
+    rts:newArena rts:arenaAlloc rts:arenaFree
     rts:RtsFlags rts:enabled_capabilities
     ;; (vhc runtime rtsflags)
     split-rts-args parse-rts-options rts-options-messages rts-options-error?
@@ -394,8 +394,9 @@
     rts:performBlockingMajorGC pending-c-finalizer-count run-finalizers-fallback
     reset-gc-for-tests!
     ;; (vhc runtime callback)
+    rts:createAdjustor rts:freeHaskellFunctionPtr
     wait-for-incalls! set-callback-exits! incall-depth
-    make-callback-entry free-callback-entry! callback-entry-count top-incall-thread
+    make-callback-entry callback-entry-count top-incall-thread
     ;; (vhc runtime entry)
     hs-main)
   (import (vhc runtime exception)

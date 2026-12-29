@@ -3,7 +3,9 @@
 ;;; the C frames return in LIFO order (Note [Incall levels]).
 ;;;
 ;;; A callback entry is a C function pointer: a locked Chez callable,
-;;; one eval'd maker per signature (Note [Signatures]).
+;;; one eval'd maker per signature (Note [Signatures]). A "wrapper"
+;;; import gets one from rts:createAdjustor, freed by
+;;; rts:freeHaskellFunctionPtr (Note [Adjustors]).
 ;;; make-callback-entry makes one from a Scheme procedure.
 ;;;
 ;;; The runtime is checked --no-types. So this library can break some
@@ -18,22 +20,30 @@
 ;;; - call/1cc, eval, lock-object;
 ;;; - symbols for the run kind ('io, 'pure) and the rep tokens: the
 ;;;   signature is a string;
+;;; - the rts: names are not kebab-case: they are the RTS labels;
 ;;; - a guard with else around the death message: it may run in a
-;;;   window inside sched, where nothing may raise.
+;;;   window inside sched, where nothing may raise;
+;;; - a guard around the entry's deref of f: it turns interrupts fully
+;;;   on, then raises again, as the other entry errors.
 ;;; The source is the same in both variants.
 (library (vhc runtime callback)
   (export
+    ;; Adjustors
+    rts:createAdjustor rts:freeHaskellFunctionPtr
     ;; Incall levels
     wait-for-incalls! set-callback-exits! incall-depth
     ;; For the tests
-    make-callback-entry free-callback-entry! callback-entry-count top-incall-thread)
+    make-callback-entry callback-entry-count top-incall-thread)
   (import (chezscheme)
           (vhc runtime thread)
           (only (vhc runtime sched) enqueue! switch-out! switch-in! run-next!
                 spawn-thread! finish-thread! set-thread-died-hook! set-reset-hook!)
-          (only (vhc runtime ffi) rep->arg-type rep->result-type c-finalizer-running?)
+          (only (vhc runtime ffi) rep->arg-type rep->result-type c-finalizer-running?
+                c-string->bytevector)
           (only (vhc runtime thunk) whnf make-thunk1)
           (only (vhc runtime apply) apply-fn apply1)
+          (only (vhc runtime stable) prim:deRefStablePtr^ rts:hs_free_stable_ptr)
+          (only (vhc runtime exception) run-io-name run-non-io-name)
           (only (vhc runtime rts) error-belch!))
 
   #| Note [Incall levels]
@@ -75,8 +85,14 @@
   The callback thread is a fresh thread from spawn-thread!: mask 0,
   no handlers, an empty metacontinuation, errno 0, at the back of the
   queue. So a prompt# outside the C call is invisible inside, as in
-  GHC (a fresh TSO). It runs f on the args and forces the result
-  (createStrictIOThread). Then at count 1 (incall-end!):
+  GHC (a fresh TSO). It runs a thunk of f applied to the args under
+  base's runIO (io) or runNonIO (pure), as GHC's stub does, and
+  forces the result (createStrictIOThread). The thunk makes the
+  application run inside runIO's catch (GHC's rts_apply builds an AP
+  for this). So an uncaught exception goes to base's topHandler.
+  Without the two roots (tools, the tests) an io action runs as it
+  is and a pure value is just forced: then an uncaught exception
+  kills the thread (below). Then at count 1 (incall-end!):
   - its record is the top: the thread is finished, the record pops,
     and return-to-caller! switches the caller in with a cont that
     returns the result through kc. So the current thread, the head,
@@ -106,15 +122,17 @@
   it is the top). Then the exit.
 
   A callback thread that dies (an uncaught Haskell exception, a kill
-  before it ran) never returns. sched calls callback-died! for every
-  death. With the exit flag on, a callback thread on the stack is
-  GHC's Killed status, which rts_checkSchedStatus reports when that
-  level returns: "PROG: foreign callback: uncaught exception", exit
-  1 with no flush. So on top it exits at once. Below the top, the
-  level is marked dead, as a park, and its work item exits when it
-  is the top. With the flag off (tools) the level stays, and its
-  caller at 10, until the tool reset. A Chez error in a callback thread is
-  an internal error in a program; in a tool it leaves the level too.
+  before runIO's catch is on) never returns. sched calls
+  callback-died! for every death. With the exit flag on, a callback
+  thread on the stack is GHC's Killed status, which
+  rts_checkSchedStatus reports when that level returns: "PROG:
+  foreign callback: uncaught exception", exit 1 with no flush. So on
+  top it exits at once, in the window of the kill or the death (GHC
+  exits when the thread next runs). Below the top, the level is
+  marked dead, as a park, and its work item exits when it is the
+  top. With the flag off (tools) the level stays, and its caller at
+  10, until the tool reset. A Chez error in a callback thread is an
+  internal error in a program; in a tool it leaves the level too.
 
   The tool reset (reset-scheduler!) calls reset-incalls!: no level,
   no main waiter. The C frames of the dropped levels stay on the C
@@ -142,10 +160,47 @@
   1 if C gives nonzero, else 0 (rts_mkBool); a bool result is the
   Bool's tag, 0 or 1. Examples: "io int32 int32 > int32", "io > void",
   "pure double > double". A bad token or shape is a Chez error.
+  Char is word32 (C's HsChar; a Char# is its code point).
 
   The maker of a signature's callable is built by eval, as Note
   [Foreign calls] in (vhc runtime ffi), and cached by its Chez types:
   the lookup and the eval are outside any window, the insert in one.
+  |#
+
+  #| Note [Adjustors]
+
+  GHC turns a "wrapper" import into newStablePtr f, then the ccall
+  createAdjustor sp stub typestring: an adjustor is a C function that
+  calls the stub with the stable pointer (rts/adjustor). We have no
+  stubs. The second arg is a signature string instead (Note
+  [Signatures]), and rts:createAdjustor builds the entry from it:
+
+    rts:createAdjustor sp sig ts
+
+  sp is the StablePtr# of f, sig the Addr# of the signature (a C
+  string), ts the Addr# of GHC's typestring. rts:createAdjustor gives
+  the entry address (the FunPtr).
+
+  ts is only checked. It has one char per arg (native adjustors, as
+  on x86_64), or the result's char and then one per arg (libffi, as
+  on aarch64). Each char must be GHC's for its token (primTyDescChar,
+  64-bit): int, int64 and bool L; word and word64 l; int8 B, word8
+  b; int16 S, word16 s; int32 W; word32 w or l (Char is word32 in C,
+  l in GHC's typestring: Char# is WordRep); addr p; float f; double
+  d; a void result v.
+
+  Each call derefs sp at the entry, before the callback thread is
+  made, as GHC's stub does right after rts_lock. So a thread that
+  runs first can free the FunPtr (or reuse its slot) without changing
+  the call. A freed sp there is an entry error: a Chez error with
+  interrupts fully on.
+
+  rts:freeHaskellFunctionPtr addr unlocks the entry's code, forgets
+  it and frees its stable pointer, as GHC's. Not an entry (or freed
+  twice): a Chez error (GHC: undefined). It frees an entry of
+  make-callback-entry too (no stable pointer then). A freed entry's
+  code can be collected. A call to a freed entry is undefined, as in
+  GHC.
   |#
 
   ;;; Signatures
@@ -153,8 +208,9 @@
   ;; A parsed signature. run: 'io or 'pure. types: the Chez types of
   ;; the args. res: the Chez result type. bools: per arg, #t for a
   ;; bool. void?: the result is void.
+  ;; arg-toks and res-tok: the tokens, as symbols.
   (define-record-type signature
-    (fields run types res bools void?)
+    (fields run types res bools void? arg-toks res-tok)
     (sealed #t))
 
   ;; str split at spaces, empty parts dropped.
@@ -196,7 +252,9 @@
                              (map arg-token-type args)
                              res
                              (map (lambda (a) (string=? a "bool")) args)
-                             void?))]
+                             void?
+                             (map string->symbol args)
+                             (string->symbol res-tok)))]
           [(arg-token-type (car ts)) (loop (cdr ts) (cons (car ts) args))]
           [else (error who "bad arg token" (car ts))]))))
 
@@ -226,32 +284,84 @@
 
   ;;; Entries
 
-  ;; Entry address -> its locked code object.
+  ;; Entry address -> (its locked code object . its stable pointer,
+  ;; or #f).
   (define entries (make-eqv-hashtable))
 
-  ;; A new C entry for f with signature string sig (Note
-  ;; [Signatures]): io calls (f a ... s), pure (f a ...). Each call
-  ;; is a callback (Note [Incall levels]). The code is locked until
-  ;; free-callback-entry!. For the tests.
-  (define (make-callback-entry sig f)
-    (let* ([s (parse-signature 'make-callback-entry sig)]
-           [code ((maker-for s) (lambda (args) (enter! s f args)))])
+  ;; A new C entry for parsed signature sig. Each call is a callback
+  ;; (Note [Incall levels]) of (get-f), called at the entry. sp: the
+  ;; stable pointer to free with it, or #f. The code is locked until
+  ;; rts:freeHaskellFunctionPtr.
+  (define (new-entry! sig get-f sp)
+    (let ([code ((maker-for sig) (lambda (args) (enter! sig get-f args)))])
       (lock-object code)
       (let ([addr (foreign-callable-entry-point code)])
         (disable-interrupts)
-        (hashtable-set! entries addr code)
+        (hashtable-set! entries addr (cons code sp))
         (enable-interrupts)
         addr)))
 
-  ;; Unlocks the code of the entry at addr and forgets it. A Chez
-  ;; error if addr is not one.
-  (define (free-callback-entry! addr)
+  ;; A new C entry for f with signature string sig (Note
+  ;; [Signatures]): io calls (f a ... s), pure (f a ...). For the
+  ;; tests.
+  (define (make-callback-entry sig f)
+    (new-entry! (parse-signature 'make-callback-entry sig) (lambda () f) #f))
+
+  ;; The C string at addr, an arg of createAdjustor. what names it in
+  ;; the error when addr is not an address.
+  (define (c-string-arg what addr)
+    (unless (and (integer? addr) (exact? addr) (> addr 0))
+      (error 'createAdjustor (string-append "bad " what) addr))
+    (utf8->string (c-string->bytevector addr)))
+
+  ;; GHC's typestring chars for token tok (Note [Adjustors]).
+  (define (token-chars tok)
+    (case tok
+      [(int int64 bool) '(#\L)]
+      [(word word64) '(#\l)]
+      [(int8) '(#\B)]
+      [(word8) '(#\b)]
+      [(int16) '(#\S)]
+      [(word16) '(#\s)]
+      [(int32) '(#\W)]
+      [(word32) '(#\w #\l)]
+      [(addr) '(#\p)]
+      [(float) '(#\f)]
+      [(double) '(#\d)]
+      [(void) '(#\v)]
+      [else '()]))
+
+  ;; Does typestring ts fit signature sig: one char per arg, or the
+  ;; result's char first, then one per arg?
+  (define (typestring-fits? sig ts)
+    (define (args-fit? cs)
+      (and (= (length cs) (length (signature-arg-toks sig)))
+           (for-all (lambda (c tok) (memv c (token-chars tok)))
+                    cs (signature-arg-toks sig))))
+    (let ([cs (string->list ts)])
+      (or (args-fit? cs)
+          (and (pair? cs)
+               (memv (car cs) (token-chars (signature-res-tok sig)))
+               (args-fit? (cdr cs))))))
+
+  ;; The entry for a "wrapper" import (Note [Adjustors]).
+  (define (rts:createAdjustor sp sig ts)
+    (let ([s (parse-signature 'createAdjustor (c-string-arg "signature" sig))]
+          [t (c-string-arg "typestring" ts)])
+      (unless (typestring-fits? s t)
+        (error 'createAdjustor "typestring and signature disagree" t))
+      (new-entry! s (lambda () (prim:deRefStablePtr^ sp)) sp)))
+
+  ;; Frees the entry at addr and its stable pointer (Note
+  ;; [Adjustors]).
+  (define (rts:freeHaskellFunctionPtr addr)
     (disable-interrupts)
-    (let ([code (hashtable-ref entries addr #f)])
-      (when code (hashtable-delete! entries addr))
+    (let ([e (hashtable-ref entries addr #f)])
+      (when e (hashtable-delete! entries addr))
       (enable-interrupts)
-      (unless code (error 'free-callback-entry! "not a callback entry" addr))
-      (unlock-object code)))
+      (unless e (error 'freeHaskellFunctionPtr "not a wrapper FunPtr" addr))
+      (unlock-object (car e))
+      (when (cdr e) (rts:hs_free_stable_ptr (cdr e)))))
 
   ;; The number of entries not freed.
   (define (callback-entry-count) (hashtable-size entries))
@@ -335,14 +445,20 @@
       (error-belch! "foreign callback: uncaught exception"))
     (exit 1))
 
+  ;; (get-f) at the entry: a raise turns interrupts fully on first.
+  (define (entry-function get-f)
+    (guard (e [(error? e) (all-interrupts-on!) (raise e)])
+      (get-f)))
+
   ;; A callable's body: C called back with args. Count 1 (an unsafe
-  ;; caller) or 2 (a safe one). Gives the result for C.
-  (define (enter! sig f args)
+  ;; caller) or 2 (a safe one). Gives the result for C. f is (get-f),
+  ;; taken now (Note [Adjustors]).
+  (define (enter! sig get-f args)
     (when (c-finalizer-running?) (finalizer-callback-exit!))
     (unless (= (get-thread-id) loader-os-thread)
       (all-interrupts-on!)
       (error 'callback "a callback from another OS thread"))
-    (let ([n (disable-count)] [t (current-thread)])
+    (let ([f (entry-function get-f)] [n (disable-count)] [t (current-thread)])
       (cond
         [(not t)
          (all-interrupts-on!)
@@ -383,12 +499,16 @@
         (disable-interrupts)
         (incall-end! rec (if (signature-void? sig) 0 r)))))
 
-  ;; Runs app (a thunk of f applied to the args) as run says, and
-  ;; forces the result.
+  ;; Runs app (a thunk of f applied to the args) under runIO (io) or
+  ;; runNonIO (pure), and forces the result. Without the root, the
+  ;; io action runs as it is, and a pure value is just forced.
   (define (run-callback run app)
-    (case run
-      [(io) (whnf (apply1 (whnf app) 0))]
-      [else (whnf app)]))
+    (let ([name (if (eq? run 'io) run-io-name run-non-io-name)])
+      (cond
+        [(top-level-bound? name)
+         (whnf (apply1 (whnf (apply1 (whnf (top-level-value name)) app)) 0))]
+        [(eq? run 'io) (whnf (apply1 (whnf app) 0))]
+        [else (whnf app)])))
 
   ;; The callback thread ends with result r. Count 1. Never returns.
   (define (incall-end! rec r)

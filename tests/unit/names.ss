@@ -417,6 +417,8 @@
                       "blockedIndefinitelyOnSTM")
                      ("ghc-internal" "GHC.Internal.IO.Exception" "stackOverflow")
                      ("ghc-internal" "GHC.Internal.TopHandler" "flushStdHandles")
+                     ("ghc-internal" "GHC.Internal.TopHandler" "runIO")
+                     ("ghc-internal" "GHC.Internal.TopHandler" "runNonIO")
                      ("ghc-internal" "GHC.Internal.Weak.Finalize" "runFinalizerBatch")))
               runtime-roots)
 
@@ -438,6 +440,8 @@
                 (e "ghc-internal" "GHC.Internal.IO.Exception" "blockedIndefinitelyOnSTM")
                 (e "ghc-internal" "GHC.Internal.IO.Exception" "stackOverflow")
                 (e "ghc-internal" "GHC.Internal.TopHandler" "flushStdHandles")
+                (e "ghc-internal" "GHC.Internal.TopHandler" "runIO")
+                (e "ghc-internal" "GHC.Internal.TopHandler" "runNonIO")
                 (e "ghc-internal" "GHC.Internal.Weak.Finalize" "runFinalizerBatch"))
               (map (lambda (s) (opt-name->list (decode-top s))) runtime-roots))
 
@@ -446,7 +450,7 @@
               (top-symbol (e "ghc-internal" "GHC.Internal.TopHandler" "runMainIO"))
               (car program-roots))
 (check-equal! "program-roots: then runtime-roots" runtime-roots (cdr program-roots))
-(check-equal! "program-roots: 16 names" 16 (length program-roots))
+(check-equal! "program-roots: 18 names" 18 (length program-roots))
 (check! "program-roots: all decode"
         (for-all (lambda (s) (some? (decode-top s))) program-roots))
 

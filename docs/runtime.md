@@ -190,9 +190,10 @@ uses nothing from prims, so it is the same in both variants.
 | `(raise-nested-atomically)` | `nestedAtomically`, placeholder `NestedAtomically`, message "Control.Concurrent.STM.atomically was nested". For `atomically#` inside a transaction |
 | `display-exception-name`, `some-exception-dict-name` | values: the mangled names of the class op `displayException` (its selector) and of the `Exception SomeException` dictionary. control's `display-exception-text` calls them |
 | `flush-std-handles-name` | a value: the mangled name of `base`'s `flushStdHandles`. rts's `flush-std-handles!` runs it at exit |
+| `run-io-name`, `run-non-io-name` | values: the mangled names of `base`'s `runIO` and `runNonIO` (`GHC.Internal.TopHandler`). callback runs a callback under them (D307) |
 | `stack-overflow-name`, `allocation-limit-exceeded-name` | values: the mangled names of `stackOverflow` and `allocationLimitExceeded` (`GHC.Internal.IO.Exception`). The payloads of the runtime's own async exceptions (S02.T05, T06), thrown to the thread itself through sched's `raise-async-self!`: no raise helper |
 | `run-finalizer-batch-name`, `run-handlers-ptr-name`, `no-matching-continuation-prompt-name` | values: the mangled names of `runFinalizerBatch` (`GHC.Internal.Weak.Finalize`), `runHandlersPtr` (`GHC.Internal.Conc.Signal`), `noMatchingContinuationPrompt` (`GHC.Internal.Control.Exception.Base`). Used by gc (D292) and rts's signal handler threads (D296); the third by cont's `control0#` (D300). Roots, so those stages don't touch the list |
-| `runtime-roots` | a value: the 15 mangled names above, sorted, for the roots (D99, S05). In load order: the closure loads their modules in this order (D247 (2)). Every root needs a binder in the program's closure, so `tests/run/core/ghc-internal/` has a small module or binder for each |
+| `runtime-roots` | a value: the 17 mangled names above, sorted, for the roots (D99, S05). In load order: the closure loads their modules in this order (D247 (2)). Every root needs a binder in the program's closure, so `tests/run/core/ghc-internal/` has a small module or binder for each |
 | `(make-haskell-panic message)`, `(haskell-panic? c)`, `(haskell-panic-message c)` | `&haskell-panic`: parent `&serious`, a message string. Not a `&haskell-exception` |
 | `(raise-haskell-panic message)` | raises `&haskell-panic` and `&message`. A plain Scheme `raise`: never looks at the frames, so `catch#` never catches it. Never returns |
 
@@ -206,7 +207,8 @@ names)`):
   `…displayException`, `…$fExceptionSomeException`;
 - `ghc-internal:GHC.Internal.IO.Exception.blockedIndefinitelyOnMVar`,
   `…blockedIndefinitelyOnSTM`;
-- `ghc-internal:GHC.Internal.TopHandler.flushStdHandles`.
+- `ghc-internal:GHC.Internal.TopHandler.flushStdHandles`, `…runIO`,
+  `…runNonIO`.
 
 The messages are GHC's `Show` texts for the exception values.
 
@@ -1193,6 +1195,7 @@ function get two (D306).
 | `(set-safe-call-hooks! enter leave)` | sched gives `safe-call-enter!` and `safe-call-leave!` at load (ffi can't import sched). Until then a safe call is a Chez error "no scheduler". The wrappers call the hooks as they are at each call, so the tests can wrap them |
 | `(rep->arg-type r)`, `(rep->result-type r)` | the Chez type of an arg or result of rep `r`, or `#f` (the rep map below). callback reads its signatures with them |
 | `(c-finalizer-running?)` | is a `call-c-finalizer` call in C now (GHC's `running_finalizers`)? A callback that sees `#t` exits with GHC's error (callback below). A raise from the C call takes the count back down: `call-c-finalizer` guards the call and raises again |
+| `(reset-c-finalizer-count!)` | sets the count to 0. sched's `reset-scheduler!` calls it (the tool reset): a jump out of a C finalizer (a `catch#` landing) skips the guard |
 | `(foreign-procedure-for name arg-reps res-rep)` | the raw Chez foreign procedure of that signature, made once per process. No errno: for the runtime's own C calls |
 | `(foreign-procedure-cache-count)` | how many procedures `foreign-procedure-for` has built. For the tests (rt-signals: the signal handler builds none, D296) |
 | `(current-errno)`, `(set-current-errno! e)` | read and write the running thread's errno, the cache (see errno below) |
@@ -1527,7 +1530,8 @@ The RTS entry table:
 | `newArena` | `Arena* (void)` (Arena.h, in `rts/`) | Foreign/Marshal/Pool.hs | a new arena, see Arenas |
 | `arenaAlloc` | `void* (Arena*, size_t)` (Arena.h) | Foreign/Marshal/Pool.hs | 8-aligned memory from the arena, not zeroed |
 | `arenaFree` | `void (Arena*)` (Arena.h) | Foreign/Marshal/Pool.hs | frees all of the arena |
-| `freeHaskellFunctionPtr` | `void (void*)` (rts/Adjustor.h) | Foreign/Ptr.hs (base never calls it) | a Chez error: no `"wrapper"` imports before M4 |
+| `createAdjustor` | `void* (StgStablePtr, void*, char*)` (rts/Adjustor.h) | a `"wrapper"` import's binding | the entry for the stable pointer's function, from a signature string (not GHC's stub label), see Wrappers below (the code is in (vhc runtime callback)) |
+| `freeHaskellFunctionPtr` | `void (void*)` (rts/Adjustor.h) | Foreign/Ptr.hs (base never calls it) | frees the entry and its stable pointer, see Wrappers below (the code is in (vhc runtime callback)) |
 
 Two entries are data, not functions. `base` reads them through a
 label literal (`&RtsFlags`), so each is a pinned bytevector: its
@@ -1856,10 +1860,15 @@ Each test frees its own arenas, so there is no reset.
 
 ### Wrappers
 
-`freeHaskellFunctionPtr` frees the `FunPtr` of a `"wrapper"` import.
-There are none before M4, so it is always a Chez error that names
-M4, not a Haskell exception. `base` never calls it; only user code
-can.
+A `"wrapper"` import calls `createAdjustor sp sig ts` and
+`freeHaskellFunctionPtr` frees what it gives. Both live in (vhc
+runtime callback) (Note [Adjustors] there), not here: they need the
+incall levels. `sp` is the stable pointer to the Haskell function,
+`sig` a signature string (codegen's, where GHC passes its C stub's
+label), `ts` GHC's typestring, only checked against `sig` (callback's
+section has the rule). The result is the `FunPtr`: a locked Chez callable. The free
+unlocks it and frees `sp`, as GHC's. An address that is not an entry
+is a Chez error. `base` never calls the free; only user code can.
 
 ### State
 
@@ -2288,8 +2297,7 @@ again and stays a Chez error after a `newArena`; sizes 1, 7, 8, 0 and 24 are
 back; 10000 bytes written end to end; a freed arena is a Chez error
 in `arenaAlloc` and `arenaFree`.
 
-`freeHaskellFunctionPtr`: a Chez error, not a Haskell exception, and
-the message names M4.
+The two wrapper entries are tested in `tests/unit/rt-callback.ss`.
 
 ## (vhc runtime thread)
 
@@ -2763,7 +2771,8 @@ them: `hs-main` runs Haskell code after it (the exit's flush).
 (`reset-scheduler!`): the main thread is current again, the run queue
 is emptied and its threads are dropped, main's pending async
 exceptions are dropped, the timer is off, the stack limit is 0
-(hs-main sets `-K` after). Thunks frozen by an async
+(hs-main sets `-K` after), ffi's C finalizer count is 0, and
+callback's levels are dropped (its reset hook). Thunks frozen by an async
 exception stay frozen: they are garbage once nothing holds them. A main that
 is not current is taken as switched out (its fields hold its head,
 errno and counter).
@@ -3735,15 +3744,17 @@ hook: callback drops its incall levels.
 D307). A port of GHC's incall stack (`rts/Task.c`) and of the
 bound-thread rule of `scheduleHandleThreadFinished`, with one
 capability; spike S11 (D305) is the prototype. It imports thread,
-sched, ffi (the rep map, the C finalizer count), thunk, apply and
-rts (`error-belch!`). entry imports it; sched and ffi can't (cycle),
+sched, ffi (the rep map, the C finalizer count, C strings), thunk,
+apply, stable (the adjustors' stable pointers), exception (the
+`runIO` and `runNonIO` names) and rts (`error-belch!`). entry imports it; sched and ffi can't (cycle),
 so sched has two hooks for it, set at load. The source is the same in
 both variants.
 
 | Export | What it does |
 |---|---|
-| `(make-callback-entry sig f)` | a C entry address for Scheme procedure `f`, signature string `sig` (below). Each C call of it is a callback. The code is locked until `free-callback-entry!`. For the tests |
-| `(free-callback-entry! addr)` | unlocks the entry's code and forgets it. A Chez error if `addr` is not one |
+| `(rts:createAdjustor sp sig ts)` | a `"wrapper"` import's entry: the C entry address for the function of stable pointer `sp`, from the signature string at `sig` (an `Addr#`). `ts` is GHC's typestring, checked against `sig` (below) |
+| `(rts:freeHaskellFunctionPtr addr)` | unlocks the entry's code, forgets it and frees its stable pointer (if it has one). A Chez error if `addr` is not an entry |
+| `(make-callback-entry sig f)` | a C entry address for Scheme procedure `f`, signature string `sig` (below). Each C call of it is a callback. The code is locked until `rts:freeHaskellFunctionPtr`. For the tests |
 | `(callback-entry-count)` | the entries not freed |
 | `(wait-for-incalls!)` | for `hs-main` when `main` returns: waits until no level is left (main's wait, below). Count 0 |
 | `(set-callback-exits! on?)` | `hs-main` turns it on: a callback from an unsafe call and a callback thread that dies exit 1, as GHC |
@@ -3755,7 +3766,10 @@ args only). `ARG` is a rep of `foreign-call` (`int`, `int8` to
 `int64`, `word`, `word8` to `word64`, `addr`, `float`, `double`) or
 `bool` (C's `HsBool`, an int64: nonzero gives 1); `RES` is an `ARG`
 or `void`. So `"io int32 int32 > int32"`, `"io > void"`, `"pure
-double > double"`. A bad token or shape is a Chez error. Each
+double > double"`. A bad token or shape is a Chez error. A
+`Char` is `word32` (C's `HsChar`; a `Char#` is its code point). It is the format codegen
+is to write for a `"wrapper"` import: one string literal per
+import. Each
 signature has one callable maker, built by `eval` and cached by its
 Chez types (as ffi's foreign procedures). The callable is
 `__collect_safe __disable_interrupts`.
@@ -3788,8 +3802,14 @@ Then, at count 1:
   handlers, no prompt, errno 0, at the back of the queue). The next
   thread runs.
 
-The callback thread runs `f` on the args (a thunk of the application)
-and forces the result. Then:
+The callback thread runs a thunk of `f` applied to the args under
+`base`'s `runIO` (an `io` signature) or `runNonIO` (`pure`), as GHC's
+stub, and forces the result. The thunk puts the whole application
+inside their `catch` (GHC's `rts_apply` builds an AP for this). So an
+uncaught exception goes to `topHandler`, which exits. Both are roots
+(exception's `runtime-roots`). Without them (tools, the tests) an `io`
+action runs as it is and a `pure` value is just forced; then an
+uncaught exception kills the callback thread (below). Then:
 
 - Its record is on top. The thread is finished and the record pops.
   The caller is switched in with a cont that gives the result to
@@ -3824,8 +3844,35 @@ The tool reset drops the levels (sched's reset hook). Their C frames
 stay on the C stack, about 320 bytes each (D305 (8)). The next return
 below them drops them.
 
-This part has no `runIO`: `f`'s IO action runs as it is, so an
-uncaught exception kills the callback thread.
+A `"wrapper"` import's binding does `newStablePtr f`, then
+`createAdjustor sp sig ts`. `rts:createAdjustor` reads `sig` (a C
+string), checks `ts` against it, and makes an entry. `ts` has one
+char per arg (native adjustors, as on x86_64), or the result's char
+and then one per arg (libffi, as on aarch64). Each char must be
+GHC's for its token (`primTyDescChar`, 64-bit):
+
+| Token | Char |
+|---|---|
+| `int`, `int64`, `bool` | `L` |
+| `word`, `word64` | `l` |
+| `int8`, `word8` | `B`, `b` |
+| `int16`, `word16` | `S`, `s` |
+| `int32` | `W` |
+| `word32` | `w`, or `l` (a `Char`: GHC's `Char#` is WordRep) |
+| `addr` | `p` |
+| `float`, `double` | `f`, `d` |
+| `void` (result only) | `v` |
+
+A bad `sig` or `ts` (not an address, NULL, or not fitting) is a Chez
+error and makes no entry. Each call derefs `sp` at the entry, before
+the callback thread is made, as GHC's stub does right after
+`rts_lock`. So a thread that runs first may free the `FunPtr`, or
+reuse its slot, and the call still runs `f`. A freed `sp` there is
+an entry error (a Chez error, interrupts fully on).
+`rts:freeHaskellFunctionPtr` unlocks the code, drops the entry and
+frees `sp`. The freed code can be collected. A callback may free its
+own `FunPtr` (a one-shot). A call of a freed entry is undefined, as
+in GHC.
 
 ### Differences from GHC
 
@@ -3839,11 +3886,27 @@ uncaught exception kills the callback thread.
   program; in a tool it leaves the level until the reset.
 - A result that doesn't fit its C type is a Chez error at the return
   (GHC truncates). Well-typed Haskell can't give one.
+- A kill of the top callback thread (with the exit flag on) exits at
+  once, inside the killer's window. GHC exits when the killed thread
+  next runs.
+- A callback from a C finalizer of `finalizeWeak#` prints the C
+  finalizer error. GHC prints "schedule: re-entered unsafely." there
+  (it sets `running_finalizers` only in its collection's runs). Exit
+  1 either way.
+- `createAdjustor`'s second arg is a signature string, not a C stub
+  label: there are no C stubs.
 
 ### Tests
 
 - `tests/unit/rt-callback.ss`: the signature errors and the entry
-  count; one call from an unsafe and a safe caller (what the callback
+  count; the adjustors through `foreign-call` (every token, as for
+  `make-callback-entry`; the free: the count, the stable pointer
+  freed, the code collected, a second free and a non-entry are Chez
+  errors; a free and a slot reuse by another thread before the
+  callback thread runs; a callback that frees its own `FunPtr`; a bad
+  signature, typestrings of the wrong length or with a wrong char, a
+  label or NULL for the signature, NULL for the typestring: Chez
+  errors, no entry; both typestring forms, and `l` for `word32`); one call from an unsafe and a safe caller (what the callback
   thread sees: a fresh thread, mask 0, no frame or prompt, interrupts
   on, errno 0, the caller at 10 on `'foreign`; the caller's state
   after: current, head, errno, status, mask, interrupts); every token
@@ -3859,10 +3922,15 @@ uncaught exception kills the callback thread.
   the deadlock step resurrects a blocked callback thread; the
   guardian never hands the caller back; `wait-for-incalls!` from
   main, also with a second call back before main runs; the entry
-  errors; the C finalizer flag, also after a raise. In a child
-  process through `hs-main`: main's wait, the death exit (a kill
-  before the thread runs, and an uncaught exception below the top),
-  and the exit on a callback from an unsafe call.
+  errors; the C finalizer flag, also after a raise, and after a jump
+  out (on until the tool reset); main finished once across main's
+  wait. In a child process through `hs-main`: main's wait, the death
+  exit (a kill before the thread runs, and an uncaught exception below
+  the top), the exit on a callback from an unsafe call, the exit on a
+  callback from a C finalizer (gc's step and `finalizeWeak#`),
+  `runIO`/`runNonIO` bound (each gets a thunk and its handler
+  catches), and the result forced after `runIO` (a lazy one comes
+  back forced; a raise there exits 1).
 
 ## (vhc runtime async)
 
@@ -4794,8 +4862,8 @@ The handler context (Note [The handler context]):
 - it always collects and never raises: the handler can't be returned
   to after an escape;
 - it never runs Haskell code: the batch runs later, in its thread. A
-  C finalizer that calls back into Haskell (S06) runs that code here,
-  with interrupts off. GHC stops the program there (§11).
+  C finalizer that calls back into Haskell exits 1 with GHC's error
+  (callback's entry check, D307).
 
 C finalizers (Note [C finalizers at the next collection]): each call
 goes through `call-c-finalizer`, so the C call is atomic (D289), and
@@ -4862,8 +4930,6 @@ collection where two ran.
 
 - A raising C finalizer is printed and the others still run. GHC's
   can't raise.
-- A C finalizer that calls back into Haskell runs the callback. GHC
-  exits 1 (§11).
 - The fallback loop skips `getFinalizerExceptionHandler` (tools only).
 - `-s` times the whole handler, C finalizers and drain included.
 - Unreachable threads: the order within a batch is the guardian's
@@ -5583,8 +5649,8 @@ Index only. Each line points to the section that has the detail.
   foreign calls" and "(vhc runtime sched)", "Safe calls". With one
   capability they are plain calls between the hooks;
   `__collect_safe` is M12's.
-- `"wrapper"` imports and `freeHaskellFunctionPtr`: "(vhc runtime
-  rts)", the entries table and "Wrappers".
+- `"wrapper"` imports and `freeHaskellFunctionPtr`: runtime side:
+  "(vhc runtime callback)" (D307). Codegen doesn't emit them yet.
 - `-K` is done (D282): "(vhc runtime sched)", "The stack limit",
   and "(vhc runtime rtsflags)".
 - The interrupt windows of the runtime tables are done (D275). Async

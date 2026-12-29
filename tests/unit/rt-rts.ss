@@ -65,7 +65,6 @@
                  init-signal-handlers!
                  rts:lockFile rts:unlockFile reset-locks-for-tests!
                  rts:newArena rts:arenaAlloc rts:arenaFree
-                 rts:freeHaskellFunctionPtr
                  rts:RtsFlags rts:enabled_capabilities))
               (sort-symbols exports))
 
@@ -545,15 +544,6 @@
           (chez-error? (lambda () (arena-alloc a 8))))
   (check! "arenaFree: a freed arena is a Chez error"
           (chez-error? (lambda () (arena-free a)))))
-
-;;; Wrappers
-
-(let ([c (raised (lambda ()
-                   ((foreign-call "freeHaskellFunctionPtr" '(addr) 'void) 4096)))])
-  (check! "freeHaskellFunctionPtr: a Chez error, not a Haskell exception"
-          (and (error? c) (not (haskell-exception? c))))
-  (check! "freeHaskellFunctionPtr: the message names M4"
-          (and (message-condition? c) (contains? (condition-message c) "M4"))))
 
 ;;; Exit, in this process: exit-handler is parameterized.
 

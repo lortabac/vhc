@@ -52,7 +52,7 @@
     foreign-call foreign-procedure-for call-c-finalizer set-safe-call-hooks!
     rep->arg-type rep->result-type
     ;; Callbacks
-    c-finalizer-running?
+    c-finalizer-running? reset-c-finalizer-count!
     ;; For the tests
     c-finalizer-cache-count foreign-procedure-cache-count
     ;; errno
@@ -705,6 +705,12 @@
   ;; Is a C finalizer running (in C) now? A callback that sees #t
   ;; gives GHC's "a C finalizer called back into Haskell" error.
   (define (c-finalizer-running?) (> c-finalizers-running 0))
+
+  ;; Sets the count to 0. For the tool reset (sched's
+  ;; reset-scheduler!): a Haskell raise out of a C finalizer can jump
+  ;; past call-c-finalizer's guard (a catch# landing is a
+  ;; continuation).
+  (define (reset-c-finalizer-count!) (set! c-finalizers-running 0))
 
   ;; The procedure for fptr in table, made by maker on a miss. The
   ;; lookup and the make are outside any window, the insert is in

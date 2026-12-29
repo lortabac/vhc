@@ -1,6 +1,7 @@
 ;;; Tests for callbacks: the incall levels of (vhc runtime callback)
-;;; (Note [Incall levels] there), through make-callback-entry. An rt-
-;;; test: it runs against both variants.
+;;; (Note [Incall levels] there), through make-callback-entry, and the
+;;; adjustors of "wrapper" imports (Note [Adjustors]). An rt- test: it
+;;; runs against both variants.
 ;;;
 ;;; As rt-sched.ss: main forks the callers, waits with bounded yields
 ;;; and checks. Every caller is a forked thread, so a broken return
@@ -9,16 +10,18 @@
 ;;; foreign procedures on our own entries (direct): an unsafe one
 ;;; starts the callable at count 1, a safe one (between sched's
 ;;; hooks, as ffi's wrapper) at count 2. hs-main's cases (main's
-;;; wait, the death exit) run in a child process.
+;;; wait, the exits, runIO and runNonIO) run in a child process.
 (import (chezscheme) (tests harness) (tests rt-util)
         (vhc runtime callback)
         (vhc runtime thread)
         (vhc runtime thunk)
         (only (vhc runtime sched) prim:fork^ prim:yield^ safe-call-enter!
               safe-call-leave! set-scheduler-quantum! timer-counts set-deadlock-hooks!
-              raise-in!)
+              raise-in! live-thread-count)
         (only (vhc runtime ffi) foreign-call current-errno set-current-errno!
-              call-c-finalizer c-finalizer-running?)
+              call-c-finalizer c-finalizer-running? make-string-literal
+              string-literal-address)
+        (only (vhc runtime stable) prim:makeStablePtr^ prim:deRefStablePtr^)
         (only (vhc runtime mvar) prim:newMVar^ prim:takeMVar^ prim:putMVar^)
         (only (vhc runtime async) prim:killThread^)
         (only (vhc runtime control) prim:maskAsyncExceptions^ prim:getMaskingState^)
@@ -109,9 +112,9 @@
 
 (check-equal! "callback exports"
               (sort-symbols
-               '(wait-for-incalls! set-callback-exits! incall-depth
-                 make-callback-entry free-callback-entry! callback-entry-count
-                 top-incall-thread))
+               '(rts:createAdjustor rts:freeHaskellFunctionPtr
+                 wait-for-incalls! set-callback-exits! incall-depth
+                 make-callback-entry callback-entry-count top-incall-thread))
               (sort-symbols (environment-symbols (environment '(vhc runtime callback)))))
 
 ;;; Signatures and entries (Note [Signatures])
@@ -125,9 +128,10 @@
 (let* ([n0 (callback-entry-count)]
        [e (make-callback-entry "io > void" (lambda (s) 0))])
   (check-equal! "an entry is counted" (+ n0 1) (callback-entry-count))
-  (free-callback-entry! e)
+  (rts:freeHaskellFunctionPtr e)
   (check-equal! "free: not counted" n0 (callback-entry-count))
-  (check! "free twice: a Chez error" (chez-error? (lambda () (free-callback-entry! e)))))
+  (check! "free twice: a Chez error"
+          (chez-error? (lambda () (rts:freeHaskellFunctionPtr e)))))
 
 ;;; One call: both caller kinds, the fresh context, the state after
 
@@ -186,29 +190,154 @@
      (clean! (string-append label " caller"))))
  '(unsafe safe))
 
-;; The other tokens, through a safe direct call.
-(define (one-call sig f types res . args)
-  (let ([p (direct (make-callback-entry sig f) types res 'safe)])
+;;; Adjustors (Note [Adjustors]): rts:createAdjustor through
+;;; foreign-call, as a "wrapper" import's binding calls it
+
+(define create-adjustor (foreign-call "createAdjustor" '(addr addr addr) 'addr))
+(define free-fun-ptr (foreign-call "freeHaskellFunctionPtr" '(addr) 'void))
+
+;; The Addr# of a string literal of str, as codegen makes it.
+(define (lit str) (string-literal-address (make-string-literal (string->utf8 str))))
+
+;; GHC's typestring char of a token (primTyDescChar, 64-bit).
+(define (desc-char tok)
+  (cdr (assoc tok '(("int" . #\L) ("int64" . #\L) ("bool" . #\L) ("word" . #\l)
+                    ("word64" . #\l) ("int8" . #\B) ("word8" . #\b) ("int16" . #\S)
+                    ("word16" . #\s) ("int32" . #\W) ("word32" . #\w) ("addr" . #\p)
+                    ("float" . #\f) ("double" . #\d)))))
+
+;; The ARG tokens of signature string sig.
+(define (arg-tokens sig)
+  (let loop ([ws (cdr (words sig))] [acc '()])
+    (if (string=? (car ws) ">") (reverse acc) (loop (cdr ws) (cons (car ws) acc)))))
+
+;; An adjustor for f with signature sig: a stable pointer to f, the
+;; signature, and GHC's native typestring (one char per arg).
+(define (adjustor sig f)
+  (create-adjustor (prim:makeStablePtr^ f) (lit sig)
+                   (lit (list->string (map desc-char (arg-tokens sig))))))
+
+;; The tokens, through a safe direct call of an entry make gives.
+(define (one-call make sig f types res . args)
+  (let ([p (direct (make sig f) types res 'safe)])
     (in-thread (lambda () (apply p args)))))
 
-(check-equal! "pure double" 3.0
-              (one-call "pure double > double" (lambda (x) (* x 2.0))
-                        '(double) 'double 1.5))
-(check-equal! "pure, no arg: f itself" 7
-              (one-call "pure > int" 7 '() 'integer-64))
-(check-equal! "float" 1.5
-              (one-call "io float > float" (lambda (x s) x) '(float) 'float 1.5))
-(check-equal! "word64 and int8" (- (expt 2 64) 2)
-              (one-call "io word64 int8 > word64" (lambda (w i s) (+ w i))
-                        '(unsigned-64 integer-8) 'unsigned-64 (- (expt 2 64) 1) -1))
-(check-equal! "bool: nonzero is 1" 1
-              (one-call "io bool > bool" (lambda (b s) b) '(integer-64) 'integer-64 7))
-(check-equal! "bool: 0 is 0" 0
-              (one-call "io bool > bool" (lambda (b s) b) '(integer-64) 'integer-64 0))
-(let ([ran? #f])
-  (one-call "io > void" (lambda (s) (set! ran? #t) 'unit) '() 'void)
-  (check! "void: ran" ran?))
-(clean! "tokens")
+(for-each
+ (lambda (make label)
+   (define (label-of s) (string-append label s))
+   (check-equal! (label-of "pure double") 3.0
+                 (one-call make "pure double > double" (lambda (x) (* x 2.0))
+                           '(double) 'double 1.5))
+   (check-equal! (label-of "pure, no arg: f itself") 7
+                 (one-call make "pure > int" 7 '() 'integer-64))
+   (check-equal! (label-of "float") 1.5
+                 (one-call make "io float > float" (lambda (x s) x) '(float) 'float 1.5))
+   (check-equal! (label-of "word64 and int8") (- (expt 2 64) 2)
+                 (one-call make "io word64 int8 > word64" (lambda (w i s) (+ w i))
+                           '(unsigned-64 integer-8) 'unsigned-64 (- (expt 2 64) 1) -1))
+   (check-equal! (label-of "int16 and word8") 250
+                 (one-call make "io int16 word8 > int16" (lambda (i w s) (+ i w))
+                           '(integer-16 unsigned-8) 'integer-16 -5 255))
+   (check-equal! (label-of "int32, word16, word32") 69999
+                 (one-call make "io int32 word16 word32 > word32"
+                           (lambda (i w v s) (+ i w v))
+                           '(integer-32 unsigned-16 unsigned-32) 'unsigned-32 -1 1 69999))
+   (check-equal! (label-of "int, word, int64, addr") 10
+                 (one-call make "io int word int64 addr > addr"
+                           (lambda (a b c d s) (+ a b c d))
+                           '(integer-64 unsigned-64 integer-64 uptr) 'uptr 1 2 3 4))
+   (check-equal! (label-of "bool: nonzero is 1") 1
+                 (one-call make "io bool > bool" (lambda (b s) b)
+                           '(integer-64) 'integer-64 7))
+   (check-equal! (label-of "bool: 0 is 0") 0
+                 (one-call make "io bool > bool" (lambda (b s) b)
+                           '(integer-64) 'integer-64 0))
+   (let ([ran? #f])
+     (one-call make "io > void" (lambda (s) (set! ran? #t) 'unit) '() 'void)
+     (check! (label-of "void: ran") ran?))
+   (clean! (label-of "tokens")))
+ (list make-callback-entry adjustor)
+ '("" "adjustor: "))
+
+;; Free: the entry goes, its stable pointer too, and its code can be
+;; collected.
+(let* ([n0 (callback-entry-count)]
+       [f (lambda (x s) (+ x 1))]
+       [sp (prim:makeStablePtr^ f)]
+       [e (create-adjustor sp (lit "io int64 > int64") (lit "L"))]
+       [code (weak-cons (foreign-callable-code-object e) '())])
+  (check-equal! "adjustor: counted" (+ n0 1) (callback-entry-count))
+  (check! "adjustor: the stable pointer is f's" (eq? f (prim:deRefStablePtr^ sp)))
+  (check-equal! "adjustor: a call" 6 (in-thread (lambda () ((safe-call e) 5))))
+  (check-equal! "adjustor: free, one value" 1
+                (length (vals (lambda () (free-fun-ptr e)))))
+  (check-equal! "adjustor: free, not counted" n0 (callback-entry-count))
+  (check! "adjustor: free, the stable pointer is freed"
+          (chez-error? (lambda () (prim:deRefStablePtr^ sp))))
+  (collect (collect-maximum-generation))
+  (check! "adjustor: free, the code is collected" (bwp-object? (car code)))
+  (check! "adjustor: free twice is a Chez error"
+          (chez-error? (lambda () (free-fun-ptr e))))
+  (check! "adjustor: free of a non-entry is a Chez error"
+          (chez-error? (lambda () (free-fun-ptr 4096)))))
+
+;; Another thread frees the FunPtr and reuses its stable pointer
+;; slot after the level is pushed, before the callback thread runs.
+;; The entry took f already: the call still runs it.
+(let* ([b-done? #f]
+       [saw 'none]
+       [r #f]
+       [e (adjustor "io int64 > int64" (lambda (x s) (set! saw b-done?) (+ x 1)))])
+  (spawn (lambda ()
+           (wait-until (lambda () (= (incall-depth) 1)))
+           (free-fun-ptr e)
+           (prim:makeStablePtr^ (lambda (x s) 500))
+           (set! b-done? #t)))
+  (spawn (lambda () (set! r ((safe-call e) 5))))
+  (check! "free race: joined" (join!))
+  (check-equal! "free race: f runs, after the free and the reuse" '(6 #t) (list r saw))
+  (clean! "free race"))
+
+;; A callback that frees its own FunPtr (a one-shot), with full
+;; collections inside and after.
+(let* ([e #f]
+       [f (lambda (x s) (free-fun-ptr e) (gc!) (gc!) (+ x 1))])
+  (set! e (adjustor "io int64 > int64" f))
+  (check-equal! "self free: the value" 6
+                (in-thread (lambda () (let ([v ((safe-call e) 5)]) (gc!) v))))
+  (check! "self free: freed" (chez-error? (lambda () (free-fun-ptr e))))
+  (clean! "self free"))
+
+;; Bad args are Chez errors, and make no entry.
+(let* ([n0 (callback-entry-count)]
+       [sp (prim:makeStablePtr^ 0)]
+       [bad? (lambda (sig ts)
+               (chez-error? (lambda () (create-adjustor sp (lit sig) (lit ts)))))])
+  (check! "adjustor: a bad signature" (bad? "io int32 >" "W"))
+  (check! "adjustor: a bad token" (bad? "io lifted > void" "W"))
+  (check! "adjustor: the typestring is one char short" (bad? "io int32 int32 > void" "W"))
+  (check! "adjustor: one char long, not the result's" (bad? "io > void" "W"))
+  (check! "adjustor: a wrong char" (bad? "io int32 > void" "L"))
+  (check! "adjustor: a wrong result char" (bad? "io int32 > void" "WW"))
+  (check! "adjustor: a NULL typestring"
+          (chez-error? (lambda () (create-adjustor sp (lit "io > void") 0))))
+  (check! "adjustor: a signature that is not an address (a label)"
+          (chez-error? (lambda () (rts:createAdjustor sp (lambda () 0) (lit "")))))
+  (check! "adjustor: a NULL signature"
+          (chez-error? (lambda () (rts:createAdjustor sp 0 (lit "")))))
+  (check-equal! "adjustor: no entry made" n0 (callback-entry-count)))
+
+;; The typestring: native (args only) or libffi's (the result first).
+;; Char is word32, whose char GHC writes l.
+(for-each
+ (lambda (sig ts)
+   (let ([e (create-adjustor (prim:makeStablePtr^ (lambda (a s) 1)) (lit sig) (lit ts))])
+     (check! (string-append "adjustor: typestring " ts " for " sig) (integer? e))
+     (free-fun-ptr e)))
+ '("io int32 > word8" "io int32 > word8" "io int32 > void" "io word32 > word32"
+   "io word32 > word32" "pure bool > bool")
+ '("W" "bW" "vW" "w" "ll" "LL"))
+(clean! "adjustor")
 
 ;;; qsort: every comparison is a fresh thread at the back of the queue
 
@@ -699,15 +828,20 @@
                                         (wait-until (lambda ()
                                                       (= (thread-status me)
                                                          status-finished))))))])
+  (define live0 (live-thread-count))
   (spawn (lambda ()
            (let* ([a (call 1)] [b (call 2)])
              (set! r (list a b)))))
   (wait-until (lambda () (= (incall-depth) 1)))
   (wait-for-incalls!)
   (let ([d (incall-depth)])
-    (wait-until (lambda () (pair? r)))
+    (wait-until (lambda () (and (pair? r) (<= (live-thread-count) (- live0 1)))))
+    ;; Room for a second finish of main to show.
+    (yields 20)
     (check-equal! "main's wait, two calls: no level after it" 0 d)
-    (check-equal! "main's wait, two calls: the values" '(2 3) r))
+    (check-equal! "main's wait, two calls: the values" '(2 3) r)
+    (check-equal! "main's wait, two calls: main finished once" (- live0 1)
+                  (live-thread-count)))
   (reset!)
   (clean! "main's wait, two calls"))
 
@@ -745,9 +879,26 @@
 ;; not the flag.
 (enable-interrupts)
 (check-equal! "C finalizer flag: off after the raise" #f (c-finalizer-running?))
+
+;; A jump out of a C finalizer (as a catch# landing is) skips the
+;; guard: the flag stays on, and the tool reset turns it off. The C
+;; frame stays on the C stack, as an abandoned level.
+(define fin-escape #f)
+
+(define fin-jump-ptr
+  (let ([c (foreign-callable (lambda (p) (fin-escape #f)) (uptr) void)])
+    (lock-object c)
+    (foreign-callable-entry-point c)))
+
+(call/cc (lambda (k) (set! fin-escape k) (call-c-finalizer fin-jump-ptr 0 0 0)))
+(enable-interrupts)
+(check-equal! "C finalizer flag: on after a jump out" #t (c-finalizer-running?))
+(reset!)
+(check-equal! "C finalizer flag: off after the reset" #f (c-finalizer-running?))
 (clean! "C finalizer flag")
 
-;;; In a child process, through hs-main: main's wait, the exits
+;;; In a child process, through hs-main: main's wait, the exits,
+;;; runIO and runNonIO
 
 (child-start!
  "callback"
@@ -771,6 +922,19 @@
            (safe-call-leave!)
            r))))
    (define main-t (current-thread))
+   ;; Binds stand-ins for runIO and runNonIO: each says if it got a
+   ;; thunk, and its handler gives 7 or 8.
+   (define (bind-roots!)
+     (define-top-level-value run-io-name
+       (lambda (m)
+         (lambda (s)
+           (say (if (thunk? m) "io-thunk " "io-value "))
+           (prim:catch^ m (lambda (e s) (say "io-caught ") 7)))))
+     (define-top-level-value run-non-io-name
+       (lambda (x)
+         (lambda (s)
+           (say (if (thunk? x) "pure-thunk " "pure-value "))
+           (prim:catch^ (lambda (s) (whnf x)) (lambda (e s) (say "pure-caught ") 8))))))
    ;; Runs (body) as main through hs-main.
    (define (run! body)
      (define-top-level-value 'cb-main (lambda (s) (body) 0))
@@ -824,6 +988,56 @@
                               (say "B returned")
                               0))
                 (wait-until (lambda () (= (incall-depth) 2))))))]
+     [(string=? mode "finalizer")
+      ;; A C finalizer that calls back, run by gc's step.
+      (let ([e (make-callback-entry "io addr > void" (lambda (p s) (say "ran") 0))])
+        (run! (lambda ()
+                (let ([w (prim:mkWeakNoFinalizer^ (make-bytevector 8) 0)])
+                  (prim:addCFinalizerToWeak^ e 0 0 0 w))
+                (let loop ([i 0])
+                  (when (< i 5)
+                    (rts:performMajorGC)
+                    (loop (+ i 1))))
+                (say "not reached"))))]
+     [(string=? mode "finalize-weak")
+      ;; The same, run by finalizeWeak#.
+      ;; The key is kept alive: the weak is live when finalizeWeak# runs.
+      (let* ([e (make-callback-entry "io addr > void" (lambda (p s) (say "ran") 0))]
+             [k (make-bytevector 8)]
+             [w (prim:mkWeakNoFinalizer^ k 0)])
+        (prim:addCFinalizerToWeak^ e 0 0 0 w)
+        (run! (lambda ()
+                (prim:finalizeWeak^ w)
+                (say "not reached")
+                (prim:touch^ k))))]
+     [(string=? mode "roots")
+      ;; runIO and runNonIO bound: the callback runs under them, its
+      ;; application a thunk, and their handlers catch.
+      (bind-roots!)
+      (let ([io (safe-call (make-callback-entry "io int64 > int64"
+                                                (lambda (x s) (prim:raiseIO^ 'boom))))]
+            [pure (safe-call ((foreign-call "createAdjustor" '(addr addr addr) 'addr)
+                              (prim:makeStablePtr^ (lambda (x) (prim:raise^ 'boom)))
+                              (string-literal-address
+                               (make-string-literal (string->utf8 "pure int64 > int64")))
+                              (string-literal-address
+                               (make-string-literal (string->utf8 "L")))))])
+        (run! (lambda ()
+                (say (io 1))
+                (say " ")
+                (say (pure 1)))))]
+     [(string=? mode "lazy")
+      ;; The result is forced after runIO, outside its catch: a lazy 9
+      ;; comes back as 9, and one that raises kills the thread.
+      (bind-roots!)
+      (let ([call (safe-call
+                   (make-callback-entry
+                    "io int64 > int64"
+                    (lambda (x s)
+                      (if (= x 1)
+                          (make-thunk1 (lambda (th fv) 9) 0)
+                          (make-thunk1 (lambda (th fv) (prim:raise^ 'boom)) 0)))))])
+        (run! (lambda () (say (call 1)) (say (call 2)) (say "not reached"))))]
      [(string=? mode "unsafe")
       ;; main calls back from an unsafe call.
       (let ([p ((eval '(lambda (a) (foreign-procedure a (integer-64) integer-64))
@@ -839,6 +1053,23 @@
 (check-equal! "hs-main: a death below the top exits when its level is the top"
               '(1 "B B returned" "t.ss: foreign callback: uncaught exception\n")
               (child-run "callback" "death-below" 60))
+(define finalizer-text
+  (string-append
+   "t.ss: error: a C finalizer called back into Haskell.\n"
+   "   This was previously allowed, but is disallowed in GHC 6.10.2 and later.\n"
+   "   To create finalizers that may call back into Haskell, use\n"
+   "   Foreign.Concurrent.newForeignPtr instead of Foreign.newForeignPtr.\n"))
+(check-equal! "hs-main: a C finalizer that calls back exits 1 with GHC's text"
+              (list 1 "" finalizer-text)
+              (child-run "callback" "finalizer" 60))
+(check-equal! "hs-main: the same from finalizeWeak#" (list 1 "" finalizer-text)
+              (child-run "callback" "finalize-weak" 60))
+(check-equal! "hs-main: runIO and runNonIO catch, the application a thunk"
+              '(0 "io-thunk io-caught 7 pure-thunk pure-caught 8" "")
+              (child-run "callback" "roots" 60))
+(check-equal! "hs-main: the result is forced after runIO, a raise there exits 1"
+              '(1 "io-thunk 9io-thunk " "t.ss: foreign callback: uncaught exception\n")
+              (child-run "callback" "lazy" 60))
 (check-equal! "hs-main: a callback from an unsafe call exits 1"
               (list 1 ""
                     (string-append

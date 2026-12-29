@@ -37,7 +37,7 @@
           runtime-roots display-exception-name some-exception-dict-name
           flush-std-handles-name stack-overflow-name allocation-limit-exceeded-name
           run-finalizer-batch-name run-handlers-ptr-name
-          no-matching-continuation-prompt-name
+          no-matching-continuation-prompt-name run-io-name run-non-io-name
           make-haskell-panic haskell-panic? haskell-panic-message
           raise-haskell-panic
           atomically-frame-tag catch-stm-frame-tag catch-retry-frame-tag stm-frame?
@@ -203,6 +203,12 @@
   (define no-matching-continuation-prompt-name
     'ghc-internal:GHC.Internal.Control.Exception.Base.noMatchingContinuationPrompt)
 
+  ;; base's wrappers around a callback (D307): runIO for an IO
+  ;; result, runNonIO for a pure one. callback runs the callback's
+  ;; application under them, as GHC's C stub.
+  (define run-io-name 'ghc-internal:GHC.Internal.TopHandler.runIO)
+  (define run-non-io-name 'ghc-internal:GHC.Internal.TopHandler.runNonIO)
+
   ;; The mangled names the runtime looks up, for the roots (D99,
   ;; S05). In load order: the closure loads their modules in this
   ;; order (D247 (2)). Sorted (tests/unit/rt-exception.ss checks it).
@@ -213,7 +219,8 @@
           some-exception-dict-name display-exception-name
           div-zero-name overflow-name underflow-name
           allocation-limit-exceeded-name blocked-mvar-name blocked-stm-name
-          stack-overflow-name flush-std-handles-name run-finalizer-batch-name))
+          stack-overflow-name flush-std-handles-name run-io-name run-non-io-name
+          run-finalizer-batch-name))
 
   ;; The messages of NonTermination, BlockedIndefinitelyOnMVar and
   ;; BlockedIndefinitelyOnSTM: what a Scheme-level catcher prints.

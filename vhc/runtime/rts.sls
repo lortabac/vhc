@@ -85,8 +85,6 @@
     rts:lockFile rts:unlockFile reset-locks-for-tests!
     ;; Arenas
     rts:newArena rts:arenaAlloc rts:arenaFree
-    ;; Wrappers
-    rts:freeHaskellFunctionPtr
     ;; Data entries
     rts:RtsFlags rts:enabled_capabilities)
   (import (chezscheme)
@@ -1094,14 +1092,6 @@
       (enable-interrupts)
       (unless a (no-arena 'arenaFree handle))
       (for-each foreign-free blocks)))
-
-  ;;; Wrappers
-
-  ;; freeHaskellFunctionPtr: frees a "wrapper" import's FunPtr. There
-  ;; are none before M4, so any call is a Chez error. base never calls
-  ;; it; only user code can.
-  (define (rts:freeHaskellFunctionPtr addr)
-    (error 'freeHaskellFunctionPtr "no \"wrapper\" imports before M4" addr))
 
   ;;; Data entries
   ;;; RTS globals that base reads through a label literal (&S,

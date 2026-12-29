@@ -25,7 +25,7 @@
                  runtime-roots display-exception-name some-exception-dict-name
                  flush-std-handles-name stack-overflow-name allocation-limit-exceeded-name
                  run-finalizer-batch-name run-handlers-ptr-name
-                 no-matching-continuation-prompt-name
+                 no-matching-continuation-prompt-name run-io-name run-non-io-name
                  make-haskell-panic haskell-panic? haskell-panic-message
                  raise-haskell-panic
                  atomically-frame-tag catch-stm-frame-tag catch-retry-frame-tag
@@ -262,7 +262,7 @@
 
 ;;; runtime-roots
 
-(check-equal! "runtime-roots: the 15 names, sorted"
+(check-equal! "runtime-roots: the 17 names, sorted"
               '(ghc-internal:GHC.Internal.Conc.Signal.runHandlersPtr
                 ghc-internal:GHC.Internal.Control.Exception.Base.nestedAtomically
                 ghc-internal:GHC.Internal.Control.Exception.Base.noMatchingContinuationPrompt
@@ -277,18 +277,22 @@
                 ghc-internal:GHC.Internal.IO.Exception.blockedIndefinitelyOnSTM
                 ghc-internal:GHC.Internal.IO.Exception.stackOverflow
                 ghc-internal:GHC.Internal.TopHandler.flushStdHandles
+                ghc-internal:GHC.Internal.TopHandler.runIO
+                ghc-internal:GHC.Internal.TopHandler.runNonIO
                 ghc-internal:GHC.Internal.Weak.Finalize.runFinalizerBatch)
               runtime-roots)
 
 (check-equal! "runtime-roots: the named constants"
               (list stack-overflow-name allocation-limit-exceeded-name
                     run-finalizer-batch-name run-handlers-ptr-name
-                    no-matching-continuation-prompt-name)
+                    no-matching-continuation-prompt-name run-io-name run-non-io-name)
               '(ghc-internal:GHC.Internal.IO.Exception.stackOverflow
                 ghc-internal:GHC.Internal.IO.Exception.allocationLimitExceeded
                 ghc-internal:GHC.Internal.Weak.Finalize.runFinalizerBatch
                 ghc-internal:GHC.Internal.Conc.Signal.runHandlersPtr
-                ghc-internal:GHC.Internal.Control.Exception.Base.noMatchingContinuationPrompt))
+                ghc-internal:GHC.Internal.Control.Exception.Base.noMatchingContinuationPrompt
+                ghc-internal:GHC.Internal.TopHandler.runIO
+                ghc-internal:GHC.Internal.TopHandler.runNonIO))
 
 (check-equal! "runtime-roots: sorted" (sort-symbols runtime-roots) runtime-roots)
 
