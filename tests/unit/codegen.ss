@@ -24,8 +24,8 @@
               set-update-list-head! make-thunk1 thunk?)
         (only (vhc runtime exception) haskell-exception? haskell-exception-payload
               haskell-panic? haskell-panic-message)
-        (only (vhc runtime ffi) make-string-literal string-literal-address)
-        (only (vhc runtime prims) pinned-bytevector-address)
+        (only (vhc runtime ffi) make-string-literal string-literal-address foreign-label)
+        (only (vhc runtime prims) pinned-bytevector-address make-pinned-bytevector)
         (only (vhc runtime rts) rts:RtsFlags)
         (prefix (ychr ground-types core) core:)
         (prefix (ychr ground-types iface) iface:)
@@ -1876,6 +1876,10 @@
         (not (memq 'prim:closureSize^ runtime-names)))
 (check! "stg_vhcProbe is not in the runtime" (not (memq 'rts:stg_vhcProbe runtime-names)))
 
+;; A zeroed struct timeval for dynSel: select returns at once. A top
+;; variable, so it stays alive across the call.
+(define select-tv (make-pinned-bytevector 16 0))
+
 ;; Loads the .so at path and calls its tops. name says which.
 (define (check-ccall! name path)
   (define (t what) (string-append name ": " what))
@@ -1889,6 +1893,12 @@
                 "Exception in foreign-call: unresolved foreign symbol vhc_no_such_symbol"
                 (error-display (lambda () ((ccall-value "cmiss") 1 0))))
   (check-equal! (t "csin: the eta fun") (sin 0.5) (((ccall-value "csin") 0.5) 0))
+  (check-equal! (t "dynLabs: labs through its address") 7 ((ccall-value "dynLabs") -7 0))
+  (check-equal! (t "dynLabsS: the same, safe") 8 ((ccall-value "dynLabsS") -8 0))
+  (check-equal! (t "dynLlabs: llabs, through %d0 too") 9 ((ccall-value "dynLlabs") -9 0))
+  (check-equal! (t "dynLabsI: interruptible") 6 ((ccall-value "dynLabsI") -6 0))
+  (check-equal! (t "dynSel: select, 5 args") 0
+                ((ccall-value "dynSel") (pinned-bytevector-address select-tv) 0))
   (check-equal! (t "cpanic: a panic, not a Haskell exception") "boom"
                 (panic-of (lambda () ((ccall-value "cpanic") 0))))
   (check-equal! (t "cprobe: the stub")
@@ -1911,6 +1921,10 @@
   (load path)
   (check-equal! (t "fsin") (sin 0.25) (((f "fsin") 0.25) 0))
   (check-equal! (t "fcos") (cos 0.25) ((f "fcos") 0.25 0))
+  (let ([cos-address ((foreign-label "cos" 'function))])
+    (check-equal! (t "fdyn: the eta fun, safe") (cos 0.75)
+                  (((f "fdyn") cos-address 0.75) 0))
+    (check-equal! (t "fdynu: unsafe") (cos 1.5) ((f "fdynu") cos-address 1.5 0)))
   (check-equal! (t "fpan: a panic") "oops"
                 (panic-of (lambda ()
                               ((f "fpan")
@@ -1933,6 +1947,31 @@
                   (foreign-call "vhc_no_such_symbol" '(int) 'int 'unsafe))
                 (define main:Ccall.%f5 (foreign-call "sin" '(double) 'double 'unsafe)))
               (map ccall-define '("%f0" "%f1" "%f2" "%f3" "%f4" "%f5")))
+(check-equal! "foreign: one %d define per reps and safety, first-use order"
+              '((define main:Ccall.%d0 (foreign-call-dynamic '(int) 'int 'unsafe))
+                (define main:Ccall.%d1 (foreign-call-dynamic '(int) 'int 'safe))
+                (define main:Ccall.%d2 (foreign-call-dynamic '(int) 'int 'interruptible))
+                (define main:Ccall.%d3
+                  (foreign-call-dynamic '(word32 addr addr addr addr) 'word32 'unsafe)))
+              (map ccall-define '("%d0" "%d1" "%d2" "%d3")))
+(check-equal! "foreign: dynLlabs shares %d0, so no %d4" #f (ccall-define "%d4"))
+(check-equal! "foreign: the %f defines, then the %d ones, then the %l ones"
+              '(main:Ccall.%f0 main:Ccall.%f1 main:Ccall.%f2 main:Ccall.%f3
+                main:Ccall.%f4 main:Ccall.%f5 main:Ccall.%d0 main:Ccall.%d1
+                main:Ccall.%d2 main:Ccall.%d3 main:Ccall.%l0 main:Ccall.%l1
+                main:Ccall.%l2)
+              (filter (lambda (sym)
+                        (let ([str (symbol->string sym)])
+                          (and (> (string-length str) 12)
+                               (char=? (string-ref str 11) #\%)
+                               (memv (string-ref str 12) '(#\f #\d #\l)))))
+                      (map cadr
+                           (filter (lambda (f) (and (pair? f) (eq? (car f) 'define)))
+                                   (cdr (unwrap ccall-forms))))))
+(check-equal! "foreign: a dynamic site, the address first"
+              '(define main:Ccall.dynLabs
+                 (lambda (x%0 s%1) (main:Ccall.%d0 (main:Ccall.%l0) x%0)))
+              (ccall-define "dynLabs"))
 (check-equal! "foreign: cabs2 (safe) has its own %f2"
               '(define main:Ccall.cabs2 (lambda (x%0 s%1) (main:Ccall.%f2 x%0)))
               (ccall-define "cabs2"))

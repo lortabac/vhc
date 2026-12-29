@@ -417,8 +417,31 @@
                                                vd)))
   (check-equal! "ir lint: a foreign call" '() (sin-call core:ccall static-sin rwe))
   (check-equal! "ir lint: a static primcall" '() (sin-call core:primcall static-sin rwe))
-  (check-equal! "ir lint: foreign target, dynamic" '("foreign target")
+  (check-equal! "ir lint: dynamic address, a double first" '("dynamic address")
                 (sin-call core:ccall core:dynamic rwe))
+  (let* ([a (lvar "a" 6 core:addr #t)]
+         [dyn-op (lambda (conv args)
+                   (ir:make-foreign conv core:safe core:dynamic args
+                                    (core:make-tuple (list core:zero core:double))))]
+         [with-a (lambda (body)
+                   (with-d (ir:make-eval a (ir:make-atom (ir:make-lit core:nulladdr))
+                                         body)))]
+         [dyn-call (lambda (conv)
+                     (with-a (fcall (dyn-op conv (list core:addr core:double core:zero))
+                                    (list (u a) (u d) ir:void)
+                                    rwe)))])
+    (check-equal! "ir lint: a dynamic ccall" '() (dyn-call core:ccall))
+    (check-equal! "ir lint: foreign target, dynamic primcall" '("foreign target")
+                  (dyn-call core:primcall))
+    (check-equal! "ir lint: foreign target, dynamic capi" '("foreign target")
+                  (dyn-call core:capi))
+    (check-equal! "ir lint: dynamic address, no args" '("dynamic address")
+                  (in-fun (fcall (dyn-op core:ccall '()) '() rwe)))
+    (check-equal! "ir lint: dynamic address, a zero first" '("dynamic address")
+                  (with-a (fcall (dyn-op core:ccall
+                                         (list core:zero core:addr core:double))
+                                 (list ir:void (u a) (u d))
+                                 rwe))))
   (check-equal! "ir lint: foreign target, capi" '("foreign target")
                 (sin-call core:capi static-sin rwe))
   (check-equal! "ir lint: foreign target, a value" '("foreign target")

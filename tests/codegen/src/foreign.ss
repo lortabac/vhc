@@ -35,6 +35,11 @@
 (define (top-id occ ty) `(id ,(me occ) ,ty lifted #f))
 ;; A static fcall of label with conv and safety, of type ty.
 (define (fcall conv safety label ty) `(fcall ,conv ,safety (static ,label #t) #f ,ty))
+;; A dynamic ccall with safety, of type ty: its first arg is the address.
+(define (dyn-fcall safety ty) `(fcall ccall ,safety dynamic #f ,ty))
+;; The type of a dynamic labs: Addr# -> Int# -> State# -> (# State#, Int# #).
+(define dyn-labs-t (arrs addr-t int-t state-t (st-t (rr "IntRep") int-t)))
+(define (fun-label name) `(lit (label ,name isfunction)))
 ;; d -> T for the type var d of a primop's forall.
 (define d-var `(tv (l "d" 0)))
 (define type-lifted
@@ -806,6 +811,40 @@
     (lam (,(id "ds" 0 double-t 'double))
       (app ,(fcall 'ccall 'unsafe "sin" (io-t double-t (rr "DoubleRep") double-t))
         ,(loc "ds" 0))))
+
+  ;; dynLabs = \x s -> labs through a dynamic call of &labs, unsafe (%d0)
+  (nonrec ,(top-id "dynLabs" (io-t int-t (rr "IntRep") int-t))
+    (lam (,(id "x" 0 int-t 'int) ,(state-id "s" 1))
+      (app ,(dyn-fcall 'unsafe dyn-labs-t) ,(fun-label "labs") ,(loc "x" 0)
+           ,(loc "s" 1))))
+
+  ;; dynLabsS = dynLabs, safe: the safety counts, so %d1
+  (nonrec ,(top-id "dynLabsS" (io-t int-t (rr "IntRep") int-t))
+    (lam (,(id "x" 0 int-t 'int) ,(state-id "s" 1))
+      (app ,(dyn-fcall 'safe dyn-labs-t) ,(fun-label "labs") ,(loc "x" 0)
+           ,(loc "s" 1))))
+
+  ;; dynLlabs = \x s -> llabs, unsafe: another address, the same %d0
+  (nonrec ,(top-id "dynLlabs" (io-t int-t (rr "IntRep") int-t))
+    (lam (,(id "x" 0 int-t 'int) ,(state-id "s" 1))
+      (app ,(dyn-fcall 'unsafe dyn-labs-t) ,(fun-label "llabs") ,(loc "x" 0)
+           ,(loc "s" 1))))
+
+  ;; dynLabsI = dynLabs, interruptible: %d2
+  (nonrec ,(top-id "dynLabsI" (io-t int-t (rr "IntRep") int-t))
+    (lam (,(id "x" 0 int-t 'int) ,(state-id "s" 1))
+      (app ,(dyn-fcall 'interruptible dyn-labs-t) ,(fun-label "labs") ,(loc "x" 0)
+           ,(loc "s" 1))))
+
+  ;; dynSel = \tv s -> select(0, NULL, NULL, NULL, tv) through &select:
+  ;; 5 args after the address (%d3). The int nfds and result as
+  ;; Word32#: the module has no Int32# decl.
+  (nonrec ,(top-id "dynSel" (io-t addr-t (rr "Word32Rep") word32-t))
+    (lam (,(id "tv" 0 addr-t 'addr) ,(state-id "s" 1))
+      (app ,(dyn-fcall 'unsafe (arrs addr-t word32-t addr-t addr-t addr-t addr-t state-t
+                                     (st-t (rr "Word32Rep") word32-t)))
+           ,(fun-label "select") (lit (num word32 0)) (lit nulladdr) (lit nulladdr)
+           (lit nulladdr) ,(loc "tv" 0) ,(loc "s" 1))))
 
   ;; cpanic = \s -> stg_paniczh "boom"# s: a primcall the runtime has
   (nonrec ,(top-id "cpanic" (arrs state-t (st-t zero-rr unit-t)))

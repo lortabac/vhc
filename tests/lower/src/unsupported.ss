@@ -732,12 +732,13 @@
         (var (l "ds" 1))
         (var (l "s" 2)))))
 
-  ;; fdyn = \p ds s -> fcall dynamic p ds s. Unsupported in M2.
+  ;; fdynd = \p ds s -> fcall ccall dynamic p ds s, p a Double#: no address.
+  ;; Unsupported in M2.
   (nonrec
     (id
-      (e "main" "Foreign" "fdyn")
+      (e "main" "Foreign" "fdynd")
       (arrow tt many
-        (tcon (e "ghc-internal" "GHC.Internal.Prim" "Addr#"))
+        (tcon (e "ghc-internal" "GHC.Internal.Prim" "Double#"))
         (arrow tt many
           (tcon (e "ghc-internal" "GHC.Internal.Prim" "Double#"))
           (arrow tt many
@@ -759,7 +760,7 @@
       lifted
       #f)
     (lam
-      ((id (l "p" 0) (tcon (e "ghc-internal" "GHC.Internal.Prim" "Addr#")) addr #f)
+      ((id (l "p" 0) (tcon (e "ghc-internal" "GHC.Internal.Prim" "Double#")) double #f)
        (id (l "ds" 1) (tcon (e "ghc-internal" "GHC.Internal.Prim" "Double#")) double #f)
        (id
          (l "s" 2)
@@ -771,7 +772,7 @@
       (app
         (fcall ccall safe dynamic #f
           (arrow tt many
-            (tcon (e "ghc-internal" "GHC.Internal.Prim" "Addr#"))
+            (tcon (e "ghc-internal" "GHC.Internal.Prim" "Double#"))
             (arrow tt many
               (tcon (e "ghc-internal" "GHC.Internal.Prim" "Double#"))
               (arrow tt many

@@ -119,9 +119,11 @@ source again and compares it with the committed .vcore.
   the unsafeEqualityProof case (wild dead, wild used: the proof's
   var, nested); lazy and runRW# (applies).
 - foreign.vcore: foreign calls: ccall unsafe sin under-applied (eta
-  fun, as GHC's $wccall), ccall safe cos (safe kept), primcall
-  stg_paniczh (res (tuple zero zero)) and stg_vhcProbe (any static
-  primcall). Lowers as a whole.
+  fun, as GHC's $wccall), ccall safe cos (safe kept), a safe dynamic
+  ccall under-applied (fdyn: the eta fun, the address first) and an
+  unsafe one fully applied (fdynu), primcall stg_paniczh (res (tuple
+  zero zero)) and stg_vhcProbe (any static primcall). Lowers as a
+  whole.
 - capi.vcore: capi calls with the store's shapes (Note [capi calls]):
   fcntl with 3 and 2 args (two entries), write unsafe and safe (one
   entry, each op keeps its safety), read with two headers (two
@@ -132,10 +134,11 @@ source again and compares it with the committed .vcore.
   tests/unit/capi.ss checks its stub against
   tests/codegen/Capi.capi.c.golden.
 - unsupported.vcore: what M2 does not lower (D191 (7) 6), one top
-  each: dynamic capi, dynamic, a static value, a foreign import
-  wrapper label. Each is lowered with the others stubbed and gives
-  its "unsupported in M2: …" message. Same header and extdecls as
-  foreign.vcore (module Foreign).
+  each: dynamic capi, a dynamic ccall whose first arg is a Double#
+  (no address), a static value, a foreign import wrapper label. Each
+  is lowered with the others stubbed and gives its "unsupported in
+  M2: …" message. Same header and extdecls as foreign.vcore (module
+  Foreign).
 - reppoly.vcore: rep-polymorphic primop results, one value, as GHC
   (#21868): catch# at Int# (in tail, and bound: a let-values of one
   value), keepAlive# at (# State# s, Int# #) (in tail, and bound),
@@ -224,8 +227,8 @@ source again and compares it with the committed .vcore.
   let, of an unlifted Int#, with a static form as rhs), copied as the
   case. tests/unit/statics.ss
   checks the float, lower.ss the lowering.
-- static-diag.vcore: a static form whose e has a dynamic ccall, for
-  the diag line of a new top (tests/unit/statics.ss, through
+- static-diag.vcore: a static form whose e has a dynamic capi call,
+  for the diag line of a new top (tests/unit/statics.ss, through
   bin/vhc-backend), and an unpackCString# extid the float must not
   add twice.
 - labels.vcore: label literals (S05.T01c), each a lit atom. Its own
@@ -314,7 +317,7 @@ Other lowering topics (Notes in (vhc backend lower)):
 | Workers and strict fields | cons.vcore:22, cons.vcore:29 |
 | Tops and statics (Note [Top kinds]) | statics.vcore:27, statics.vcore:43 |
 | Magic ids | magic.vcore:41 (seq), magic.vcore:48 (coerce), magic.vcore:59 (unsafeEqualityProof) |
-| Foreign calls | foreign.vcore:20 |
+| Foreign calls | foreign.vcore:20; dynamic foreign.vcore:22, foreign.vcore:23, FFI:81 |
 | Unary classes | unary.vcore:28, unary.vcore:33 |
 | Alias tops (Note [Alias tops]) | aliases.vcore:20, aliases.vcore:44 (alias of a CAF), aliases.vcore:58 (unary dict) |
 | Transparent boxes | box.vcore:23 |
@@ -326,7 +329,7 @@ Other lowering topics (Notes in (vhc backend lower)):
 | Construct | Message | Where |
 |---|---|---|
 | dynamic capi call | `dynamic capi foreign call` | unsupported.vcore:20 |
-| dynamic ccall | `dynamic foreign call` | unsupported.vcore:21; FFI:81 |
+| dynamic ccall with no Addr# first arg | `dynamic foreign call with no Addr# first arg` | unsupported.vcore:21 |
 | ccall of a value | `foreign import of the value errno` | unsupported.vcore:22 |
 | wrapper | `foreign import wrapper …` | unsupported.vcore:23; FFI:83 |
 | dynamic primcall | `dynamic primcall` | none |

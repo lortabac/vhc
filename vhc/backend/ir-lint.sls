@@ -120,8 +120,10 @@
   - IR-P2 "prim arg count".
   - IR-P3 "prim attributes": effect and out_of_line are the table's; a
     foreign call's are read_write_effect and #t.
-  - IR-P4 "foreign target": a ccall of a static function, or a static
-    primcall. "foreign arg count": the rep-width sum of its args.
+  - IR-P4 "foreign target": a ccall of a static function, a dynamic
+    ccall, or a static primcall. "dynamic address": the first flat
+    arg rep of a dynamic ccall is not addr (the C function's address).
+    "foreign arg count": the rep-width sum of its args.
   - IR-P5 "let-values count": a prim in a tail of a let-values rhs
     returns as many values as there are binders. The width of a
     primop's result: a mono rep's rep-width, 1 for a levpoly part, the
@@ -1187,7 +1189,11 @@
                  [(core:ccall) fun?]
                  [(core:primcall) #t]
                  [(core:capi) #f])]
-              [(core:dynamic) #f])
+              [(core:dynamic)
+               (match conv
+                 [(core:ccall) #t]
+                 [(core:primcall) #f]
+                 [(core:capi) #f])])
       (bad-expr! w "foreign target" e))
     (match target
       [(core:static label _)
@@ -1195,7 +1201,14 @@
          [(core:ccall) (capi-call! w e label args res)]
          [(core:primcall) (void)]
          [(core:capi) (void)])]
-      [(core:dynamic) (void)])
+      [(core:dynamic)
+       (match conv
+         [(core:ccall)
+          (let ([reps (concat (map flat-reps args))])
+            (unless (and (pair? reps) (core:addr? (car reps)))
+              (bad-expr! w "dynamic address" e)))]
+         [(core:primcall) (void)]
+         [(core:capi) (void)])])
     (unless (and (ir:read_write_effect? effect) out-of-line?)
       (bad-expr! w "prim attributes" e))
     (let ([reps (concat (map flat-reps args))])

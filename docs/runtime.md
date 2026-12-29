@@ -1192,6 +1192,9 @@ function get two (D306).
 | Export | What it does |
 |---|---|
 | `(foreign-call name arg-reps res-rep [safety])` | a procedure that calls label `name` (a string): one arg per rep of `arg-reps`, the result as `res-rep`. `safety` is `'unsafe`, `'safe` or `'interruptible`. Without it the call is unsafe: the runtime's own calls use that form. Another safety is an error at once. The reps are checked at once too. At the first call it finds `rts:name` in `(vhc runtime)`, else the C function. An `rts:` entry runs as it is, with no hooks. A safe or interruptible C call runs between sched's hooks (below) |
+| `(foreign-call-dynamic arg-reps res-rep safety)` | a procedure that calls the C function at its first arg, an address (a `"dynamic"` import's `FunPtr`), with one more arg per rep of `arg-reps`. `safety` as `foreign-call`'s, but not optional. The reps and the safety are checked at once. Codegen binds one per distinct signature per module (`U:M.%dK`). See "Dynamic calls" below |
+| `(dynamic-maker-cache-count)` | how many dynamic call makers are built (one per signature). For the tests |
+| `(dynamic-maker-form arg-reps res-rep safety)` | the datum `foreign-call-dynamic` evals for that signature. For the tests (the order of its body) |
 | `(set-safe-call-hooks! enter leave)` | sched gives `safe-call-enter!` and `safe-call-leave!` at load (ffi can't import sched). Until then a safe call is a Chez error "no scheduler". The wrappers call the hooks as they are at each call, so the tests can wrap them |
 | `(rep->arg-type r)`, `(rep->result-type r)` | the Chez type of an arg or result of rep `r`, or `#f` (the rep map below). callback reads its signatures with them |
 | `(c-finalizer-running?)` | is a `call-c-finalizer` call in C now (GHC's `running_finalizers`)? A callback that sees `#t` exits with GHC's error (callback below). A raise from the C call takes the count back down: `call-c-finalizer` guards the call and raises again |
@@ -1297,6 +1300,24 @@ function get two (D306).
   returns. C must not keep the pointer either way.
 - A C call of `foreign-call` carries the thread's `errno` (see errno
   below, §8.7, D245).
+- Dynamic calls (Note [Dynamic calls], D308). `foreign-call-dynamic`
+  gives a procedure of n+1 args, the address first: plain lambdas up
+  to 4 reps, then an arity wrapper. At its first call it gets the
+  signature's caller, cached through `cache!` by (status, Chez
+  types). On a miss a maker is eval'd: a lambda over the errno cell
+  and address, the hooks and the pinned check, that gives the caller
+  `(lambda (fptr a …) (let ([p (foreign-procedure __errno fptr TYPES
+  RES)]) BODY))`. BODY is a static call's wrapper body: the pinned
+  checks and the hooks for a safe call, the errno write, the call,
+  the errno store. p is made first, before the errno write: it
+  allocates (about 48 bytes), and an allocation can change the real
+  errno. There is no cache by address (spike S11: no difference from
+  one cached by address, -2.2 / +0.1 ns) and no `rts:` dispatch. The
+  pinned error names the call `dynamic` ("dynamic: arg K of a safe
+  call …", K from 0 after the address). A NULL address, or one that
+  is not a C function of that signature, is undefined, as in GHC.
+  `dynamic-maker-form` gives the maker's datum, so rt-ffi.ss checks
+  the order.
 - `(call-c-finalizer fptr ptr flag eptr)` calls the C function at
   address `fptr` as GHC's `runCFinalizers`: flag 0 is `fptr(ptr)`,
   else `fptr(eptr, ptr)`, all args `uptr`, result `void`. Two makers
@@ -1346,7 +1367,8 @@ any allocation, so the real one is only a transport.
   writes it inside its window, so no event check runs there. GHC
   writes `errno` right before the call too.
 - Which calls carry `errno`: the Haskell ones. That is `foreign-call`'s
-  C path: codegen's ccalls, the capi stubs, primops-float's libm
+  C path and `foreign-call-dynamic`: codegen's ccalls (dynamic ones
+  too), the capi stubs, primops-float's libm
   calls, primops-addr's `memmove` and `memset`, sched's `poll` (it
   runs with no thread current, so the cache is scratch there).
   The runtime's own C work leaves the cache alone, as GHC's RTS runs

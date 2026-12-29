@@ -270,19 +270,30 @@
   is Core's: codegen passes it to foreign-call, where a safe or
   interruptible call runs between the scheduler's hooks (D191 (7) 6,
   D306).
-  Lowered: a ccall of a static function, any static primcall, and a
-  static capi call, which becomes a ccall of its C stub (Note [capi
-  calls]). The runtime has entries for the two panics (stg_paniczh,
-  stg_absentErrorzh); for another primcall label codegen makes a
-  procedure that raises when called, so the module still loads (as
-  D116 for a missing C symbol: Prim.Ext has
+  Lowered: a ccall of a static function, a dynamic ccall, any static
+  primcall, and a static capi call, which becomes a ccall of its C
+  stub (Note [capi calls]). The runtime has entries for the two
+  panics (stg_paniczh, stg_absentErrorzh); for another primcall label
+  codegen makes a procedure that raises when called, so the module
+  still loads (as D116 for a missing C symbol: Prim.Ext has
   stg_getThreadAllocationCounterzh).
-  Unsupported in M2, at the binding: a dynamic target (ccall or
-  capi), a ccall of a static value (#f), a capi header that can't be
-  included or a capi label that is no C identifier (Note [capi
-  calls]), and the label of a foreign import wrapper's stub (an
-  fwrapper label). Any other label literal (&sym) is a lit atom
-  (Note [Label atoms] in (vhc backend rep)).
+
+  A dynamic ccall (foreign import ccall "dynamic", D308) keeps its
+  target: prim (foreign ccall S dynamic ARG-REPS RES-REP). GHC has
+  already unboxed the FunPtr, so the first arg is its Addr#. Lowering
+  checks that the first flat arg rep is addr (only hand-written Core
+  breaks it: a diag). Codegen calls it through foreign-call-dynamic
+  (Note [Prims] in (vhc backend codegen)). Its eta fun is as for a
+  static call: GHC leaves State# out, so $wccall = \ds0 ds1 -> fcall
+  ds0 ds1, addr first.
+
+  Unsupported in M2, at the binding: a dynamic capi call, a dynamic
+  primcall (GHC has no foreign import prim "dynamic"), a ccall of a
+  static value (#f), a capi header that can't be included or a capi
+  label that is no C identifier (Note [capi calls]), and the label of
+  a foreign import wrapper's stub (an fwrapper label). Any other
+  label literal (&sym) is a lit atom (Note [Label atoms] in (vhc
+  backend rep)).
   |#
 
   #| Note [capi calls]
@@ -1504,6 +1515,7 @@
                      (ir:make-foreign conv safety target arg-reps res-rep)])]
               [node (lambda (as) (ir:make-prim op as ir:read_write_effect #t))]
               [slots (map lazy-slot (list-head arg-reps (min n m)))])
+         (check-dynamic-address target arg-reps)
          (cond
            [(= n m) (lower-args env args slots node)]
            [(< n m)
@@ -1515,14 +1527,15 @@
            [else (error 'lower-fcall-app "foreign call applied to too many args" head)]))]
       [else (error 'lower-fcall-app "no fcall" head)]))
 
-  ;; Raises unless M2 lowers a call of conv to target: a ccall of a
-  ;; static function, a static capi call or a static primcall.
+  ;; Raises unless we lower a call of conv to target: a ccall of a
+  ;; static function, a dynamic ccall, a static capi call or a static
+  ;; primcall.
   (define (check-fcall conv target)
     (match target
       [(core:dynamic)
        (match conv
          [(core:capi) (unsupported-m2 "dynamic capi foreign call" target)]
-         [(core:ccall) (unsupported-m2 "dynamic foreign call" target)]
+         [(core:ccall) (void)]
          [(core:primcall) (unsupported-m2 "dynamic primcall" target)])]
       [(core:static label fun?)
        (match conv
@@ -1531,6 +1544,17 @@
           (unless fun?
             (unsupported-m2 (string-append "foreign import of the value " label) target))]
          [(core:primcall) (void)])]))
+
+  ;; Raises unless the first flat arg rep of a dynamic call is addr,
+  ;; the C function's address (GHC's FunPtr, unboxed). GHC always
+  ;; gives one, so only hand-written Core fails.
+  (define (check-dynamic-address target arg-reps)
+    (match target
+      [(core:dynamic)
+       (let ([flat (concat (map flat-reps arg-reps))])
+         (unless (and (pair? flat) (core:addr? (car flat)))
+           (unsupported-m2 "dynamic foreign call with no Addr# first arg" target)))]
+      [(core:static _ _) (void)]))
 
   ;; The static target of the C stub of a capi call of target with
   ;; header and reps args and res. See Note [capi calls].

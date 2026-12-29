@@ -9,8 +9,9 @@
 ;;; cleans up. The C side is libc's qsort (safe and unsafe), and
 ;;; foreign procedures on our own entries (direct): an unsafe one
 ;;; starts the callable at count 1, a safe one (between sched's
-;;; hooks, as ffi's wrapper) at count 2. hs-main's cases (main's
-;;; wait, the exits, runIO and runNonIO) run in a child process.
+;;; hooks, as ffi's wrapper) at count 2. ffi's dynamic calls of an
+;;; entry's address are callers too. hs-main's cases (main's wait,
+;;; the exits, runIO and runNonIO) run in a child process.
 (import (chezscheme) (tests harness) (tests rt-util)
         (vhc runtime callback)
         (vhc runtime thread)
@@ -18,7 +19,8 @@
         (only (vhc runtime sched) prim:fork^ prim:yield^ safe-call-enter!
               safe-call-leave! set-scheduler-quantum! timer-counts set-deadlock-hooks!
               raise-in! live-thread-count)
-        (only (vhc runtime ffi) foreign-call current-errno set-current-errno!
+        (only (vhc runtime ffi) foreign-call foreign-call-dynamic set-safe-call-hooks!
+              current-errno set-current-errno!
               call-c-finalizer c-finalizer-running? make-string-literal
               string-literal-address)
         (only (vhc runtime stable) prim:makeStablePtr^ prim:deRefStablePtr^)
@@ -189,6 +191,35 @@
      (check-equal! (string-append label " caller: what the callback saw") seen-ok seen)
      (clean! (string-append label " caller"))))
  '(unsafe safe))
+
+;; The same through ffi's dynamic calls, as a "dynamic" import of the
+;; entry's address. A safe one goes through the hooks and enters the
+;; callable at count 2, inside its window; an unsafe one takes no hook
+;; and enters at count 1 (enter! raises on anything else). The hooks
+;; are wrapped with counters.
+(for-each
+ (lambda (safety hooks)
+   (let ([label (string-append "dynamic " (symbol->string safety))]
+         [p (foreign-call-dynamic '(int32 int32) 'int32 safety)]
+         [enters 0]
+         [leaves 0])
+     (set! seen #f)
+     (set-safe-call-hooks! (lambda (status)
+                             (set! enters (+ enters 1))
+                             (safe-call-enter! status))
+                           (lambda ()
+                             (set! leaves (+ leaves 1))
+                             (safe-call-leave!)))
+     (let ([r (as-caller (lambda () (p add-entry 2 3)))])
+       (set-safe-call-hooks! safe-call-enter! safe-call-leave!)
+       (check-equal! (string-append label " caller: the value and the state after")
+                     (cons 5 after-ok)
+                     r))
+     (check-equal! (string-append label " caller: the hooks") hooks (list enters leaves))
+     (check-equal! (string-append label " caller: what the callback saw") seen-ok seen)
+     (clean! (string-append label " caller"))))
+ '(unsafe safe)
+ '((0 0) (1 1)))
 
 ;;; Adjustors (Note [Adjustors]): rts:createAdjustor through
 ;;; foreign-call, as a "wrapper" import's binding calls it

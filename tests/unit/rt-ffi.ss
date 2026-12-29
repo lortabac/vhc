@@ -1,5 +1,5 @@
 ;;; Tests for foreign calls, the rts: dispatch, errno, safe calls,
-;;; label literals, the RTS panic entries and primops-misc
+;;; dynamic calls, label literals, the RTS panic entries and primops-misc
 ;;; (docs/runtime.md). An rt- test: it runs against both variants.
 ;;;
 ;;; Only libc functions with good args are called. Every address is
@@ -48,6 +48,7 @@
 (check-equal! "ffi exports"
               (sort-symbols
                '(make-string-literal string-literal-address foreign-call
+                 foreign-call-dynamic dynamic-maker-cache-count dynamic-maker-form
                  foreign-procedure-for call-c-finalizer set-safe-call-hooks!
                  rep->arg-type rep->result-type
                  c-finalizer-running? reset-c-finalizer-count!
@@ -474,6 +475,189 @@
 (check-equal! "safe: getErrno after a failed read" ebadf (get-errno))
 (set-errno 0)
 (real-errno-set! 0)
+
+;;; Dynamic calls (Note [Dynamic calls] in ffi.sls)
+
+;; The address of libc function name.
+(define (c-address name) ((foreign-label name 'function)))
+
+(define getpid-address (c-address "getpid"))
+(define labs-address (c-address "labs"))
+
+(check-equal! "dynamic: unsafe labs" 5
+              ((foreign-call-dynamic '(int) 'int 'unsafe) labs-address -5))
+(check-equal! "dynamic: safe labs" 7
+              ((foreign-call-dynamic '(int) 'int 'safe) labs-address -7))
+(check! "dynamic: safe labs, after" (after-call-ok?))
+(check-equal! "dynamic: safe getpid" (getpid)
+              ((foreign-call-dynamic '() 'int32 'safe) getpid-address))
+(check-equal! "dynamic: interruptible getpid" (getpid)
+              ((foreign-call-dynamic '() 'int32 'interruptible) getpid-address))
+(check! "dynamic: interruptible, after" (after-call-ok?))
+(check-equal! "dynamic: a void result gives one value" 1
+              (length (vals (lambda ()
+                              ((foreign-call-dynamic '(addr) 'void 'unsafe)
+                               (c-address "free") 0)))))
+
+;; The status the C side sees: qsort through a dynamic call, with
+;; compare looking at the thread.
+(define (dynamic-qsort-of safety)
+  (let ([q (foreign-call-dynamic '(unlifted word word addr) 'void safety)]
+        [a (c-address "qsort")])
+    (lambda (bv n size cmp) (q a bv n size cmp))))
+
+(check-equal! "dynamic qsort, safe: status 10, 'foreign, count 1"
+              (list 1 2 (list status-blocked-on-foreign-call 'foreign 1))
+              (sort-two! (dynamic-qsort-of 'safe) plain-compare))
+(check-equal! "dynamic qsort, interruptible: status 11"
+              (list 1 2 (list status-blocked-on-foreign-call-interruptible 'foreign 1))
+              (sort-two! (dynamic-qsort-of 'interruptible) plain-compare))
+(check-equal! "dynamic qsort, unsafe: status 0, count 0"
+              (list 1 2 (list status-running #f 0))
+              (sort-two! (dynamic-qsort-of 'unsafe) plain-compare))
+(check! "dynamic qsort: after" (after-call-ok?))
+
+;; The hooks: one of each for a safe dynamic call, with its status,
+;; none for an unsafe one.
+(let ([statuses '()] [leaves 0]
+      [safe (foreign-call-dynamic '() 'int32 'safe)]
+      [interruptible (foreign-call-dynamic '() 'int32 'interruptible)]
+      [unsafe (foreign-call-dynamic '() 'int32 'unsafe)])
+  (dynamic-wind
+   (lambda ()
+     (set-safe-call-hooks! (lambda (status)
+                             (set! statuses (cons status statuses))
+                             (safe-call-enter! status))
+                           (lambda ()
+                             (set! leaves (+ leaves 1))
+                             (safe-call-leave!))))
+   (lambda ()
+     (safe getpid-address)
+     (interruptible getpid-address)
+     (unsafe getpid-address)
+     (check-equal! "dynamic hooks: the statuses, none for unsafe"
+                   (list (list status-blocked-on-foreign-call
+                               status-blocked-on-foreign-call-interruptible)
+                         2)
+                   (list (reverse statuses) leaves)))
+   (lambda () (set-safe-call-hooks! safe-call-enter! safe-call-leave!))))
+
+;; errno, as for a static call.
+(for-each
+ (lambda (safety)
+   (let ([label (format "dynamic ~a" safety)]
+         [read (foreign-call-dynamic '(int32 addr word) 'int64 safety)]
+         [pid (foreign-call-dynamic '() 'int32 safety)])
+     (set-errno 12345)
+     (real-errno-set! 0)
+     (pid getpid-address)
+     (check-equal! (string-append label ": errno kept across getpid") 12345 (get-errno))
+     (check-equal! (string-append label ": a failed read gives -1") -1
+                   (read (c-address "read") -1 0 0))
+     (clobber-errno!)
+     (check-equal! (string-append label ": getErrno after a failed read") ebadf
+                   (get-errno))
+     (set-errno 0)
+     (real-errno-set! 0)))
+ '(unsafe safe))
+
+;; The pinned rule. Unsafe takes an unpinned byte array.
+(define strlen-address (c-address "strlen"))
+
+(let ([c (raised (lambda ()
+                   ((foreign-call-dynamic '(unlifted) 'int 'safe)
+                    strlen-address (bytevector 104 105 0))))])
+  (check! "dynamic safe: unpinned, not a haskell exception"
+          (and (condition? c) (not (haskell-exception? c))))
+  (check-equal! "dynamic safe: unpinned, the message"
+                "dynamic: arg 0 of a safe call is not a pinned byte array"
+                (and c (formatted c))))
+(check! "dynamic safe: unpinned, after" (after-call-ok?))
+(check-equal! "dynamic safe: a pinned one" 2
+              (let ([bv (make-pinned-bytevector 3 0)])
+                (bytevector-u8-set! bv 0 104)
+                (bytevector-u8-set! bv 1 105)
+                ((foreign-call-dynamic '(unlifted) 'int 'safe) strlen-address bv)))
+(check-equal! "dynamic unsafe: unpinned is fine" 2
+              ((foreign-call-dynamic '(unlifted) 'int 'unsafe)
+               strlen-address (bytevector 104 105 0)))
+
+;; The arity: the address, then one per rep.
+(for-each
+ (lambda (n)
+   (check-equal! (format "dynamic arity ~a" n) (expt 2 (+ n 1))
+                 (procedure-arity-mask
+                  (foreign-call-dynamic (make-list n 'int) 'int 'unsafe))))
+ '(0 1 2 3 4 5 6 9))
+(let ([c (raised (lambda ()
+                   ((foreign-call-dynamic '(int int int int int) 'int 'unsafe) 0 1 2)))])
+  (check! "dynamic arity 5: a wrong count raises first"
+          (and (condition? c)
+               (contains? (condition-text c) "incorrect number of arguments 3"))))
+(check-equal! "dynamic arity 5: select" 0
+              ((foreign-call-dynamic '(int32 addr addr addr unlifted) 'int32 'unsafe)
+               (c-address "select") 0 0 0 0 (make-bytevector 16 0)))
+
+;; One maker per signature, made at the first call. The safety
+;; counts; the address does not.
+(let* ([n0 (dynamic-maker-cache-count)]
+       [a (foreign-call-dynamic '(addr addr) 'int32 'unsafe)]
+       [b (foreign-call-dynamic '(addr addr) 'int32 'unsafe)]
+       [n1 (dynamic-maker-cache-count)]
+       [x (literal-address "ab")]
+       [y (literal-address "ab")])
+  (check-equal! "dynamic makers: none at load" n0 n1)
+  (check-equal! "dynamic makers: strcmp" 0 (a (c-address "strcmp") x y))
+  (check-equal! "dynamic makers: strcoll" 0 (b (c-address "strcoll") x y))
+  (check-equal! "dynamic makers: one per signature" (+ n0 1)
+                (dynamic-maker-cache-count))
+  ((foreign-call-dynamic '(addr addr) 'int32 'safe) (c-address "strcmp") x y)
+  (check-equal! "dynamic makers: the safety counts" (+ n0 2)
+                (dynamic-maker-cache-count)))
+
+;; The order in the maker: the caller's body is one let that makes
+;; the foreign procedure, and the errno write is inside it, so it
+;; comes after (Note [Dynamic calls]). Safe and unsafe.
+(define (tree-has? d x)
+  (or (eq? d x) (and (pair? d) (or (tree-has? (car d) x) (tree-has? (cdr d) x)))))
+
+(for-each
+ (lambda (safety)
+   (let* ([form (dynamic-maker-form '(unlifted int) 'int safety)]
+          [caller (caddr form)]
+          [body (cddr caller)])
+     (check! (format "dynamic maker form, ~a: (lambda (fptr a0 a1) (let ...))" safety)
+             (and (eq? (car caller) 'lambda)
+                  (equal? (cadr caller) '(fptr a0 a1))
+                  (= (length body) 1)
+                  (eq? (car (car body)) 'let)))
+     (let ([l (car body)])
+       (check-equal! (format "dynamic maker form, ~a: the let makes p" safety)
+                     '((p (foreign-procedure __errno fptr (u8* integer-64) integer-64)))
+                     (cadr l))
+       (check! (format "dynamic maker form, ~a: the errno write is inside" safety)
+               (tree-has? (cddr l) 'foreign-set!)))))
+ '(unsafe safe))
+
+;; Bad reps and safety raise when the procedure is made.
+(for-each
+ (lambda (reps)
+   (check-error! (format "dynamic: bad arg reps ~s" reps)
+                 (lambda () (foreign-call-dynamic reps 'int 'unsafe))))
+ '((zero) (lifted) (void) ("int") (addr . addr) addr))
+(for-each
+ (lambda (rep)
+   (check-error! (format "dynamic: bad result rep ~s" rep)
+                 (lambda () (foreign-call-dynamic '(addr) rep 'unsafe))))
+ '(zero lifted unlifted "int" #f))
+(let ([c (raised (lambda () (foreign-call-dynamic '(int) 'int 'sometimes)))])
+  (check-equal! "dynamic: a bad safety raises at once"
+                "not unsafe, safe or interruptible"
+                (and c (condition-message c))))
+(check-equal! "dynamic: the reps are checked by foreign-call-dynamic"
+              'foreign-call-dynamic
+              (condition-who
+               (raised (lambda () (foreign-call-dynamic '(zero) 'int 'safe)))))
 
 ;;; Label literals (Note [Label literals])
 

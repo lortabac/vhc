@@ -1042,10 +1042,12 @@ and the Haskell side calls the wrapper with a plain ccall.
   stays on the call, so a safe capi call runs between the
   scheduler's hooks (D306). Note [capi calls] in
   `(vhc backend lower)`, Note [capi names] in `(vhc backend names)`.
-- A dynamic capi call is still "unsupported in M2" (exit 1). So is a
-  header that can't go inside `#include "…"` (empty, a `"`, a `\`,
-  not printable ASCII), and a label that is not an ASCII C
-  identifier (GHC also takes unicode letters, `.` and `@`).
+- A dynamic capi call is "unsupported in M2" (exit 1). A dynamic
+  ccall lowers (see "Dynamic calls").
+- A header that can't go inside `#include "…"` (empty, a `"`, a `\`,
+  not printable ASCII) is "unsupported in M2" too, and so is a label
+  that is not an ASCII C identifier (GHC also takes unicode letters,
+  `.` and `@`).
 - A stub whose bytes did not change is not written again, so its
   mtime stays. The C library must be rebuilt whenever a stub
   changes: K has no hash, so an old library would call the wrong
@@ -1114,6 +1116,29 @@ seed `OUT/libvhcrts.so` (spec §5.5, D246). Linux only in M3.
 - `make trunk-build` runs it for each package with C, with a stamp
   (see "trunk-build", "C libraries").
 
+## Dynamic calls
+
+A `foreign import ccall "dynamic"` call is an fcall with target
+`dynamic`. GHC has already unboxed the `FunPtr`, so the first arg is
+its `Addr#`.
+
+- Lowering keeps it as `prim (foreign ccall S dynamic ARGS RES)`,
+  any safety. GHC's `$wccall` for it is an eta fun, the address
+  first, as for a static call. A first flat arg rep that is not
+  `addr` is "unsupported in M2: dynamic foreign call with no Addr#
+  first arg" (only hand-written Core). The IR lint checks it too
+  ("dynamic address"). A dynamic capi call and a dynamic primcall
+  are unsupported.
+- Codegen binds one `(define U:M.%dK (foreign-call-dynamic '(R …)
+  'RES 'S))` per distinct (reps after the address, result, safety),
+  K from 0 in first-use order. A safe and an unsafe call get two.
+  The site is `(U:M.%dK ADDR A …)`. `--dump-scheme` shows the `%dK`
+  defines after the `%fK` ones.
+- The runtime makes the C procedure from the address at each call
+  (docs/runtime.md, ffi). errno, the pinned rule and the safe-call
+  hooks work as for a static call. A NULL `FunPtr` is undefined, as
+  in GHC.
+
 ## Label literals
 
 A label literal `&sym` (`(lit (label "sym" FOD))` in Core: GHC's
@@ -1122,7 +1147,7 @@ A label literal `&sym` (`(lit (label "sym" FOD))` in Core: GHC's
 - Codegen binds one `(define U:M.%lK (foreign-label "sym" 'data))`
   (or `'function`) per distinct (sym, FOD) of the module, K from 0 in
   first-use order. Each use is the call `(U:M.%lK)`. `--dump-scheme`
-  shows them after the `%fK` defines.
+  shows them after the `%fK` and `%dK` defines.
 - The address is found at the first use, not at load (docs/runtime.md,
   label literals): an `rts:` data entry (`RtsFlags`,
   `enabled_capabilities`), else the C symbol, else a Chez error

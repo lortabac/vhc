@@ -11,6 +11,10 @@
 ;;; is one (Note [RTS dispatch]), else the C function (Note [Foreign
 ;;; calls]).
 ;;;
+;;; A dynamic ccall (foreign import "dynamic") is a procedure from
+;;; foreign-call-dynamic. It takes the C function's address first
+;;; (Note [Dynamic calls]).
+;;;
 ;;; A label literal (&S) is a procedure from foreign-label. It finds
 ;;; the address at its first call (Note [Label literals]).
 ;;;
@@ -24,14 +28,15 @@
 ;;; checker-only STYLE rule, and does:
 ;;; - top-level mutable variables: the literal registry, the foreign
 ;;;   procedure caches, the C finalizer procedure caches (two eqv
-;;;   tables by fptr, filled through cache!), the libc flag, the C
-;;;   finalizer makers, the (vhc runtime) environment of the rts:
-;;;   lookup (with its flag), the errno cache, the errno address and
-;;;   the two safe-call hooks (set by sched at load), and the count
-;;;   of C finalizers running (c-finalizer-running?). The caches
-;;;   change in interrupt windows (Note [Foreign calls]). M12 needs a
-;;;   lock on them, one errno address per OS thread and one errno
-;;;   cache per capability;
+;;;   tables by fptr, filled through cache!), the dynamic call
+;;;   callers (a table by signature, filled through cache!), the libc
+;;;   flag, the C finalizer makers, the (vhc runtime) environment of
+;;;   the rts: lookup (with its flag), the errno cache, the errno
+;;;   address and the two safe-call hooks (set by sched at load), and
+;;;   the count of C finalizers running (c-finalizer-running?). The
+;;;   caches change in interrupt windows (Note [Foreign calls]). M12
+;;;   needs a lock on them, one errno address per OS thread and one
+;;;   errno cache per capability;
 ;;; - guard in rts-value, so a missing (vhc runtime) leaves the C path
 ;;;   (Note [RTS dispatch]), and in call-c-finalizer, to take its
 ;;;   count back down on a raise (it raises again);
@@ -49,12 +54,14 @@
     ;; String literals
     make-string-literal string-literal-address
     ;; Foreign calls
-    foreign-call foreign-procedure-for call-c-finalizer set-safe-call-hooks!
+    foreign-call foreign-call-dynamic foreign-procedure-for call-c-finalizer
+    set-safe-call-hooks!
     rep->arg-type rep->result-type
     ;; Callbacks
     c-finalizer-running? reset-c-finalizer-count!
     ;; For the tests
-    c-finalizer-cache-count foreign-procedure-cache-count
+    c-finalizer-cache-count foreign-procedure-cache-count dynamic-maker-cache-count
+    dynamic-maker-form
     ;; errno
     current-errno set-current-errno!
     ;; Label literals
@@ -350,11 +357,11 @@
   thread, and a cache per capability.
 
   Which calls carry errno: the Haskell ones. That is foreign-call's
-  C path: every codegen ccall, the capi stubs, primops-float's libm
-  calls, primops-addr's memmove and memset, sched's poll (it runs
-  with no thread current, so the cache is scratch there). The
-  runtime's own work leaves the cache alone, as GHC's RTS runs with
-  errno saved in the TSO:
+  C path and foreign-call-dynamic: every codegen ccall, the capi
+  stubs, primops-float's libm calls, primops-addr's memmove and
+  memset, sched's poll (it runs with no thread current, so the cache
+  is scratch there). The runtime's own work leaves the cache alone,
+  as GHC's RTS runs with errno saved in the TSO:
   - foreign-procedure-for is raw (one value, no cache). rts.sls and
     primops-bytearray use it. They may change the real errno: that
     no longer matters, as the next Haskell call writes it first.
@@ -433,27 +440,40 @@
           (begin
             (unless (ensure-entry! name)
               (errorf 'foreign-call "unresolved foreign symbol ~a" name))
-            (let* ([args (map (lambda (i) (string->symbol (format "a~a" i)))
-                              (iota (length types)))]
-                   [call `(let-values ([(r e) (p ,@args)])
-                            (set-box! cell e)
-                            ,@(if status '((leave)) '())
-                            r)]
-                   [write-errno '(($primitive 3 foreign-set!) 'int addr 0 (unbox cell))]
-                   [body (if status
-                             `(,@(pinned-checks name arg-reps args)
-                               (enter ,status)
-                               ,write-errno
-                               ,call)
-                             `(,write-errno ,call))]
+            (let* ([args (arg-names types)]
                    [maker (eval `(lambda (cell addr enter leave pinned? raise-unpinned)
                                    (let ([p (foreign-procedure __errno ,name ,types
                                                                ,res)])
-                                     (lambda ,args ,@body)))
+                                     (lambda ,args
+                                       ,@(errno-call-body name arg-reps args status))))
                                 (scheme-environment))]
                    [p (maker errno-cell (get-errno-address) safe-enter! safe-leave!
                              pinned-bytevector? raise-unpinned)])
               (cache! errno-procedures key p))))))
+
+  ;; The names a0 a1 … of a wrapper's args, one per type.
+  (define (arg-names types)
+    (map (lambda (i) (string->symbol (format "a~a" i)))
+         (iota (length types))))
+
+  ;; The body of an eval'd wrapper that calls p, an __errno foreign
+  ;; procedure, on args (Note [errno]). status as errno-procedure-for:
+  ;; a safe call adds the pinned checks and the hooks (Note [Foreign
+  ;; calls]). The body's free names are p, the args and the maker's
+  ;; params: cell addr enter leave pinned? raise-unpinned. name is for
+  ;; the pinned error.
+  (define (errno-call-body name arg-reps args status)
+    (let ([call `(let-values ([(r e) (p ,@args)])
+                   (set-box! cell e)
+                   ,@(if status '((leave)) '())
+                   r)]
+          [write-errno '(($primitive 3 foreign-set!) 'int addr 0 (unbox cell))])
+      (if status
+          `(,@(pinned-checks name arg-reps args)
+            (enter ,status)
+            ,write-errno
+            ,call)
+          `(,write-errno ,call))))
 
   ;; The pinned checks of a safe call: one per unlifted arg (Note
   ;; [Foreign calls]). args are the wrapper's arg names.
@@ -626,6 +646,110 @@
            ;; The wrapper checks the count, so the arity is exact.
            (let ([f (lambda args (apply (get) args))])
              (make-arity-wrapper-procedure f (expt 2 n) #f))]))))
+
+  ;;; Dynamic calls
+
+  #| Note [Dynamic calls]
+
+  (foreign-call-dynamic ARG-REPS RES-REP SAFETY) is what codegen binds
+  once per dynamic ccall signature of a module (Note [Prims] in (vhc
+  backend codegen)). ARG-REPS are the reps of the args after the
+  address. It checks the reps and the safety at once, as
+  foreign-call, and gives a procedure of n+1 args: the C function's
+  address (an integer, the FunPtr's Addr#), then one arg per rep.
+
+  At its first call it gets the signature's caller from
+  dynamic-callers, a table by (status res . types), filled through
+  cache! (Note [Foreign calls]). On a miss, dynamic-maker-form gives
+  the maker, which is eval'd once per signature:
+
+    (lambda (cell addr enter leave pinned? raise-unpinned)
+      (lambda (fptr a0 ...)
+        (let ([p (foreign-procedure __errno fptr (TYPE ...) RES)])
+          PINNED-CHECKS (enter STATUS) ERRNO-WRITE CALL)))
+
+  The maker is applied to the errno cell and address, the two hooks
+  and the pinned check, as errno-procedure-for's. What it gives is the
+  caller, the inner lambda. The let's body is the one of a static
+  call (errno-call-body): errno, the pinned checks and the hooks work
+  the same. An unsafe call has no checks and no hooks.
+
+  - p is made at each call, from the address. It allocates (about 48
+    bytes), and an allocation can change the real errno (Note
+    [errno]). So p is made first, before the errno write. rt-ffi.ss
+    checks the form's shape.
+  - There is no cache by address: spike S11 measured the call with p
+    made each time against one cached by address, and found no
+    difference (-2.2 / +0.1 ns, noise).
+  - There is no rts: dispatch: the address is a C function's.
+  - A NULL address, or one that is not a C function of that
+    signature, is undefined, as in GHC (it may crash the process).
+  |#
+
+  ;; Signature (status res . types) -> caller (fptr a0 ...) (Note
+  ;; [Dynamic calls]).
+  (define dynamic-callers (make-hashtable equal-hash equal?))
+
+  ;; How many dynamic call makers are built: one per caller in the
+  ;; table. For the tests.
+  (define (dynamic-maker-cache-count) (hashtable-size dynamic-callers))
+
+  ;; The maker datum of a dynamic call of arg-reps (Chez types types)
+  ;; with Chez result type res, at status (#f: unsafe). See Note
+  ;; [Dynamic calls].
+  (define (maker-form arg-reps types res status)
+    (let ([args (arg-names types)])
+      `(lambda (cell addr enter leave pinned? raise-unpinned)
+         (lambda (fptr ,@args)
+           (let ([p (foreign-procedure __errno fptr ,types ,res)])
+             ,@(errno-call-body "dynamic" arg-reps args status))))))
+
+  ;; The maker datum for foreign-call-dynamic's args, checked as it
+  ;; checks them. For the tests.
+  (define (dynamic-maker-form arg-reps res-rep safety)
+    (maker-form arg-reps
+                (arg-types 'foreign-call-dynamic arg-reps)
+                (check-result-type 'foreign-call-dynamic res-rep)
+                (safety-status safety)))
+
+  ;; The caller of a dynamic call of arg-reps (Chez types types) with
+  ;; Chez result type res, at status (#f: unsafe). Its maker is
+  ;; eval'd once per signature.
+  (define (dynamic-caller arg-reps types res status)
+    (let ([key (cons status (cons res types))])
+      (or (hashtable-ref dynamic-callers key #f)
+          (let* ([maker (eval (maker-form arg-reps types res status)
+                              (scheme-environment))]
+                 [p (maker errno-cell (get-errno-address) safe-enter! safe-leave!
+                           pinned-bytevector? raise-unpinned)])
+            (cache! dynamic-callers key p)))))
+
+  ;; A procedure that calls the C function at its first arg, an
+  ;; address, with one more arg per rep of arg-reps, the result as
+  ;; res-rep. safety: 'unsafe, 'safe or 'interruptible. Checks the
+  ;; reps and the safety now (Note [Dynamic calls]).
+  (define (foreign-call-dynamic arg-reps res-rep safety)
+    (let ([types (arg-types 'foreign-call-dynamic arg-reps)]
+          [res (check-result-type 'foreign-call-dynamic res-rep)]
+          [status (safety-status safety)]
+          [proc #f])
+      ;; The caller, found at the first call.
+      (define (get)
+        (or proc
+            (let ([p (dynamic-caller arg-reps types res status)])
+              (set! proc p)
+              p)))
+      (let ([n (length arg-reps)])
+        (case n
+          [(0) (lambda (f) ((get) f))]
+          [(1) (lambda (f a) ((get) f a))]
+          [(2) (lambda (f a b) ((get) f a b))]
+          [(3) (lambda (f a b c) ((get) f a b c))]
+          [(4) (lambda (f a b c d) ((get) f a b c d))]
+          [else
+           ;; The wrapper checks the count, so the arity is exact.
+           (let ([g (lambda args (apply (get) args))])
+             (make-arity-wrapper-procedure g (expt 2 (+ n 1)) #f))]))))
 
   ;;; Label literals
 

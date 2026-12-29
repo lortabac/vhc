@@ -74,6 +74,10 @@
 (check-equal! "foreign 12, escapes" "a%:b:A%%B.%f12"
               (symbol->string (foreign-symbol "a:b" "A%B" 12)))
 (check-error! "foreign -1" (lambda () (foreign-symbol "u" "M" -1)))
+(check-equal! "dynamic 0" "u:M.%d0" (symbol->string (dynamic-symbol "u" "M" 0)))
+(check-equal! "dynamic 4, escapes" "a%:b:A%%B.%d4"
+              (symbol->string (dynamic-symbol "a:b" "A%B" 4)))
+(check-error! "dynamic -1" (lambda () (dynamic-symbol "u" "M" -1)))
 (check-equal! "label 0" "u:M.%l0" (symbol->string (label-symbol "u" "M" 0)))
 (check-equal! "label 5, escapes" "a%:b:A%%B.%l5"
               (symbol->string (label-symbol "a:b" "A%B" 5)))
@@ -97,7 +101,7 @@
                "C:Eq" "$fld:T:x" "|" "a|b" "B.c" "λ" "x y" "\\" "\"" "1" "%." "%:"))
 
 ;; (kind expected symbol): kind is top, rtd, thunk, string, foreign,
-;; label or local.
+;; dynamic, label or local.
 (define (case-of kind expected sym) (list kind expected sym))
 
 ;; The top, rtd and thunk code cases of e name n.
@@ -139,6 +143,7 @@
   (append (apply append (map e-cases e-names))
           (module-entry-cases 'string string-symbol)
           (module-entry-cases 'foreign foreign-symbol)
+          (module-entry-cases 'dynamic dynamic-symbol)
           (module-entry-cases 'label label-symbol)
           (apply append (map l-cases occs))))
 
@@ -149,6 +154,7 @@
         (pair 'thunk (opt-thunk->list (decode-thunk-code sym)))
         (pair 'string (opt-string->list (decode-string sym)))
         (pair 'foreign (opt-string->list (decode-foreign sym)))
+        (pair 'dynamic (opt-string->list (decode-dynamic sym)))
         (pair 'label (opt-string->list (decode-label sym)))
         (pair 'local (opt-name->list (decode-local sym)))))
 
@@ -158,7 +164,7 @@
      (let ([kind (car c)] [expected (cadr c)] [sym (caddr c)])
        (not (equal? (decodes sym)
                     (map (lambda (k) (pair k (if (eq? k kind) expected 'none)))
-                         '(top rtd thunk string foreign label local))))))
+                         '(top rtd thunk string foreign dynamic label local))))))
    cases))
 
 (check-equal! "round trip, other decoders none" '() (map caddr bad-cases))
@@ -179,11 +185,12 @@
                              "u%.:M.x" "u:A%.b.c" "u:M" "u" "map" "x" "a.b" "%v1" ""
                              "u:M.%s" "u:M.%s01" "u:M.%sx" "u:M.x%s0" "u:M.%s0%%"
                              "u:M.%f" "u:M.%f01" "u:M.%fx" "u:M.x%f0" "u:M.%f0%%"
+                             "u:M.%d" "u:M.%d01" "u:M.%dx" "u:M.x%d0" "u:M.%d0%%"
                              "u:M.%l" "u:M.%l01" "u:M.%lx" "u:M.x%l0" "u:M.%l0%%"))))
 
 ;; Every symbol of up to 4 chars over a small alphabet: a decoder that
 ;; accepts it re-encodes it to the same symbol, and at most one does.
-(define alphabet '(#\% #\. #\: #\t #\r #\s #\f #\l #\0 #\a))
+(define alphabet '(#\% #\. #\: #\t #\r #\s #\f #\d #\l #\0 #\a))
 
 ;; The strings of n chars over alphabet.
 (define (strings-of n)
@@ -201,6 +208,7 @@
         [thunk (decode-thunk-code sym)]
         [str (decode-string sym)]
         [foreign (decode-foreign sym)]
+        [dynamic (decode-dynamic sym)]
         [label (decode-label sym)]
         [local (decode-local sym)])
     (append (if top (list (top-symbol top)) '())
@@ -215,6 +223,11 @@
                                       (core:e-module (fst foreign))
                                       (snd foreign)))
                 '())
+            (if dynamic
+                (list (dynamic-symbol (core:e-unit (fst dynamic))
+                                      (core:e-module (fst dynamic))
+                                      (snd dynamic)))
+                '())
             (if label
                 (list (label-symbol (core:e-unit (fst label)) (core:e-module (fst label))
                                     (snd label)))
@@ -224,7 +237,7 @@
 (define short-symbols
   (map string->symbol (apply append (map strings-of '(0 1 2 3 4)))))
 
-(check-equal! "short strings: count" 11111 (length short-symbols))
+(check-equal! "short strings: count" 16105 (length short-symbols))
 (check! "short strings: some decode"
         (> (length (filter (lambda (s) (pair? (re-encodings s))) short-symbols)) 100))
 (check-equal! "short strings: canonical and one form" '()

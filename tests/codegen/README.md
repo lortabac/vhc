@@ -79,11 +79,17 @@ ghc-internal modules they link against.
   process): strlen of a str (an addr arg, a word64 result), labs
   called unsafe and safe (two %f defines: the safety counts), srand
   (a void result, one value), a missing C symbol (loads, raises at
-  the call), sin under an eta fun ($wccall), the stg_paniczh
+  the call), sin under an eta fun ($wccall), labs and llabs through
+  dynamic calls of their addresses (dynLabs and dynLlabs unsafe, one
+  %d define; dynLabsS safe, a second; dynLabsI interruptible, a
+  third), select through its address with 5 args (dynSel), the
+  stg_paniczh
   primcall (a panic), the stg_vhcProbe primcall and closureSize#
   (stubs: the runtime lacks them), and two writeCharArray# at one
   index then a read (order) or at two (both): the order of effects,
-  and no eval dropped. The test passes the byte array in.
+  and no eval dropped. The test passes the byte array in. It checks
+  the %fK and %dK defines (the %d ones after the %f ones), the
+  dynamic site, then calls the tops at levels 3 and 2.
 - labels.vcore: label literals (S05.T01c), module Labels, with its
   own box Ptr: user reads the TraceFlags bytes of &RtsFlags (0), caps
   reads &enabled_capabilities (1), pfree gives &free (libc's), flags

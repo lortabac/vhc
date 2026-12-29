@@ -3,7 +3,7 @@
 ;;; not the .vcore.
 ;;;
 ;;; A static form whose e has a construct M2 doesn't lower (a dynamic
-;;; ccall). Its new top goes at the end of the module, but the diag
+;;; capi call). Its new top goes at the end of the module, but the diag
 ;;; must point at the line of the entry it came from (lab).
 ;;; unpackCString# is an extid already: float-statics must not add it
 ;;; again.
@@ -55,11 +55,11 @@
   ;; val = I# 42#
   ,(top-bind (me "val") int-t (boxed 42))
   ;; lab = makeStatic @[Char] (1, 2) (unpackCString# (dyn "f"#)), dyn
-  ;; a dynamic ccall
+  ;; a dynamic capi call (unsupported)
   ,(top-bind (me "lab") (sp-t (list-t char-t))
              (static (list-t char-t) 1 2
                      (app (gvar unpack)
-                          (app `(fcall ccall unsafe dynamic #f
+                          (app `(fcall capi unsafe dynamic #f
                                        ,(arr (prim-t "Addr#") (prim-t "Addr#")))
                                '(lit (string #vu8(102)))))))
   ;; after = val

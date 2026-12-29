@@ -778,6 +778,124 @@
         (var (l "ds" 0))
         (var (l "s" 1)))))
 
+  ;; fdyn = \p ds -> fcall safe dynamic p ds: under-applied, as GHC's
+  ;; $wccall, the address first
+  (nonrec
+    (id
+      (e "main" "Foreign" "fdyn")
+      (arrow tt many
+        (tcon (e "ghc-internal" "GHC.Internal.Prim" "Addr#"))
+        (arrow tt many
+          (tcon (e "ghc-internal" "GHC.Internal.Prim" "Double#"))
+          (arrow tt many
+            (tcon
+              (e "ghc-internal" "GHC.Internal.Prim" "State#")
+              (tcon (e "ghc-internal" "GHC.Internal.Prim" "RealWorld")))
+            (tcon
+              (e "ghc-internal" "GHC.Internal.Types" "Tuple2#")
+              (tprom
+                (e "ghc-internal" "GHC.Internal.Types" "TupleRep")
+                (tprom
+                  (e "ghc-internal" "GHC.Internal.Types" "[]")
+                  (tcon (e "ghc-internal" "GHC.Internal.Types" "RuntimeRep"))))
+              (tprom (e "ghc-internal" "GHC.Internal.Types" "DoubleRep"))
+              (tcon
+                (e "ghc-internal" "GHC.Internal.Prim" "State#")
+                (tcon (e "ghc-internal" "GHC.Internal.Prim" "RealWorld")))
+              (tcon (e "ghc-internal" "GHC.Internal.Prim" "Double#"))))))
+      lifted
+      #f)
+    (lam
+      ((id (l "p" 0) (tcon (e "ghc-internal" "GHC.Internal.Prim" "Addr#")) addr #f)
+       (id (l "ds" 1) (tcon (e "ghc-internal" "GHC.Internal.Prim" "Double#")) double #f))
+      (app
+        (fcall ccall safe dynamic #f
+          (arrow tt many
+            (tcon (e "ghc-internal" "GHC.Internal.Prim" "Addr#"))
+            (arrow tt many
+              (tcon (e "ghc-internal" "GHC.Internal.Prim" "Double#"))
+              (arrow tt many
+                (tcon
+                  (e "ghc-internal" "GHC.Internal.Prim" "State#")
+                  (tcon (e "ghc-internal" "GHC.Internal.Prim" "RealWorld")))
+                (tcon
+                  (e "ghc-internal" "GHC.Internal.Types" "Tuple2#")
+                  (tprom
+                    (e "ghc-internal" "GHC.Internal.Types" "TupleRep")
+                    (tprom
+                      (e "ghc-internal" "GHC.Internal.Types" "[]")
+                      (tcon (e "ghc-internal" "GHC.Internal.Types" "RuntimeRep"))))
+                  (tprom (e "ghc-internal" "GHC.Internal.Types" "DoubleRep"))
+                  (tcon
+                    (e "ghc-internal" "GHC.Internal.Prim" "State#")
+                    (tcon (e "ghc-internal" "GHC.Internal.Prim" "RealWorld")))
+                  (tcon (e "ghc-internal" "GHC.Internal.Prim" "Double#")))))))
+        (var (l "p" 0))
+        (var (l "ds" 1)))))
+
+  ;; fdynu = \p ds s -> fcall unsafe dynamic p ds s: fully applied, p the C
+  ;; function's address
+  (nonrec
+    (id
+      (e "main" "Foreign" "fdynu")
+      (arrow tt many
+        (tcon (e "ghc-internal" "GHC.Internal.Prim" "Addr#"))
+        (arrow tt many
+          (tcon (e "ghc-internal" "GHC.Internal.Prim" "Double#"))
+          (arrow tt many
+            (tcon
+              (e "ghc-internal" "GHC.Internal.Prim" "State#")
+              (tcon (e "ghc-internal" "GHC.Internal.Prim" "RealWorld")))
+            (tcon
+              (e "ghc-internal" "GHC.Internal.Types" "Tuple2#")
+              (tprom
+                (e "ghc-internal" "GHC.Internal.Types" "TupleRep")
+                (tprom
+                  (e "ghc-internal" "GHC.Internal.Types" "[]")
+                  (tcon (e "ghc-internal" "GHC.Internal.Types" "RuntimeRep"))))
+              (tprom (e "ghc-internal" "GHC.Internal.Types" "DoubleRep"))
+              (tcon
+                (e "ghc-internal" "GHC.Internal.Prim" "State#")
+                (tcon (e "ghc-internal" "GHC.Internal.Prim" "RealWorld")))
+              (tcon (e "ghc-internal" "GHC.Internal.Prim" "Double#"))))))
+      lifted
+      #f)
+    (lam
+      ((id (l "p" 0) (tcon (e "ghc-internal" "GHC.Internal.Prim" "Addr#")) addr #f)
+       (id (l "ds" 1) (tcon (e "ghc-internal" "GHC.Internal.Prim" "Double#")) double #f)
+       (id
+         (l "s" 2)
+         (tcon
+           (e "ghc-internal" "GHC.Internal.Prim" "State#")
+           (tcon (e "ghc-internal" "GHC.Internal.Prim" "RealWorld")))
+         zero
+         #f))
+      (app
+        (fcall ccall unsafe dynamic #f
+          (arrow tt many
+            (tcon (e "ghc-internal" "GHC.Internal.Prim" "Addr#"))
+            (arrow tt many
+              (tcon (e "ghc-internal" "GHC.Internal.Prim" "Double#"))
+              (arrow tt many
+                (tcon
+                  (e "ghc-internal" "GHC.Internal.Prim" "State#")
+                  (tcon (e "ghc-internal" "GHC.Internal.Prim" "RealWorld")))
+                (tcon
+                  (e "ghc-internal" "GHC.Internal.Types" "Tuple2#")
+                  (tprom
+                    (e "ghc-internal" "GHC.Internal.Types" "TupleRep")
+                    (tprom
+                      (e "ghc-internal" "GHC.Internal.Types" "[]")
+                      (tcon (e "ghc-internal" "GHC.Internal.Types" "RuntimeRep"))))
+                  (tprom (e "ghc-internal" "GHC.Internal.Types" "DoubleRep"))
+                  (tcon
+                    (e "ghc-internal" "GHC.Internal.Prim" "State#")
+                    (tcon (e "ghc-internal" "GHC.Internal.Prim" "RealWorld")))
+                  (tcon (e "ghc-internal" "GHC.Internal.Prim" "Double#")))))))
+        (var (l "p" 0))
+        (var (l "ds" 1))
+        (var (l "s" 2)))))
+
   ;; fpan = \a s -> fcall primcall stg_paniczh a s
   (nonrec
     (id

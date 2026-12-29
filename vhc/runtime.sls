@@ -60,7 +60,8 @@
     ;; (vhc runtime ffi)
     c-string->bytevector call-c-finalizer c-finalizer-cache-count set-safe-call-hooks!
     foreign-procedure-cache-count current-errno
-    foreign-call foreign-label
+    foreign-call foreign-call-dynamic dynamic-maker-cache-count dynamic-maker-form
+    foreign-label
     foreign-procedure-for make-string-literal rts:__hscore_get_errno
     rep->arg-type rep->result-type c-finalizer-running? reset-c-finalizer-count!
     rts:__hscore_set_errno rts:stg_absentErrorzh rts:stg_paniczh set-current-errno!

@@ -459,10 +459,12 @@
 
 ;;; compile: the golden Core (real exporter output), in one run
 
-;; The diags of FFI and FFIUse: foreign calls M2 does not lower.
+;; The diags of FFI and FFIUse: foreign calls M2 does not lower (the
+;; wrapper; FFI's dynamic call at line 81 lowers).
 (define ffi-diag
   (string-append (golden-file "FFI")
-                 ":81:1: error: unsupported in M2: dynamic foreign call\n"))
+                 ":83:1: error: unsupported in M2: foreign import wrapper"
+                 " zdmainzdFFIzdFFIzumkCb\n"))
 (define ffi-use-diag
   (string-append (golden-file "FFIUse") ":53:1: error: unsupported in M2: foreign import"
                  " wrapper zdmainzdFFIUsezdFFIUsezumkCb\n"))

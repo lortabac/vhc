@@ -2425,6 +2425,10 @@
 (define (foreign-op conv safety name reps res)
   (list 'foreign conv safety (list 'static name #t) reps res))
 
+;; The op of a dynamic ccall.
+(define (dynamic-op safety reps res)
+  (list 'foreign 'ccall safety 'dynamic reps res))
+
 ;; The fun (ps) (prim op atoms read_write_effect #t).
 (define (fcall-fun ps op atoms)
   (fun ps (list 'prim op atoms 'read_write_effect #t)))
@@ -2451,6 +2455,25 @@
                        (fcall-fun (list ds s1)
                                   (foreign-op 'ccall 'safe "cos" '(double zero) d-res)
                                   (list (u ds) (u s1))))
+                 ;; fdyn: the eta fun, the address first.
+                 (let ([p (var-l "p" 0 'addr #t)]
+                       [d1 (var-l "ds" 1 'double #t)]
+                       [eta (var-l "eta" 2 'zero #t)])
+                   (list 'top (top "Foreign" "fdyn" #t)
+                         (fun (list p d1)
+                              (let-in (lt "f" 3)
+                                      (fcall-fun (list eta)
+                                                 (dynamic-op 'safe '(addr double zero)
+                                                             d-res)
+                                                 (list (u p) (u d1) (u eta)))
+                                      (use (lt "f" 3))))))
+                 (let ([p (var-l "p" 0 'addr #t)]
+                       [d1 (var-l "ds" 1 'double #t)]
+                       [s2 (var-l "s" 2 'zero #t)])
+                   (list 'top (top "Foreign" "fdynu" #t)
+                         (fcall-fun (list p d1 s2)
+                                    (dynamic-op 'unsafe '(addr double zero) d-res)
+                                    (list (u p) (u d1) (u s2)))))
                  (let ([a (var-l "a" 0 'addr #t)])
                    (list 'top (top "Foreign" "fpan" #t)
                          (fcall-fun (list a s1)
@@ -2471,7 +2494,7 @@
       [expect
        (list
         (cons "fcap" "unsupported in M2: dynamic capi foreign call")
-        (cons "fdyn" "unsupported in M2: dynamic foreign call")
+        (cons "fdynd" "unsupported in M2: dynamic foreign call with no Addr# first arg")
         (cons "fval" "unsupported in M2: foreign import of the value errno")
         (cons "fwrp" (string-append "unsupported in M2: foreign import wrapper "
                                     "zdmainzdForeignzdForeignzumkCb")))])
@@ -2607,7 +2630,8 @@
 
 ;; FFI.vcore, real GHC output, binding by binding: the $wccall workers
 ;; and the probe primcall are prims (each safety kept); labels are lit
-;; atoms; the wrapper and dynamic are unsupported in M2; the rest
+;; atoms; $wccall_5 is a dynamic ccall (an eta fun, the address
+;; first); the wrapper is unsupported in M2; the rest
 ;; lowers (the c_* wrappers bind the (# State#, a #) result with
 ;; let-values).
 ;; $trModule is a CAF: TrNameS of a str is no atom (no hoisting).
@@ -2713,7 +2737,18 @@
               ;; Labels (S05.T01c): cafs that build the con.
               (cons "p_free" (label-caf "p_free" "FunPtr" "free" 'isfunction))
               (cons "p_environ" (label-caf "p_environ" "Ptr" "environ" 'isdata))
-              (cons "$wccall_5" (m2 "dynamic foreign call"))
+              (cons "$wccall_5"
+                    (let ([d0 (ds 0 'addr)]
+                          [d1 (ds 1 'int32)]
+                          [eta (var-l "eta" 2 'zero #t)])
+                      (list 'top (top "FFI" "$wccall_5" #t)
+                            (fun (list d0 d1)
+                                 (let-in (lt "f" 3)
+                                         (fcall-fun (list eta)
+                                                    (dynamic-op 'safe '(addr int32 zero)
+                                                                '(tuple (zero int32)))
+                                                    (list (u d0) (u d1) (u eta)))
+                                         (use (lt "f" 3)))))))
               (cons "callCb" call-cb)
               (cons "mkCb" (m2 "foreign import wrapper zdmainzdFFIzdFFIzumkCb"))
               (cons "c_prim"
