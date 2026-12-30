@@ -144,10 +144,13 @@
 ;;; status; args (shell words after --), native and stderr-first are
 ;;; optional. A native case needs a C library with errorBelch2 (and
 ;;; native_label_text and weak_exit_fin) and the seed, so it runs only
-;;; when cc is on PATH. A case with both stdout and stderr runs a
-;;; second time with 2>&1, to check their order: stdout first, or
-;;; stderr first with a stderr-first file. A case with an order file compiles its files as
-;;; the programs above do; else only main.vcore.
+;;; when cc is on PATH. A case whose compile wrote C stubs
+;;; (OUT/main/*.capi.c, its foreign exports) also gets their library,
+;;; built with the seed outside OUT/main and passed as the first
+;;; --native. A case with both stdout and stderr runs a second time
+;;; with 2>&1, to check their order: stdout first, or stderr first
+;;; with a stderr-first file. A case with an order file compiles its
+;;; files as the programs above do; else only main.vcore.
 
 (define main-root (string-append root "/main"))
 
@@ -206,12 +209,53 @@
 (define (first-line file)
   (car (split-lines (slurp file))))
 
-;; The vhc-run args that run case dir, compiled into out.
-(define (main-args dir out native?)
+;; The C stubs that compiling a case into out wrote (in OUT/main;
+;; other-unit has no such dir).
+(define (stub-files out)
+  (let ([d (string-append out "/main")])
+    (if (file-directory? d)
+        (map (lambda (f) (string-append d "/" f))
+             (filter (lambda (f)
+                       (let ([n (string-length f)])
+                         (and (> n 7) (string=? (substring f (- n 7) n) ".capi.c"))))
+                     (list-sort string<? (directory-list d))))
+        '())))
+
+;; The library of case c's stubs at level. Not in OUT/main: the vfasl
+;; check below looks at every .so there.
+(define (stub-lib c level)
+  (string-append work "/cstub-" c "-" level "/libvhc-main.so"))
+
+;; The --native args of case c at level, compiled into out: its stub
+;; library first (when it has stubs), then the native library when
+;; native?.
+(define (case-natives c level out native?)
+  (string-append (if (pair? (stub-files out))
+                     (string-append " --native " (stub-lib c level))
+                     "")
+                 (if native? (string-append " --native " native-lib) "")))
+
+;; Builds the library of case c's stubs at level, compiled into out,
+;; when there are stubs, and gives case-natives. A case with stubs
+;; must have a native file: the library needs cc and the seed.
+(define (case-natives! c level out native?)
+  (let ([stubs (stub-files out)] [lib (stub-lib c level)])
+    (when (pair? stubs)
+      (check! (string-append "main/" c ": stubs need a native file") native?)
+      (system (string-append "mkdir -p " (path-parent lib)))
+      (native-lib! (string-append "main/" c " at " level ": the stub library")
+                   (string-append "lib --seed " native-dir "/libvhcrts.so -o " lib
+                                  (apply string-append
+                                         (map (lambda (f) (string-append " " f))
+                                              stubs)))))
+    (case-natives c level out native?)))
+
+;; The vhc-run args that run case dir, compiled into out, with the
+;; --native args natives.
+(define (main-args dir out natives)
   (let* ([file (string-append dir "/args")]
          [args (if (file-exists? file) (string-append " " (first-line file)) "")])
-    (string-append "--main --obj " out " --obj " ghc-out
-                   (if native? (string-append " --native " native-lib) "")
+    (string-append "--main --obj " out " --obj " ghc-out natives
                    " --core " dir "/main.vcore --" args)))
 
 (for-each
@@ -226,23 +270,24 @@
        (for-each
         (lambda (level)
           (let* ([out (string-append work "/main-" c "-" level)]
-                 [label (string-append "main/" c " at " level)]
-                 [cmd (main-args dir out native?)])
+                 [label (string-append "main/" c " at " level)])
             (if (file-exists? (string-append dir "/order"))
                 (compile-dir! dir level out (list ghc-out))
                 (compile-file! dir "main.vcore" level out (list ghc-out)))
-            (let-values ([(st o e) (vhc-run cmd)])
-              (check-text! (string-append label ": stdout") (string-append dir "/stdout")
-                           o (string-append out "/stdout"))
-              (check-equal! (string-append label ": stderr") stderr e)
-              (check-equal! (string-append label ": status") status st))
-            (unless (or (string=? stdout "") (string=? stderr ""))
-              (let-values ([(st o e) (vhc-run (string-append cmd " 2>&1"))])
-                (check-equal! (string-append label ": order")
-                              (if stderr-first?
-                                  (string-append stderr stdout)
-                                  (string-append stdout stderr))
-                              o)))))
+            (let ([cmd (main-args dir out (case-natives! c level out native?))])
+              (let-values ([(st o e) (vhc-run cmd)])
+                (check-text! (string-append label ": stdout")
+                             (string-append dir "/stdout") o
+                             (string-append out "/stdout"))
+                (check-equal! (string-append label ": stderr") stderr e)
+                (check-equal! (string-append label ": status") status st))
+              (unless (or (string=? stdout "") (string=? stderr ""))
+                (let-values ([(st o e) (vhc-run (string-append cmd " 2>&1"))])
+                  (check-equal! (string-append label ": order")
+                                (if stderr-first?
+                                    (string-append stderr stdout)
+                                    (string-append stdout stderr))
+                                o))))))
         '("3" "2")))))
  cases)
 
@@ -656,10 +701,7 @@
                  [label (string-append "link/" c " at " level)])
             (system (string-append "mkdir -p " exe-dir))
             (let-values ([(st o e)
-                          (link-case dir out exe
-                                     (if native?
-                                         (string-append " --native " native-lib)
-                                         ""))])
+                          (link-case dir out exe (case-natives c level out native?))])
               (check-equal! (string-append label ": link") '(0 "" "") (list st o e)))
             (let-values ([(st o e) (run-exe #f exe args)])
               (check-equal! (string-append label ": stdout") stdout o)

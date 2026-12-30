@@ -37,7 +37,8 @@
           (only (vhc runtime stats) stats-start! stats-init-done!)
           (only (vhc runtime gc) gc-request-handler run-exit-c-finalizers!
                 deadlock-step!)
-          (only (vhc runtime callback) wait-for-incalls! set-callback-exits!)
+          (only (vhc runtime callback) wait-for-incalls! set-callback-exits!
+                fill-foreign-exports!)
           (only (vhc runtime platform) lc-ctype))
 
   #| Note [Program start]
@@ -77,7 +78,11 @@
      SIGINT and SIGPIPE to SIG_DFL (D297).
   4. load-shared-object of each native library, in order. A failure
      is "WHO: LIB: load failed: TEXT", exit 2. The program has not
-     started, so there is no flush.
+     started, so there is no flush. Then fill-foreign-exports!: the
+     modules loaded before the natives, so their foreign exports
+     found no slot then (Note [Foreign exports] in (vhc runtime
+     callback)). A slot that is still missing stays empty: a call of
+     that export is the stub's C10 exit.
   5. Build the argv images with (rts:getProgArgv 0 0). That pushes
      the prog name to the C seed. Then sync-prog-name-to-c!, for
      images built earlier. So C's errorBelch has GHC's `prog: `
@@ -213,6 +218,7 @@
      lc-ctype (bytevector 0))           ; setlocale(LC_CTYPE, "")
     (init-signal-handlers!)
     (for-each (lambda (lib) (load-native! lib who)) natives)
+    (fill-foreign-exports!)
     (rts:getProgArgv 0 0)
     (sync-prog-name-to-c!)
     (stats-init-done!))

@@ -11,8 +11,12 @@
 ;;; starts the callable at count 1, a safe one (between sched's
 ;;; hooks, as ffi's wrapper) at count 2. ffi's dynamic calls of an
 ;;; entry's address are callers too. hs-main's cases (main's wait,
-;;; the exits, runIO and runNonIO) run in a child process.
+;;; the exits, runIO and runNonIO) run in a child process. Foreign
+;;; exports (Note [Foreign exports]) use small C libraries built here
+;;; with cc: each has slots and stubs that call through them, as a
+;;; .capi.c does.
 (import (chezscheme) (tests harness) (tests rt-util)
+        (only (tests unit-util) run-capture)
         (vhc runtime callback)
         (vhc runtime thread)
         (vhc runtime thunk)
@@ -115,6 +119,7 @@
 (check-equal! "callback exports"
               (sort-symbols
                '(rts:createAdjustor rts:freeHaskellFunctionPtr
+                 register-foreign-export! fill-foreign-exports! pending-export-count
                  wait-for-incalls! set-callback-exits! incall-depth
                  make-callback-entry callback-entry-count top-incall-thread))
               (sort-symbols (environment-symbols (environment '(vhc runtime callback)))))
@@ -289,6 +294,14 @@
    (clean! (label-of "tokens")))
  (list make-callback-entry adjustor)
  '("" "adjustor: "))
+
+;; A stable pointer to a thunk of the function: the callback thread
+;; forces it, then applies it.
+(let ([th (make-thunk1 (lambda (t fv) (lambda (x s) (+ x 100))) 0)])
+  (check-equal! "adjustor: a thunk of the function is forced" 105
+                (one-call adjustor "io int64 > int64" th '(integer-64) 'integer-64 5))
+  (check-equal! "adjustor: the thunk is evaluated" 'evaluated (thunk-state th))
+  (clean! "adjustor: a thunk"))
 
 ;; Free: the entry goes, its stable pointer too, and its code can be
 ;; collected.
@@ -928,6 +941,104 @@
 (check-equal! "C finalizer flag: off after the reset" #f (c-finalizer-running?))
 (clean! "C finalizer flag")
 
+;;; Foreign exports (Note [Foreign exports]), with cc
+
+(define cc? (zero? (system "command -v cc >/dev/null 2>&1")))
+
+(define export-dir "build/test-rt-callback-c")
+
+;; Writes the C file name.c in export-dir: for each slot name of
+;; slots, an int64 -> int64 slot rtcb_slot_NAME and a stub rtcb_call_NAME
+;; that calls through it. Builds it to libNAME.so, which it gives (an
+;; absolute path).
+(define (export-lib! name slots)
+  (let ([c (string-append export-dir "/" name ".c")]
+        [so (string-append (current-directory) "/" export-dir "/lib" name ".so")])
+    (with-output-to-file c
+      (lambda ()
+        (display "#include <stdint.h>\n")
+        (for-each
+         (lambda (x)
+           (printf "int64_t (*rtcb_slot_~a)(int64_t) = 0;\n" x)
+           (printf "int64_t rtcb_call_~a(int64_t x) { return rtcb_slot_~a(x); }\n" x x))
+         slots))
+      'replace)
+    (let-values ([(st o e)
+                  (run-capture (string-append "timeout -s KILL 60 cc -shared -fPIC"
+                                              " -o " so " " c " 2>&1"))])
+      (check-equal! (string-append "exports: cc " name) '(0 "") (list st o)))
+    so))
+
+;; The slot's value: 0 while empty, else an entry's address.
+(define (slot-value x)
+  (foreign-ref 'uptr (foreign-entry (string-append "rtcb_slot_" x)) 0))
+
+;; A safe int64 -> int64 call of the stub rtcb_call_NAME, in a thread.
+(define (call-stub x n)
+  (in-thread
+   (lambda () ((safe-call (foreign-entry (string-append "rtcb_call_" x))) n))))
+
+(define (export-part!)
+  (system (string-append "rm -rf " export-dir " && mkdir -p " export-dir))
+  (let* ([lib1 (export-lib! "rtcb1" '("a"))]
+         [lib2 (export-lib! "rtcb2" '("b" "c"))]
+         [p0 (pending-export-count)])
+    ;; The library first: register fills at once.
+    (load-shared-object lib1)
+    (let ([n0 (callback-entry-count)])
+      (register-foreign-export! "rtcb_slot_a" "rtcb_a" "io int64 > int64"
+                                (lambda (x s) (+ x 1)))
+      (check-equal! "exports: loaded first: not pending" p0 (pending-export-count))
+      (check-equal! "exports: loaded first: one entry" (+ n0 1) (callback-entry-count))
+      (check! "exports: loaded first: the slot is filled" (not (= (slot-value "a") 0))))
+    (check-equal! "exports: a call of the stub" 6 (call-stub "a" 5))
+    (clean! "exports: a call of the stub")
+    ;; Registered first: pending until a fill finds the library. b is
+    ;; Bool -> IO Bool, c a pure Int -> Int whose binder is a CAF that
+    ;; names the function (a thunk).
+    (let ([b-args (new-log)]
+          [caf (make-thunk1 (lambda (th fv) (lambda (x) (* x 10))) 0)])
+      (register-foreign-export! "rtcb_slot_b" "rtcb_b" "io bool > bool"
+                                (lambda (x s) (log! b-args x) x))
+      (register-foreign-export! "rtcb_slot_c" "rtcb_c" "pure int64 > int64" caf)
+      (check-equal! "exports: no library: pending" (+ p0 2) (pending-export-count))
+      (fill-foreign-exports!)
+      (check-equal! "exports: no library: a fill leaves them" (+ p0 2)
+                    (pending-export-count))
+      (load-shared-object lib2)
+      (let ([n0 (callback-entry-count)])
+        (fill-foreign-exports!)
+        (check-equal! "exports: the fill after the load" (list p0 (+ n0 2))
+                      (list (pending-export-count) (callback-entry-count)))
+        (check! "exports: both slots filled"
+                (and (not (= (slot-value "b") 0)) (not (= (slot-value "c") 0))))
+        (let ([b (slot-value "b")] [c (slot-value "c")])
+          (fill-foreign-exports!)
+          (check-equal! "exports: a second fill does nothing"
+                        (list p0 n0 b c)
+                        (list (pending-export-count) (- (callback-entry-count) 2)
+                              (slot-value "b") (slot-value "c")))))
+      (let* ([r1 (call-stub "b" 2)] [r2 (call-stub "b" 0)] [r3 (call-stub "b" -7)])
+        (check-equal! "exports: a bool arg is 0 or 1, the result too" '(1 0 1)
+                      (list r1 r2 r3)))
+      (check-equal! "exports: f got the normalised bools" '(1 0 1) (logged b-args))
+      (check-equal! "exports: the CAF binder is forced, then applied" 30
+                    (call-stub "c" 3))
+      (check-equal! "exports: the CAF is evaluated" 'evaluated (thunk-state caf))
+      (clean! "exports: pending, then filled"))
+    ;; A bad signature: an error at once, nothing pending.
+    (for-each (lambda (sig)
+                (check! (format "exports: a bad signature: ~s" sig)
+                        (chez-error? (lambda ()
+                                       (register-foreign-export! "rtcb_slot_z" "z" sig
+                                                                 (lambda (s) 0))))))
+              (list "io int64" "io lifted > void" "run > int64" 5))
+    (check-equal! "exports: a bad signature is not pending" p0 (pending-export-count))))
+
+(if cc?
+    (export-part!)
+    (printf "rt-callback: no cc on PATH, foreign export tests skipped\n"))
+
 ;;; In a child process, through hs-main: main's wait, the exits,
 ;;; runIO and runNonIO
 
@@ -966,10 +1077,15 @@
          (lambda (s)
            (say (if (thunk? x) "pure-thunk " "pure-value "))
            (prim:catch^ (lambda (s) (whnf x)) (lambda (e s) (say "pure-caught ") 8))))))
-   ;; Runs (body) as main through hs-main.
-   (define (run! body)
+   ;; Runs (body) as main through hs-main, with the native libraries
+   ;; natives.
+   (define (run-with! natives body)
      (define-top-level-value 'cb-main (lambda (s) (body) 0))
-     (hs-main '() (list "t.ss") 'cb-main "t.ss"))
+     (hs-main natives (list "t.ss") 'cb-main "t.ss"))
+   (define (run! body) (run-with! '() body))
+   ;; The export test's library and its stub rtcb_call_NAME.
+   (define export-lib (if (pair? (cddr (command-line))) (caddr (command-line)) ""))
+   (define (stub x) (foreign-entry (string-append "rtcb_call_" x)))
    (cond
      [(string=? mode "wait")
       ;; main returns while a level is on: it waits for it.
@@ -1069,6 +1185,52 @@
                           (make-thunk1 (lambda (th fv) 9) 0)
                           (make-thunk1 (lambda (th fv) (prim:raise^ 'boom)) 0)))))])
         (run! (lambda () (say (call 1)) (say (call 2)) (say "not reached"))))]
+     [(string=? mode "export")
+      ;; Two exports registered before hs-main loads their library:
+      ;; its fill after the load fills both. d gives 2, then e's
+      ;; callback thread dies: the message names its site, rtcb_e.
+      (register-foreign-export! "rtcb_slot_d" "rtcb_d" "io int64 > int64"
+                                (lambda (x s) (+ x 1)))
+      (register-foreign-export! "rtcb_slot_e" "rtcb_e" "io int64 > int64"
+                                (lambda (x s) (prim:raiseIO^ 'boom)))
+      (say (pending-export-count))
+      (run-with! (list export-lib)
+                 (lambda ()
+                   (say (pending-export-count))
+                   (say " ")
+                   (say ((safe-call (stub "d")) 1))
+                   (say " ")
+                   ((safe-call (stub "e")) 1)
+                   (say "not reached")))]
+     [(string=? mode "export-raise")
+      ;; Binders that raise when forced, roots bound: runIO and
+      ;; runNonIO catch it, each call (the second one re-raises).
+      (bind-roots!)
+      (register-foreign-export! "rtcb_slot_d" "rtcb_d" "io int64 > int64"
+                                (make-thunk1 (lambda (th fv) (prim:raise^ 'boom)) 0))
+      (register-foreign-export! "rtcb_slot_e" "rtcb_e" "pure int64 > int64"
+                                (make-thunk1 (lambda (th fv) (prim:raise^ 'boom)) 0))
+      (run-with! (list export-lib)
+                 (lambda ()
+                   (say ((safe-call (stub "d")) 1))
+                   (say " ")
+                   (say ((safe-call (stub "e")) 1))
+                   (say " ")
+                   (say ((safe-call (stub "d")) 1))
+                   (say " ")
+                   (say ((safe-call (stub "e")) 1))))]
+     [(string=? mode "export-raise-io")
+      ;; The same with no roots: the callback thread dies, and the
+      ;; message names the export.
+      (register-foreign-export! "rtcb_slot_d" "rtcb_d" "io int64 > int64"
+                                (make-thunk1 (lambda (th fv) (prim:raise^ 'boom)) 0))
+      (run-with! (list export-lib)
+                 (lambda () (say ((safe-call (stub "d")) 1)) (say "not reached")))]
+     [(string=? mode "export-raise-pure")
+      (register-foreign-export! "rtcb_slot_e" "rtcb_e" "pure int64 > int64"
+                                (make-thunk1 (lambda (th fv) (prim:raise^ 'boom)) 0))
+      (run-with! (list export-lib)
+                 (lambda () (say ((safe-call (stub "e")) 1)) (say "not reached")))]
      [(string=? mode "unsafe")
       ;; main calls back from an unsafe call.
       (let ([p ((eval '(lambda (a) (foreign-procedure a (integer-64) integer-64))
@@ -1107,6 +1269,22 @@
                      "t.ss: schedule: re-entered unsafely.\n"
                      "   Perhaps a 'foreign import unsafe' should be 'safe'?\n"))
               (child-run "callback" "unsafe" 60))
+(when cc?
+  (let ([lib (export-lib! "rtcb3" '("d" "e"))])
+    (check-equal! "hs-main: exports filled after the load; a death names the export"
+                  '(1 "20 2 " "t.ss: rtcb_e: uncaught exception\n")
+                  (child-run "callback" (string-append "export " lib) 60))
+    (check-equal! "hs-main: a binder that raises when forced: runIO and runNonIO catch"
+                  (list 0 (string-append "io-thunk io-caught 7 pure-thunk pure-caught 8"
+                                         " io-thunk io-caught 7 pure-thunk pure-caught 8")
+                        "")
+                  (child-run "callback" (string-append "export-raise " lib) 60))
+    (check-equal! "hs-main: an io binder that raises, no roots: a death names the export"
+                  '(1 "" "t.ss: rtcb_d: uncaught exception\n")
+                  (child-run "callback" (string-append "export-raise-io " lib) 60))
+    (check-equal! "hs-main: a pure binder that raises, no roots: a death names the export"
+                  '(1 "" "t.ss: rtcb_e: uncaught exception\n")
+                  (child-run "callback" (string-append "export-raise-pure " lib) 60))))
 (child-end! "callback")
 
 ;;; The end

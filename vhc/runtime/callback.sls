@@ -6,18 +6,20 @@
 ;;; one eval'd maker per signature (Note [Signatures]). A "wrapper"
 ;;; import gets one from rts:createAdjustor, freed by
 ;;; rts:freeHaskellFunctionPtr (Note [Adjustors]).
-;;; make-callback-entry makes one from a Scheme procedure.
+;;; make-callback-entry makes one from a Scheme procedure. A foreign
+;;; export gets one at start, put in its C stub's slot (Note [Foreign
+;;; exports]).
 ;;;
 ;;; The runtime is checked --no-types. So this library can break some
 ;;; STYLE rules, and does:
 ;;; - top-level variables that are set! (the incall stack, the main
-;;;   waiter, the exit flag) and two tables (the makers, the entries),
-;;;   changed in interrupt windows;
+;;;   waiter, the exit flag, the pending exports) and two tables (the
+;;;   makers, the entries), changed in interrupt windows;
 ;;; - set-car! on a level's weak pair: the callback thread goes in
 ;;;   once spawn-thread! made it;
 ;;; - work at load: the OS thread that loads it, and the two sched
 ;;;   hooks (Note [Work items] in (vhc runtime sched));
-;;; - call/1cc, eval, lock-object;
+;;; - call/1cc, eval, lock-object, foreign-set! on a slot;
 ;;; - symbols for the run kind ('io, 'pure) and the rep tokens: the
 ;;;   signature is a string;
 ;;; - the rts: names are not kebab-case: they are the RTS labels;
@@ -30,10 +32,12 @@
   (export
     ;; Adjustors
     rts:createAdjustor rts:freeHaskellFunctionPtr
+    ;; Foreign exports
+    register-foreign-export! fill-foreign-exports!
     ;; Incall levels
     wait-for-incalls! set-callback-exits! incall-depth
     ;; For the tests
-    make-callback-entry callback-entry-count top-incall-thread)
+    make-callback-entry callback-entry-count top-incall-thread pending-export-count)
   (import (chezscheme)
           (vhc runtime thread)
           (only (vhc runtime sched) enqueue! switch-out! switch-in! run-next!
@@ -125,13 +129,14 @@
   before runIO's catch is on) never returns. sched calls
   callback-died! for every death. With the exit flag on, a callback
   thread on the stack is GHC's Killed status, which
-  rts_checkSchedStatus reports when that level returns: "PROG:
-  foreign callback: uncaught exception", exit 1 with no flush. So on
-  top it exits at once, in the window of the kill or the death (GHC
-  exits when the thread next runs). Below the top, the level is
-  marked dead, as a park, and its work item exits when it is the
-  top. With the flag off (tools) the level stays, and its caller at
-  10, until the tool reset. A Chez error in a callback thread is an
+  rts_checkSchedStatus reports when that level returns: "PROG: SITE:
+  uncaught exception", exit 1 with no flush. SITE is the export's C
+  name, as in GHC, else "foreign callback" (GHC names a wrapper's
+  stub label there). So on top it exits at once, in the window of the
+  kill or the death (GHC exits when the thread next runs). Below the
+  top, the level is marked dead, as a park, and its work item exits
+  when it is the top. With the flag off (tools) the level stays, and
+  its caller at 10, until the tool reset. A Chez error in a callback thread is an
   internal error in a program; in a tool it leaves the level too.
 
   The tool reset (reset-scheduler!) calls reset-incalls!: no level,
@@ -201,6 +206,44 @@
   make-callback-entry too (no stable pointer then). A freed entry's
   code can be collected. A call to a freed entry is undefined, as in
   GHC.
+  |#
+
+  #| Note [Foreign exports]
+
+  A foreign export CNAME of U:M has a C stub in M's .capi.c (Note
+  [Export stubs] in (vhc backend capi)): a global slot SLOT, a
+  function pointer that starts at 0, and the function CNAME that
+  calls through it. An empty slot is C10: the stub says so and exits
+  1. Codegen puts one form per export at the end of M's code:
+
+    (register-foreign-export! SLOT CNAME SIG f)
+
+  SIG is a signature string (Note [Signatures]) and f the export's
+  binder, an own top. The form parses SIG at once (a bad one is a
+  Chez error at load: codegen never makes one) and adds the export
+  to the pending list. Then it fills what it can.
+
+  fill-foreign-exports! fills each pending export whose SLOT is in a
+  loaded C library: it makes an entry (new-entry!), locked and never
+  freed, and writes its address into SLOT. Then the export is no
+  longer pending. Exports whose SLOT is in no loaded library stay
+  pending, so a second fill does nothing new. Modules load before the
+  natives (vhc-run and a linked exe alike), so hs-main's start! (in
+  (vhc runtime entry)) fills again right after it loaded them. A slot that is in no
+  library then stays empty: a call of CNAME is C10. GHC fills its
+  table in a C constructor instead, so there an export works before
+  main; here not before hs-main loaded the natives.
+
+  f may be a thunk: the binder is often a CAF that only names the
+  function (GHC's $fstable binder: $fstable = f). The callback thread
+  forces it before it applies it (callback-action), so a forcing that
+  raises goes where an exception in f goes.
+
+  A call of CNAME is a callback as any other (Note [Incall levels]),
+  with CNAME as its site: an uncaught exception there prints "PROG:
+  CNAME: uncaught exception", as GHC's rts_checkSchedStatus.
+  reset-scheduler! does not touch the exports: they live as long as
+  the modules.
   |#
 
   ;;; Signatures
@@ -290,10 +333,10 @@
 
   ;; A new C entry for parsed signature sig. Each call is a callback
   ;; (Note [Incall levels]) of (get-f), called at the entry. sp: the
-  ;; stable pointer to free with it, or #f. The code is locked until
-  ;; rts:freeHaskellFunctionPtr.
-  (define (new-entry! sig get-f sp)
-    (let ([code ((maker-for sig) (lambda (args) (enter! sig get-f args)))])
+  ;; stable pointer to free with it, or #f. site: the name in the
+  ;; death message. The code is locked until rts:freeHaskellFunctionPtr.
+  (define (new-entry! sig get-f sp site)
+    (let ([code ((maker-for sig) (lambda (args) (enter! sig get-f args site)))])
       (lock-object code)
       (let ([addr (foreign-callable-entry-point code)])
         (disable-interrupts)
@@ -305,7 +348,11 @@
   ;; [Signatures]): io calls (f a ... s), pure (f a ...). For the
   ;; tests.
   (define (make-callback-entry sig f)
-    (new-entry! (parse-signature 'make-callback-entry sig) (lambda () f) #f))
+    (new-entry! (parse-signature 'make-callback-entry sig) (lambda () f) #f
+                callback-site))
+
+  ;; The site of a callback that is not a foreign export.
+  (define callback-site "foreign callback")
 
   ;; The C string at addr, an arg of createAdjustor. what names it in
   ;; the error when addr is not an address.
@@ -350,7 +397,7 @@
           [t (c-string-arg "typestring" ts)])
       (unless (typestring-fits? s t)
         (error 'createAdjustor "typestring and signature disagree" t))
-      (new-entry! s (lambda () (prim:deRefStablePtr^ sp)) sp)))
+      (new-entry! s (lambda () (prim:deRefStablePtr^ sp)) sp callback-site)))
 
   ;; Frees the entry at addr and its stable pointer (Note
   ;; [Adjustors]).
@@ -366,6 +413,52 @@
   ;; The number of entries not freed.
   (define (callback-entry-count) (hashtable-size entries))
 
+  ;;; Foreign exports
+  ;;; See Note [Foreign exports].
+
+  ;; An export not yet in its slot. slot and cname: C names. sig: the
+  ;; parsed signature. f: the binder's value.
+  (define-record-type pending-export
+    (fields slot cname sig f)
+    (sealed #t))
+
+  ;; The exports not yet filled.
+  (define pending-exports '())
+
+  ;; Registers the foreign export CNAME: parses the signature string
+  ;; sig, adds the export to the pending list, then fills what it can.
+  ;; slot: the C name of the export's slot. f: the binder's value.
+  ;; Codegen puts one call per export at the end of the module.
+  (define (register-foreign-export! slot cname sig f)
+    (let ([x (make-pending-export slot cname
+                                  (parse-signature 'register-foreign-export! sig) f)])
+      (disable-interrupts)
+      (set! pending-exports (cons x pending-exports))
+      (enable-interrupts)
+      (fill-foreign-exports!)))
+
+  ;; Fills the slot of each pending export that is in a loaded C
+  ;; library. The entries are made outside any window (maker-for).
+  (define (fill-foreign-exports!)
+    (disable-interrupts)
+    (let ([xs pending-exports])
+      (enable-interrupts)
+      (let ([ready (filter (lambda (x) (foreign-entry? (pending-export-slot x))) xs)])
+        (for-each
+         (lambda (x)
+           (let ([addr (new-entry! (pending-export-sig x)
+                                   (let ([f (pending-export-f x)]) (lambda () f))
+                                   #f
+                                   (pending-export-cname x))])
+             (foreign-set! 'uptr (foreign-entry (pending-export-slot x)) 0 addr)))
+         ready)
+        (disable-interrupts)
+        (set! pending-exports (remp (lambda (x) (memq x ready)) pending-exports))
+        (enable-interrupts))))
+
+  ;; The number of exports not yet filled.
+  (define (pending-export-count) (length pending-exports))
+
   ;;; The incall stack
   ;;; See Note [Incall levels].
 
@@ -374,9 +467,10 @@
   ;; entry). cb: a weak pair whose car is the callback thread. parked:
   ;; #f, or a box with the result of a callback thread that ended
   ;; while the level was not the top. died?: the callback thread died
-  ;; below the top, with the exit flag on.
+  ;; below the top, with the exit flag on. site: the name in the death
+  ;; message.
   (define-record-type incall
-    (fields kc caller unsafe? cb (mutable parked) (mutable died?))
+    (fields kc caller unsafe? cb (mutable parked) (mutable died?) site)
     (sealed #t))
 
   ;; The levels, top first.
@@ -437,12 +531,12 @@
                     "   Perhaps a 'foreign import unsafe' should be 'safe'?"))
     (exit 1))
 
-  ;; GHC's rts_checkSchedStatus for a Killed callback thread, then
-  ;; exit 1 with no flush. It may run in sched's window, where nothing
-  ;; may raise: hence the guard.
-  (define (death-exit!)
+  ;; GHC's rts_checkSchedStatus for a Killed callback thread of level
+  ;; rec, then exit 1 with no flush. It may run in sched's window,
+  ;; where nothing may raise: hence the guard.
+  (define (death-exit! rec)
     (guard (e [else (void)])
-      (error-belch! "foreign callback: uncaught exception"))
+      (error-belch! (string-append (incall-site rec) ": uncaught exception")))
     (exit 1))
 
   ;; (get-f) at the entry: a raise turns interrupts fully on first.
@@ -453,7 +547,7 @@
   ;; A callable's body: C called back with args. Count 1 (an unsafe
   ;; caller) or 2 (a safe one). Gives the result for C. f is (get-f),
   ;; taken now (Note [Adjustors]).
-  (define (enter! sig get-f args)
+  (define (enter! sig get-f args site)
     (when (c-finalizer-running?) (finalizer-callback-exit!))
     (unless (= (get-thread-id) loader-os-thread)
       (all-interrupts-on!)
@@ -467,33 +561,34 @@
          (when exits? (unsafe-callback-exit!))
          (thread-status-set! t status-blocked-on-foreign-call)
          (thread-blocked-on-set! t 'foreign)
-         (push-level! sig f args t #t)]
+         (push-level! sig f args t #t site)]
         [(and (= n 2) (in-safe-call? t))
          (enable-interrupts)
-         (push-level! sig f args t #f)]
+         (push-level! sig f args t #f site)]
         [else
          (all-interrupts-on!)
          (error 'callback "a callback inside a window" n)])))
 
   ;; Pushes a level for caller and runs the next thread. Count 1.
   ;; Gives what return-to-caller! passes to kc.
-  (define (push-level! sig f args caller unsafe?)
+  (define (push-level! sig f args caller unsafe? site)
     (call/1cc
      (lambda (kc)
        (switch-out! caller)
-       (let ([rec (make-incall kc caller unsafe? (weak-cons #f '()) #f #f)])
+       (let ([rec (make-incall kc caller unsafe? (weak-cons #f '()) #f #f site)])
          (set! incalls (cons rec incalls))
          (set-car! (incall-cb rec) (spawn-thread! (callback-action rec sig f args)))
          (run-next!)))))
 
   ;; The callback thread's action: f on args, the result forced, then
-  ;; the end of the level.
+  ;; the end of the level. f may be a thunk (Note [Foreign exports]).
   (define (callback-action rec sig f args)
     (lambda (s)
       (let* ([args (map (lambda (a bool?) (if bool? (if (= a 0) 0 1) a))
                         args (signature-bools sig))]
              [app (make-thunk1 (lambda (th fv)
-                                 (if (null? args) (whnf f) (apply apply-fn f args)))
+                                 (let ([g (whnf f)])
+                                   (if (null? args) g (apply apply-fn g args))))
                                0)]
              [r (run-callback (signature-run sig) app)])
         (disable-interrupts)
@@ -554,7 +649,7 @@
     (let ([b (incall-parked rec)]
           [top? (and (pair? incalls) (eq? (car incalls) rec))])
       (cond
-        [(and top? (incall-died? rec)) (death-exit!)]
+        [(and top? (incall-died? rec)) (death-exit! rec)]
         [(and top? b)
          (incall-parked-set! rec #f)
          (return-to-caller! rec (unbox b))]
@@ -587,7 +682,7 @@
       (let ([rec (find (lambda (rec) (eq? (car (incall-cb rec)) t)) incalls)])
         (cond
           [(not rec) (void)]
-          [(eq? rec (car incalls)) (death-exit!)]
+          [(eq? rec (car incalls)) (death-exit! rec)]
           [else (incall-died?-set! rec #t)]))))
 
   ;; sched's reset-hook: no level, no waiter.

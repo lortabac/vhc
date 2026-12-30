@@ -1981,7 +1981,7 @@ the fallback.
 | a panic or a Chez error, in any thread or in the scheduler | the tool rule, a flush (its raises dropped), `WHO: internal error: [panic: ]MSG` | 2 | no (GHC's `barf`): a `-s<file>` keeps only its first line |
 | `fast` set | either shutdown entry: no flush, no C finalizers | | no |
 | an RTS option error, `--info`, a start failure | before `main` | 1, 0, 2 | no |
-| a callback thread dies ((vhc runtime callback) below) | `<prog>: foreign callback: uncaught exception` when its level is the top, exit with no flush (GHC's `rts_checkSchedStatus`) | 1 | no |
+| a callback thread dies ((vhc runtime callback) below) | `<prog>: SITE: uncaught exception` when its level is the top (SITE: a foreign export's C name, else `foreign callback`), exit with no flush (GHC's `rts_checkSchedStatus`) | 1 | no |
 | a callback from an unsafe call | `<prog>: schedule: re-entered unsafely.` and GHC's hint line, exit with no flush | 1 | no |
 | nothing to run and no signal to wait for (D297) | rts's `no-threads-exit!`: a new thread flushes, writes `<prog>: no threads to run: infinite loop or deadlock?`, then `shutdownHaskellAndExit 1 0`; if the flush blocks, the message, then the exit with no flush (the C finalizers still run) | 1 | yes |
 
@@ -3776,6 +3776,9 @@ both variants.
 |---|---|
 | `(rts:createAdjustor sp sig ts)` | a `"wrapper"` import's entry: the C entry address for the function of stable pointer `sp`, from the signature string at `sig` (an `Addr#`). `ts` is GHC's typestring, checked against `sig` (below) |
 | `(rts:freeHaskellFunctionPtr addr)` | unlocks the entry's code, forgets it and frees its stable pointer (if it has one). A Chez error if `addr` is not an entry |
+| `(register-foreign-export! slot cname sig f)` | codegen's form for a `foreign export` (below): parses `sig`, adds the export to the pending list, then fills what it can. A bad `sig` is a Chez error |
+| `(fill-foreign-exports!)` | fills the slot of each pending export whose slot is in a loaded C library. `hs-main`'s `start!` calls it after it loaded the natives |
+| `(pending-export-count)` | the exports not yet filled. For the tests |
 | `(make-callback-entry sig f)` | a C entry address for Scheme procedure `f`, signature string `sig` (below). Each C call of it is a callback. The code is locked until `rts:freeHaskellFunctionPtr`. For the tests |
 | `(callback-entry-count)` | the entries not freed |
 | `(wait-for-incalls!)` | for `hs-main` when `main` returns: waits until no level is left (main's wait, below). Count 0 |
@@ -3857,8 +3860,9 @@ the exit.
 
 A callback thread that dies (an uncaught Haskell exception, a kill
 before it ran) goes to sched's died hook. With the exit flag on, it
-is GHC's `Killed` status: `PROG: foreign callback: uncaught
-exception`, exit 1 with no flush. On top, the exit is at once. Below
+is GHC's `Killed` status: `PROG: SITE: uncaught exception`, exit 1
+with no flush. SITE is the C name of a foreign export (as in GHC),
+else `foreign callback`. On top, the exit is at once. Below
 the top, the level is marked dead, and its work item exits when it is
 the top: the levels above return first, as in GHC. With the flag off
 (tools), the level stays, with its caller at 10, until the reset.
@@ -3897,14 +3901,42 @@ frees `sp`. The freed code can be collected. A callback may free its
 own `FunPtr` (a one-shot). A call of a freed entry is undefined, as
 in GHC.
 
+Foreign exports (Note [Foreign exports]). The `.capi.c` of a module
+with a `foreign export CNAME` has a global slot, a C function pointer
+that starts at 0, and a stub `CNAME` that calls through it. An empty
+slot is C10: the stub prints `CNAME: foreign export called before the
+Haskell side is loaded` through `errorBelch` and exits 1. Once
+`hs-main`'s `start!` has given the seed the program name (Note
+[Program start] step 5), `errorBelch` puts `PROG: ` before it. The module
+ends with one `(register-foreign-export! SLOT CNAME SIG f)` per
+export, `f` its binder. It parses `SIG` and adds the export to the
+pending list. Then `fill-foreign-exports!` fills each pending slot
+that is in a loaded library: an entry for `f` (as
+`make-callback-entry`, locked, never freed), its address written into
+the slot. The others stay pending. Modules load before the natives,
+so `hs-main`'s `start!` fills again right after it loaded them (Note
+[Program start] step 4). A slot still missing then stays empty. The binder is
+often a CAF that only names the function (GHC's `$fstable`): the
+callback thread forces `f` before it applies it. The site of an
+export's callback is its C name. The reset keeps the exports.
+
 ### Differences from GHC
 
 - In a tool (the exit flag off), a callback from an unsafe call runs.
   A pending exception of such a caller is delivered at its next safe
   point after the return. GHC's non-threaded RTS exits 1 (programs do
   too).
-- The death message says `foreign callback`. GHC names the stub's C
-  function there.
+- A wrapper's death message says `foreign callback`. GHC names the
+  wrapper's stub label there (an export's C name is the same as
+  GHC's).
+- An export works only after `hs-main` loaded the natives. GHC fills
+  its table in a C constructor, so there a C constructor may call
+  one. Here that call is C10.
+- No `_stub.h` for exports: C code declares the prototype itself.
+- Chez loads every C library with `dlopen(path, RTLD_NOW)`, so it is
+  local. C code in another library can't link against an export (or
+  any `libvhc-*` symbol) unless it lists that library as DT_NEEDED.
+  In GHC the symbol is global.
 - A Chez error in a callback thread is an internal error in a
   program; in a tool it leaves the level until the reset.
 - A result that doesn't fit its C type is a Chez error at the return
@@ -3917,7 +3949,7 @@ in GHC.
   (it sets `running_finalizers` only in its collection's runs). Exit
   1 either way.
 - `createAdjustor`'s second arg is a signature string, not a C stub
-  label: there are no C stubs.
+  label: there are no adjustor stubs.
 
 ### Tests
 
@@ -3953,7 +3985,25 @@ in GHC.
   callback from a C finalizer (gc's step and `finalizeWeak#`),
   `runIO`/`runNonIO` bound (each gets a thunk and its handler
   catches), and the result forced after `runIO` (a lazy one comes
-  back forced; a raise there exits 1).
+  back forced; a raise there exits 1). A wrapper whose stable
+  pointer holds a thunk of the function: it is forced first.
+- Foreign exports, in the same file. The test builds small C
+  libraries with cc: slots, and stubs that call through them, as a
+  `.capi.c`.
+  - A library loaded first is filled at register.
+  - One loaded later stays pending until a fill. A second fill does
+    nothing.
+  - A call of a stub runs `f`. Bool args and results are 0 or 1. A
+    pure export whose binder is a thunk is forced first.
+  - A bad signature is an error and pends nothing.
+  - In a child: exports registered before `hs-main` are filled after
+    its load, and a death names the export. A binder that raises
+    when forced is caught by `runIO` and `runNonIO` when they are
+    bound; without them, its death names the export (io and pure).
+- `tests/unit/run-core.ss`: `main/ffi-export-conc021` and
+  `main/ffi-export-conc039` (GHC's shapes) build the case's
+  `.capi.c` into a library and run with it, through `vhc-run` and
+  linked.
 
 ## (vhc runtime async)
 

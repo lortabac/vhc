@@ -396,6 +396,7 @@
     reset-gc-for-tests!
     ;; (vhc runtime callback)
     rts:createAdjustor rts:freeHaskellFunctionPtr
+    register-foreign-export! fill-foreign-exports! pending-export-count
     wait-for-incalls! set-callback-exits! incall-depth
     make-callback-entry callback-entry-count top-incall-thread
     ;; (vhc runtime entry)

@@ -32,7 +32,13 @@ killed), and its expected `stdout`, `stderr` and `status`; `args`
 holds shell words passed after `--`, and a `native` file means the
 case needs the C library (built by the test when cc is on PATH,
 skipped otherwise). A case with an `order` file has more modules,
-compiled as the programs above; else only main.vcore. The ffi-*
+compiled as the programs above; else only main.vcore. When the
+compile writes C stubs (`OUT/main/*.capi.c`, for foreign exports),
+the test builds them with `native-lib.sh lib --seed` into
+`WORK/cstub-CASE-LEVEL/libvhc-main.so` (not in OUT/main: the vfasl
+check looks at every .so there) and passes it as the first
+`--native`, to vhc-run and to vhc-link. Such a case needs cc, so it
+has a `native` file too. The ffi-*
 cases (foreign import wrappers) also have Main's own decls, IO as an
 abstract extdecl (the fwrapper TYPEs name it) and fwrapper entries
 (ffi-main-module in (tests core-src)). Each runs at
@@ -83,6 +89,8 @@ exe with `-s<file>` and `--info`.
 | ffi-qsort | libc `qsort` (a safe ccall) of a pinned array of 5 Ints, with a wrapper comparator (`P -> P -> IO I32`, Main's own boxes; fed001, ffi013); writes the sorted digits from a byte buffer | 0 |
 | ffi-dynamic | `&labs` through an unsafe and a safe dynamic call; a wrapper called back through a safe dynamic call (T1679), freed by `freeHaskellFunctionPtr`; a second wrapper made and called after the free; a `Bool` wrapper called with 2: it gets `True`, C gets 1; a pure wrapper (`Int -> Int`, runNonIO); a `Char -> I32 -> IO I32` wrapper (word32 and int32) | 0 |
 | ffi-conc040 | GHC's conc040: main calls a wrapper of `raise` through a safe dynamic call; the callback forks a thread that kills it with `ErrorMsg "timeout"` after `delay#`, then blocks in `killThread#` on main (in its safe call). `runIO`'s `catch#` gives the kill to the top handler (native) | 1 |
+| ffi-export-conc021 | GHC's conc021: `foo :: Int -> IO Int` is `\n -> raise# (ErrorMsg "wurble")`, so the IO action itself raises when forced, as GHC's `error`. It is exported as "foo" through `$fstable = foo` (an alias top: a thunk), and main calls it back by a safe ccall of "foo". `runIO`'s `catch#` gives it to the top handler (native) | 1 |
+| ffi-export-conc039 | GHC's conc039: an export `performGC_` puts into a CAF `MVar#` (made with `realWorld#`), yields and calls `performGC`; main forks a safe ccall of it and takes the `MVar#`. Plus two writes, and a 20 ms `delay#` before the callback's write. stdout: `main done`, then `after gc`: main waited for the callback's level. The sleep keeps the callback off the run queue when main returns, so the exit's turn alone would not run it (native) | 0 |
 | ffi-unsafe-reenter | writes "before", then calls a wrapper through an unsafe dynamic call: GHC's `schedule: re-entered unsafely.` and its hint, exit 1 with no flush ("before" is lost) | 1 |
 
 Each NAME.vcore is built from src/NAME.ss by `make
