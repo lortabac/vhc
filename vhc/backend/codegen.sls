@@ -10,7 +10,8 @@
           (vhc backend names)
           (vhc backend literal)
           (only (vhc backend primops) lookup-primop prep-rep)
-          (only (vhc backend rep) flat-reps strict-leaves? leaf-slots)
+          (only (vhc backend rep) flat-reps strict-leaves? leaf-slots ctype-token
+                signature-string)
           (only (vhc backend core-iface) named-tycons e-occ)
           (only (vhc backend imports) imports-tycons imports-fun-arity)
           (only (vhc backend statics) static-entries)
@@ -33,6 +34,8 @@
      or not: the address of the literal (ir.chr Note [Strings]);
   3. one (define U:M.%fK (foreign-call …)) per distinct ccall
      signature, in first-use order (Note [Prims]);
+  3a. one (define U:M.%dK (foreign-call-dynamic …)) per distinct
+      dynamic ccall signature, in first-use order (Note [Prims]);
   3b. one (define U:M.%lK (foreign-label "S" 'function|'data)) per
       distinct label literal (S, fod), in first-use order (Note
       [Label defines]);
@@ -50,7 +53,16 @@
      still loads, and its static pointers are not in the table. They
      come last, so each $static:K top holds its thunk by then. The
      module is a top-level program loaded with load, so they run at
-     load.
+     load;
+  8. one (register-foreign-export! "SLOT" "CNAME" "SIG" U:M.x) per
+     foreign export, in K order (ir.chr, MODULE), only when the
+     runtime exports register-foreign-export! (the same rule as
+     step 7). SLOT is export-slot-name's (Note [Export stubs] in
+     (vhc backend capi)), x the export's binder, SIG the signature
+     string of spec §8.7: io or pure, the arg tokens (a rep name or
+     bool), " > ", the result token or void, one space apart, e.g.
+     "io int > int". The runtime fills the slot with a C entry that
+     calls x. Every top exists by then.
 
   vhc-backend compiles the forms as one program (compile-to-port), so
   each define is a Chez top-level variable. A reference to another
@@ -363,22 +375,39 @@
   the runtime got OCC keeps its stub until it is compiled again.
   tagToEnum# never gets here (IR-P1): lowering makes it an eval.
 
-  A ccall of static label L, with arg reps ARGS and result RES:
+  A ccall of static label L, with arg reps ARGS, result RES and
+  safety S:
 
-    (define U:M.%fK (foreign-call "L" '(R …) 'RES*))   ; item 3
-    … (U:M.%fK A …) …                                   ; the site
+    (define U:M.%fK (foreign-call "L" '(R …) 'RES* 'S))   ; item 3
+    … (U:M.%fK A …) …                                       ; the site
 
   The kept args are the ones whose leaf of the flat ARGS (as IR-P4
   counts them) is not zero; R … are their reps, as symbols. RES* is
-  void when the flat RES has no non-zero leaf, else the one leaf. One
-  define per distinct (L, R …, RES*), K from 0 in first-use order:
-  tops in module order, IR field order in a top (as the thunk sites).
-  conv and safety don't count: M2 runs every call unsafe, so a safe
-  and an unsafe cos share one define. A rep that foreign-call would
-  reject when the module loads (lifted, an unlifted result, two
-  non-zero results) is an internal error here, so a .so always loads
-  (D116). A missing C symbol is the runtime's: "unresolved foreign
-  symbol L" at the first call.
+  void when the flat RES has no non-zero leaf, else the one leaf. S
+  is unsafe, safe or interruptible. One define per distinct (L, R …,
+  RES*, S), K from 0 in first-use order: tops in module order, IR
+  field order in a top (as the thunk sites). The safety counts: a
+  safe call runs between the scheduler's hooks, an unsafe one does
+  not (Note [Foreign calls] in (vhc runtime ffi)), so a safe and an
+  unsafe cos get two defines. The conv doesn't count. A rep that
+  foreign-call would reject when the module loads (lifted, an
+  unlifted result, two non-zero results) is an internal error here,
+  so a .so always loads (D116). A missing C symbol is the runtime's:
+  "unresolved foreign symbol L" at the first call.
+
+  A dynamic ccall (foreign import ccall "dynamic") has the C
+  function's address as its first arg, an Addr#. With the kept args
+  A0 A1 …, A0 that address, it is:
+
+    (define U:M.%dK (foreign-call-dynamic '(R1 …) 'RES* 'S))   ; item 3a
+    … (U:M.%dK A0 A1 …) …                                        ; the site
+
+  R1 … are the reps of the kept args after the first, RES* and S as
+  above. One define per distinct (R1 …, RES*, S), with its own K list
+  in first-use order: %d0 can sit beside %f0. A first kept arg that is
+  not addr is an internal error (IR-P4 checks it). foreign-call-dynamic
+  makes the C procedure at each call, from the address (Note [Dynamic
+  calls] in (vhc runtime ffi)).
 
   A capi call gets here as the ccall of its C stub, vhc_capi_… (Note
   [capi calls] in (vhc backend lower)), so it is a ccall like any
@@ -421,14 +450,14 @@
   ;; The env of one top. unit and module: the module's. imports: the
   ;; ifaces the module is compiled against, for imported funs (Note
   ;; [Module forms]). funs: the callee of each own fun top, by
-  ;; symbol. data: the conref of each
-  ;; con, own or imported, by symbol (Note [Data]). runtime: the
-  ;; runtime's names, as a set. sigs: the module's ccall signatures,
-  ;; in K order (Note [Prims]). top: the top's e name. locals: the
-  ;; callee of each local fun, by serial. sites: the site of each
-  ;; local thunk, by its binder's serial. labels: the param reps of
-  ;; each join label, by serial. clabels: the module's label literals,
-  ;; in K order (Note [Label defines]). next-index: the K of the next site.
+  ;; symbol. data: the conref of each con, own or imported, by symbol
+  ;; (Note [Data]). runtime: the runtime's names, as a set. sigs: the
+  ;; module's ccall signatures, static and dynamic, an ftable (Note
+  ;; [Prims]). top: the top's e name. locals: the callee of each local
+  ;; fun, by serial. sites: the site of each local thunk, by its
+  ;; binder's serial. labels: the param reps of each join label, by
+  ;; serial. clabels: the module's label literals, in K order (Note
+  ;; [Label defines]). next-index: the K of the next site.
   ;; Serials are unique in a top (IR-S4).
   (define-record-type cg
     (fields unit module imports funs data runtime sigs clabels top locals sites labels
@@ -442,9 +471,25 @@
     (sealed #t))
 
   ;; A ccall signature (Note [Prims]): the C label, the reps of the
-  ;; kept args and of the result, as foreign-call takes them.
+  ;; kept args and of the result, and the safety, as foreign-call
+  ;; takes them. The safety is a symbol, not core:safety: equality is
+  ;; a plain eq?, and it goes into the datum as it is.
   (define-record-type fsig
-    (fields label args res)
+    (fields label args res safety)
+    (sealed #t))
+
+  ;; A dynamic ccall signature (Note [Prims]): the reps of the kept
+  ;; args after the address, of the result, and the safety, as
+  ;; foreign-call-dynamic takes them.
+  (define-record-type dsig
+    (fields args res safety)
+    (sealed #t))
+
+  ;; The foreign signatures of a module, each list in K order (or
+  ;; newest first while it is built): the static ccalls and the
+  ;; dynamic ones.
+  (define-record-type ftable
+    (fields ccalls dynamics)
     (sealed #t))
 
   ;; A con, for codegen (Note [Data]). name: its e name. repr: the
@@ -577,7 +622,8 @@
                           '()
                           (filter (lambda (t) (not (con-top? t))) tops))
               (con-top-defines top-cg (filter con-top? tops))
-              (static-inserts m runtime))))
+              (static-inserts m runtime)
+              (export-registers m runtime))))
 
   (define (con-top? t) (ir:con? (ir:top-rhs t)))
 
@@ -594,6 +640,31 @@
                                (map (lambda (t) (e-occ (ir:var-name (ir:top-bndr t))))
                                     (ir:module-binds m))))
           '())))
+
+  ;; Step 8 of Note [Module forms]: the register-foreign-export! of
+  ;; each foreign export of m, when runtime has it.
+  (define (export-registers m runtime)
+    (let ([unit (ir:module-unit m)]
+          [mname (ir:module-module m)]
+          [xs (ir:module-fexports m)])
+      (if (hashtable-contains? runtime 'register-foreign-export!)
+          (map (lambda (x k)
+                 `(register-foreign-export! ,(export-slot-name unit mname k)
+                                            ,(ir:fexport_entry-cname x)
+                                            ,(export-signature x)
+                                            ,(top-symbol
+                                              (ir:var-name (ir:fexport_entry-bndr x)))))
+               xs
+               (iota (length xs)))
+          '())))
+
+  ;; The signature string of the foreign export x (Note [Module forms],
+  ;; step 8).
+  (define (export-signature x)
+    (let ([r (ir:fexport_entry-res x)])
+      (signature-string (ir:fexport_entry-io x)
+                        (map ctype-token (ir:fexport_entry-args x))
+                        (if r (ctype-token r) "void"))))
 
   ;; The define of the top t, not a con.
   (define (top->datum g t)
@@ -1365,10 +1436,15 @@
   (define (prim->datum g op as)
     (match op
       [(ir:primop occ) (primop->datum g occ as)]
-      [(ir:foreign conv _ target args res)
+      [(ir:foreign conv safety target args res)
        (let ([kept-as (atoms->datums g (foreign-args args as))])
          (match conv
-           [(core:ccall) `(,(sig-symbol g (ccall-sig target args res)) ,@kept-as)]
+           [(core:ccall)
+            (match target
+              [(core:static _ _)
+               `(,(sig-symbol g (ccall-sig target args res safety)) ,@kept-as)]
+              [(core:dynamic)
+               `(,(dsig-symbol g (dynamic-sig args res safety)) ,@kept-as)])]
            [(core:primcall)
             (let* ([label (static-label target)]
                    [sym (rts-symbol label)])
@@ -1410,20 +1486,42 @@
   (define (flat-args args)
     (fold-right (lambda (r acc) (append (flat-reps r) acc)) '() args))
 
-  ;; The label of a static target.
+  ;; The label of a static target. A dynamic one can't get here: a
+  ;; dynamic ccall goes to dynamic-sig, and IR-P4 rejects any other.
   (define (static-label target)
     (match target
       [(core:static label _) label]
       [(core:dynamic) (error 'static-label "dynamic foreign target")]))
 
+  ;; The signature of a dynamic ccall. Raises as ccall-sig, and when
+  ;; the first kept arg is not addr.
+  (define (dynamic-sig args res safety)
+    (let ([reps (kept-reps args)])
+      (unless (and (pair? reps) (eq? (car reps) 'addr))
+        (error 'dynamic-sig "the first arg of a dynamic ccall is not addr" reps))
+      (make-dsig (cdr reps) (foreign-result res) (safety-symbol safety))))
+
   ;; The signature of a ccall. Raises on a lifted arg or result, an
   ;; unlifted result, or two non-zero results: foreign-call would
   ;; reject them at load.
-  (define (ccall-sig target args res)
+  (define (ccall-sig target args res safety)
     (make-fsig (static-label target)
-               (map foreign-rep-symbol (filter (lambda (r) (not (core:zero? r)))
-                                               (flat-args args)))
-               (foreign-result res)))
+               (kept-reps args)
+               (foreign-result res)
+               (safety-symbol safety)))
+
+  ;; foreign-call's reps of the kept args of a foreign op with arg reps
+  ;; args: the non-zero flat leaves.
+  (define (kept-reps args)
+    (map foreign-rep-symbol (filter (lambda (r) (not (core:zero? r)))
+                                    (flat-args args))))
+
+  ;; foreign-call's name of a safety.
+  (define (safety-symbol safety)
+    (match safety
+      [(core:unsafe) 'unsafe]
+      [(core:safe) 'safe]
+      [(core:interruptible) 'interruptible]))
 
   ;; foreign-call's name of the non-zero rep r of a foreign arg.
   (define (foreign-rep-symbol r)
@@ -1461,8 +1559,32 @@
   (define (same-sig? a b)
     (and (string=? (fsig-label a) (fsig-label b))
          (eq? (fsig-res a) (fsig-res b))
+         (eq? (fsig-safety a) (fsig-safety b))
          (= (length (fsig-args a)) (length (fsig-args b)))
          (for-all eq? (fsig-args a) (fsig-args b))))
+
+  ;; Are the dynamic signatures a and b the same: the same result,
+  ;; safety and arg reps?
+  (define (same-dsig? a b)
+    (and (eq? (dsig-res a) (dsig-res b))
+         (eq? (dsig-safety a) (dsig-safety b))
+         (= (length (dsig-args a)) (length (dsig-args b)))
+         (for-all eq? (dsig-args a) (dsig-args b))))
+
+  ;; The K of the dynamic signature d in ds, or none.
+  (define (dsig-index ds d)
+    (let loop ([ds ds] [k 0])
+      (cond
+        [(null? ds) none]
+        [(same-dsig? (car ds) d) (some k)]
+        [else (loop (cdr ds) (+ k 1))])))
+
+  ;; The variable U:M.%dK of the dynamic signature d.
+  (define (dsig-symbol g d)
+    (dynamic-symbol (cg-unit g) (cg-module g)
+                    (or (dsig-index (ftable-dynamics (cg-sigs g)) d)
+                        (error 'dsig-symbol "dynamic ccall signature not in the module"
+                               `(,@(dsig-args d) > ,(dsig-res d) ,(dsig-safety d))))))
 
   ;; The K of the signature f in sigs, or none. A linear search is
   ;; fine: sigs has one entry per distinct ccall signature.
@@ -1476,24 +1598,36 @@
   ;; The variable U:M.%fK of the signature f.
   (define (sig-symbol g f)
     (foreign-symbol (cg-unit g) (cg-module g)
-                    (or (sig-index (cg-sigs g) f)
+                    (or (sig-index (ftable-ccalls (cg-sigs g)) f)
                         (error 'sig-symbol "ccall signature not in the module"
                                (fsig-label f)))))
 
-  ;; The defines of the ccall signatures of m, in K order.
+  ;; The defines of the ccall signatures of m, in K order: the static
+  ;; ones (item 3), then the dynamic ones (item 3a).
   (define (foreign-defines m sigs)
-    (map (lambda (f k)
-           `(define ,(foreign-symbol (ir:module-unit m) (ir:module-module m) k)
-              (foreign-call ,(fsig-label f) '(,@(fsig-args f)) ',(fsig-res f))))
-         sigs
-         (iota (length sigs))))
+    (let ([fs (ftable-ccalls sigs)]
+          [ds (ftable-dynamics sigs)])
+      (append
+       (map (lambda (f k)
+              `(define ,(foreign-symbol (ir:module-unit m) (ir:module-module m) k)
+                 (foreign-call ,(fsig-label f) '(,@(fsig-args f)) ',(fsig-res f)
+                               ',(fsig-safety f))))
+            fs
+            (iota (length fs)))
+       (map (lambda (d k)
+              `(define ,(dynamic-symbol (ir:module-unit m) (ir:module-module m) k)
+                 (foreign-call-dynamic '(,@(dsig-args d)) ',(dsig-res d)
+                                       ',(dsig-safety d))))
+            ds
+            (iota (length ds))))))
 
-  ;; The distinct ccall signatures of m, in first-use order: tops in
-  ;; module order, IR field order in a top.
+  ;; The distinct ccall signatures of m, static and dynamic, in
+  ;; first-use order: tops in module order, IR field order in a top.
   (define (module-sigs m)
-    (reverse (fold-left (lambda (acc t) (rhs-sigs (ir:top-rhs t) acc))
-                        '()
-                        (ir:module-binds m))))
+    (let ([t (fold-left (lambda (acc t) (rhs-sigs (ir:top-rhs t) acc))
+                        (make-ftable '() '())
+                        (ir:module-binds m))])
+      (make-ftable (reverse (ftable-ccalls t)) (reverse (ftable-dynamics t)))))
 
   ;; acc, newest first, with the new signatures of rhs.
   (define (rhs-sigs rhs acc)
@@ -1530,11 +1664,18 @@
   (define (op-sigs op acc)
     (match op
       [(ir:primop _) acc]
-      [(ir:foreign conv _ target args res)
+      [(ir:foreign conv safety target args res)
        (match conv
          [(core:ccall)
-          (let ([f (ccall-sig target args res)])
-            (if (sig-index acc f) acc (cons f acc)))]
+          (let ([fs (ftable-ccalls acc)]
+                [ds (ftable-dynamics acc)])
+            (match target
+              [(core:static _ _)
+               (let ([f (ccall-sig target args res safety)])
+                 (if (sig-index fs f) acc (make-ftable (cons f fs) ds)))]
+              [(core:dynamic)
+               (let ([d (dynamic-sig args res safety)])
+                 (if (dsig-index ds d) acc (make-ftable fs (cons d ds))))]))]
          [(core:primcall) acc]
          [(core:capi) (error 'op-sigs "can't happen: a capi conv" target)])]))
 

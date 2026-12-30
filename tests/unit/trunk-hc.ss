@@ -8,7 +8,7 @@
 ;;; status from a file.
 ;;;
 ;;; The real helper needs a store to pass, so here it only runs on
-;;; its failures (no db, usage).
+;;; its failures (no db, usage) and on --stubs with no stubs.
 (import (chezscheme) (tests harness)
         (only (tests unit-util) run-capture slurp slurp-or-empty contains? starts-with?
               split-lines sh-quote scheme-command ghc-bin))
@@ -26,10 +26,13 @@
   (system (string-append "rm -rf " (sh-quote dir) " && mkdir -p " (sh-quote core)
                          " " (sh-quote obj))))
 
-;; The fake SCHEME. It tells the call apart by its arguments: helper,
-;; backend or link. Log line: name|arg1|arg2... Exit status: the
-;; number in DIR/<name>.status, else 0. The helper writes its cwd to
-;; DIR/helper.cwd and prints DIR/libs; the link writes its --out.
+;; The fake SCHEME. It tells the call apart by its arguments: stubs
+;; (the helper's --stubs), helper, backend or link. Log line:
+;; name|arg1|arg2... Exit status: the number in DIR/<name>.status,
+;; else 0. The helper writes its cwd to DIR/helper.cwd and prints
+;; DIR/libs; stubs prints its OUT.so; the backend writes
+;; OUT/main/Main.capi.c when DIR/stubs is there; the link writes its
+;; --out.
 (with-output-to-file fake
   (lambda ()
     (display
@@ -37,6 +40,7 @@
       "#!/bin/sh\n"
       "d=" (sh-quote dir) "\n"
       "case \"$*\" in\n"
+      "  *'tools/trunk-native.ss --stubs'*) t=stubs ;;\n"
       "  *tools/trunk-native.ss*) t=helper ;;\n"
       "  */bin/vhc-backend*) t=backend ;;\n"
       "  */bin/vhc-link*) t=link ;;\n"
@@ -49,6 +53,14 @@
       "if [ $t = helper ]; then\n"
       "  pwd > \"$d/helper.cwd\"\n"
       "  cat \"$d/libs\"\n"
+      "fi\n"
+      "if [ $t = stubs ]; then\n"
+      "  while [ \"$1\" != --stubs ]; do shift; done\n"
+      "  echo \"$6\"\n"
+      "fi\n"
+      "if [ $t = backend ] && [ -f \"$d/stubs\" ]; then\n"
+      "  while [ $# -gt 0 ]; do [ \"$1\" = --out ] && o=$2; shift; done\n"
+      "  mkdir -p \"$o/main\" && : > \"$o/main/Main.capi.c\"\n"
       "fi\n"
       "if [ $t = link ]; then\n"
       "  while [ $# -gt 0 ]; do [ \"$1\" = --out ] && out=$2; shift; done\n"
@@ -175,6 +187,55 @@
 (let-values ([(st out err) (run-hc main-dir '() (string-append bench-args " -no-link"))])
   (check-equal! "-no-link: exit 0" 0 st)
   (check-equal! "-no-link: no link" '("helper" "backend") (call-names)))
+
+;;; The program's C stubs: when the backend writes one, the helper's
+;;; --stubs builds the library, and it is the first --native.
+
+(define stub-lib (string-append vhc-dir "/lib/libvhc-main.so"))
+(with-output-to-file (string-append dir "/stubs") (lambda () (display "")))
+
+(let-values ([(st out err) (run-hc main-dir '() bench-args)])
+  (check-equal! "stubs: exit 0" 0 st)
+  (check-equal! "stubs: the calls" '("helper" "backend" "stubs" "link") (call-names))
+  (check-equal! "stubs: the --stubs arguments"
+                (list "--libdirs" libdirs "--libexts" ".sls"
+                      "--program" "tools/trunk-native.ss" "--stubs"
+                      (string-append boot "/core") obj (string-append vhc-dir "/work")
+                      (string-append vhc-dir "/obj") stub-lib
+                      "/l/libvhc-a.so" "/l/b c/libvhc-b.so"
+                      "--" (string-append "-iquote" main-dir "/."))
+                (call-args "stubs"))
+  (check-equal! "stubs: the link's natives, the stub library first"
+                (list "--native" stub-lib "--native" "/l/libvhc-a.so"
+                      "--native" "/l/b c/libvhc-b.so")
+                (list-head (list-tail (call-args "link") 6) 6)))
+
+(let-values ([(st out err) (run-hc main-dir '(("stubs" . 2)) bench-args)])
+  (check-equal! "stubs failure: exit 2, no link" '(2 ("helper" "backend" "stubs"))
+                (list st (call-names)))
+  (check! "stubs failure: the message" (contains? err "trunk-hc: the program's C stubs")))
+
+;; The stubs' cc flags, as GHC's: -iquote for each source's dir, the
+;; -I dirs (a list split at :, made absolute) and the -optc flags,
+;; joined or not. A -optcxx flag is not one.
+(let-values ([(st out err)
+              (run-hc main-dir '()
+                      (string-append bench-args " -Iinc:/abs/i -optc -DA -optc-DB"
+                                     " -optcxx -DX -optcxx-DY"))])
+  (check-equal! "stubs: the cc flags"
+                (list 0 (list "--" (string-append "-iquote" main-dir "/.")
+                              (string-append "-I" main-dir "/inc") "-I/abs/i"
+                              "-DA" "-DB"))
+                (list st (member "--" (call-args "stubs")))))
+
+;; No stubs: no --stubs call. A library left in V/lib is wiped.
+(delete-file (string-append dir "/stubs"))
+(with-output-to-file stub-lib (lambda () (display "old")) 'replace)
+(let-values ([(st out err) (run-hc main-dir '() bench-args)])
+  (check-equal! "no stubs: no --stubs call" '(0 ("helper" "backend" "link"))
+                (list st (call-names)))
+  (check-equal! "no stubs: V/lib is wiped" '()
+                (directory-list (string-append vhc-dir "/lib"))))
 
 ;;; Failures of the VHC steps
 
@@ -365,3 +426,22 @@
 (let-values ([(st out err) (run-capture (string-append helper " a b"))])
   (check-equal! "helper: usage: exit 2" 2 st)
   (check! "helper: usage: the message" (contains? err "usage: trunk-native")))
+
+;; Three args that start with --stubs are no call of the first form.
+(for-each
+ (lambda (args)
+   (let-values ([(st out err) (run-capture (string-append helper " --stubs " args))])
+     (check-equal! (string-append "helper: --stubs " args ": exit 2") 2 st)
+     (check! (string-append "helper: --stubs " args ": the usage message")
+             (contains? err "usage: trunk-native --stubs"))))
+ '("a b" "a b c d"))
+
+;; No stubs in PROG-OBJ: nothing to build, nothing printed.
+(system (string-append "mkdir -p " (sh-quote (string-append dir "/prog-obj/main"))))
+(let ([cmd (string-append helper " --stubs " (sh-quote (string-append boot "/core"))
+                          " " (sh-quote obj) " " (sh-quote (string-append dir "/hw2"))
+                          " " (sh-quote (string-append dir "/prog-obj"))
+                          " " (sh-quote (string-append dir "/lib/libvhc-main.so")))])
+  (let-values ([(st out err) (run-capture cmd)])
+    (check-equal! "helper: --stubs, no stubs: exit 0, nothing printed" '(0 "" "")
+                  (list st out err))))

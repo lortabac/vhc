@@ -37,6 +37,8 @@
           (only (vhc runtime stats) stats-start! stats-init-done!)
           (only (vhc runtime gc) gc-request-handler run-exit-c-finalizers!
                 deadlock-step!)
+          (only (vhc runtime callback) wait-for-incalls! set-callback-exits!
+                fill-foreign-exports!)
           (only (vhc runtime platform) lc-ctype))
 
   #| Note [Program start]
@@ -49,7 +51,9 @@
      hands run-exit-c-finalizers! to rts (set-exit-c-finalizers!),
      and sets sched's deadlock hooks: gc's deadlock-step! and rts's
      no-threads-exit! (D297, Note [Deadlock] in (vhc runtime
-     sched)).
+     sched)). Then callback's exit flag: a callback from an unsafe
+     call and a callback thread that dies exit 1, as GHC (Note
+     [Incall levels] in (vhc runtime callback)).
   1. The args:
      - set-program-arguments! with argv, when given. #f keeps
        (command-line), which is right under `scheme --script EXE`.
@@ -74,7 +78,11 @@
      SIGINT and SIGPIPE to SIG_DFL (D297).
   4. load-shared-object of each native library, in order. A failure
      is "WHO: LIB: load failed: TEXT", exit 2. The program has not
-     started, so there is no flush.
+     started, so there is no flush. Then fill-foreign-exports!: the
+     modules loaded before the natives, so their foreign exports
+     found no slot then (Note [Foreign exports] in (vhc runtime
+     callback)). A slot that is still missing stays empty: a call of
+     that export is the stub's C10 exit.
   5. Build the argv images with (rts:getProgArgv 0 0). That pushes
      the prog name to the C seed. Then sync-prog-name-to-c!, for
      images built earlier. So C's errorBelch has GHC's `prog: `
@@ -108,8 +116,11 @@
   handle-uncaught! ((vhc runtime control)) with uncaught! as
   the fallback.
 
-  - main returns: (rts:shutdownHaskellAndExit 0 0), as the main
-    thread, unmasked. That flushes, then exits 0, in hs_exit's order.
+  - main returns: first, while callback levels are still on, main
+    waits for them (wait-for-incalls!, Note [Incall levels] in (vhc
+    runtime callback)). Then (rts:shutdownHaskellAndExit 0 0), as
+    the main thread, unmasked. That flushes, then exits 0, in
+    hs_exit's order.
     Before the flush the other runnable threads get one turn, as
     GHC's hs_exit (exit-turn! in (vhc runtime rts)); then they are
     dropped, not waited for (GHC's exitScheduler). After the flush
@@ -179,6 +190,7 @@
     (run-main-thread!
      (lambda ()
        (apply1 (whnf (top-level-value main-sym)) 0)
+       (wait-for-incalls!)
        (rts:shutdownHaskellAndExit 0 0))))
 
   ;; The base handler's fallback (Note [Program exit]): c reached no
@@ -197,6 +209,7 @@
     (collect-request-handler gc-request-handler)
     (set-exit-c-finalizers! run-exit-c-finalizers!)
     (set-deadlock-hooks! deadlock-step! no-threads-exit!)
+    (set-callback-exits! #t)
     (when argv
       (set-program-arguments! argv))
     (let-values ([(prog rts) (split-program-arguments!)])
@@ -205,6 +218,7 @@
      lc-ctype (bytevector 0))           ; setlocale(LC_CTYPE, "")
     (init-signal-handlers!)
     (for-each (lambda (lib) (load-native! lib who)) natives)
+    (fill-foreign-exports!)
     (rts:getProgArgv 0 0)
     (sync-prog-name-to-c!)
     (stats-init-done!))

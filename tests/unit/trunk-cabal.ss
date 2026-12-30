@@ -25,6 +25,7 @@
                          " " (sh-quote obj))))
 
 ;; The fake SCHEME: as trunk-hc.ss's. Log line: name|arg1|arg2...
+;; With DIR/stubs, the backend writes a stub in the library's unit.
 (with-output-to-file fake
   (lambda ()
     (display
@@ -32,6 +33,7 @@
       "#!/bin/sh\n"
       "d=" (sh-quote dir) "\n"
       "case \"$*\" in\n"
+      "  *'tools/trunk-native.ss --stubs'*) t=stubs ;;\n"
       "  *tools/trunk-native.ss*) t=helper ;;\n"
       "  */bin/vhc-backend*) t=backend ;;\n"
       "  */bin/vhc-link*) t=link ;;\n"
@@ -42,6 +44,14 @@
       "[ -f \"$d/$t.status\" ] && st=$(cat \"$d/$t.status\")\n"
       "[ $st = 0 ] || exit $st\n"
       "[ $t = helper ] && cat \"$d/libs\"\n"
+      "if [ $t = stubs ]; then\n"
+      "  while [ \"$1\" != --stubs ]; do shift; done\n"
+      "  echo \"$6\"\n"
+      "fi\n"
+      "if [ $t = backend ] && [ -f \"$d/stubs\" ]; then\n"
+      "  while [ $# -gt 0 ]; do [ \"$1\" = --out ] && o=$2; shift; done\n"
+      "  mkdir -p \"$o/hello-0.1-inplace\" && : > \"$o/hello-0.1-inplace/Greet.capi.c\"\n"
+      "fi\n"
       "if [ $t = link ]; then\n"
       "  while [ $# -gt 0 ]; do [ \"$1\" = --out ] && out=$2; shift; done\n"
       "  echo exe > \"$out\"\n"
@@ -171,6 +181,23 @@
   (check! "build: the ghc-pkg shim names the db"
           (contains? (slurp (string-append work "/hc/ghc-pkg"))
                      (string-append "'--global-package-db=" global-db "'"))))
+
+;;; A stub in the library's unit: the stub library is the first
+;;; --native.
+
+(with-output-to-file (string-append dir "/stubs") (lambda () (display "")))
+(let-values ([(st out err) (run-cabal '() (args-of work "hello" ""))])
+  (let ([lib (string-append work "/vhc/lib/libvhc-main.so")])
+    (check-equal! "stubs: the calls" '(0 ("helper" "backend" "stubs" "link"))
+                  (list st (call-names)))
+    (check-equal! "stubs: the --stubs dirs and libraries"
+                  (list (string-append work "/vhc/work") (string-append work "/vhc/obj")
+                        lib "/l/libvhc-a.so" "--")
+                  (list-tail (call-args "stubs") 9))
+    (check-equal! "stubs: the link's natives"
+                  (list "--native" lib "--native" "/l/libvhc-a.so")
+                  (list-head (list-tail (call-args "link") 6) 4))))
+(delete-file (string-append dir "/stubs"))
 
 ;;; Failures of the VHC steps
 

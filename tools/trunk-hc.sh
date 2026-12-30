@@ -35,7 +35,7 @@
 #   any other extension goes to GHC's linker: VHC drops it.
 # - else a build (--make is GHC's default).
 # A flag that takes its value as the next argument (-o, -package,
-# -optc, ...) has that value skipped. So is all between +RTS and -RTS.
+# -hidir, ...) has that value skipped. So is all between +RTS and -RTS.
 #
 # A build, with V the VHC dir: -outputdir D, else -odir D gives
 # D/vhc-trunk; else -o EXE gives EXE.vhc-trunk; else the one source
@@ -47,9 +47,14 @@
 # 3. Find the root: the .vcore that defines :Main.main. None with -o:
 #    GHC's error, exit 1. None without -o: no link.
 # 4. vhc-backend compile of every .vcore into V/obj.
-# 5. vhc-link with V/obj first, then TRUNK_OBJ, and the --native
-#    libraries. Not with -no-link.
-# V/core, V/obj and V/work are wiped on each build.
+# 5. Build the program's C stubs (V/obj/<unit>/*.capi.c, if any) into
+#    V/lib/libvhc-main.so, with -iquote for the dir of each source on
+#    the command line, the -I dirs and the -optc flags, as GHC. Then
+#    vhc-link with V/obj first, then TRUNK_OBJ, and the --native
+#    libraries: the stub library first, then the boot ones. Not with
+#    -no-link. The executable needs V/lib and TRUNK_OBJ at run time,
+#    so a second build into the same V breaks the first one's stubs.
+# V/core, V/obj, V/lib and V/work are wiped on each build.
 #
 # stdout is GHC's. Our messages and those of the VHC tools go to
 # stderr. Exit status: 0 done; 1 GHC failed, a vhc-backend diag, or no
@@ -70,9 +75,39 @@ here=$(CDPATH= cd -- "$(dirname "$0")" && pwd) || exit 2
 root=$(dirname "$here")
 . "$here/trunk-lib.sh"
 
+# Adds $1 to trunk_cflags, the cc flags of the program's stubs (one
+# per line).
+add_cflag() {
+  case $1 in
+    *'
+'*) die "no newlines in C flags: $1" ;;
+  esac
+  trunk_cflags=$trunk_cflags$1'
+'
+}
+
+# Adds the -I flags of GHC's -I$1: a list split at :, each dir made
+# absolute (native-lib.sh runs from the repo root).
+add_includes() {
+  ai_ifs=$IFS
+  IFS=:
+  set -f
+  for ai_d in $1; do
+    case $ai_d in
+      '') ;;
+      /*) add_cflag "-I$ai_d" ;;
+      *) add_cflag "-I$PWD/$ai_d" ;;
+    esac
+  done
+  set +f
+  IFS=$ai_ifs
+}
+
 # The arguments: the mode, and what the build needs. Last one wins.
-# want: the next argument is a flag's value (o, outputdir, odir or
-# skip). rts: inside +RTS ... -RTS.
+# want: the next argument is a flag's value (o, outputdir, odir, optc
+# or skip). rts: inside +RTS ... -RTS. trunk_cflags: what GHC gives cc
+# for a stub: -iquote for each source's dir, the -I dirs and the -optc
+# flags.
 mode=build
 rts=
 o=
@@ -82,6 +117,7 @@ nolink=
 nsrc=0
 src=
 want=
+trunk_cflags=
 for a do
   if [ -n "$rts" ]; then
     [ "$a" = -RTS ] && rts=
@@ -106,6 +142,7 @@ for a do
       o) o=$a ;;
       outputdir) outputdir=$a ;;
       odir) odir=$a ;;
+      optc) add_cflag "$a" ;;
     esac
     want=
     continue
@@ -118,6 +155,11 @@ for a do
     -outputdir) want=outputdir ;;
     -odir) want=odir ;;
     -no-link) nolink=1 ;;
+    -optc) want=optc ;;
+    -optcxx) want=skip ;;
+    -optcxx?*) ;;
+    -optc?*) add_cflag "${a#-optc}" ;;
+    -I?*) add_includes "${a#-I}" ;;
     # GHC 9.14.1's flags that also take a separate value (HasArg and
     # SepArg in GHC.Driver.Session), and -x.
     -hidir|-hiedir|-stubdir|-dumpdir|-tmpdir|-ohi|-osuf|-hisuf|-hcsuf|-hiesuf|\
@@ -132,14 +174,20 @@ for a do
     -hpcdir|-dylib-install-name|-dynload|-framework|-framework-path|-syslib|-H|\
     -jsem|-\#include|-fghci-browser-host|-fghci-browser-playwright-browser-type|\
     -fghci-browser-playwright-launch-opts|-fghci-browser-puppeteer-launch-opts|\
-    -opta|-optc|-optCmmP|-optcxx|-optF|-opti|-optJSP|-optl|-optL|-optlas|-optlc|\
+    -opta|-optCmmP|-optF|-opti|-optJSP|-optl|-optL|-optlas|-optlc|\
     -optlm|-optlo|-optP|-optwindres|\
     -pgma|-pgmar|-pgmc|-pgmCmmP|-pgmcxx|-pgmF|-pgmi|-pgminstall_name_tool|-pgmJSP|\
     -pgml|-pgmL|-pgmlas|-pgmlc|-pgmlm|-pgmlo|-pgmotool|-pgmP|-pgmranlib|-pgms|\
     -pgmwindres)
       want=skip ;;
     -*) ;;
-    *.hs|*.lhs) nsrc=$((nsrc + 1)); src=$a ;;
+    *.hs|*.lhs)
+      nsrc=$((nsrc + 1))
+      src=$a
+      case $a in
+        /*) add_cflag "-iquote$(dirname "$a")" ;;
+        *) add_cflag "-iquote$PWD/$(dirname "$a")" ;;
+      esac ;;
     # GHC's other inputs (GHC.Driver.Phases), and objects and libraries.
     *.c|*.cc|*.cpp|*.cxx|*.m|*.mm|*.S|*.s|*.cmm|*.cmmcpp|*.hc|*.js|*.ll|*.bc|\
     *.C|*.M|*.lm_s|*.o|*.a|*.so)
@@ -189,8 +237,8 @@ else
   mkdir -p "$v" && : > "$v/.trunk-hc" || exit 2
 fi
 v=$(CDPATH= cd -- "$v" && pwd) || exit 2
-rm -rf "$v/core" "$v/obj" "$v/work" || exit 2
-mkdir -p "$v/core" "$v/obj" "$v/work" || exit 2
+rm -rf "$v/core" "$v/obj" "$v/lib" "$v/work" || exit 2
+mkdir -p "$v/core" "$v/obj" "$v/lib" "$v/work" || exit 2
 trunk_check "$v/work"
 trunk_ghc_run "$v/core" "$@"
 
@@ -211,6 +259,7 @@ if [ -z "$nolink" ]; then
 fi
 trunk_compile "$v/core" "$v/obj"
 if [ -z "$nolink" ] && [ $trunk_roots = 1 ]; then
+  trunk_stubs "$v/obj" "$v/lib" "$v/work"
   trunk_link "$v/obj" "$exe" "$trunk_main"
 fi
 exit 0

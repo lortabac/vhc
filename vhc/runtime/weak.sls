@@ -161,22 +161,22 @@
   stay outside the window.
 
   The cost: a C finalizer that raises (a callback that raises, or a
-  bad address) leaves the disable count up. No guard or dynamic-wind
-  in call-c-finalizer (the runtime never uses dynamic-wind, §8.6):
-  the catch site restores the count. gc guards each call and
+  bad address) leaves the disable count up. call-c-finalizer's guard
+  only fixes ffi's count of running C finalizers and raises again;
+  the catch site restores the disable count. gc guards each call and
   restores the count (Note [C finalizers at the next collection] in
   (vhc runtime gc)). finalizeWeak# and take-dead-weaks! don't: a
   raise there leaves the count up, and a program exits through the
   internal-error path.
 
-  An explicit yield# or a block inside a callback still switches,
-  and the other threads then run with interrupts off (the count
-  leaks to them) until the callback's thread gets back and finishes
-  its C call. That is S06's (a callback needs its own nested
-  scheduler loop, D62). C finalizers run from gc's collection step
-  (at the next collection, D292) and at exit (D293), always through
-  call-c-finalizer; its fptr cache keeps the C call alone in the
-  window (D293).
+  A callback of (vhc runtime callback) from a C finalizer exits at
+  once with GHC's error (call-c-finalizer counts the call, D307). A
+  plain Chez callable can still yield# or block there: the other
+  threads then run with interrupts off (the count leaks to them)
+  until it gets back and finishes its C call. C finalizers run from
+  gc's collection step (at the next collection, D292) and at exit
+  (D293), always through call-c-finalizer; its fptr cache keeps the
+  C call alone in the window (D293).
   tests/unit/rt-tables.ss ("E. C finalizers in threads") fails
   without the window.
   |#

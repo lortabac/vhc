@@ -137,6 +137,11 @@
     nothing, as GHC's continue. A 0 is a thrower that was woken when
     its target, earlier in the batch, died. Or it is a main reused by
     a tool reset;
+  - status-blocked-on-foreign-call (10) and its interruptible form
+    (11): nothing. Such a thread is in a safe C call: it is the
+    current thread, so it is never in a batch. While a callback runs,
+    its incall record holds it strongly (GHC's suspended_ccalls, Note
+    [Incall levels] in (vhc runtime callback));
   - anything else: nothing. GHC calls barf there. Here it can't
     happen: the sleepers and the IO waiters are held, and the reset
     rule kills a tool's leftovers. And the handler must never raise.
@@ -166,11 +171,12 @@
     returned to after an escape (s/7.ss, $collect-rendezvous). So each
     C call is guarded, and the report of a raise is guarded too;
   - never runs Haskell code. The Haskell finalizers run in their own
-    thread, later. A C finalizer may call back into Haskell (S06):
-    then that code runs here, with interrupts off. GHC stops the
-    program there ("a C finalizer called back into Haskell"); we
-    don't (§11). With no current thread (above, and the exit with no
-    flush), a thunk the callback leaves under evaluation is
+    thread, later. A C finalizer may call back into Haskell: GHC
+    stops the program there ("a C finalizer called back into
+    Haskell"), and so does a callback of (vhc runtime callback). A
+    plain Chez callable (tests only) runs here, with interrupts off.
+    With no current thread (above, and the exit with no flush), a
+    thunk the callback leaves under evaluation is
     blackholed with no owner: a later forcer gets <<loop>>. A block
     there is a Chez error: the guard reports it. finalizeWeak# and
     take-dead-weaks! run their C finalizers with no such guard

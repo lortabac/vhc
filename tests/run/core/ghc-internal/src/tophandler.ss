@@ -11,7 +11,11 @@
 ;;;   errorBelch2 and exit 1. Exits go through the rts: entry
 ;;;   shutdownHaskellAndExit, which flushes again.
 ;;;
-;;; It only covers the exit paths. runMainIO skips base's myThreadId,
+;;; - runIO and runNonIO run a callback under catch# with topHandler,
+;;;   as base's: roots of the runtime (D307), so every program needs
+;;;   them. The main/ffi-* cases run them.
+;;;
+;;; Beyond them it only covers the exit paths. runMainIO skips base's myThreadId,
 ;;; mkWeakThreadId, rts_setMainThread and the SIGINT setHandler.
 ;;; exitHelper passes the code through with no clamp: base's sends
 ;;; codes outside 0..255 to 255 or shutdownHaskellAndSignal, and
@@ -60,6 +64,11 @@
 (define (write-count mba n s) (prim "writeIntArray#" (tyarg rw-t) mba (int 0) n s))
 
 (define (bind-int scrut ty k) (bind-io scrut int-u 'int int-rr ty k))
+
+;; (# s, x #), x of type a
+(define (ret-of a s x)
+  (app (gvar (types-name "(#,#)")) (tyarg zero-rr) (tyarg lifted-rr) (tyarg state-t)
+       (tyarg a) s x))
 
 `((vhc-core 2)
   (header "ghc-internal" "GHC.Internal.TopHandler" (flags 1 () ())
@@ -259,4 +268,27 @@
                 (lambda (s1 r)
                   (catch-io a (loc "main" main)
                             (th-call "topHandler" (tyarg a))
-                            s1))))))))))
+                            s1)))))))))
+  ;; runIO = \@a m s -> catch# m (topHandler @a) s
+  ,(io-top! (th-name "runIO") (poly (lambda (a) (arr (io-of a) (io-of a))))
+     (lambda ()
+       (ty-lam
+        (lambda (a)
+          (let* ([m (fresh!)] [s (fresh!)])
+            (lam (list (id "m" m (io-of a) 'lifted) (id "s" s state-t 'zero))
+              (catch-io a (loc "m" m) (th-call "topHandler" (tyarg a)) (loc "s" s))))))))
+  ;; runNonIO = \@a x s -> catch# (\s1 -> case x of x1 { DEFAULT ->
+  ;;   (# s1, x1 #) }) (topHandler @a) s: x forced under the catch#
+  ,(io-top! (th-name "runNonIO") (poly (lambda (a) (arr a (io-of a))))
+     (lambda ()
+       (ty-lam
+        (lambda (a)
+          (let* ([x (fresh!)] [s (fresh!)] [s1 (fresh!)] [x1 (fresh!)])
+            (lam (list (id "x" x a 'lifted) (id "s" s state-t 'zero))
+              (catch-io a
+                        (lam (list (id "s1" s1 state-t 'zero))
+                          (case-of (loc "x" x) (id "x1" x1 a 'lifted) (io-res-of a)
+                            (list (alt-default
+                                   (ret-of a (loc "s1" s1) (loc "x1" x1))))))
+                        (th-call "topHandler" (tyarg a))
+                        (loc "s" s)))))))))

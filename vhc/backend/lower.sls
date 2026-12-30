@@ -40,7 +40,8 @@
     literal is a str atom, its index in the module's strings
     (Note [String table] in (vhc backend lower-env)). A bignat and a
     label stay lit atoms (Note [Label atoms] in (vhc backend rep)),
-    but not an fwrapper label: that one is unsupported.
+    but an fwrapper label is a str atom of its signature (Note
+    [Wrapper signatures] in (vhc backend lower-env)).
   - lower-tail: an expr in tail position is in WHNF (D123). See Note
     [Tail force] in ir.chr. lower-tail only looks at the node it
     gets, so every tail position is lowered with lower-tail: fun and
@@ -267,21 +268,63 @@
   drops the zero args and splits the result. The arity is the TYPE's
   arrows. Fewer args give an eta fun (GHC's desugarer often leaves
   State# out: $wccall = \ds -> fcall ds), more are a bug. The safety
-  is Core's: M2's codegen runs every call as unsafe, M4 needs the
-  real one (D191 (7) 6).
-  Lowered: a ccall of a static function, any static primcall, and a
-  static capi call, which becomes a ccall of its C stub (Note [capi
-  calls]). The runtime has entries for the two panics (stg_paniczh,
-  stg_absentErrorzh); for another primcall label codegen makes a
-  procedure that raises when called, so the module still loads (as
-  D116 for a missing C symbol: Prim.Ext has
+  is Core's: codegen passes it to foreign-call, where a safe or
+  interruptible call runs between the scheduler's hooks (D191 (7) 6,
+  D306).
+  Lowered: a ccall of a static function, a dynamic ccall, any static
+  primcall, and a static capi call, which becomes a ccall of its C
+  stub (Note [capi calls]). The runtime has entries for the two
+  panics (stg_paniczh, stg_absentErrorzh); for another primcall label
+  codegen makes a procedure that raises when called, so the module
+  still loads (as D116 for a missing C symbol: Prim.Ext has
   stg_getThreadAllocationCounterzh).
-  Unsupported in M2, at the binding: a dynamic target (ccall or
-  capi), a ccall of a static value (#f), a capi header that can't be
-  included or a capi label that is no C identifier (Note [capi
-  calls]), and the label of a foreign import wrapper's stub (an
-  fwrapper label). Any other label literal (&sym) is a lit atom
-  (Note [Label atoms] in (vhc backend rep)).
+
+  A dynamic ccall (foreign import ccall "dynamic", D308) keeps its
+  target: prim (foreign ccall S dynamic ARG-REPS RES-REP). GHC has
+  already unboxed the FunPtr, so the first arg is its Addr#. Lowering
+  checks that the first flat arg rep is addr (only hand-written Core
+  breaks it: a diag). Codegen calls it through foreign-call-dynamic
+  (Note [Prims] in (vhc backend codegen)). Its eta fun is as for a
+  static call: GHC leaves State# out, so $wccall = \ds0 ds1 -> fcall
+  ds0 ds1, addr first.
+
+  A foreign import wrapper's binding is GHC's: newStablePtr, then an
+  unsafe ccall of createAdjustor with the stub label (the fwrapper
+  label) and GHC's typestring. The ccall lowers as any other. The
+  label is a str atom of the wrapper's signature string (Note
+  [Wrapper signatures] in (vhc backend lower-env)), which
+  rts:createAdjustor reads.
+
+  Unsupported in M2, at the binding: a dynamic capi call, a dynamic
+  primcall (GHC has no foreign import prim "dynamic"), a ccall of a
+  static value (#f), a capi header that can't be included or a capi
+  label that is no C identifier (Note [capi calls]), and an fwrapper
+  label whose TYPE has no signature (only hand-written Core). Any
+  other label literal (&sym) is a lit atom (Note [Label atoms] in
+  (vhc backend rep)).
+
+  A foreign export is no call: it is an entry of the IR module (Note
+  [Foreign exports]).
+  |#
+
+  #| Note [Foreign exports]
+
+  Each fexport of the vcore gives one fexport_entry of the IR module
+  (ir.chr), in vcore order, K from 0, no dedup. fexport-entry in
+  (vhc backend lower-env) makes it: the C signature from the TYPE
+  (Note [Foreign types] there), io? from an IO result, and the var
+  of the binder NAME, the same record as its top's. NAME is an own
+  top (Core Lint S6), so another name is an internal error. CONV
+  ccall and capi are the same, as in GHC's dsFExport.
+
+  Unsupported in M2, at the entry that binds NAME: a C name that is
+  no ASCII C identifier, a C name with a prefix only stubs may use
+  (vhc_capi_, vhc_export_: Note [capi names] in (vhc backend
+  names)), and a part of the TYPE with no C type (only hand-written
+  Core: GHC checks the types). The entries are lowered first, so a
+  bad entry's diag wins over a bad fexport's; among the fexports,
+  the first bad one in vcore order gives it. The stub is the capi
+  stub's file (Note [Export stubs] in (vhc backend capi)).
   |#
 
   #| Note [capi calls]
@@ -298,7 +341,9 @@
   header, isfun and the C signature. The C args are the non-zero
   leaves of the flat ARG-REPS, the C result the non-zero leaf of the
   flat RES-REP, if any. Calls with the same entry share it, so a safe
-  and an unsafe write of one header call one stub. The same label
+  and an unsafe write of one header call one stub. Each ccall of the
+  stub keeps its import's safety, so a safe capi call runs between
+  the hooks too (Note [Prims] in (vhc backend codegen)). The same label
   with another header or other reps is another entry (fcntl has 2 and
   3 args in the store). K counts from 0 in lowering order, so in
   entry order. Names: Note [capi names] in (vhc backend names).
@@ -612,7 +657,8 @@
   ;; entry before it is lowered.
   (define (lower-module! env v at)
     (let* ([h (cf:vcore-header v)]
-           [tops (lower-binds! env (cf:vcore-binds v) at 0)])
+           [tops (lower-binds! env (cf:vcore-binds v) at 0)]
+           [fexports (lower-fexports! env v at)])
       (join-points
        (ir:make-module (core:header-unit h) (core:header-module h)
                        (core:flags-level (core:header-flags h))
@@ -620,7 +666,45 @@
                        (cf:vcore-decls v)
                        tops
                        (collected-strings env)
-                       (collected-capis env)))))
+                       (collected-capis env)
+                       fexports))))
+
+  ;; The fexport entries of v, in order (Note [Foreign exports]). at
+  ;; gets the index of the entry that binds each one's NAME before it
+  ;; is lowered, so a diag goes at that line. In order, so the first
+  ;; bad fexport gives the diag.
+  (define (lower-fexports! env v at)
+    (let loop ([fxs (cf:vcore-fexports v)])
+      (if (null? fxs)
+          '()
+          (let ([fx (car fxs)])
+            (set-box! at (bind-index (cf:vcore-binds v) (core:fexport-name fx)))
+            (let ([x (fexport-entry env fx)])
+              (cons x (loop (cdr fxs))))))))
+
+  ;; The index of the entry of bs that binds the e name `name`.
+  (define (bind-index bs name)
+    (let loop ([bs bs] [k 0])
+      (cond
+        [(null? bs) (error 'bind-index "fexport of no own top" name)]
+        [(binds-name? (car bs) name) k]
+        [else (loop (cdr bs) (+ k 1))])))
+
+  ;; Does the entry b bind the e name `name`?
+  (define (binds-name? b name)
+    (match b
+      [(core:nonrec bndr _) (same-e-name? (bndr-name bndr) name)]
+      [(core:rec defs)
+       (exists (lambda (d) (same-e-name? (bndr-name (core:def-bndr d)) name)) defs)]))
+
+  ;; Are a and b the same e name?
+  (define (same-e-name? a b)
+    (match a
+      [(core:e u m o)
+       (match b
+         [(core:e u2 m2 o2) (and (string=? u u2) (string=? m m2) (string=? o o2))]
+         [(core:l _ _) #f])]
+      [(core:l _ _) #f]))
 
   ;; The tops of the entries bs, in order, k the index of the first.
   ;; at gets the index of the entry being lowered. let* keeps the
@@ -879,8 +963,8 @@
             [(core:fcall _ _ _ _ _)
              (lower-fcall-app env e e '() (lambda (rhs) (bind-result env rhs)))]))))
 
-  ;; A literal that is not an atom: only an fwrapper label (the stub
-  ;; of a foreign import wrapper), unsupported in M2.
+  ;; A literal that is not an atom: only an fwrapper label whose TYPE
+  ;; has no signature, unsupported in M2.
   (define (lower-lit env l)
     (match l
       [(core:num _ _) (error 'lower-lit "literal that should be an atom" l)]
@@ -890,7 +974,7 @@
       [(core:nulladdr) (error 'lower-lit "literal that should be an atom" l)]
       [(core:label name _)
        (if (fwrapper-label? env name)
-           (unsupported-m2 (string-append "foreign import wrapper " name) l)
+           (unsupported-m2 (wrapper-problem env name) l)
            (error 'lower-lit "literal that should be an atom" l))]))
 
   ;;; Applications
@@ -1501,6 +1585,7 @@
                      (ir:make-foreign conv safety target arg-reps res-rep)])]
               [node (lambda (as) (ir:make-prim op as ir:read_write_effect #t))]
               [slots (map lazy-slot (list-head arg-reps (min n m)))])
+         (check-dynamic-address target arg-reps)
          (cond
            [(= n m) (lower-args env args slots node)]
            [(< n m)
@@ -1512,14 +1597,15 @@
            [else (error 'lower-fcall-app "foreign call applied to too many args" head)]))]
       [else (error 'lower-fcall-app "no fcall" head)]))
 
-  ;; Raises unless M2 lowers a call of conv to target: a ccall of a
-  ;; static function, a static capi call or a static primcall.
+  ;; Raises unless we lower a call of conv to target: a ccall of a
+  ;; static function, a dynamic ccall, a static capi call or a static
+  ;; primcall.
   (define (check-fcall conv target)
     (match target
       [(core:dynamic)
        (match conv
          [(core:capi) (unsupported-m2 "dynamic capi foreign call" target)]
-         [(core:ccall) (unsupported-m2 "dynamic foreign call" target)]
+         [(core:ccall) (void)]
          [(core:primcall) (unsupported-m2 "dynamic primcall" target)])]
       [(core:static label fun?)
        (match conv
@@ -1528,6 +1614,17 @@
           (unless fun?
             (unsupported-m2 (string-append "foreign import of the value " label) target))]
          [(core:primcall) (void)])]))
+
+  ;; Raises unless the first flat arg rep of a dynamic call is addr,
+  ;; the C function's address (GHC's FunPtr, unboxed). GHC always
+  ;; gives one, so only hand-written Core fails.
+  (define (check-dynamic-address target arg-reps)
+    (match target
+      [(core:dynamic)
+       (let ([flat (concat (map flat-reps arg-reps))])
+         (unless (and (pair? flat) (core:addr? (car flat)))
+           (unsupported-m2 "dynamic foreign call with no Addr# first arg" target)))]
+      [(core:static _ _) (void)]))
 
   ;; The static target of the C stub of a capi call of target with
   ;; header and reps args and res. See Note [capi calls].
@@ -3096,9 +3193,11 @@
       [(core:l _ _) #f]))
 
   ;; The atom of the literal l. Every literal is one, as static-lit? in
-  ;; (vhc backend rep) assumes; an fwrapper label is the one exception:
-  ;; none (lower-lit raises the diag). A string is a str of its index
-  ;; (Note [String table] in (vhc backend lower-env)). A label is a lit.
+  ;; (vhc backend rep) assumes; an fwrapper label with no signature is
+  ;; the one exception: none (lower-lit raises the diag). A string is a
+  ;; str of its index (Note [String table] in (vhc backend lower-env)),
+  ;; and so is an fwrapper label, of its signature. Another label is a
+  ;; lit.
   (define (lit-atom env l)
     (match l
       [(core:num _ _) (some (ir:make-lit l))]
@@ -3107,4 +3206,7 @@
       [(core:string bv) (some (ir:make-str (string-index env bv)))]
       [(core:nulladdr) (some (ir:make-lit l))]
       [(core:label name _)
-       (if (fwrapper-label? env name) none (some (ir:make-lit l)))])))
+       (if (fwrapper-label? env name)
+           (let ([k (wrapper-string-index env name)])
+             (and k (some (ir:make-str k))))
+           (some (ir:make-lit l)))])))

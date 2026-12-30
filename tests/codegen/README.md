@@ -77,13 +77,19 @@ ghc-internal modules they link against.
 - foreign.vcore: foreign calls and stubs (S04.T05), module Ccall
   (not Foreign: tests/lower/foreign.vcore is loaded in the same
   process): strlen of a str (an addr arg, a word64 result), labs
-  called unsafe and safe (one %f define), srand (a void result, one
-  value), a missing C symbol (loads, raises at the call), sin under an
-  eta fun ($wccall), the stg_paniczh primcall (a panic),
-  the stg_vhcProbe primcall and closureSize# (stubs: the runtime
-  lacks them), and two writeCharArray# at one index then a read (order) or
-  at two (both): the order of effects, and no eval dropped. The test
-  passes the byte array in.
+  called unsafe and safe (two %f defines: the safety counts), srand
+  (a void result, one value), a missing C symbol (loads, raises at
+  the call), sin under an eta fun ($wccall), labs and llabs through
+  dynamic calls of their addresses (dynLabs and dynLlabs unsafe, one
+  %d define; dynLabsS safe, a second; dynLabsI interruptible, a
+  third), select through its address with 5 args (dynSel), the
+  stg_paniczh
+  primcall (a panic), the stg_vhcProbe primcall and closureSize#
+  (stubs: the runtime lacks them), and two writeCharArray# at one
+  index then a read (order) or at two (both): the order of effects,
+  and no eval dropped. The test passes the byte array in. It checks
+  the %fK and %dK defines (the %d ones after the %f ones), the
+  dynamic site, then calls the tops at levels 3 and 2.
 - labels.vcore: label literals (S05.T01c), module Labels, with its
   own box Ptr: user reads the TraceFlags bytes of &RtsFlags (0), caps
   reads &enabled_capabilities (1), pfree gives &free (libc's), flags
@@ -161,3 +167,11 @@ ghc-internal modules they link against.
 - Capi.capi.c.golden, Capisys.capi.c.golden: the stubs of
   tests/lower/capi.vcore and capisys.vcore (UPDATE_GOLDEN=1 rewrites
   them).
+- Fexports.capi.c.golden: the stub of tests/lower/fexports.vcore,
+  export stubs only. FFI.capi.c.golden: the stub of
+  tests/core/golden/main/FFI.vcore (real GHC Core), two capi
+  wrappers (tan, INT_MAX) and two export stubs (vhc_twice, vhc_neg),
+  so it shows the full prelude order. With cc on PATH, capi.ss checks
+  both with `cc -fsyntax-only -Wall`, builds FFI's into a .so with
+  the seed (tools/native-lib.sh), and calls vhc_twice in a fresh
+  process: the slot is empty, so it exits 1 with the message.

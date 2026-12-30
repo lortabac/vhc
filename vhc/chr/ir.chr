@@ -100,8 +100,9 @@
 % of the fcall's TYPE, since it has no table entry. effect and
 % out_of_line are on the node, as §7.3 and D33 say. A foreign call
 % has read_write_effect and out_of_line #t. The rep unlifted can't
-% tell ByteArray# from other unlifted args (UnliftedFFITypes). Fine
-% for M2; to revisit before M4.
+% tell ByteArray# from other unlifted args (UnliftedFFITypes). No
+% need: the pinned rule for safe calls is checked at run time
+% (pinned-checks in (vhc runtime ffi)).
 %
 % Note [Join scope]
 % join and joinrec come from the join-point pass: Note [Join points]
@@ -140,7 +141,12 @@
 % (Note [capi calls] in (vhc backend lower)). Each is a C function of
 % the module's stub, called by a ccall of its C name (Note [capi
 % names] in (vhc backend names)). An entry may be unused (dead code
-% that lowering drops), as a string may.
+% that lowering drops), as a string may. fexports: the module's
+% foreign exports, one per vcore fexport, in vcore order, K from 0
+% (Note [Foreign exports] in (vhc backend lower)). Each is a C
+% function of the module's stub, named by its cname. It calls the
+% Haskell side through a slot that the runtime fills (Note [Export
+% stubs] in (vhc backend capi)).
 %
 % Note [Names]
 % fun and let-values are quoted: fun is a YCHR prefix operator, and -
@@ -150,7 +156,7 @@
 :- module(ir, [
     type(var/0), type(atom/0), type(rhs/0), type(effect/0), type(op/0),
     type(expr/0), type(bind/0), type(jbind/0), type(alt/0), type(top/0),
-    type(capi_entry/0), type(module/0)
+    type(capi_entry/0), type(ctype/0), type(fexport_entry/0), type(module/0)
 ]).
 :- use_module(scheme).
 :- use_module(core, [type(name/0), type(export/0), type(rep/0),
@@ -248,8 +254,21 @@
                                        isfun :: bool, args :: list(rep),
                                        res :: opt(rep)).
 
+% CTYPE: a C arg or result of a foreign export. c_rep: the C type of a
+% leaf rep. c_bool: HsBool (int64_t in C; nonzero is True).
+:- chr_type ctype ---> c_rep(rep :: rep) ; c_bool.
+
+% FEXPORT_ENTRY: one foreign export of the module (Note [Module]).
+% cname: the C name. args, res: the C signature (res none: void). io:
+% the result was IO t (runIO), else pure (runNonIO). bndr: the var of
+% the export's binder ($fstable…), an own top, as at its binding.
+:- chr_type fexport_entry ---> fexport_entry(cname :: string, args :: list(ctype),
+                                             res :: opt(ctype), io :: bool,
+                                             bndr :: var).
+
 % MODULE (Note [Module]).
 :- chr_type module ---> module(unit :: string, module :: string, level :: int,
                                exports :: list(export), decls :: list(decl),
                                binds :: list(top), strings :: list(bytevector),
-                               capis :: list(capi_entry)).
+                               capis :: list(capi_entry),
+                               fexports :: list(fexport_entry)).

@@ -58,7 +58,7 @@ Vendoring a test:
 | 3 (M4/S03): STM | conc041, conc042, conc043, conc044, conc045, T9379, T8035, UnliftedTVar1, UnliftedTVar2 |
 | 4 (M4/S04): unreachable threads, finalizers, deadlock | conc018, conc019, conc024, conc031, conc033, conc034 (O0 only: at O1 its knot is in CAFs, spec §11), mask002, T4030, T5866, T7636, T7970 |
 | 5 (M4/S05): continuations (each with its own `P/ContIO.hs`) | cont_simple_shift, cont_exn_masking, cont_missing_prompt_err, cont_nondet_handler, cont_stack_overflow, T23513 |
-| 6 (M4/S06): safe FFI, callbacks | (S06) |
+| 6 (M4/S06): safe FFI, callbacks, `foreign export` | T5611, T5611a, conc040, conc021, conc039 |
 
 Not vendored, with the reason: conc069, conc069a, conc070, conc072,
 numsparks001, conc037, conc038, foreignInterruptible,

@@ -31,7 +31,7 @@
 
 (define plus (ir:make-var (e-name "plus") core:lifted #t))
 (define (module-of tops strings)
-  (ir:make-module "main" "Decls" 1 '() '() tops strings '()))
+  (ir:make-module "main" "Decls" 1 '() '() tops strings '() '()))
 (define (top-messages tops strings)
   (map lint-problem-message (lint-ir env (module-of tops strings))))
 ;; The messages for the module of one top, plus = rhs.
@@ -236,7 +236,7 @@
                                          (con unit-con))])
                      (map lint-problem-message
                           (lint-ir env2 (ir:make-module unit "Main" 1 '() '() (list t)
-                                                        '() '())))))])
+                                                        '() '() '())))))])
   (check-equal! "ir lint: the root main in a module of another unit" '() (messages "main"))
   (check-equal! "ir lint: U::Main.main in a module of unit U" '("top of another module")
                 (messages unit)))
@@ -417,8 +417,31 @@
                                                vd)))
   (check-equal! "ir lint: a foreign call" '() (sin-call core:ccall static-sin rwe))
   (check-equal! "ir lint: a static primcall" '() (sin-call core:primcall static-sin rwe))
-  (check-equal! "ir lint: foreign target, dynamic" '("foreign target")
+  (check-equal! "ir lint: dynamic address, a double first" '("dynamic address")
                 (sin-call core:ccall core:dynamic rwe))
+  (let* ([a (lvar "a" 6 core:addr #t)]
+         [dyn-op (lambda (conv args)
+                   (ir:make-foreign conv core:safe core:dynamic args
+                                    (core:make-tuple (list core:zero core:double))))]
+         [with-a (lambda (body)
+                   (with-d (ir:make-eval a (ir:make-atom (ir:make-lit core:nulladdr))
+                                         body)))]
+         [dyn-call (lambda (conv)
+                     (with-a (fcall (dyn-op conv (list core:addr core:double core:zero))
+                                    (list (u a) (u d) ir:void)
+                                    rwe)))])
+    (check-equal! "ir lint: a dynamic ccall" '() (dyn-call core:ccall))
+    (check-equal! "ir lint: foreign target, dynamic primcall" '("foreign target")
+                  (dyn-call core:primcall))
+    (check-equal! "ir lint: foreign target, dynamic capi" '("foreign target")
+                  (dyn-call core:capi))
+    (check-equal! "ir lint: dynamic address, no args" '("dynamic address")
+                  (in-fun (fcall (dyn-op core:ccall '()) '() rwe)))
+    (check-equal! "ir lint: dynamic address, a zero first" '("dynamic address")
+                  (with-a (fcall (dyn-op core:ccall
+                                         (list core:zero core:addr core:double))
+                                 (list ir:void (u a) (u d))
+                                 rwe))))
   (check-equal! "ir lint: foreign target, capi" '("foreign target")
                 (sin-call core:capi static-sin rwe))
   (check-equal! "ir lint: foreign target, a value" '("foreign target")
@@ -458,7 +481,8 @@
                                           ir:read_write_effect #t))]
                      [rhs (fun (list xv) (ir:make-eval ev (use xv) body))])
                 (lint-ir env (ir:make-module "main" "Decls" 1 '() '()
-                                             (list (ir:make-top plus rhs)) '() capis))))]
+                                             (list (ir:make-top plus rhs))
+                                             '() capis '()))))]
        [msgs (lambda (capis label) (map lint-problem-message (run capis label)))]
        [stub0 "vhc_capi_main_Decls_0"]
        ;; tan-entry first, then x: the problems of x
@@ -495,6 +519,72 @@
                 (list (string-append "IR lint: capi 1: capi entry twice:"
                                      " (capi 1 \"tan\" \"math.h\" #t (double) double)"))
                 (map lint-problem->string (run (list tan-entry tan-entry) stub0))))
+
+;;; Foreign exports (IR-M2)
+
+;; plus = fun (x) (eval y = x in y), with the module's foreign
+;; exports xs.
+(let* ([rhs (fun (list xv) (ir:make-eval yv (use xv) (use yv)))]
+       [run (lambda (xs)
+              (lint-ir env (ir:make-module "main" "Decls" 1 '() '()
+                                           (list (ir:make-top plus rhs)) '() '() xs)))]
+       [msgs (lambda (xs) (map lint-problem-message (run xs)))]
+       [c-rep ir:make-c_rep]
+       [entry (lambda (cname args res bndr)
+                (ir:make-fexport_entry cname args res #t bndr))]
+       [ok (entry "foo" (list (c-rep core:int) ir:c_bool) (c-rep core:int32) plus)])
+  (check-equal! "ir lint: a foreign export" '() (msgs (list ok)))
+  (check-equal! "ir lint: a foreign export of every rep" '()
+                (msgs (list (entry "foo"
+                                   (map c-rep (list core:int core:int8 core:int16
+                                                    core:int32 core:int64 core:word
+                                                    core:word8 core:word16 core:word32
+                                                    core:word64 core:addr core:float
+                                                    core:double))
+                                   #f plus))))
+  (check-equal! "ir lint: fexport name" '("fexport name")
+                (msgs (list (entry "a.b" '() #f plus))))
+  (check-equal! "ir lint: fexport name with the vhc_capi_ prefix" '("fexport name")
+                (msgs (list (entry "vhc_capi_x" '() #f plus))))
+  (check-equal! "ir lint: fexport name with the vhc_export_ prefix" '("fexport name")
+                (msgs (list (entry "vhc_export_main_Decls_0" '() #f plus))))
+  (check-equal! "ir lint: fexport lifted arg" '("fexport rep")
+                (msgs (list (entry "foo" (list (c-rep core:lifted)) #f plus))))
+  (check-equal! "ir lint: fexport unlifted result" '("fexport rep")
+                (msgs (list (entry "foo" '() (c-rep core:unlifted) plus))))
+  (check-equal! "ir lint: fexport zero arg" '("fexport rep")
+                (msgs (list (entry "foo" (list (c-rep core:zero)) #f plus))))
+  (check-equal! "ir lint: fexport tuple result" '("fexport rep")
+                (msgs (list (entry "foo" '()
+                                   (c-rep (core:make-tuple (list core:int core:int)))
+                                   plus))))
+  (check-equal! "ir lint: fexport of no top" '("fexport binder")
+                (msgs (list (entry "foo" '() #f
+                                   (ir:make-var (e-name "nope") core:lifted #t)))))
+  (check-equal! "ir lint: fexport of another module's top" '("fexport binder")
+                (msgs (list (entry "foo" '() #f
+                                   (ir:make-var (core:make-e "main" "Other" "plus")
+                                                core:lifted #t)))))
+  (check-equal! "ir lint: fexport of a local" '("fexport binder")
+                (msgs (list (entry "foo" '() #f xv))))
+  (check-equal! "ir lint: fexport binder not the top's record" '("fexport binder")
+                (msgs (list (entry "foo" '() #f
+                                   (ir:make-var (e-name "plus") core:lifted #f)))))
+  ;; An Addr# string top: the binder is the top's record, but not lifted.
+  (check-equal! "ir lint: fexport of an unlifted top" '("fexport binder")
+                (let ([n (ir:make-var (e-name "n") core:addr #t)])
+                  (map lint-problem-message
+                       (lint-ir env (ir:make-module "main" "Decls" 1 '() '()
+                                                    (list (ir:make-top
+                                                           n (ir:make-string 0)))
+                                                    (list #vu8(0)) '()
+                                                    (list (entry "foo" '() #f n)))))))
+  (check-equal! "ir lint: an fexport problem's text"
+                (list (string-append "IR lint: fexport 1: fexport name:"
+                                     " (fexport 1 \"1x\" (int bool) int32 #t"
+                                     " (var (e \"main\" \"Decls\" \"plus\") lifted #t))"))
+                (map lint-problem->string
+                     (run (list ok (ir:fexport_entry-with-cname ok "1x"))))))
 
 ;;; values
 

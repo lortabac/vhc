@@ -17,8 +17,10 @@ forms), and for main/: Exception.Type, Control.Exception.Base,
 IO.Exception (the names the runtime looks up, with a closed
 SomeException = ErrorMsg Addr# | ExitOk | ExitFail Int#),
 TopHandler (runMainIO, topHandler, a block-buffered stdout through
-putBuf and flushStdHandles), Conc.Signal (a stub IO (): runHandlersPtr
-is a runtime root, so it must be there) and Weak.Finalize
+putBuf and flushStdHandles, and runIO and runNonIO, the roots a
+callback runs under: main/ffi-* use them), Conc.Signal (a stub IO
+(): runHandlersPtr is a runtime root, so it must be there) and
+Weak.Finalize
 (runFinalizerBatch, GHC's loop: n-1 down to 0, each finalizer of the
 Array# under catch#). Every runtime root needs a binder
 here, or the main/ cases fail to plan. It is compiled once, at level 3 only.
@@ -30,7 +32,16 @@ killed), and its expected `stdout`, `stderr` and `status`; `args`
 holds shell words passed after `--`, and a `native` file means the
 case needs the C library (built by the test when cc is on PATH,
 skipped otherwise). A case with an `order` file has more modules,
-compiled as the programs above; else only main.vcore. Each runs at
+compiled as the programs above; else only main.vcore. When the
+compile writes C stubs (`OUT/main/*.capi.c`, for foreign exports),
+the test builds them with `native-lib.sh lib --seed` into
+`WORK/cstub-CASE-LEVEL/libvhc-main.so` (not in OUT/main: the vfasl
+check looks at every .so there) and passes it as the first
+`--native`, to vhc-run and to vhc-link. Such a case needs cc, so it
+has a `native` file too. The ffi-*
+cases (foreign import wrappers) also have Main's own decls, IO as an
+abstract extdecl (the fwrapper TYPEs name it) and fwrapper entries
+(ffi-main-module in (tests core-src)). Each runs at
 level 3 and 2. A case with both stdout and stderr also runs with
 2>&1, to check the order: stdout first, or stderr first when the case
 has a `stderr-first` file (killed: GHC prints the message, then the
@@ -75,6 +86,12 @@ exe with `-s<file>` and `--info`.
 | deadlock-finalizer | `+RTS --install-signal-handlers=no -RTS`; main takes an `MVar#` a `StablePtr` keeps alive; the step finds a weak's dead key and its finalizer fills the `MVar#` | 0 |
 | deadlock-exit | `+RTS --install-signal-handlers=no -RTS`; main writes "before" into the buffer, then takes an `MVar#` a `StablePtr` keeps alive: nothing to wait for, so the flush, `main: no threads to run: infinite loop or deadlock?`, exit 1 | 1 |
 | cont-missing | `control0#` to a tag with no prompt (cont_missing_prompt_err's shape): raises the root `noMatchingContinuationPrompt`, GHC's message through the top handler (native; D301) | 1 |
+| ffi-qsort | libc `qsort` (a safe ccall) of a pinned array of 5 Ints, with a wrapper comparator (`P -> P -> IO I32`, Main's own boxes; fed001, ffi013); writes the sorted digits from a byte buffer | 0 |
+| ffi-dynamic | `&labs` through an unsafe and a safe dynamic call; a wrapper called back through a safe dynamic call (T1679), freed by `freeHaskellFunctionPtr`; a second wrapper made and called after the free; a `Bool` wrapper called with 2: it gets `True`, C gets 1; a pure wrapper (`Int -> Int`, runNonIO); a `Char -> I32 -> IO I32` wrapper (word32 and int32) | 0 |
+| ffi-conc040 | GHC's conc040: main calls a wrapper of `raise` through a safe dynamic call; the callback forks a thread that kills it with `ErrorMsg "timeout"` after `delay#`, then blocks in `killThread#` on main (in its safe call). `runIO`'s `catch#` gives the kill to the top handler (native) | 1 |
+| ffi-export-conc021 | GHC's conc021: `foo :: Int -> IO Int` is `\n -> raise# (ErrorMsg "wurble")`, so the IO action itself raises when forced, as GHC's `error`. It is exported as "foo" through `$fstable = foo` (an alias top: a thunk), and main calls it back by a safe ccall of "foo". `runIO`'s `catch#` gives it to the top handler (native) | 1 |
+| ffi-export-conc039 | GHC's conc039: an export `performGC_` puts into a CAF `MVar#` (made with `realWorld#`), yields and calls `performGC`; main forks a safe ccall of it and takes the `MVar#`. Plus two writes, and a 20 ms `delay#` before the callback's write. stdout: `main done`, then `after gc`: main waited for the callback's level. The sleep keeps the callback off the run queue when main returns, so the exit's turn alone would not run it (native) | 0 |
+| ffi-unsafe-reenter | writes "before", then calls a wrapper through an unsafe dynamic call: GHC's `schedule: re-entered unsafely.` and its hint, exit 1 with no flush ("before" is lost) | 1 |
 
 Each NAME.vcore is built from src/NAME.ss by `make
 gen-vcore-fixtures`; edit the .ss. The sources import (tests

@@ -40,6 +40,9 @@
 ;;; Nothing to run and no waiter: the deadlock loop, when hs-main set
 ;;; the hooks; else (tools) a Chez error (Note [Deadlock]).
 ;;;
+;;; A safe foreign call runs between two hooks here (Note [Safe
+;;; calls]).
+;;;
 ;;; The runtime is checked --no-types. So this library can break some
 ;;; STYLE rules, and does:
 ;;; - top-level variables that are set! (the queue, the sleepers, the
@@ -47,8 +50,8 @@
 ;;;   timer's state);
 ;;; - work at load: main-cell holds the current thread then, the
 ;;;   blackhole hooks are set in thunk (Note [Blackholes and waiters]
-;;;   in (vhc runtime thunk)), and timer-interrupt-handler is set to
-;;;   timer-expired!;
+;;;   in (vhc runtime thunk)), the safe-call hooks in ffi (Note [Safe
+;;;   calls]), and timer-interrupt-handler is set to timer-expired!;
 ;;; - set-cdr! on the queue's pairs: the last one (enqueue!), and a
 ;;;   middle one and the moved one (promote!, unqueue!); and on the IO
 ;;;   waiters' last pair (append-io-waiter!);
@@ -63,7 +66,10 @@
 ;;; - mvar-remove-hook, stm-remove-hook, stm-switch-in-hook and
 ;;;   stm-abort-hook, set! by mvar and stm at load (both import
 ;;;   sched); deadlock-step and deadlock-give-up, set! by hs-main
-;;;   (Note [Deadlock]);
+;;;   (Note [Deadlock]); thread-died-hook and reset-hook, set! by
+;;;   callback at load (Note [Work items]);
+;;; - the run queue holds threads and work items (procedures), told
+;;;   apart with procedure? (Note [Work items]);
 ;;; - cond tests with an effect: the -K and allocation limit arms of
 ;;;   check-only! and slice-expired! raise, or reset the counter
 ;;;   (Note [The stack limit], Note [The allocation limit]);
@@ -84,8 +90,13 @@
           has-handler-frame? set-mvar-remove-hook! set-stm-remove-hook!
           ;; Transactions
           set-stm-switch-in-hook! set-stm-abort-hook! restart-transaction!
+          ;; Safe calls
+          safe-call-enter! safe-call-leave!
           ;; Threads
-          fork! fork-on! spawn-thread! thread-exit! run-main-thread! main-thread?
+          fork! fork-on! spawn-thread! thread-exit! finish-thread! run-main-thread!
+          main-thread?
+          ;; Callbacks
+          set-thread-died-hook! set-reset-hook!
           ;; Deadlock
           set-deadlock-hooks!
           ;; The tool rule
@@ -106,7 +117,8 @@
           (vhc runtime thread)
           (vhc runtime thunk)
           (vhc runtime apply)
-          (only (vhc runtime ffi) foreign-call current-errno set-current-errno!)
+          (only (vhc runtime ffi) foreign-call current-errno set-current-errno!
+                set-safe-call-hooks! reset-c-finalizer-count!)
           (only (vhc runtime platform) pollin pollout const-eintr)
           (only (vhc runtime rtsflags) default-quantum-ns)
           (only (vhc runtime stats) time->ns monotonic-ns)
@@ -126,7 +138,8 @@
   does not. run-next! pops the next thread and switch-in!s it: the
   live state comes back from its fields, cont is cleared (a second
   resume is then a named error, and the stack can go), and cont is
-  called with the wake value. A blocked thread is resumed by wake!:
+  called with the wake value. A work item popped there is called
+  instead (Note [Work items]). A blocked thread is resumed by wake!:
   it sets the wake value and queues the thread. Only switch-in!
   calls a continuation.
 
@@ -183,6 +196,10 @@
   enable-interrupts then disable-interrupts, so Chez runs the
   handlers it deferred (signals, a collect request). In practice only
   the idle wait gets EINTR: a poll with timeout 0 does not on Linux.
+
+  A safe foreign call is one window, from before the C call to after
+  its delivery (Note [Safe calls]). It is opened at count 0 only,
+  and it delivers at count 1, as suspend!'s return.
 
   The errors (nothing to run, a thread with no continuation, a poll
   that failed) turn interrupts on first. wake!'s error ("not
@@ -727,8 +744,8 @@
   atomically# landing is the one frame code that runs again, in a
   resumer of run 2: it tests stm-rerun-mark first and reads none of
   its closed-over state (Note [STM frames] in (vhc runtime stm)). So
-  T04a's question (a frame pushed inside a forced thunk, Note
-  [In-flight validation]) does not come up here: a catch# inside
+  the question in Note [In-flight validation] (a frame pushed
+  inside a forced thunk) does not come up here: a catch# inside
   such a thunk is f itself and is not frozen. A frame inside a
   thunk under evaluation that calls STM primops (catchSTM# from
   unsafePerformIO code) stays unsupported: the level count could be
@@ -751,6 +768,78 @@
   Memory: a frozen record holds K, so the whole Chez stack below the
   handler stays alive while a frozen thunk does (GHC keeps AP_STACKs
   of the same size).
+  |#
+
+  #| Note [Safe calls]
+
+  A port of GHC 9.14.1's suspendThread and resumeThread
+  (rts/Schedule.c), with one capability. ffi's wrapper of a safe or
+  interruptible C call calls the two hooks (Note [Foreign calls] in
+  (vhc runtime ffi)); sched sets them at load (ffi can't import
+  sched):
+
+  - safe-call-enter! status: opens the window (the count must go
+    from 0 to 1, else a Chez error), and marks the current thread:
+    status 10 (11 for interruptible), blocked-on 'foreign. A safe
+    call with no current thread is a Chez error too.
+  - safe-call-leave!: status 0, blocked-on #f. Then, if the thread
+    is deliverable (something pending, mask 0), deliver-pending! at
+    count 1: it escapes to the handler, or returns in a resumer.
+    Then it shuts the window. This is resumeThread's
+    maybePerformBlockedException, which delivers only when
+    TSO_BLOCKEX is clear.
+
+  The errno write, the C call and the errno store are inside the
+  window. So the thread is never runnable at 10 or 11: no timer
+  switch, no event check, nothing in between. GHC has no such gap
+  either: suspendThread, the call and resumeThread follow each other
+  in the code StgToCmm makes. So "10 or 11" means "in C, not queued,
+  held by the C side", and only these see such a thread:
+  - throwTo blocks the thrower, whatever the mask ((vhc runtime
+    async), RaiseAsync.c's BlockedOnCCall). The leave hook delivers
+    and wakes it. Without THREADED_RTS GHC treats
+    BlockedOnCCall_Interruptible the same;
+  - raise-in! and remove-blocked! never get one: throwTo blocks
+    instead;
+  - gc's resurrect! does nothing for one. Mostly it is the current
+    thread. While a callback runs, the caller (safe, or unsafe and
+    marked 10 by the callback) is switched out, but its incall
+    record holds it strongly, and resurrect!'s else arm leaves it
+    alone (Note [Incall levels] in (vhc runtime callback));
+  - threadStatus# gives 10 or 11 (BlockedOnForeignCall in base).
+
+  Not needed with one capability: the capability release, the lazy
+  blackholing of threadPaused and the errno save in the TSO (nothing
+  runs between the hooks).
+
+  A callable that C calls back from a safe call runs inside the
+  window: a __disable_interrupts one starts at count 2, at count 1
+  from an unsafe call (D306; rt-ffi.ss checks both). A callback puts
+  the caller back as the current thread before C returns, so the
+  leave hook reads the right thread (Note [Incall levels] in (vhc
+  runtime callback)).
+  |#
+
+  #| Note [Work items]
+
+  The run queue holds threads and work items. A work item is a
+  procedure of no args: (vhc runtime callback) queues one to return a
+  parked callback result (Note [Incall levels] there). The four
+  places that run what dequeue! gives (run-next!, idle-loop! and two
+  in deadlock-loop!) go through run-queued!: a thread is switched in,
+  a work item is called. A work item runs with interrupts off (count
+  1) and no current thread, as switch-in! would. It never returns:
+  it ends in switch-in! or run-next!.
+
+  Everything else that reads the queue compares with eq? against a
+  thread (unqueue!, promote!), so it never matches a work item.
+  run-queue-length counts them. reset-scheduler! drops them with the
+  rest.
+
+  Two hooks for callback, which sched can't import (callback imports
+  sched): thread-died-hook, called by finish-thread! when a thread
+  dies, and reset-hook, called at the end of reset-scheduler!'s
+  window. Both are no-ops until callback loads.
   |#
 
   #| Note [In-flight validation]
@@ -1271,7 +1360,8 @@
 
   ;;; The run queue
 
-  ;; Puts t at the back of the run queue.
+  ;; Puts t at the back of the run queue. t is a thread or a work
+  ;; item (Note [Work items]).
   (define (enqueue! t)
     (disable-interrupts)
     (let ([cell (list t)])
@@ -1281,8 +1371,8 @@
       (set! run-tail cell))
     (enable-interrupts))
 
-  ;; Takes the first thread off the queue, or #f if it is empty.
-  ;; Interrupts off.
+  ;; Takes the first thread or work item off the queue, or #f if it
+  ;; is empty. Interrupts off.
   (define (dequeue!)
     (if (null? run-head)
         #f
@@ -1325,6 +1415,12 @@
       (arm-timer!)
       (k v)))
 
+  ;; Runs x, taken off the queue: switches a thread in, or calls a
+  ;; work item (Note [Work items]). Interrupts off, no current thread.
+  ;; Never returns.
+  (define (run-queued! x)
+    (if (procedure? x) (x) (switch-in! x)))
+
   ;; Puts t at the front of the run queue. Interrupts off.
   (define (push! t)
     (let ([cell (cons t run-head)])
@@ -1339,7 +1435,7 @@
     (when (waiters?) (check-waiters!))
     (let ([t (dequeue!)])
       (cond
-        [t (switch-in! t)]
+        [t (run-queued! t)]
         [(waiters?)
          (set-timer 0)
          (run-in-empty-continuation idle-loop!)]
@@ -1354,7 +1450,7 @@
     (wait-for-waiters!)
     (let ([t (dequeue!)])
       (cond
-        [t (switch-in! t)]
+        [t (run-queued! t)]
         [deadlock-step (deadlock-loop!)]
         [else (no-runnable!)])))
 
@@ -1380,17 +1476,17 @@
     (enable-interrupts)
     (disable-interrupts)
     (if (pair? run-head)
-        (switch-in! (dequeue!))
+        (run-queued! (dequeue!))
         (let ([wait? (deadlock-step)])
           (cond
-            [(pair? run-head) (switch-in! (dequeue!))]
+            [(pair? run-head) (run-queued! (dequeue!))]
             [wait?
              (wait-for-signal!)
-             (switch-in! (dequeue!))]
+             (run-queued! (dequeue!))]
             [else
              (deadlock-give-up)
              (let ([t (dequeue!)])
-               (if t (switch-in! t) (no-runnable!)))]))))
+               (if t (run-queued! t) (no-runnable!)))]))))
 
   ;; Waits until a signal handler queues a thread: one window, then
   ;; poll with no fd and no timeout, until the queue is not empty.
@@ -2096,17 +2192,22 @@
   ;; t is done, with status (finished or died): no cont, one live
   ;; thread less. The throwers blocked on its entries wake with 0, and
   ;; pending is emptied (GHC's awakenBlockedExceptionQueue, called for
-  ;; every thread that ends). Interrupts off.
+  ;; every thread that ends). A death goes to thread-died-hook last.
+  ;; A t that is done already is not counted again: main finishes in
+  ;; wait-for-incalls! and then runs the exit flush ((vhc runtime
+  ;; callback)). Interrupts off.
   (define (finish-thread! t status)
+    (unless (>= (thread-status t) status-finished)
+      (set! live-threads (- live-threads 1)))
     (thread-status-set! t status)
     (thread-cont-set! t #f)
-    (set! live-threads (- live-threads 1))
     (for-each (lambda (entry)
                 (let ([source (throwto-msg-source entry)])
                   (when (and source (eq? (thread-blocked-on source) entry))
                     (wake! source 0))))
               (thread-pending t))
-    (thread-pending-set! t '()))
+    (thread-pending-set! t '())
+    (when (= status status-died) (thread-died-hook t)))
 
   ;; Runs body as the main thread and never returns. For hs-main: the
   ;; current thread must be main. Its live state goes into its fields,
@@ -2173,6 +2274,17 @@
       (append-io-waiter! t))
     (block! reason status return-0))
 
+  ;;; Callbacks
+  ;;; See Note [Work items].
+
+  ;; Called by finish-thread! with a thread that died, and by
+  ;; reset-scheduler!, in their windows. callback sets both at load.
+  (define thread-died-hook (lambda (t) (void)))
+  (define reset-hook (lambda () (void)))
+
+  (define (set-thread-died-hook! p) (set! thread-died-hook p))
+  (define (set-reset-hook! p) (set! reset-hook p))
+
   ;;; The tool rule
 
   ;; Back to one thread: the main thread is current again (its live
@@ -2180,7 +2292,8 @@
   ;; empty (the threads in it are dropped), main has no pending async
   ;; exception, listThreads# gives main only, the timer is off, no
   ;; stack limit (-K: hs-main sets it after), the allocation limit
-  ;; flags are GHC's defaults and main's limit is off. If main was
+  ;; flags are GHC's defaults and main's limit is off. Then
+  ;; reset-hook (callback's: no incall level left). If main was
   ;; collected, a new thread takes its place. reset-haskell-state! in
   ;; (vhc runtime control) calls it first.
   ;;
@@ -2222,6 +2335,8 @@
       (thread-metacont-set! m '())
       (thread-status-set! m status-running)
       (set-timer 0)
+      (reset-c-finalizer-count!)
+      (reset-hook)
       (enable-interrupts)))
 
   ;;; For the tests
@@ -2265,9 +2380,36 @@
   ;; The rounds of the waiters so far.
   (define (waiter-rounds) rounds)
 
+  ;;; Safe calls
+  ;;; See Note [Safe calls].
+
+  ;; The enter hook: opens the window and marks the current thread
+  ;; with status (10 or 11). The count must be 0 at entry. The who of
+  ;; the errors is 'foreign-call, the public name, as in ffi.
+  (define (safe-call-enter! status)
+    (let* ([n (disable-interrupts)] [t (current-thread)])
+      (unless (= n 1)
+        (all-interrupts-on!)
+        (error 'foreign-call "a safe call inside a window" (- n 1)))
+      (unless t
+        (all-interrupts-on!)
+        (error 'foreign-call "a safe call with no current thread"))
+      (thread-status-set! t status)
+      (thread-blocked-on-set! t 'foreign)))
+
+  ;; The leave hook: count 1. Status 0, then the pending exception
+  ;; if the thread takes one now, then the window shuts.
+  (define (safe-call-leave!)
+    (let ([t (current-thread)])
+      (thread-status-set! t status-running)
+      (thread-blocked-on-set! t #f)
+      (when (deliverable? t) (deliver-pending!))
+      (enable-interrupts)))
+
   ;;; At load
 
   (set-blackhole-hooks! block-on-blackhole! wake!)
+  (set-safe-call-hooks! safe-call-enter! safe-call-leave!)
   ;; mvar and stm set their remove hooks when they load.
   ;; A thread parameter, not bound in a continuation: the empty
   ;; continuation keeps it.

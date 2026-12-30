@@ -2425,6 +2425,10 @@
 (define (foreign-op conv safety name reps res)
   (list 'foreign conv safety (list 'static name #t) reps res))
 
+;; The op of a dynamic ccall.
+(define (dynamic-op safety reps res)
+  (list 'foreign 'ccall safety 'dynamic reps res))
+
 ;; The fun (ps) (prim op atoms read_write_effect #t).
 (define (fcall-fun ps op atoms)
   (fun ps (list 'prim op atoms 'read_write_effect #t)))
@@ -2439,10 +2443,14 @@
                (let-in (lt "f" 2) (fcall-fun (list eta) op (list (u ds) (u eta)))
                        (use (lt "f" 2)))))))
 
-;; foreign.vcore: the calls M2 lowers, as a whole.
+;; foreign.vcore: the calls M2 lowers, as a whole. fwrp's wrapper label
+;; is a str of its signature, before the typestring "L" (Core order).
 (let* ([ds (var-l "ds" 0 'double #t)]
        [s1 (var-l "s" 1 'zero #t)]
-       [d-res '(tuple (zero double))])
+       [d-res '(tuple (zero double))]
+       [m (lowered-module "tests/lower/foreign.vcore")])
+  (check-equal! "Foreign: the strings" (map string->utf8 '("pure int > int" "L"))
+                (ir:module-strings m))
   (check-equal! "Foreign"
                 (list
                  (wccall-top "Foreign" "fsin" 'double
@@ -2451,6 +2459,25 @@
                        (fcall-fun (list ds s1)
                                   (foreign-op 'ccall 'safe "cos" '(double zero) d-res)
                                   (list (u ds) (u s1))))
+                 ;; fdyn: the eta fun, the address first.
+                 (let ([p (var-l "p" 0 'addr #t)]
+                       [d1 (var-l "ds" 1 'double #t)]
+                       [eta (var-l "eta" 2 'zero #t)])
+                   (list 'top (top "Foreign" "fdyn" #t)
+                         (fun (list p d1)
+                              (let-in (lt "f" 3)
+                                      (fcall-fun (list eta)
+                                                 (dynamic-op 'safe '(addr double zero)
+                                                             d-res)
+                                                 (list (u p) (u d1) (u eta)))
+                                      (use (lt "f" 3))))))
+                 (let ([p (var-l "p" 0 'addr #t)]
+                       [d1 (var-l "ds" 1 'double #t)]
+                       [s2 (var-l "s" 2 'zero #t)])
+                   (list 'top (top "Foreign" "fdynu" #t)
+                         (fcall-fun (list p d1 s2)
+                                    (dynamic-op 'unsafe '(addr double zero) d-res)
+                                    (list (u p) (u d1) (u s2)))))
                  (let ([a (var-l "a" 0 'addr #t)])
                    (list 'top (top "Foreign" "fpan" #t)
                          (fcall-fun (list a s1)
@@ -2462,23 +2489,128 @@
                          (fcall-fun (list x)
                                     (foreign-op 'primcall 'safe "stg_vhcProbe"
                                                 '(int) 'int)
-                                    (list (u x))))))
-                (lowered "tests/lower/foreign.vcore")))
+                                    (list (u x)))))
+                 ;; fwrp: createAdjustor sp (str 0) (str 1) s
+                 (let ([sp (var-l "sp" 0 'addr #t)]
+                       [s (var-l "s" 1 'zero #t)])
+                   (list 'top (top "Foreign" "fwrp" #t)
+                         (fcall-fun (list sp s)
+                                    (foreign-op 'ccall 'unsafe "createAdjustor"
+                                                '(addr addr addr zero)
+                                                '(tuple (zero addr)))
+                                    (list (u sp) '(str 0) '(str 1) (u s))))))
+                (map ir->datum (ir:module-binds m))))
+
+;; wrappers.vcore: one fwrapper per kind of token. Each label is a str
+;; of its signature, in Core order; w8's TYPE is w0's, so it shares its
+;; string.
+(let* ([m (lowered-module "tests/lower/wrappers.vcore")]
+       [tops (map ir->datum (ir:module-binds m))])
+  (check-equal! "Wrappers: the signatures"
+                (map string->utf8
+                     '("io int32 > int32" "pure double > double" "io bool > bool"
+                       "io word32 > word32" "io > void" "io addr addr > int32"
+                       "io addr addr word8 float int > int" "pure int > void"))
+                (ir:module-strings m))
+  (for-each
+   (lambda (k n)
+     (let ([occ (string-append "w" (number->string n))]
+           [g (var-l "g" 0 'lifted #f)])
+       (check-equal! (string-append "Wrappers: " occ)
+                     (list 'top (top "Wrappers" occ #t)
+                           (fun1 g (eval-in (lt "h" 1) (use g)
+                                            (apply-ir (lt "h" 1) (list 'str k)))))
+                     (list-ref tops n))))
+   '(0 1 2 3 4 5 6 7 0)
+   (iota 9)))
 
 ;; unsupported.vcore: one unsupported construct per top, each lowered
-;; with the others stubbed.
-(let ([res (lower-each (read-clean "tests/lower/unsupported.vcore"))]
+;; with the others stubbed. The fexports are left out here: each one
+;; is lowered alone below.
+(let ([res (lower-each
+            (cf:vcore-with-fexports (read-clean "tests/lower/unsupported.vcore") '()))]
       [expect
        (list
         (cons "fcap" "unsupported in M2: dynamic capi foreign call")
-        (cons "fdyn" "unsupported in M2: dynamic foreign call")
+        (cons "fdynd" "unsupported in M2: dynamic foreign call with no Addr# first arg")
         (cons "fval" "unsupported in M2: foreign import of the value errno")
-        (cons "fwrp" (string-append "unsupported in M2: foreign import wrapper "
-                                    "zdmainzdForeignzdForeignzumkCb")))])
+        (cons "fwtv" (string-append "unsupported in M2: foreign import wrapper "
+                                    "zdmainzdForeignzdForeignzuwTv: no C type for "
+                                    "(tv (l \"a\" 0))"))
+        (cons "fwlev" (string-append "unsupported in M2: foreign import wrapper "
+                                     "zdmainzdForeignzdForeignzuwLev: no C type for "
+                                     "(tcon (e \"ghc-internal\" \"GHC.Internal.Types\""
+                                     " \"Levity\"))"))
+        (cons "fwprm" (string-append "unsupported in M2: foreign import wrapper "
+                                     "zdmainzdForeignzdForeignzuwPrm: no C type for "
+                                     "(tcon (e \"ghc-internal\" \"GHC.Internal.Prim\""
+                                     " \"Int#\"))"))
+        (cons "fwres" (string-append "unsupported in M2: foreign import wrapper "
+                                     "zdmainzdForeignzdForeignzuwRes: no C type for "
+                                     "(tcon (e \"ghc-internal\" \"GHC.Internal.Types\""
+                                     " \"List\") (tcon (e \"ghc-internal\""
+                                     " \"GHC.Internal.Types\" \"Int\")))"))
+        (cons "xarg" "no error")
+        (cons "xres" "no error")
+        (cons "xname" "no error"))])
   (check-equal! "Unsupported: the tops" (map car expect) (map car res))
   (for-each (lambda (e r)
-              (check-equal! (string-append "Unsupported: " (car e)) (cdr e) (cdr r)))
+              (check-equal! (string-append "Unsupported: " (car e)) (cdr e)
+                            (if (string? (cdr r)) (cdr r) "no error")))
             expect res))
+
+;; unsupported.vcore's fexports, each alone: the diag is at the index
+;; of the entry that binds its NAME (xarg, xres and xname are the
+;; last three entries), so at its binder's line.
+(let* ([v (read-clean "tests/lower/unsupported.vcore")]
+       [n (length (cf:vcore-binds v))]
+       ;; Every entry stubbed, so only the fexport can raise.
+       [w (cf:vcore-with-binds v (map stub (cf:vcore-binds v)))]
+       ;; try-lower-vcore on u with the fexports fxs.
+       [result-of (lambda (u fxs)
+                    (match (try-lower-with-stubs (cf:vcore-with-fexports u fxs))
+                      [(lower:lowered _) (list 'lowered)]
+                      [(lower:unsupported k message) (list 'unsupported k message)]))]
+       [result (lambda (fx) (result-of w (list fx)))]
+       [fxs (cf:vcore-fexports v)]
+       [xname (list-ref fxs 2)]
+       [m2 (lambda (what) (string-append "unsupported in M2: " what))]
+       [expect
+        (list (list 'unsupported (- n 3)
+                    (m2 (string-append "foreign export x_arg: no C type for (tcon (e "
+                                       "\"ghc-internal\" \"GHC.Internal.Types\""
+                                       " \"Levity\"))")))
+              (list 'unsupported (- n 2)
+                    (m2 (string-append "foreign export x_res: no C type for (tcon (e "
+                                       "\"ghc-internal\" \"GHC.Internal.Types\""
+                                       " \"List\") (tcon (e \"ghc-internal\""
+                                       " \"GHC.Internal.Types\" \"Int\")))")))
+              (list 'unsupported (- n 1)
+                    (m2 "foreign export C name not an ASCII C identifier: a.b")))])
+  (check-equal! "Unsupported: three fexports" 3 (length fxs))
+  (for-each (lambda (fx e)
+              (check-equal! (string-append "Unsupported: fexport "
+                                           (core:fexport-cname fx))
+                            e (result fx)))
+            fxs expect)
+  ;; Two bad fexports: the first in vcore order gives the diag.
+  (check-equal! "Unsupported: two bad fexports, xarg first" (car expect)
+                (result-of w (list (car fxs) xname)))
+  (check-equal! "Unsupported: two bad fexports, xname first" (caddr expect)
+                (result-of w (list xname (car fxs))))
+  ;; A bad entry and a bad fexport: the entries are lowered first, so
+  ;; the entry's diag wins (fcap, entry 0).
+  (check-equal! "Unsupported: a bad entry and a bad fexport"
+                (list 'unsupported 0 (m2 "dynamic capi foreign call"))
+                (result-of v (list xname)))
+  ;; A C name with a reserved prefix, which only stubs use.
+  (for-each (lambda (cname)
+              (check-equal! (string-append "Unsupported: fexport " cname)
+                            (list 'unsupported (- n 1)
+                                  (m2 (string-append "foreign export C name with a"
+                                                     " reserved prefix: " cname)))
+                            (result (core:fexport-with-cname xname cname))))
+            '("vhc_capi_x" "vhc_export_main_Foreign_0")))
 
 ;; Helpers of the reppoly and cont blocks below.
 (define (zero-l occ n) (var-l occ n 'zero #t))
@@ -2607,7 +2739,9 @@
 
 ;; FFI.vcore, real GHC output, binding by binding: the $wccall workers
 ;; and the probe primcall are prims (each safety kept); labels are lit
-;; atoms; the wrapper and dynamic are unsupported in M2; the rest
+;; atoms; $wccall_5 is a dynamic ccall (an eta fun, the address
+;; first); mkCb is bindIO of newStablePtr and a fun that calls
+;; createAdjustor with the signature as a str; the rest
 ;; lowers (the c_* wrappers bind the (# State#, a #) result with
 ;; let-values).
 ;; $trModule is a CAF: TrNameS of a str is no atom (no hoisting).
@@ -2690,6 +2824,56 @@
                                                   (list (u (ds 18 'zero))
                                                         (u (lt "a" 22)))))))
                         (use (lt "f" 20)))))))))]
+       ;; mkCb: bindIO (newStablePtr ds0) (\ds1 -> case ds1 of
+       ;; StablePtr ds3 -> \ds4 -> case createAdjustor ds3 sig "W"# ds4
+       ;; of (# ds6, ds7 #) -> (# ds6, FunPtr ds7 #)). Lowered alone,
+       ;; so sig is str 0 and "W" str 1.
+       [mk-cb
+        (let ([d0 (lx "ds" 0)]
+              [d1 (lx "ds" 1)]
+              [d4 (ds 4 'zero)]
+              [h8 (lt "h" 8)]
+              [a10 (lx "a" 10)])
+          (list 'top (top "FFI" "mkCb" #t)
+                (fun1 d0
+                      (eval-in
+                       h8
+                       (use (list 'var (ghc-e "GHC.Internal.Base" "bindIO") 'lifted #f))
+                       (let-in
+                        a10
+                        (thunk (eval-in (lt "h" 9)
+                                        (use (list 'var (ghc-e "GHC.Internal.Stable"
+                                                               "newStablePtr")
+                                                   'lifted #f))
+                                        (apply-ir (lt "h" 9) (u d0))))
+                        (let-in
+                         (lt "a" 13)
+                         (fun1 d1
+                               (eval-in
+                                (lt "ds" 2) (use d1)
+                                (eval-in
+                                 (ds 3 'addr) (use (lt "ds" 2))
+                                 (let-in
+                                  (lt "f" 11)
+                                  (fun1 d4
+                                        (list 'let-values (list (ds 6 'zero) (ds 7 'addr))
+                                              (list 'prim
+                                                    (foreign-op 'ccall 'unsafe
+                                                                "createAdjustor"
+                                                                '(addr addr addr zero)
+                                                                '(tuple (zero addr)))
+                                                    (list (u (ds 3 'addr)) '(str 0)
+                                                          '(str 1) (u d4))
+                                                    'read_write_effect #t)
+                                              (let-in (lt "a" 12)
+                                                      (con-ir (ghc-e "GHC.Internal.Ptr"
+                                                                     "FunPtr")
+                                                              (u (ds 7 'addr)))
+                                                      (list 'values
+                                                            (list (u (ds 6 'zero))
+                                                                  (u (lt "a" 12)))))))
+                                  (use (lt "f" 11))))))
+                         (apply-ir h8 (u a10) (u (lt "a" 13)))))))))]
        [expect
         (list (cons "$trModule"
                     (let ([a0 (lt "a" 0)]
@@ -2713,9 +2897,20 @@
               ;; Labels (S05.T01c): cafs that build the con.
               (cons "p_free" (label-caf "p_free" "FunPtr" "free" 'isfunction))
               (cons "p_environ" (label-caf "p_environ" "Ptr" "environ" 'isdata))
-              (cons "$wccall_5" (m2 "dynamic foreign call"))
+              (cons "$wccall_5"
+                    (let ([d0 (ds 0 'addr)]
+                          [d1 (ds 1 'int32)]
+                          [eta (var-l "eta" 2 'zero #t)])
+                      (list 'top (top "FFI" "$wccall_5" #t)
+                            (fun (list d0 d1)
+                                 (let-in (lt "f" 3)
+                                         (fcall-fun (list eta)
+                                                    (dynamic-op 'safe '(addr int32 zero)
+                                                                '(tuple (zero int32)))
+                                                    (list (u d0) (u d1) (u eta)))
+                                         (use (lt "f" 3)))))))
               (cons "callCb" call-cb)
-              (cons "mkCb" (m2 "foreign import wrapper zdmainzdFFIzdFFIzumkCb"))
+              (cons "mkCb" mk-cb)
               (cons "c_prim"
                     (let ([ds (var-l "ds" 0 'int #t)])
                       (list 'top (top "FFI" "c_prim" #t)
@@ -2732,6 +2927,13 @@
   (for-each (lambda (occ) (check! (string-append "FFI: " occ " lowers")
                                   (pair? (lookup-occ occ res))))
             rest))
+
+;; FFI.vcore as a whole: mkCb's signature comes after $trModule's two
+;; strings, then its typestring.
+(check-equal! "FFI: the strings"
+              (map string->utf8 '("main" "FFI" "io int32 > int32" "W"))
+              (ir:module-strings
+               (lower-with-stubs (read-ok "tests/core/golden/main/FFI.vcore"))))
 
 ;;; capi calls (Note [capi calls])
 
@@ -2784,6 +2986,88 @@
                 (iface:iface-capi (ir->iface m 0 0)))
   (check-equal! "Capi: no capi flag without entries" #f
                 (iface:iface-capi (ir->iface (ir:module-with-capis m '()) 0 0))))
+
+;;; Foreign exports (Note [Foreign exports])
+
+;; The lines of the IR text of m that start with (fexport, as datums.
+(define (fexport-lines m)
+  (map (lambda (l) (read (open-string-input-port l)))
+       (filter (lambda (l) (starts-with? l "(fexport "))
+               (split-lines (call-with-string-output-port
+                             (lambda (p) (print-ir-module p m)))))))
+
+;; Is the binder of each fexport entry of m the var record of its top?
+(define (fexport-binders-are-tops? m)
+  (for-all (lambda (x)
+             (exists (lambda (t) (eq? (ir:top-bndr t) (ir:fexport_entry-bndr x)))
+                     (ir:module-binds m)))
+           (ir:module-fexports m)))
+
+;; fexports.vcore: one entry per fexport, in vcore order, each binder
+;; the var of its top. The module has no capi entry, but its capi flag
+;; is #t: it has a stub.
+(let* ([m (lowered-module "tests/lower/fexports.vcore")]
+       [f (lambda (n) (top "Fexports" (string-append "f" (number->string n)) #t))]
+       [r (lambda (rep) (list 'c_rep rep))]
+       [x (lambda (cname args res io n) (list 'fexport_entry cname args res io (f n)))])
+  (check-equal! "Fexports: the entries"
+                (list (x "fx_i32" (list (r 'int32)) (r 'int32) #t 0)
+                      (x "fx_dbl" (list (r 'double)) (r 'double) #f 1)
+                      (x "fx_bool" '(c_bool) 'c_bool #t 2)
+                      (x "fx_char" (list (r 'word32)) (r 'word32) #t 3)
+                      (x "fx_unit" '() #f #t 4)
+                      (x "fx_ptrs" (list (r 'addr) (r 'addr)) (r 'int32) #t 5)
+                      (x "fx_mixed"
+                         (list (r 'addr) (r 'addr) (r 'word8) (r 'float) (r 'int))
+                         (r 'int) #t 6)
+                      (x "fx_pure_unit" (list (r 'int)) #f #f 7)
+                      (x "fx_ints" (map r '(int8 int16 int64 word word16 word32 word64))
+                         (r 'word64) #t 8)
+                      (x "fx_const" '() (r 'int) #f 9))
+                (ir->datum (ir:module-fexports m)))
+  (check! "Fexports: each binder is its top's var" (fexport-binders-are-tops? m))
+  (check-equal! "Fexports: no capi entries, no strings" '(() ())
+                (list (ir:module-capis m) (ir:module-strings m)))
+  (check-equal! "Fexports: the IR lines"
+                (list (list 'fexport 0 "fx_i32" '(int32) 'int32 #t (f 0))
+                      (list 'fexport 2 "fx_bool" '(bool) 'bool #t (f 2))
+                      (list 'fexport 4 "fx_unit" '() #f #t (f 4)))
+                (let ([ls (fexport-lines m)])
+                  (list (list-ref ls 0) (list-ref ls 2) (list-ref ls 4))))
+  (check-equal! "Fexports: the iface's capi flag" #t
+                (iface:iface-capi (ir->iface m 0 0)))
+  (check-equal! "Fexports: no capi flag without entries" #f
+                (iface:iface-capi (ir->iface (ir:module-with-fexports m '()) 0 0))))
+
+;; FFI.vcore, real GHC output: its two fexports, vhc_twice pure at K 0
+;; and vhc_neg in IO at K 1, each on its $fstable binder. Their lines
+;; come after the capi lines.
+(let* ([m (lower-with-stubs (read-ok "tests/core/golden/main/FFI.vcore"))]
+       [b (lambda (occ) (list 'var (list 'e "main" "FFI" occ) 'lifted #f))]
+       [twice (b "$fstableZC1ZCmainZCFFIZCtwice")]
+       [neg (b "$fstableZC0ZCmainZCFFIZCneg")])
+  (check-equal! "FFI: the fexports"
+                (list (list 'fexport_entry "vhc_twice" '((c_rep int32)) '(c_rep int32) #f
+                            twice)
+                      (list 'fexport_entry "vhc_neg" '((c_rep int)) '(c_rep int) #t neg))
+                (ir->datum (ir:module-fexports m)))
+  (check! "FFI: each binder is its top's var" (fexport-binders-are-tops? m))
+  (check-equal! "FFI: the IR lint" '()
+                (lint-lines (read-ok "tests/core/golden/main/FFI.vcore") m))
+  (check-equal! "FFI: the fexport lines"
+                (list (list 'fexport 0 "vhc_twice" '(int32) 'int32 #f twice)
+                      (list 'fexport 1 "vhc_neg" '(int) 'int #t neg))
+                (fexport-lines m))
+  (check! "FFI: the fexport lines come after the capi lines"
+          (let ([ls (split-lines (call-with-string-output-port
+                                  (lambda (p) (print-ir-module p m))))])
+            (let loop ([ls ls] [seen-fexport? #f])
+              (cond
+                [(null? ls) seen-fexport?]
+                [(starts-with? (car ls) "(fexport ") (loop (cdr ls) #t)]
+                [(starts-with? (car ls) "(capi ")
+                 (and (not seen-fexport?) (loop (cdr ls) #f))]
+                [else (loop (cdr ls) seen-fexport?)])))))
 
 ;; b, a nonrec \xs -> fcall … xs, with f applied to its fcall.
 (define (map-fcall f b)
@@ -4157,9 +4441,10 @@
          (when (starts-with? path "tests/core/golden")
            (set! whole (+ whole 1))
            (lints-clean! path v m))
-         (note-heads! heads flags (list (ir:module-binds m) (ir:module-capis m))))))
+         (note-heads! heads flags (list (ir:module-binds m) (ir:module-capis m)
+                                        (ir:module-fexports m))))))
    (append (vcores-in "tests/lower") (vcores-in "tests/core/golden/main")))
-  (check-equal! "goldens: 35 lower as a whole" 35 whole)
+  (check-equal! "goldens: 37 lower as a whole" 37 whole)
   (let* ([schema (call-with-input-file ir-schema-path read)]
          [tagged? (lambda (tag) (lambda (x) (and (pair? x) (eq? (car x) tag))))]
          [functors (fold-right

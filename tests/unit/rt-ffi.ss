@@ -1,6 +1,6 @@
-;;; Tests for foreign calls, the rts: dispatch, errno, label literals,
-;;; the RTS panic entries and primops-misc (docs/runtime.md). An rt- test: it
-;;; runs against both variants.
+;;; Tests for foreign calls, the rts: dispatch, errno, safe calls,
+;;; dynamic calls, label literals, the RTS panic entries and primops-misc
+;;; (docs/runtime.md). An rt- test: it runs against both variants.
 ;;;
 ;;; Only libc functions with good args are called. Every address is
 ;;; a string literal (the registry keeps it alive) or NULL where C
@@ -13,11 +13,15 @@
         (vhc runtime data)
         (vhc runtime ffi)
         (vhc runtime primops-misc)
-        (only (vhc runtime sched) prim:delay^ prim:waitRead^ prim:waitWrite^)
-        (only (vhc runtime thread) current-thread new-thread! thread-id)
+        (only (vhc runtime sched) prim:delay^ prim:waitRead^ prim:waitWrite^
+              safe-call-enter! safe-call-leave!)
+        (only (vhc runtime thread) current-thread new-thread! thread-id
+              thread-status thread-blocked-on status-running
+              status-blocked-on-foreign-call
+              status-blocked-on-foreign-call-interruptible)
         (only (vhc runtime rts) rts:RtsFlags)
         (only (vhc runtime platform) sigpipe)
-        (only (vhc runtime prims) pinned-bytevector-address))
+        (only (vhc runtime prims) pinned-bytevector-address make-pinned-bytevector))
 
 (define (sort-symbols xs)
   (list-sort (lambda (a b) (string<? (symbol->string a) (symbol->string b)))
@@ -44,7 +48,11 @@
 (check-equal! "ffi exports"
               (sort-symbols
                '(make-string-literal string-literal-address foreign-call
-                 foreign-procedure-for call-c-finalizer c-finalizer-cache-count
+                 foreign-call-dynamic dynamic-maker-cache-count dynamic-maker-form
+                 foreign-procedure-for call-c-finalizer set-safe-call-hooks!
+                 rep->arg-type rep->result-type
+                 c-finalizer-running? reset-c-finalizer-count!
+                 c-finalizer-cache-count
                  foreign-procedure-cache-count
                  foreign-label c-string->bytevector
                  write-fd! current-errno set-current-errno!
@@ -313,6 +321,343 @@
 ;; Leave a clean state for later tests and files.
 (set-errno 0)
 (real-errno-set! 0)
+
+;;; Safe calls (Note [Foreign calls], Note [Safe calls] in sched.sls)
+
+;; The disable count now.
+(define (count-now)
+  (let ([n (disable-interrupts)])
+    (enable-interrupts)
+    (- n 1)))
+
+;; The message of condition c, with its irritants.
+(define (formatted c) (apply format (condition-message c) (condition-irritants c)))
+
+;; Are interrupts on, and is the current thread back at status 0?
+(define (after-call-ok?)
+  (and (= 0 (count-now))
+       (= status-running (thread-status (current-thread)))
+       (not (thread-blocked-on (current-thread)))))
+
+(define getpid (foreign-call "getpid" '() 'int32))
+(define safe-getpid (foreign-call "getpid" '() 'int32 'safe))
+
+(check-equal! "safe: getpid" (getpid) (safe-getpid))
+(check! "safe: getpid, after" (after-call-ok?))
+(check-equal! "safe: sleep(0)" 0 ((foreign-call "sleep" '(word32) 'word32 'safe) 0))
+(check-equal! "interruptible: getpid" (getpid)
+              ((foreign-call "getpid" '() 'int32 'interruptible)))
+(check! "interruptible: getpid, after" (after-call-ok?))
+(check-equal! "unsafe, 4 args: abs" 5 ((foreign-call "abs" '(int32) 'int32 'unsafe) -5))
+(let ([c (raised (lambda () (foreign-call "abs" '(int32) 'int32 'sometimes)))])
+  (check! "a bad safety raises at load" (condition? c))
+  (check-equal! "a bad safety: the message" "not unsafe, safe or interruptible"
+                (and c (condition-message c))))
+
+;; What compare saw at its last call: the current thread's status
+;; and blocked-on, the disable count.
+(define seen #f)
+
+;; A qsort comparator of int32s. It records what it sees.
+(define (compare a b)
+  (let ([t (current-thread)])
+    (set! seen (list (thread-status t) (thread-blocked-on t) (count-now))))
+  (- (foreign-ref 'integer-32 a 0) (foreign-ref 'integer-32 b 0)))
+
+;; compare as a C function pointer: a plain callable, and one with
+;; __disable_interrupts (as (vhc runtime callback)'s). Locked for good.
+(define plain-compare
+  (let ([c (foreign-callable compare (uptr uptr) int)])
+    (lock-object c)
+    (foreign-callable-entry-point c)))
+(define disabling-compare
+  (let ([c (foreign-callable __disable_interrupts compare (uptr uptr) int)])
+    (lock-object c)
+    (foreign-callable-entry-point c)))
+
+(define (qsort-of safety) (foreign-call "qsort" '(unlifted word word addr) 'void safety))
+
+;; Sorts the int32s 2, 1 in a pinned bytevector with qsort q and
+;; comparator cmp. Gives the result and what compare saw.
+(define (sort-two! q cmp)
+  (let ([bv (make-pinned-bytevector 8 0)])
+    (bytevector-s32-native-set! bv 0 2)
+    (bytevector-s32-native-set! bv 4 1)
+    (set! seen #f)
+    (q bv 2 4 cmp)
+    (list (bytevector-s32-native-ref bv 0) (bytevector-s32-native-ref bv 4) seen)))
+
+(check-equal! "safe qsort: status 10, 'foreign, count 1 in the callback"
+              (list 1 2 (list status-blocked-on-foreign-call 'foreign 1))
+              (sort-two! (qsort-of 'safe) plain-compare))
+(check! "safe qsort: after" (after-call-ok?))
+;; (vhc runtime callback)'s entry rule: a __disable_interrupts
+;; callable from a safe call starts at count 2 (D306).
+(check-equal! "safe qsort, __disable_interrupts: count 2"
+              (list 1 2 (list status-blocked-on-foreign-call 'foreign 2))
+              (sort-two! (qsort-of 'safe) disabling-compare))
+(check-equal! "interruptible qsort: status 11"
+              (list 1 2 (list status-blocked-on-foreign-call-interruptible 'foreign 1))
+              (sort-two! (qsort-of 'interruptible) plain-compare))
+(check-equal! "unsafe qsort: status 0, count 0"
+              (list 1 2 (list status-running #f 0))
+              (sort-two! (qsort-of 'unsafe) plain-compare))
+(check-equal! "unsafe qsort, __disable_interrupts: count 1"
+              (list 1 2 (list status-running #f 1))
+              (sort-two! (qsort-of 'unsafe) disabling-compare))
+(check! "qsort: after" (after-call-ok?))
+
+;; The pinned rule: an unpinned byte array to a safe call is a Chez
+;; error, before the window. Unsafe takes it (above).
+(define safe-strlen (foreign-call "strlen" '(unlifted) 'int 'safe))
+
+(check-equal! "safe: strlen of a pinned bytevector" 2
+              (let ([bv (make-pinned-bytevector 3 0)])
+                (bytevector-u8-set! bv 0 104)
+                (bytevector-u8-set! bv 1 105)
+                (safe-strlen bv)))
+(let ([c (raised (lambda () (safe-strlen (bytevector 104 105 0))))])
+  (check! "safe: unpinned, not a haskell exception"
+          (and (condition? c) (not (haskell-exception? c))))
+  (check-equal! "safe: unpinned, the message"
+                "strlen: arg 0 of a safe call is not a pinned byte array"
+                (and c (formatted c))))
+(check! "safe: unpinned, after" (after-call-ok?))
+(let ([c (raised (lambda ()
+                   ((foreign-call "memcmp" '(addr unlifted word) 'int32 'safe)
+                    (literal-address "ab") (bytevector 97 98) 2)))])
+  (check-equal! "safe: unpinned, the arg's index"
+                "memcmp: arg 1 of a safe call is not a pinned byte array"
+                (and c (formatted c))))
+(check! "interruptible: unpinned too"
+        (condition? (raised (lambda ()
+                              ((foreign-call "strlen" '(unlifted) 'int 'interruptible)
+                               (bytevector 0))))))
+(check! "interruptible: unpinned, after" (after-call-ok?))
+
+;; A safe call inside a window: a Chez error, interrupts on after.
+(let ([c (begin (disable-interrupts) (raised safe-getpid))])
+  (check-equal! "safe: inside a window, the message" "a safe call inside a window"
+                (and c (condition-message c)))
+  (check! "safe: inside a window, after" (after-call-ok?)))
+
+;; The hooks, wrapped with counters. safe-getpid was built before:
+;; the wrapper still reaches the new hooks. An rts: entry called safe
+;; takes none.
+(let ([enters 0] [leaves 0])
+  (dynamic-wind
+   (lambda ()
+     (set-safe-call-hooks! (lambda (status)
+                             (set! enters (+ enters 1))
+                             (safe-call-enter! status))
+                           (lambda ()
+                             (set! leaves (+ leaves 1))
+                             (safe-call-leave!))))
+   (lambda ()
+     (check-equal! "hooks: rts_getThreadId called safe"
+                   (thread-id (current-thread))
+                   ((foreign-call "rts_getThreadId" '(unlifted) 'word64 'safe)
+                    (current-thread)))
+     (check-equal! "hooks: an rts: entry takes no hook" '(0 0) (list enters leaves))
+     (safe-getpid)
+     (check-equal! "hooks: a safe C call takes one of each" '(1 1) (list enters leaves))
+     (getpid)
+     (check-equal! "hooks: an unsafe call takes none" '(1 1) (list enters leaves)))
+   (lambda () (set-safe-call-hooks! safe-call-enter! safe-call-leave!))))
+
+;; errno across a safe call, as for unsafe ones.
+(set-errno 12345)
+(safe-getpid)
+(check-equal! "safe: errno kept across getpid" 12345 (get-errno))
+(check-equal! "safe: a failed read gives -1" -1
+              ((foreign-call "read" '(int32 addr word) 'int64 'safe) -1 0 0))
+(clobber-errno!)
+(check-equal! "safe: getErrno after a failed read" ebadf (get-errno))
+(set-errno 0)
+(real-errno-set! 0)
+
+;;; Dynamic calls (Note [Dynamic calls] in ffi.sls)
+
+;; The address of libc function name.
+(define (c-address name) ((foreign-label name 'function)))
+
+(define getpid-address (c-address "getpid"))
+(define labs-address (c-address "labs"))
+
+(check-equal! "dynamic: unsafe labs" 5
+              ((foreign-call-dynamic '(int) 'int 'unsafe) labs-address -5))
+(check-equal! "dynamic: safe labs" 7
+              ((foreign-call-dynamic '(int) 'int 'safe) labs-address -7))
+(check! "dynamic: safe labs, after" (after-call-ok?))
+(check-equal! "dynamic: safe getpid" (getpid)
+              ((foreign-call-dynamic '() 'int32 'safe) getpid-address))
+(check-equal! "dynamic: interruptible getpid" (getpid)
+              ((foreign-call-dynamic '() 'int32 'interruptible) getpid-address))
+(check! "dynamic: interruptible, after" (after-call-ok?))
+(check-equal! "dynamic: a void result gives one value" 1
+              (length (vals (lambda ()
+                              ((foreign-call-dynamic '(addr) 'void 'unsafe)
+                               (c-address "free") 0)))))
+
+;; The status the C side sees: qsort through a dynamic call, with
+;; compare looking at the thread.
+(define (dynamic-qsort-of safety)
+  (let ([q (foreign-call-dynamic '(unlifted word word addr) 'void safety)]
+        [a (c-address "qsort")])
+    (lambda (bv n size cmp) (q a bv n size cmp))))
+
+(check-equal! "dynamic qsort, safe: status 10, 'foreign, count 1"
+              (list 1 2 (list status-blocked-on-foreign-call 'foreign 1))
+              (sort-two! (dynamic-qsort-of 'safe) plain-compare))
+(check-equal! "dynamic qsort, interruptible: status 11"
+              (list 1 2 (list status-blocked-on-foreign-call-interruptible 'foreign 1))
+              (sort-two! (dynamic-qsort-of 'interruptible) plain-compare))
+(check-equal! "dynamic qsort, unsafe: status 0, count 0"
+              (list 1 2 (list status-running #f 0))
+              (sort-two! (dynamic-qsort-of 'unsafe) plain-compare))
+(check! "dynamic qsort: after" (after-call-ok?))
+
+;; The hooks: one of each for a safe dynamic call, with its status,
+;; none for an unsafe one.
+(let ([statuses '()] [leaves 0]
+      [safe (foreign-call-dynamic '() 'int32 'safe)]
+      [interruptible (foreign-call-dynamic '() 'int32 'interruptible)]
+      [unsafe (foreign-call-dynamic '() 'int32 'unsafe)])
+  (dynamic-wind
+   (lambda ()
+     (set-safe-call-hooks! (lambda (status)
+                             (set! statuses (cons status statuses))
+                             (safe-call-enter! status))
+                           (lambda ()
+                             (set! leaves (+ leaves 1))
+                             (safe-call-leave!))))
+   (lambda ()
+     (safe getpid-address)
+     (interruptible getpid-address)
+     (unsafe getpid-address)
+     (check-equal! "dynamic hooks: the statuses, none for unsafe"
+                   (list (list status-blocked-on-foreign-call
+                               status-blocked-on-foreign-call-interruptible)
+                         2)
+                   (list (reverse statuses) leaves)))
+   (lambda () (set-safe-call-hooks! safe-call-enter! safe-call-leave!))))
+
+;; errno, as for a static call.
+(for-each
+ (lambda (safety)
+   (let ([label (format "dynamic ~a" safety)]
+         [read (foreign-call-dynamic '(int32 addr word) 'int64 safety)]
+         [pid (foreign-call-dynamic '() 'int32 safety)])
+     (set-errno 12345)
+     (real-errno-set! 0)
+     (pid getpid-address)
+     (check-equal! (string-append label ": errno kept across getpid") 12345 (get-errno))
+     (check-equal! (string-append label ": a failed read gives -1") -1
+                   (read (c-address "read") -1 0 0))
+     (clobber-errno!)
+     (check-equal! (string-append label ": getErrno after a failed read") ebadf
+                   (get-errno))
+     (set-errno 0)
+     (real-errno-set! 0)))
+ '(unsafe safe))
+
+;; The pinned rule. Unsafe takes an unpinned byte array.
+(define strlen-address (c-address "strlen"))
+
+(let ([c (raised (lambda ()
+                   ((foreign-call-dynamic '(unlifted) 'int 'safe)
+                    strlen-address (bytevector 104 105 0))))])
+  (check! "dynamic safe: unpinned, not a haskell exception"
+          (and (condition? c) (not (haskell-exception? c))))
+  (check-equal! "dynamic safe: unpinned, the message"
+                "dynamic: arg 0 of a safe call is not a pinned byte array"
+                (and c (formatted c))))
+(check! "dynamic safe: unpinned, after" (after-call-ok?))
+(check-equal! "dynamic safe: a pinned one" 2
+              (let ([bv (make-pinned-bytevector 3 0)])
+                (bytevector-u8-set! bv 0 104)
+                (bytevector-u8-set! bv 1 105)
+                ((foreign-call-dynamic '(unlifted) 'int 'safe) strlen-address bv)))
+(check-equal! "dynamic unsafe: unpinned is fine" 2
+              ((foreign-call-dynamic '(unlifted) 'int 'unsafe)
+               strlen-address (bytevector 104 105 0)))
+
+;; The arity: the address, then one per rep.
+(for-each
+ (lambda (n)
+   (check-equal! (format "dynamic arity ~a" n) (expt 2 (+ n 1))
+                 (procedure-arity-mask
+                  (foreign-call-dynamic (make-list n 'int) 'int 'unsafe))))
+ '(0 1 2 3 4 5 6 9))
+(let ([c (raised (lambda ()
+                   ((foreign-call-dynamic '(int int int int int) 'int 'unsafe) 0 1 2)))])
+  (check! "dynamic arity 5: a wrong count raises first"
+          (and (condition? c)
+               (contains? (condition-text c) "incorrect number of arguments 3"))))
+(check-equal! "dynamic arity 5: select" 0
+              ((foreign-call-dynamic '(int32 addr addr addr unlifted) 'int32 'unsafe)
+               (c-address "select") 0 0 0 0 (make-bytevector 16 0)))
+
+;; One maker per signature, made at the first call. The safety
+;; counts; the address does not.
+(let* ([n0 (dynamic-maker-cache-count)]
+       [a (foreign-call-dynamic '(addr addr) 'int32 'unsafe)]
+       [b (foreign-call-dynamic '(addr addr) 'int32 'unsafe)]
+       [n1 (dynamic-maker-cache-count)]
+       [x (literal-address "ab")]
+       [y (literal-address "ab")])
+  (check-equal! "dynamic makers: none at load" n0 n1)
+  (check-equal! "dynamic makers: strcmp" 0 (a (c-address "strcmp") x y))
+  (check-equal! "dynamic makers: strcoll" 0 (b (c-address "strcoll") x y))
+  (check-equal! "dynamic makers: one per signature" (+ n0 1)
+                (dynamic-maker-cache-count))
+  ((foreign-call-dynamic '(addr addr) 'int32 'safe) (c-address "strcmp") x y)
+  (check-equal! "dynamic makers: the safety counts" (+ n0 2)
+                (dynamic-maker-cache-count)))
+
+;; The order in the maker: the caller's body is one let that makes
+;; the foreign procedure, and the errno write is inside it, so it
+;; comes after (Note [Dynamic calls]). Safe and unsafe.
+(define (tree-has? d x)
+  (or (eq? d x) (and (pair? d) (or (tree-has? (car d) x) (tree-has? (cdr d) x)))))
+
+(for-each
+ (lambda (safety)
+   (let* ([form (dynamic-maker-form '(unlifted int) 'int safety)]
+          [caller (caddr form)]
+          [body (cddr caller)])
+     (check! (format "dynamic maker form, ~a: (lambda (fptr a0 a1) (let ...))" safety)
+             (and (eq? (car caller) 'lambda)
+                  (equal? (cadr caller) '(fptr a0 a1))
+                  (= (length body) 1)
+                  (eq? (car (car body)) 'let)))
+     (let ([l (car body)])
+       (check-equal! (format "dynamic maker form, ~a: the let makes p" safety)
+                     '((p (foreign-procedure __errno fptr (u8* integer-64) integer-64)))
+                     (cadr l))
+       (check! (format "dynamic maker form, ~a: the errno write is inside" safety)
+               (tree-has? (cddr l) 'foreign-set!)))))
+ '(unsafe safe))
+
+;; Bad reps and safety raise when the procedure is made.
+(for-each
+ (lambda (reps)
+   (check-error! (format "dynamic: bad arg reps ~s" reps)
+                 (lambda () (foreign-call-dynamic reps 'int 'unsafe))))
+ '((zero) (lifted) (void) ("int") (addr . addr) addr))
+(for-each
+ (lambda (rep)
+   (check-error! (format "dynamic: bad result rep ~s" rep)
+                 (lambda () (foreign-call-dynamic '(addr) rep 'unsafe))))
+ '(zero lifted unlifted "int" #f))
+(let ([c (raised (lambda () (foreign-call-dynamic '(int) 'int 'sometimes)))])
+  (check-equal! "dynamic: a bad safety raises at once"
+                "not unsafe, safe or interruptible"
+                (and c (condition-message c))))
+(check-equal! "dynamic: the reps are checked by foreign-call-dynamic"
+              'foreign-call-dynamic
+              (condition-who
+               (raised (lambda () (foreign-call-dynamic '(zero) 'int 'safe)))))
 
 ;;; Label literals (Note [Label literals])
 

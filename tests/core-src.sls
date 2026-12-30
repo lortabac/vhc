@@ -32,7 +32,9 @@
     exception-decls tophandler-decls main-extdecls io-of io-res-of io-unit prim solo-st-t
     fresh! io-top! io-top-rec! bind-io then-io then-st then-void io-lam ret-unit str-lit
     ccall put-buf raise-io catch-io error-msg exit-fail
-    main-module main-top run-main-top)
+    main-module main-top run-main-top
+    ;; FFI wrappers (tests/run/core/main/ffi-*)
+    io-tc-t dyn-ccall safe-ccall new-wrapper ffi-main-module)
   (import (chezscheme))
 
   ;;; Names
@@ -446,6 +448,20 @@
       ,@main-extdecls
       ,@tops))
 
+  ;; The lines of a main.vcore with foreign import wrappers: as
+  ;; main-module, with Main's own decls first, the IO extdecl, and the
+  ;; fwrapper entries last.
+  (define (ffi-main-module occs decls tops fwrappers)
+    `((vhc-core 2)
+      (header "main" "Main" (flags 1 () ())
+              ((dep "ghc-internal" "GHC.Internal.TopHandler")) () #t)
+      ,@decls
+      ,@(sorted-extids (append (ghc-extids (append '("(#,#)" "()" "MkSolo#") occs))
+                                  th-extids))
+      ,@(sorted-extdecls (cons io-extdecl main-extdecls))
+      ,@tops
+      ,@fwrappers))
+
   ;; main :: IO (), its rhs from (build).
   (define (main-top build) (io-top! (main-name "Main" "main") (io-of unit-t) build))
 
@@ -454,6 +470,36 @@
     (top-bind `(e "main" ":Main" "main") (io-of unit-t)
               (app (gvar (th-name "runMainIO")) (tyarg unit-t)
                    (gvar (main-name "Main" "main")))))
+
+  ;;; FFI wrappers
+  ;;; The mini Types has no IO (IO a is written out), but an fwrapper
+  ;;; TYPE names it: lowering reads IO t as an io signature. So the
+  ;;; main/ffi-* programs get IO as an abstract extdecl.
+
+  ;; IO a, as GHC.Internal.Types.IO
+  (define (io-tc-t a) (types-t "IO" a))
+  (define io-extdecl `(extdecl (abstract ,(types-name "IO") (,(tcb "a" 0)) ,type-lifted)))
+
+  ;; A dynamic ccall of safety (a symbol), of type ty: its first arg is
+  ;; the C function's address.
+  (define (dyn-ccall safety ty) `(fcall ccall ,safety dynamic #f ,ty))
+  ;; A safe ccall of label, of type ty.
+  (define (safe-ccall label ty) `(fcall ccall safe (static ,label #t) #f ,ty))
+
+  ;; A foreign import wrapper's binding, as GHC's: makeStablePtr# f,
+  ;; then createAdjustor sp &label "ts"#. f has type fty, label is the
+  ;; module's fwrapper label and ts GHC's typestring. k gets the state
+  ;; and the FunPtr's Addr#; ty is the type of the case.
+  (define (new-wrapper fty f label ts s ty k)
+    (bind-io (lambda () (prim "makeStablePtr#" (tyarg lifted-lev) (tyarg fty) f s))
+             (sptr-t lifted-lev fty) 'addr addr-rr ty
+      (lambda (s1 sp)
+        (bind-io (lambda ()
+                   (app `(fcall ccall unsafe (static "createAdjustor" #t) #f
+                           ,(arrs (sptr-t lifted-lev fty) addr-t addr-t state-t
+                                  (utup2-t zero-rr addr-rr state-t addr-t)))
+                        sp `(lit (label ,label isfunction)) (str-lit ts) s1))
+                 addr-t 'addr addr-rr ty k))))
 
   ;;; Extids and extdecls
 
@@ -703,6 +749,16 @@
            (primop "delay#"
                    (forall-d (lambda (d)
                                (arrs int-u (prim-t "State#" d) (prim-t "State#" d)))))
+           ;; forall a. ThreadId# -> a -> State# RealWorld -> State# RealWorld
+           (primop "killThread#"
+                   (forall "a" 0 type-lifted (arrs thread-t (tv "a" 0) state-t state-t)))
+           (primop "readIntOffAddr#"
+                   (forall-d (lambda (d)
+                               (arrs addr-t int-u (prim-t "State#" d)
+                                     (utup2-t zero-rr int-rr (prim-t "State#" d)
+                                              int-u)))))
+           (primop "chr#" (arr int-u char-u))
+           (primop "ord#" (arr char-u int-u))
            (primop "waitRead#"
                    (forall-d (lambda (d)
                                (arrs int-u (prim-t "State#" d) (prim-t "State#" d)))))

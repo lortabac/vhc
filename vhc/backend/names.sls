@@ -4,17 +4,17 @@
 (library (vhc backend names)
   (export
     ;; Symbols
-    top-symbol rtd-symbol thunk-code-symbol string-symbol foreign-symbol label-symbol
-    local-symbol
+    top-symbol rtd-symbol thunk-code-symbol string-symbol foreign-symbol dynamic-symbol
+    label-symbol local-symbol
     ;; Decoders
-    decode-top decode-rtd decode-thunk-code decode-string decode-foreign decode-label
-    decode-local
+    decode-top decode-rtd decode-thunk-code decode-string decode-foreign decode-dynamic
+    decode-label decode-local
     ;; Primops
     primop-symbol decode-primop
     ;; RTS entries
     rts-symbol
     ;; capi stubs
-    z-encode capi-c-name
+    z-encode capi-c-name export-slot-name
     ;; Layout
     unit-dir iface-path object-path capi-path
     ;; Table keys
@@ -49,6 +49,8 @@
                                 (its address), K from 0; no occ
     foreign      U:M.%fK        the K-th foreign-call procedure of the
                                 module, K from 0; no occ
+    dynamic      U:M.%dK        the K-th foreign-call-dynamic procedure
+                                of the module, K from 0; no occ
     label        U:M.%lK        the K-th label literal resolver of the
                                 module, K from 0; no occ
     local        OCC%N          an l name, serial N; the occ also
@@ -66,11 +68,11 @@
   the parts, for any strings. They accept only what the encoders
   write, so encode after decode gives the same symbol too.
 
-  The forms don't overlap: top, rtd, thunk code, string, foreign and
-  label have a raw `:`, locals have none, and the suffixes differ in
-  their first char after `%` (none, `r`, `t`, `s`, `f`, `l`, a
-  digit). A string, a foreign or a label has an empty occ, but the
-  suffix tells it from a top anyway.
+  The forms don't overlap: top, rtd, thunk code, string, foreign,
+  dynamic and label have a raw `:`, locals have none, and the
+  suffixes differ in their first char after `%` (none, `r`, `t`, `s`,
+  `f`, `d`, `l`, a digit). A string, a foreign, a dynamic or a label
+  has an empty occ, but the suffix tells it from a top anyway.
 
   Chez names: no symbol of (scheme-environment) has `%` in it, and the
   ones with `:` (r6rs:*, csv7:*) have no `.` after it, so none
@@ -85,10 +87,11 @@
   names]). They have a raw `:` but no `.` and no `%`, so no decoder
   above takes them.
 
-  A new suffix is a new letter after `%` (not `r`, `t`, `s`, `f`, `l`
-  or a digit), with its encoder and decoder here. A module-level
+  A new suffix is a new letter after `%` (not `r`, `t`, `s`, `f`, `d`,
+  `l` or a digit), with its encoder and decoder here. A module-level
   helper gets a new suffix letter too, as the strings, the foreign
-  calls and the labels do (`U:M.%s0`, `U:M.%f0`, `U:M.%l0`).
+  calls, the dynamic calls and the labels do (`U:M.%s0`, `U:M.%f0`,
+  `U:M.%d0`, `U:M.%l0`).
 
   Chez writes these symbols with no bars and with `\x5B;`-style
   escapes (`u:M.\x5B;\x5D;` for `[]`). They read back the same.
@@ -145,6 +148,19 @@
 
   The C prefix vhc_capi_ is reserved: no other C symbol may start with
   it. The IR lint takes a ccall of such a label for a stub call.
+
+  Each foreign export K of a module has a slot in the same stub: a
+  global C function pointer that the runtime fills with the Haskell
+  side (Note [Export stubs] in (vhc backend capi)). It is named
+
+    vhc_export_<zU>_<zM>_<K>
+
+  the same way. ghc-internal:GHC.Internal.Conc.Bound, K 0:
+  vhc_export_ghczminternal_GHCziInternalziConcziBound_0. The prefix
+  vhc_export_ is reserved too. A foreign export's C name with either
+  prefix is a diag (reserved-c-name? in (vhc backend capi)): its C
+  function could clash with a stub's, and the runtime finds a slot
+  by name.
   |#
 
   #| Note [Object layout]
@@ -229,6 +245,12 @@
   (define (foreign-symbol unit module k)
     (check-index 'foreign-symbol k)
     (module-entry-symbol unit module "%f" k))
+
+  ;; The variable of the k-th foreign-call-dynamic procedure of module
+  ;; module of unit unit: U:M.%dK.
+  (define (dynamic-symbol unit module k)
+    (check-index 'dynamic-symbol k)
+    (module-entry-symbol unit module "%d" k))
 
   ;; The variable of the k-th label literal of module module of unit
   ;; unit: U:M.%lK. It holds the label's resolver (foreign-label).
@@ -397,6 +419,10 @@
   ;; As decode-string.
   (define (decode-foreign sym) (decode-module-entry sym #\f))
 
+  ;; The module and k of a dynamic symbol (dynamic-symbol), or none.
+  ;; As decode-string.
+  (define (decode-dynamic sym) (decode-module-entry sym #\d))
+
   ;; The module and k of a label symbol (label-symbol), or none. As
   ;; decode-string.
   (define (decode-label sym) (decode-module-entry sym #\l))
@@ -515,6 +541,13 @@
   (define (capi-c-name unit module k)
     (check-index 'capi-c-name k)
     (string-append "vhc_capi_" (z-encode unit) "_" (z-encode module) "_"
+                   (number->string k)))
+
+  ;; The C name of the slot of the k-th foreign export of unit:module:
+  ;; vhc_export_<zU>_<zM>_<K>.
+  (define (export-slot-name unit module k)
+    (check-index 'export-slot-name k)
+    (string-append "vhc_export_" (z-encode unit) "_" (z-encode module) "_"
                    (number->string k)))
 
   ;;; Layout

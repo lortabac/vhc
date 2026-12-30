@@ -100,6 +100,17 @@
 (check-usage! "a seed dir with a comma"
               (string-append "lib --seed " comma-seed " -o " dir "/x.so a.c")
               "the seed's dir must not have")
+(check-usage! "--lib missing"
+              (dummy-lib (string-append "--lib " dir "/none/libx.so -o " dir "/x.so a.c"))
+              "no library:")
+(check-usage! "--lib not .so"
+              (dummy-lib (string-append "--lib " dummy-seed ".a -o " dir "/x.so a.c"))
+              "--lib must end in .so")
+(define comma-lib (string-append dir "/a,b/libx.so"))
+(write-lines! comma-lib '())
+(check-usage! "a --lib dir with a comma"
+              (dummy-lib (string-append "--lib " comma-lib " -o " dir "/x.so a.c"))
+              "a --lib dir must not have")
 ;; No ghc-pkg answer and no --rts-include: exit 1.
 (let-values ([(st out err)
               (run-script-env "GHC_PKG=false"
@@ -262,6 +273,62 @@
                    (lib-args fake (string-append dir "/out/fake/libvhc-rts.so")
                              (string-append "--rts-include " rts-include)))])
       (check-equal! "lib: --rts-include, no ghc-pkg" '(0 "" "") (list st out err))))
+
+  ;; --lib: a library whose stub calls the fake library's fake_add.
+  ;; Without --lib the link fails (--no-undefined). With it, the fake
+  ;; library is NEEDED, and loading the new one alone resolves the call.
+  (let ([user-lib (string-append dir "/out/user/libvhc-user.so")]
+        [stub (string-append dir "/stubs/User.capi.c")]
+        [abs-fake (string-append abs-dir "/out/fake")])
+    (write-lines! stub '("#include <stdint.h>"
+                         "int64_t fake_add(int64_t a, int64_t b);"
+                         "int64_t vhc_capi_user_User_0(void);"
+                         "int64_t vhc_capi_user_User_0(void) {"
+                         "  return fake_add(1, 2) + 1;"
+                         "}"))
+    (system (string-append "mkdir -p " dir "/out/user"))
+    (let-values ([(st out err)
+                  (run-script
+                   (string-append "lib --seed " seed " -o " user-lib " " stub))])
+      (check-equal! "lib: no --lib: exit 1" 1 st)
+      (check! "lib: no --lib: link failed" (contains? err "link failed")))
+    (let-values ([(st out err)
+                  (run-script (string-append "lib --seed " seed " --lib " fake-lib
+                                             " -o " user-lib " " stub))])
+      (check-equal! "lib: --lib: exit 0, quiet" '(0 "" "") (list st out err)))
+    (when (on-path? "readelf")
+      (let-values ([(st out err) (run-capture (string-append "readelf -d " user-lib))])
+        (check! "lib: --lib: NEEDED libvhc-fake.so"
+                (contains? out "Shared library: [libvhc-fake.so]"))
+        (check! "lib: --lib: NEEDED libvhcrts.so"
+                (contains? out "Shared library: [libvhcrts.so]"))
+        (check! "lib: --lib: RUNPATH has the --lib's dir"
+                (contains? out abs-fake))))
+    (let-values ([(st out err)
+                  (run-child!
+                   (scheme-bin) (string-append dir "/child-user.ss")
+                   `((import (chezscheme))
+                     (load-shared-object ,user-lib)
+                     (write
+                      ((foreign-procedure "vhc_capi_user_User_0" () integer-64)))))])
+      (check-equal! "lib: --lib: the call resolves at load" '(0 "4") (list st out))))
+
+  ;; --cflag: each flag reaches cc.
+  (let ([flag-lib (string-append dir "/out/user/libvhc-flag.so")]
+        [stub (string-append dir "/stubs/Flag.capi.c")])
+    (write-lines! stub '("#ifndef FLAG_ON"
+                         "#error no FLAG_ON"
+                         "#endif"
+                         "int flag_on(void);"
+                         "int flag_on(void) { return FLAG_VALUE; }"))
+    (let-values ([(st out err)
+                  (run-script (string-append "lib --seed " seed " -o " flag-lib " " stub))])
+      (check-equal! "lib: no --cflag: exit 1" 1 st))
+    (let-values ([(st out err)
+                  (run-script (string-append "lib --seed " seed " --cflag -DFLAG_ON"
+                                             " --cflag '-DFLAG_VALUE=7' -o " flag-lib
+                                             " " stub))])
+      (check-equal! "lib: --cflag: exit 0, quiet" '(0 "" "") (list st out err))))
 
   ;; A failed link leaves OUT as it was, and no temp dir.
   (let ([bad (string-append dir "/bad")]

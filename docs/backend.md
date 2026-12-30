@@ -37,7 +37,8 @@ Per module, `OUT` being compile's `--out` (or vhc-run's `--obj`):
 
     OUT/<unit>/<Module>.so      the Chez object (vfasl, D257)
     OUT/<unit>/<Module>.vbi     the backend interface (fasl)
-    OUT/<unit>/<Module>.capi.c  the C stub, only with capi calls
+    OUT/<unit>/<Module>.capi.c  the C stub, only with capi calls or
+                                foreign exports
 
 The names come from the .vcore header, not the path (`A.B` is
 `A.B.so`, no subdirs). `object-path`, `iface-path` and `capi-path` in
@@ -181,7 +182,8 @@ entry. A static entry is `(static #xK1 #xK2 "TOP")`: the 128-bit key
 of one static form, as two 64-bit halves, and the binder that holds
 its `StaticPtr` (Note [Static entries] in `vhc/chr/iface.chr`), one
 per `$static:K` binder, in K order (see Static forms). The capi
-flag is `#t` when the module has a capi stub (see capi stubs). A
+flag is `#t` when the module has a C stub: capi calls or foreign
+exports (see capi stubs and Foreign exports). A
 .vbi of an older version is exit 2:
 "vhc-backend: PATH: backend interface version 2, this vhc-backend
 reads 3: compile the module again".
@@ -716,9 +718,12 @@ runs at both levels, unless it has `P.levels` (one level per line).
    every `.vcore` in unit `main`, and no `.error`.
 2. Compile: `vhc-backend compile --timings --out obj --iface-dir
    $(TRUNK_OBJ)` over all of `out/main/*.vcore`.
-3. Link: `vhc-link --obj obj --obj $(TRUNK_OBJ) --native LIB... --out
-   P out/main/Main.vcore`. The program's own obj dir comes first, so
-   one program's static roots stay out of another's link.
+3. Link: when the compile wrote C stubs (`obj/<unit>/*.capi.c`), build
+   them into `cstub/libvhc-main.so` (see "The program's C stubs").
+   Then `vhc-link --obj obj --obj $(TRUNK_OBJ) --native LIB... --out
+   P out/main/Main.vcore`, with the stub library as the first LIB.
+   The program's own obj dir comes first, so one program's static
+   roots stay out of another's link.
 4. Run it in a fresh `cwd/`, as the README says (`env -i
    LC_ALL=C.UTF-8`, `.args`, `.stdin` through a pipe), stdout and
    stderr into `run/`. Compare stdout, then the exit status, then
@@ -737,11 +742,13 @@ the one trunk-build had). When there is a library, the seed
 with no C gives no library. On the store: `ghc-internal`, then `base`
 (`ghc-prim` has no C).
 
-Caps: an export 120 s, a compile 120 s, a link 60 s, a run 60 s. On
-the store each takes under 1 s. `TRUNK_CHECK_TIMEOUT` (86040 s) caps
-the whole run: enough for 239 rows (main's 66, batch 1's 38,
-batch 2's 85, batch 3's 18, batch 4's 20 and batch 5's 12) where each
-step takes up to its cap.
+Caps: an export 120 s, a compile 120 s, a link 60 s, a run 60 s. The
+stub library and vhc-link share the link's 60 s: the stubs get up to
+59 s, vhc-link what they left (at least 1 s), and the link column is
+the sum. On the store each takes under 1 s. `TRUNK_CHECK_TIMEOUT`
+(91080 s) caps the whole run: enough for 253 rows (main's 70, batch
+1's 38, batch 2's 85, batch 3's 18, batch 4's 20, batch 5's 12 and
+batch 6's 10) where each step takes up to its cap.
 
 It prints a table, a row as soon as it is done, then the summed
 `timing-total` phases (CPU ms) and the peak RSS of the vhc-backend
@@ -755,12 +762,13 @@ export, link and run are wall ms; compile is the `timing-total` sum
 (CPU ms); MB is the executable's size. The program column is as wide
 as the longest name needs (at least 14). Status: ok, export (GHC
 failed, not one `Main.vcore`, a `.vcore` not in unit `main`, or a
-`.error`), compile, link, diff (stdout), run (the exit status or
-stderr). The notes say when a step hit its cap (124 or 137). Each
-row's line also goes to `build/trunk-check/programs.tsv` (program,
-level, export, compile, link, run ms, size in bytes, status), and its
-notes (diffs, the first lines of stderr) to stderr, as soon as the
-row is done. So a run that is killed keeps what it did.
+`.error`), compile, link (the stub library or vhc-link), diff
+(stdout), run (the exit status or stderr). The notes say when a step
+hit its cap (124 or 137). Each row's line also goes to
+`build/trunk-check/programs.tsv` (program, level, export, compile,
+link, run ms, size in bytes, status), and its notes (diffs, the first
+lines of stderr) to stderr, as soon as the row is done. So a run that
+is killed keeps what it did.
 
 An ok row's executable is deleted: about 26 MB each, about 1.5 GB for
 all. `TRUNK_CHECK_KEEP=1` keeps them:
@@ -777,7 +785,9 @@ both dirs (global db, no store), one of them into a path with a
 space. It checks `tests/run/ghc/SOURCES.tsv`, and the markers and dir
 rules on fake dirs. On a fake store it checks `stamp-problem` and
 `native-libs` (stale stamps, an overlay, a failed export, stubs, the
-seed, cbits) and the tool's exit 2 problems.
+seed, cbits), `main-stubs` and `build-main-stubs!` (with cc: no
+stubs, no seed, a boot call with and without its library, a bad
+stub), and the tool's exit 2 problems.
 `tests/unit/run-main-ghc.ss` builds and runs both dirs with GHC
 9.14.1 natively.
 
@@ -819,15 +829,22 @@ source `S.hs` gives `S.vhc-trunk`):
    None and no `-o`: no link, as GHC. More than one: exit 2.
 4. `vhc-backend compile --out V/obj --iface-dir $TRUNK_OBJ` over every
    `.vcore`, in one run.
-5. `vhc-link --obj V/obj --obj $TRUNK_OBJ --native LIB... --out EXE
-   ROOT`, unless the user gave `-no-link`. EXE is `-o`, else `S`.
+5. When the compile wrote C stubs (`V/obj/<unit>/*.capi.c`), build
+   them into `V/lib/libvhc-main.so` (`tools/trunk-native.ss --stubs`,
+   see "The program's C stubs"). Then `vhc-link --obj V/obj --obj
+   $TRUNK_OBJ --native LIB... --out EXE ROOT`, with the stub library
+   as the first LIB, unless the user gave `-no-link`. EXE is `-o`,
+   else `S`. The exe needs `V/lib` and `$TRUNK_OBJ` at run time. So
+   two builds into one V (the same `-outputdir`) break the first
+   exe's stubs: the second wipes `V/lib`. Give each program its own.
 
-V holds a marker file, `.trunk-hc`. `V/core`, `V/obj` and `V/work`
-are wiped on each build, but only in a V with the marker: an existing
-V without it is exit 2, and nothing is removed. stdout is GHC's; our
-messages and the VHC tools' go to stderr. Exit 0 done; 1 GHC failed,
-a vhc-backend diag, or no Main with `-o`; 2 anything else (bad usage,
-the store, a vhc-link failure). A GHC status above 128 is passed on.
+V holds a marker file, `.trunk-hc`. `V/core`, `V/obj`, `V/lib` and
+`V/work` are wiped on each build, but only in a V with the marker:
+an existing V without it is exit 2, and nothing is removed. stdout
+is GHC's; our messages and the VHC tools' go to stderr. Exit 0 done;
+1 GHC failed, a vhc-backend diag, or no Main with `-o`; 2 anything
+else (bad usage, the store, a failed stub library, a vhc-link
+failure). A GHC status above 128 is passed on.
 
 Info flags (`--numeric-version`, `--info`, `--print-*`, ...) go to
 GHC as they are, with no check. GHC's other modes (`--show-packages`,
@@ -855,6 +872,13 @@ How it differs from GHC (D251):
   every exe takes `-s<file>` as if linked with `-rtsopts`.
   `-rtsopts` and `-with-rtsopts` do nothing;
 - `-dynamic`, `-prof` and Template Haskell fail;
+- the C stubs get fewer of GHC's flags (D310 (11)): no `-iquote` for
+  a module found through `-i`; no flags from `OPTIONS_GHC` or a cabal
+  `ghc-options`; a relative path inside a `-optc` flag is read from
+  the repo root (cc runs there), not the caller's dir; a value is
+  passed as it is, where GHC drops one leading `=` and trims spaces
+  (`-optc=-DX`, `-I=dir`); the `-optc` flags come before the include
+  dirs, where GHC puts them last;
 - a build is slower: GHC's own code generation, then ours.
 
 As `BENCH_HC` for `make bench-build` (bench/README.md "For M2"): the
@@ -867,8 +891,10 @@ INIT from, and the build's `+RTS --info` probe gives the way `vhc`
 
 `make test` (`tests/unit/trunk-hc.ss`) runs the real GHC and plugin
 against GHC's global db, with a fake `SCHEME` for the helper,
-vhc-backend and vhc-link. The helper passes only on a real store, so
-`make test` runs it only on its failures.
+vhc-backend and vhc-link (the fake backend can write a stub, so the
+`--stubs` call is checked too). The helper passes only on a real
+store, so `make test` runs it only on its failures and on `--stubs`
+with no stubs.
 
 ## trunk-cabal
 
@@ -904,7 +930,9 @@ All it writes goes in WORK-DIR, which holds the marker `.trunk-cabal`
    `~/.cabal`. The `.vcore` files go in `vhc/core/<unit>/`: the
    library in `hello-0.1-inplace`, the exe in
    `hello-0.1-inplace-hello`.
-5. The root, compile and link as trunk-hc, into `WORK-DIR/EXE-NAME`.
+5. The root, compile, C stubs and link as trunk-hc, into
+   `WORK-DIR/EXE-NAME`. The stub library goes in `vhc/lib`; a stub of
+   the project's library unit counts too.
 
 stdout is cabal's. Exit 0 done; 1 cabal failed or a vhc-backend diag;
 2 anything else, and no root or more than one. A cabal status above
@@ -915,7 +943,8 @@ Limits:
   in the store would not get the plugin (M5);
 - one exe per run;
 - no `c-sources` or other C of the project: there is no C library per
-  package yet (M5);
+  package yet (M5). The stubs vhc-backend writes (capi imports,
+  foreign exports) are fine;
 - no Template Haskell (M5, M9);
 - static only: the store has no `.dyn_hi`;
 - each run builds everything again, and cabal's compile and link
@@ -1039,34 +1068,44 @@ and the Haskell side calls the wrapper with a plain ccall.
   from 0. One entry per distinct (label, header, function or value,
   arg reps, result rep): two calls of
   `write` share one, `fcntl` with 2 and 3 args gets two. The safety
-  stays on the call (it is ignored until M4). Note [capi calls] in
+  stays on the call, so a safe capi call runs between the
+  scheduler's hooks (D306). Note [capi calls] in
   `(vhc backend lower)`, Note [capi names] in `(vhc backend names)`.
-- A dynamic capi call is still "unsupported in M2" (exit 1). So is a
-  header that can't go inside `#include "…"` (empty, a `"`, a `\`,
-  not printable ASCII), and a label that is not an ASCII C
-  identifier (GHC also takes unicode letters, `.` and `@`).
+- A dynamic capi call is "unsupported in M2" (exit 1). A dynamic
+  ccall lowers (see "Dynamic calls").
+- A header that can't go inside `#include "…"` (empty, a `"`, a `\`,
+  not printable ASCII) is "unsupported in M2" too, and so is a label
+  that is not an ASCII C identifier (GHC also takes unicode letters,
+  `.` and `@`).
 - A stub whose bytes did not change is not written again, so its
   mtime stays. The C library must be rebuilt whenever a stub
   changes: K has no hash, so an old library would call the wrong
   wrapper with no error.
-- compile writes `OUT/<unit>/<Module>.capi.c` with the wrappers,
-  through a `.tmp` and a rename, as the `.so`. A module with no capi
-  call gets no stub, and an old one is deleted. `--dump-ir` shows the
-  entries as `(capi K LABEL HEADER ISFUN (REP …) RES)` lines.
+- compile writes `OUT/<unit>/<Module>.capi.c` with the wrappers
+  and the export stubs (see Foreign exports), through a `.tmp` and a
+  rename, as the `.so`. A module with no capi call and no foreign
+  export gets no stub, and an old one is deleted. `--dump-ir` shows
+  the entries as `(capi K LABEL HEADER ISFUN (REP …) RES)` lines.
 - The file: a comment, `#define _GNU_SOURCE 1` inside `#ifndef
   _GNU_SOURCE … #endif` (HsBase.h needs it, and it must come before
-  any system header), `#include <stdint.h>`,
-  one `#include "H"` per distinct header, then the wrappers. Types
+  any system header), `#include <stdint.h>`, `#include <stdlib.h>`
+  when there are exports,
+  one `#include "H"` per distinct header, the `errorBelch` prototype
+  when there are exports, then the wrappers and the export stubs. Types
   are `<stdint.h>` ones (`int32_t`, `uint64_t`, `void *` for `Addr#`
   and unlifted args, `float`, `double`), matching what `foreign-call`
   passes. A function is called with `a1 … an`, a value is read, and
   the result is cast to its type. No `HsFFI.h`, so no GHC include dir
   is needed unless a header asks for one (`HsBase.h` does). Note
   [capi stubs] in `(vhc backend capi)`.
-- The .vbi's capi flag is `#t` when the module has a stub.
+- The .vbi's capi flag is `#t` when the module has a stub: a capi
+  call or a foreign export.
 - vhc-backend never runs cc. `tools/native-lib.sh` compiles the
-  stubs into the unit's C library (see below). Without that library
-  the module still loads, but the first call of a stub raises Chez's
+  stubs into the unit's C library (see below). A program's own stubs
+  go into a library of their own (see "The program's C stubs"):
+  run-core's harness, trunk-check, trunk-hc and trunk-cabal build
+  it; run-check doesn't (its programs have no FFI). Without that
+  library the module still loads, but the first call of a stub raises Chez's
   `foreign-call: unresolved foreign symbol vhc_capi_…` (not a Haskell
   exception).
 
@@ -1077,8 +1116,8 @@ seed `OUT/libvhcrts.so` (spec §5.5, D246). Linux only in M3.
 
     native-lib.sh seed -o OUT/libvhcrts.so
     native-lib.sh lib --seed OUT/libvhcrts.so [--pkg PKGDIR] [-I DIR]…
-                  [--rts-include DIR] -o OUT/<unit>/libvhc-<unit>.so
-                  [--] [FILE.c]…
+                  [--rts-include DIR] [--lib LIB.so]… [--cflag FLAG]…
+                  -o OUT/<unit>/libvhc-<unit>.so [--] [FILE.c]…
     native-lib.sh sources --pkg PKGDIR
 
 - `seed` compiles `vhc/runtime/c/vhcrts.c` with `-Wall -Wextra`, no
@@ -1090,6 +1129,12 @@ seed `OUT/libvhcrts.so` (spec §5.5, D246). Linux only in M3.
   links with `-shared -Wl,--no-undefined -lm`, the seed by path
   (DT_NEEDED) and a RUNPATH (`--enable-new-dtags`) to the seed's
   absolute dir. That dir must not have `,`, `:` or `$`.
+- Each `--lib` is linked the same way, before the seed: DT_NEEDED on
+  its SONAME and a RUNPATH to its dir (same rules; it must be a file
+  ending in `.so`, else exit 2). A program's stub library uses it to
+  call into the boot libraries.
+- Each `--cflag` goes to cc as it is, in order, before the include
+  dirs.
 - Include dirs, in order: `PKGDIR/include`, each `-I`, then GHC's rts
   dir: `--rts-include` (exit 2 if it is not a dir), else
   `${GHC_PKG:-ghc-pkg} field rts include-dirs` (exit 1 if that
@@ -1113,6 +1158,66 @@ seed `OUT/libvhcrts.so` (spec §5.5, D246). Linux only in M3.
 - `make trunk-build` runs it for each package with C, with a stamp
   (see "trunk-build", "C libraries").
 
+## The program's C stubs
+
+A program's capi wrappers and export stubs (`PROG-OBJ/<unit>/*.capi.c`,
+unit `main`, and a cabal library's unit) need a library of their own
+(D310). trunk-check, trunk-hc and trunk-cabal build it with
+`build-main-stubs!` of `(tests run-main)` (Note [Program stubs]):
+
+    native-lib.sh lib --seed OBJ/libvhcrts.so [--rts-include RTS]
+      [-I DIR]… [--lib LIB]… [--cflag FLAG]… -o …/libvhc-main.so
+      -- STUB…
+
+- OBJ is `TRUNK_OBJ`. RTS is the boot db's rts include dir; the `-I`
+  dirs are the include closure of each package with modules, deps
+  first, no repeats; the `--lib`s are the boot libraries
+  (`native-libs`). So a capi import of a boot package's C function
+  resolves at load, as in GHC.
+- The `--cflag`s are what GHC gives cc for a stub, as far as the
+  tool knows it: `-iquote` for the source dirs (trunk-check: the
+  program's dir and its `P/`; trunk-hc: the dir of each source on the
+  command line), and in trunk-hc each `-I` dir and `-optc` flag.
+  trunk-cabal gives none. GHC's `-D` goes only to CPP, so not here.
+- The seed must be there with a current stamp: an export stub calls
+  `errorBelch`.
+- The library is the first `--native`, then the boot ones. It lives
+  outside the obj dir and stays after the link, since the exe loads
+  it by absolute path: `WORK-DIR/<lvl>/<P>/cstub/` (trunk-check),
+  `V/lib/` (trunk-hc), `WORK-DIR/vhc/lib/` (trunk-cabal). It is
+  deleted before each build and has no stamp.
+- trunk-hc and trunk-cabal go through `tools/trunk-native.ss --stubs
+  CORE-DIR OBJ-DIR WORK-DIR PROG-OBJ OUT.so [LIB…] [-- CFLAG…]`
+  (`trunk_stubs` in `tools/trunk-lib.sh`; a shell glob first, so a
+  program with no stubs pays nothing). It prints OUT.so (nothing with
+  no stubs), exit 0, or the problem, exit 2. It checks no stamp: the
+  caller has run the first form, which does. Cap 120 s.
+- With no cc the library can't be built: trunk-check's row is
+  `link`, trunk-hc and trunk-cabal exit 2.
+
+## Dynamic calls
+
+A `foreign import ccall "dynamic"` call is an fcall with target
+`dynamic`. GHC has already unboxed the `FunPtr`, so the first arg is
+its `Addr#`.
+
+- Lowering keeps it as `prim (foreign ccall S dynamic ARGS RES)`,
+  any safety. GHC's `$wccall` for it is an eta fun, the address
+  first, as for a static call. A first flat arg rep that is not
+  `addr` is "unsupported in M2: dynamic foreign call with no Addr#
+  first arg" (only hand-written Core). The IR lint checks it too
+  ("dynamic address"). A dynamic capi call and a dynamic primcall
+  are unsupported.
+- Codegen binds one `(define U:M.%dK (foreign-call-dynamic '(R …)
+  'RES 'S))` per distinct (reps after the address, result, safety),
+  K from 0 in first-use order. A safe and an unsafe call get two.
+  The site is `(U:M.%dK ADDR A …)`. `--dump-scheme` shows the `%dK`
+  defines after the `%fK` ones.
+- The runtime makes the C procedure from the address at each call
+  (docs/runtime.md, ffi). errno, the pinned rule and the safe-call
+  hooks work as for a static call. A NULL `FunPtr` is undefined, as
+  in GHC.
+
 ## Label literals
 
 A label literal `&sym` (`(lit (label "sym" FOD))` in Core: GHC's
@@ -1121,7 +1226,7 @@ A label literal `&sym` (`(lit (label "sym" FOD))` in Core: GHC's
 - Codegen binds one `(define U:M.%lK (foreign-label "sym" 'data))`
   (or `'function`) per distinct (sym, FOD) of the module, K from 0 in
   first-use order. Each use is the call `(U:M.%lK)`. `--dump-scheme`
-  shows them after the `%fK` defines.
+  shows them after the `%fK` and `%dK` defines.
 - The address is found at the first use, not at load (docs/runtime.md,
   label literals): an `rts:` data entry (`RtsFlags`,
   `enabled_capabilities`), else the C symbol, else a Chez error
@@ -1131,7 +1236,75 @@ A label literal `&sym` (`(lit (label "sym" FOD))` in Core: GHC's
 - A top that holds a label (`finalizerFree = FunPtr &free`) is a caf,
   never a static con: a static con is built at load. The IR lint
   checks it (IR-G4).
-- A foreign import wrapper's label is still "unsupported in M2".
+- A foreign import wrapper's label (the `fwrapper` STRING) is not a
+  `lit`. It becomes a `str` of the wrapper's signature string, which
+  `rts:createAdjustor` reads (see Wrapper labels).
+
+## Wrapper labels
+
+A `foreign import ccall "wrapper"` binding is GHC's: `newStablePtr`,
+then an unsafe ccall of `createAdjustor` with the C stub's label and
+GHC's typestring. We have no stubs. Lowering turns the label into a
+`str` of the signature string (`RUN ARG* > RES`, spec §8.7), made
+from the `fwrapper` TYPE (Note [Wrapper signatures] and Note
+[Foreign types] in (vhc backend lower-env)):
+
+- `Int32 -> IO Int32` is `"io int32 > int32"`, `Double -> Double` is
+  `"pure double > double"`, `IO ()` is `"io > void"`.
+- `Bool` is `bool`, `Char` is `word32`, a box is its field's rep
+  (`Ptr`, `FunPtr`, `StablePtr`: `addr`).
+- Each string is made once, and goes in the module's strings at the
+  label's place, as a string literal would. `--dump-ir` shows it as
+  a `(str K BYTES)` line.
+- A TYPE with no C type for some part is a diag (exit 1),
+  "unsupported in M2: foreign import wrapper L: no C type for T". GHC
+  checks the types, so only hand-written Core gets it.
+
+The `createAdjustor` call is an ordinary ccall; at run time it calls
+`rts:createAdjustor` (docs/runtime.md, callback).
+
+## Foreign exports
+
+A `foreign export ccall "foo" f :: T` is an `fexport` of the vcore,
+on a binder `$fstable…` that GHC binds to `f`. Lowering makes one
+entry of the IR module's `fexports` per `fexport`, in order, K its
+position (Note [Foreign exports] in `(vhc backend lower)`):
+
+- the C name, the C signature from T as for a wrapper (a rep, or
+  `bool`; a `()` result is void), io (`IO t`) or pure, and the
+  binder's var;
+- `--dump-ir` shows it as `(fexport K CNAME (CTYPE …) RES IO BNDR)`,
+  RES `#f` for void;
+- a C name that is no ASCII C identifier or starts with `vhc_capi_`
+  or `vhc_export_`, or a part of T with no C type, is a diag (exit 1)
+  at the binder's line: "unsupported in M2: foreign export C name
+  not an ASCII C identifier: N", "unsupported in M2: foreign export
+  C name with a reserved prefix: N", "unsupported in M2: foreign
+  export N: no C type for T";
+- the IR lint checks it (IR-M2).
+
+The stub gets, per export K, a slot and the C function (Note [Export
+stubs] in `(vhc backend capi)`):
+
+    int32_t (*vhc_export_main_FFI_0)(int32_t) = 0;
+
+    int32_t vhc_twice(int32_t a1)
+    {
+      if (vhc_export_main_FFI_0 == 0) {
+        errorBelch("%s: foreign export called before the Haskell side is loaded", "vhc_twice");
+        exit(1);
+      }
+      return vhc_export_main_FFI_0(a1);
+    }
+
+The slot name is `vhc_export_<zU>_<zM>_<K>` (Note [capi names] in
+`(vhc backend names)`). `errorBelch` is the seed's, so the library
+must link the seed (`native-lib.sh lib --seed`). Codegen adds one
+`(register-foreign-export! "SLOT" "CNAME" "SIG" U:M.x)` per export
+at the end of the module, after the `spt-insert!`s, but only when
+the runtime exports `register-foreign-export!`. SIG is the signature
+string, as a wrapper's. A program's export stubs go into its own stub
+library (see "The program's C stubs").
 
 ## Rep-polymorphic primop results
 

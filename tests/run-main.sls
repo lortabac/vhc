@@ -20,7 +20,9 @@
     ;; Run and compare
     run-command run-problems
     ;; The boot objects
-    trunk-units boot-problem stamp-problem native-libs)
+    trunk-units boot-problem stamp-problem native-libs
+    ;; The program's C stubs
+    main-stubs build-main-stubs!)
   (import (chezscheme) (tests unit-util)
           (only (tests core-util) fixture-name? ghc-export-command ghc-export-command-at
                 vcore-files read-bytes)
@@ -33,7 +35,7 @@
                 overlay-modules seed-path seed-stamp-path seed-outputs library-path
                 library-stamp-path library-outputs store-pkg-dir unit-stubs has-c?
                 unit-library-key run-cbits-sources native-script c-compiler seed-key
-                first-line missing-modules))
+                first-line missing-modules head-lines))
 
   ;; The program dirs, relative to the repo root.
   (define main-dir "tests/run/main")
@@ -297,7 +299,9 @@
   ;; timeout secs, with an empty environment but LC_ALL=C.UTF-8, p's
   ;; .args, p's .stdin through a pipe (else /dev/null), stdout and
   ;; stderr into the files stdout and stderr of dir out. Its status is
-  ;; the program's (124 or 137 on a timeout).
+  ;; the program's (124 or 137 on a timeout). The empty environment is
+  ;; fine for the C libraries: each one has a RUNPATH to the dirs of
+  ;; the libraries it needs.
   (define (run-command p exe cwd secs out)
     (let* ([stdin (program-file p "stdin")]
            [piped? (file-exists? stdin)]
@@ -545,4 +549,105 @@
         [(stamp-matches? (seed-stamp-path obj) (seed-key work (c-compiler))
                          (seed-outputs obj))
          #f]
-        [else (string-append seed " is stale: run make trunk-build")]))))
+        [else (string-append seed " is stale: run make trunk-build")])))
+
+  ;;; The program's C stubs
+
+  #| Note [Program stubs]
+
+  vhc-backend writes a program's capi wrappers and export stubs into
+  PROG-OBJ/<unit>/*.capi.c (unit main, and a cabal library's unit).
+  Without their library, the first capi call is "unresolved foreign
+  symbol vhc_capi_main_...", and C can't call an export. So each
+  tool that links a program (trunk-check, and trunk-hc and
+  trunk-cabal through tools/trunk-native.ss --stubs) builds a library
+  LIB from them, and gives it as the first --native, before the boot
+  libraries. The exe loads LIB by absolute path, so LIB must stay
+  after the link: it goes next to the program's obj dir, not in it.
+
+  The command is
+
+    native-lib.sh lib --seed OBJ/libvhcrts.so [--rts-include RTS]
+      [-I DIR]... [--lib BOOTLIB]... [--cflag FLAG]... -o LIB -- STUB...
+
+  - The seed: an export stub calls errorBelch, and native-lib.sh
+    links with --no-undefined.
+  - RTS: the db's rts include dir, as trunk-build passes. Without it
+    native-lib.sh would ask whatever ghc-pkg is on PATH.
+  - The -I dirs: the include closure of each package with modules,
+    deps first, no repeats. So a capi header of a boot package
+    (HsBase.h) is found.
+  - The --lib files: the boot libraries (native-libs). LIB gets
+    DT_NEEDED on them, so a capi import of a function of a boot
+    package's cbits resolves at load, as in GHC.
+  - The --cflag flags: the caller's. GHC compiles a stub with
+    -iquote for the module's source dir, the user's -I dirs and the
+    -optc flags; the callers pass what they know of these.
+  No stamp: the callers wipe the dir each run, and a build takes
+  well under a second.
+  |#
+
+  ;; The C stubs vhc-backend wrote into prog-obj, as absolute paths:
+  ;; prog-obj/<unit>/*.capi.c, sorted by unit, then by name. The unit
+  ;; is main, but a cabal project's library has its own. None: '().
+  (define (main-stubs prog-obj)
+    (define (unit-stubs-of u)
+      (let ([d (string-append prog-obj "/" u)])
+        (if (file-directory? d)
+            (map (lambda (f) (absolute (string-append d "/" f)))
+                 (filter (lambda (f) (ends-with? f ".capi.c"))
+                         (list-sort string<? (directory-list d))))
+            '())))
+    (if (file-directory? prog-obj)
+        (apply append (map unit-stubs-of (list-sort string<? (directory-list prog-obj))))
+        '()))
+
+  ;; Builds the library lib from the program's stubs (main-stubs of
+  ;; prog-obj) with native-lib.sh, capped at secs. lib links against
+  ;; libs, the boot libraries (native-libs); cflags go to cc. Returns
+  ;; lib as an absolute path and #f; #f #f when there are no stubs; or
+  ;; #f and the problem. See Note [Program stubs].
+  (define (build-main-stubs! core obj work prog-obj lib libs cflags secs)
+    (let ([stubs (main-stubs prog-obj)])
+      (if (null? stubs)
+          (values #f #f)
+          (let-values ([(all pkgs problem) (boot-packages core)])
+            (cond
+              [problem (values #f problem)]
+              [(seed-problem obj work) => (lambda (p) (values #f p))]
+              [else
+               (let ([cmd (stubs-command obj all pkgs lib libs cflags stubs secs)])
+                 (run-stubs-lib! work cmd lib secs))])))))
+
+  ;; The native-lib.sh command of build-main-stubs!, capped at secs.
+  (define (stubs-command obj all pkgs lib libs cflags stubs secs)
+    (let ([rts (rts-include all)]
+          [incs (fold-left (lambda (acc p)
+                             (append acc (filter (lambda (d) (not (member d acc)))
+                                                 (include-closure all p))))
+                           '()
+                           pkgs)])
+      (define (words flag xs)
+        (apply string-append (map (lambda (x) (string-append " " flag (sh-quote x))) xs)))
+      (string-append (timeout-command) " " (number->string secs) " sh " native-script
+                     " lib --seed " (sh-quote (seed-path obj))
+                     (if rts (string-append " --rts-include " (sh-quote rts)) "")
+                     (words "-I " incs) (words "--lib " libs) (words "--cflag " cflags)
+                     " -o " (sh-quote lib) " --" (words "" stubs))))
+
+  ;; Runs cmd, which builds lib under a cap of secs, through work's
+  ;; capture files. lib is deleted first: native-lib.sh keeps the old
+  ;; file when it fails.
+  (define (run-stubs-lib! work cmd lib secs)
+    (when (file-exists? lib) (delete-file lib))
+    (system (string-append "mkdir -p " (sh-quote (path-parent lib))))
+    (let-values ([(st o e) (run-capture-in work cmd)])
+      (if (and (= st 0) (file-exists? lib))
+          (values (absolute lib) #f)
+          (values #f (string-append "the C stubs: native-lib.sh status "
+                                    (number->string st)
+                                    (if (memv st '(124 137))
+                                        (string-append " (a timeout: the cap is "
+                                                       (number->string secs) " s)")
+                                        "")
+                                    ": " (head-lines e 10)))))))

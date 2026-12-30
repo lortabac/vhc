@@ -716,15 +716,50 @@
                   (list got runs (eq? body-thread b) (thunk-state t)))
     (clean! "resume")))
 
-;;; A status throwTo does not handle yet
+;;; A target in a safe C call (10, 11): the thrower blocks, whatever
+;;; the mask (Note [Throwing] case 4). The target is a thread record
+;;; set by hand: the real call is in rt-async.ss.
+
+(for-each
+ (lambda (status)
+   (for-each
+    (lambda (mask)
+      (let* ([label (format "C call ~a, mask ~a" status mask)]
+             [t (new-thread!)]
+             [got 'none])
+        (thread-status-set! t status)
+        (thread-blocked-on-set! t 'foreign)
+        (thread-mask-set! t mask)
+        (let ([c (spawn (lambda () (set! got (kill t 'x))))]
+              [source-of (lambda (t) (throwto-msg-source (car (thread-pending t))))])
+          (check! (at label "the thrower blocks with 12") (wait-until (throwing? c)))
+          (check-equal! (at label "its entry is in the target's pending")
+                        (list '((x #f)) #t)
+                        (list (pending-of t)
+                              (and (pair? (thread-pending t)) (eq? (source-of t) c))))
+          (check-equal! (at label "the target is as it was") (list status 'foreign mask)
+                        (list (thread-status t) (thread-blocked-on t) (thread-mask t)))
+          ;; Clean up: 12 is interruptible, so the thrower dies now; its
+          ;; entry goes with it.
+          (check-equal! (at label "the thrower killed: 0") 0 (kill c 'stop))
+          (check! (at label "join") (join!))
+          (check-equal! (at label "the thrower died, killThread# never returned")
+                        (list status-died 'none)
+                        (list (thread-status c) got))
+          (check-equal! (at label "the target's pending is empty") '() (thread-pending t))
+          (clean! label))))
+    '(0 1 2)))
+ (list status-blocked-on-foreign-call status-blocked-on-foreign-call-interruptible))
+
+;;; A status throwTo does not know: a Chez error
 
 (let ([t (new-thread!)])
-  (thread-status-set! t 10)
-  (check! "status 10: a Chez error"
+  (thread-status-set! t 13)
+  (check! "status 13: a Chez error"
           (let ([text (error-text (lambda () (kill t 'x)))])
-            (and text (contains? text "S06"))))
-  (check! "status 10: interrupts on" (interrupts-on?))
-  (check-equal! "status 10: nothing pending" '() (thread-pending t)))
+            (and text (contains? text "unknown state"))))
+  (check! "status 13: interrupts on" (interrupts-on?))
+  (check-equal! "status 13: nothing pending" '() (thread-pending t)))
 
 ;;; The end
 

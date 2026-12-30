@@ -28,7 +28,7 @@
     blocked-on-mvar-value blocked-on-stm-value non-termination-value
     blocked-on-mvar-message blocked-on-stm-message non-termination-message
     stack-overflow-name allocation-limit-exceeded-name run-finalizer-batch-name
-    run-handlers-ptr-name no-matching-continuation-prompt-name
+    run-handlers-ptr-name no-matching-continuation-prompt-name run-io-name run-non-io-name
     atomically-frame-tag catch-stm-frame-tag catch-retry-frame-tag stm-frame?
     stm-rerun-mark
     ;; (vhc runtime thunk)
@@ -58,10 +58,12 @@
     data->tag force-car! force-cdr! force-field! make-con-rtd register-tag-table!
     value->number
     ;; (vhc runtime ffi)
-    c-string->bytevector call-c-finalizer c-finalizer-cache-count
+    c-string->bytevector call-c-finalizer c-finalizer-cache-count set-safe-call-hooks!
     foreign-procedure-cache-count current-errno
-    foreign-call foreign-label
+    foreign-call foreign-call-dynamic dynamic-maker-cache-count dynamic-maker-form
+    foreign-label
     foreign-procedure-for make-string-literal rts:__hscore_get_errno
+    rep->arg-type rep->result-type c-finalizer-running? reset-c-finalizer-count!
     rts:__hscore_set_errno rts:stg_absentErrorzh rts:stg_paniczh set-current-errno!
     string-literal-address write-fd!
     ;; (vhc runtime primops-int)
@@ -300,12 +302,14 @@
     metacont-depth push-prompt-frame! pop-prompt-frame! cut-metacont!
     find-prompt-frame copy-prompt-frame
     status-blocked-on-msg-throw-to status-blocked-on-stm
+    status-blocked-on-foreign-call status-blocked-on-foreign-call-interruptible
     make-throwto-msg throwto-msg? throwto-msg-source throwto-msg-target
     throwto-msg-payload throwto-msg-message throwto-msg-raised?
     ;; (vhc runtime sched)
     prim:fork^ prim:forkOn^ prim:yield^ enqueue! switch-out! switch-in! run-next!
-    suspend! block! wake! fork! fork-on! spawn-thread! thread-exit! run-main-thread!
-    set-deadlock-hooks!
+    suspend! block! wake! fork! fork-on! spawn-thread! thread-exit! finish-thread!
+    run-main-thread! set-thread-died-hook! set-reset-hook!
+    set-deadlock-hooks! safe-call-enter! safe-call-leave!
     reset-scheduler! run-queue-length live-thread-count main-thread?
     timer-expired! set-scheduler-quantum! scheduler-quantum timer-counts
     set-stack-limit-words! stack-limit-words check-expiry-count slice-state thread-stack-words
@@ -374,7 +378,7 @@
     reset-signals-for-tests! any-user-handlers? install-signal-handlers?
     set-install-signal-handlers! reset-default-signal-handlers! init-signal-handlers!
     rts:lockFile rts:unlockFile reset-locks-for-tests!
-    rts:newArena rts:arenaAlloc rts:arenaFree rts:freeHaskellFunctionPtr
+    rts:newArena rts:arenaAlloc rts:arenaFree
     rts:RtsFlags rts:enabled_capabilities
     ;; (vhc runtime rtsflags)
     split-rts-args parse-rts-options rts-options-messages rts-options-error?
@@ -390,6 +394,11 @@
     rts:performGC rts:performMajorGC
     rts:performBlockingMajorGC pending-c-finalizer-count run-finalizers-fallback
     reset-gc-for-tests!
+    ;; (vhc runtime callback)
+    rts:createAdjustor rts:freeHaskellFunctionPtr
+    register-foreign-export! fill-foreign-exports! pending-export-count
+    wait-for-incalls! set-callback-exits! incall-depth
+    make-callback-entry callback-entry-count top-incall-thread
     ;; (vhc runtime entry)
     hs-main)
   (import (vhc runtime exception)
@@ -419,4 +428,5 @@
           (vhc runtime stats)
           (vhc runtime rts)
           (vhc runtime gc)
+          (vhc runtime callback)
           (vhc runtime entry)))

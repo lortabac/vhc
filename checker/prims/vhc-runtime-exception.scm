@@ -37,6 +37,8 @@
   (run-finalizer-batch-name : symbol)
   (run-handlers-ptr-name : symbol)
   (no-matching-continuation-prompt-name : symbol)
+  (run-io-name : symbol)
+  (run-non-io-name : symbol)
   (make-haskell-panic (string) -> condition)
   (haskell-panic? (condition) -> bool)
   ;; partial: test haskell-panic? first

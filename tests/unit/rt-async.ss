@@ -29,7 +29,9 @@
         (vhc runtime thunk)
         (vhc runtime thread)
         (only (vhc runtime stm) prim:atomically^ prim:newTVar^ prim:writeTVar^
-              prim:readTVarIO^))
+              prim:readTVarIO^)
+        (only (vhc runtime ffi) foreign-call)
+        (only (vhc runtime prims) make-pinned-bytevector))
 
 ;;; Helpers
 
@@ -101,6 +103,12 @@
       [else (prim:yield^) (loop (+ n 1))])))
 
 (define (status-is? t s) (lambda () (= (thread-status t) s)))
+
+;; A log of what a thread saw: log! adds to it, logged gives it in
+;; order.
+(define (new-log) (box '()))
+(define (log! b x) (set-box! b (cons x (unbox b))))
+(define (logged b) (reverse (unbox b)))
 
 ;; check-clean!, plus nothing pending on main.
 (define (clean! label)
@@ -896,6 +904,136 @@
 (check-equal! "reset: pending before" 1 (length (thread-pending me)))
 (reset!)
 (clean! "reset")
+
+;;; 16: a safe C call (Note [Safe calls] in sched.sls)
+;;;
+;;; Child T runs, under a catch#, a safe qsort whose comparator takes
+;;; T off the CPU at its first call, inside C: a minimal copy of
+;;; a callback's switch (Note [Incall levels]). Main throws to T and
+;;; blocks with 12. Helper H checks the statuses, queues itself and
+;;; switches T back in. When qsort returns, T's leave hook delivers
+;;; (or, masked, does not).
+;;; Every wait is bounded: if nothing delivers, T's exit wakes main.
+
+(define c-qsort (foreign-call "qsort" '(unlifted word word addr) 'void 'safe))
+
+;; Does the comparator park at its next call? The thread it parked.
+(define park? #f)
+(define parked #f)
+
+;; The comparator. When park? is on, its first call parks the current
+;; thread (count 1: the safe call's window) until a switch-in!.
+(define (park-compare a b)
+  (when park?
+    (set! park? #f)
+    (let ([t (current-thread)])
+      (set! parked t)
+      (call/1cc
+       (lambda (k)
+         (thread-cont-set! t k)
+         (switch-out! t)
+         (run-next!)))))
+  (- (foreign-ref 'integer-32 a 0) (foreign-ref 'integer-32 b 0)))
+
+(define park-compare-ptr
+  (let ([c (foreign-callable park-compare (uptr uptr) int)])
+    (lock-object c)
+    (foreign-callable-entry-point c)))
+
+;; Sorts 2, 1 with c-qsort and park-compare. Gives the result.
+(define (sort-two!)
+  (let ([bv (make-pinned-bytevector 8 0)])
+    (bytevector-s32-native-set! bv 0 2)
+    (bytevector-s32-native-set! bv 4 1)
+    (c-qsort bv 2 4 park-compare-ptr)
+    (list (bytevector-s32-native-ref bv 0) (bytevector-s32-native-ref bv 4))))
+
+;; H: waits for a parked thread and for main to block in throwTo,
+;; records what it sees in saw, then queues itself and switches the
+;; parked thread in. It is switched in again later, at count 1.
+(define (helper saw)
+  (lambda ()
+    (when (wait-until (lambda () parked))
+      (wait-until (status-is? me status-blocked-on-msg-throw-to))
+      (let ([t parked])
+        (set-box! saw (list (car (vals (lambda () (prim:threadStatus^ t))))
+                            (thread-blocked-on t)
+                            (thread-status me)))
+        (disable-interrupts)
+        (let ([h (current-thread)])
+          (call/1cc
+           (lambda (k)
+             (thread-cont-set! h k)
+             (switch-out! h)
+             (enqueue! h)
+             (switch-in! t))))
+        (enable-interrupts)))))
+
+;; One case: T runs (body log) under a catch#; its handler logs
+;; (caught e). Gives what T logged, in order, what H saw, and
+;; killThread#'s value in main.
+(define (safe-call-case body)
+  (let* ([log (new-log)]
+         [saw (box #f)])
+    (set! park? #t)
+    (set! parked #f)
+    (let* ([t (spawn (lambda ()
+                       (hcatch (lambda () (body log))
+                               (lambda (e) (log! log (list 'caught e))))))]
+           [h (spawn (helper saw))])
+      (wait-until (lambda () parked))
+      (let ([r (if parked (prim:killThread^ t 'boom) 'never-parked)])
+        (join!)
+        (list (logged log) (unbox saw) r)))))
+
+;; What H should see: T at 10 on 'foreign, main at 12.
+(define h-saw
+  (list status-blocked-on-foreign-call 'foreign status-blocked-on-msg-throw-to))
+
+(check-equal! "safe call: the leave hook delivers, main wakes with 0"
+              (list (list (list 'caught 'boom)) h-saw 0)
+              (safe-call-case (lambda (log) (log! log (sort-two!)))))
+(clean! "safe call")
+
+;; Masked: no delivery on return, main stays blocked (12) with the
+;; entry pending. The mask's end delivers it. T's log: the sort, then
+;; main's status and T's pending count, then the handler's line.
+(define (masked-body mask)
+  (lambda (log)
+    (mask (lambda ()
+            (log! log (sort-two!))
+            (log! log (list (thread-status me)
+                            (length (thread-pending (current-thread)))))))))
+
+(define masked-result
+  (list (list '(1 2) (list status-blocked-on-msg-throw-to 1) (list 'caught 'boom))
+        h-saw
+        0))
+
+(check-equal! "safe call, mask 1: delivered at the mask's end"
+              masked-result (safe-call-case (masked-body mask1)))
+(clean! "safe call, mask 1")
+(check-equal! "safe call, mask 2: delivered at the mask's end"
+              masked-result (safe-call-case (masked-body mask2)))
+(clean! "safe call, mask 2")
+
+;; The resume after the leave hook's delivery: T forces a thunk whose
+;; code makes the safe call. The delivery freezes it. Main forces it
+;; again: deliver-pending! returns in main (a resumer), the leave hook
+;; shuts the window, and the code goes on after the call. The sort
+;; runs once.
+(let* ([runs 0]
+       [th (mk (lambda () (set! runs (+ runs 1)) (sort-two!)))]
+       [r (safe-call-case (lambda (log) (log! log (whnf th))))]
+       [frozen (list runs (thunk-state th))]
+       [v (whnf th)])
+  (check-equal! "safe call, resumed: T caught it, the thunk frozen after one run"
+                (list (list (list 'caught 'boom)) h-saw 0 (list 1 'frozen))
+                (append r (list frozen)))
+  (check-equal! "safe call, resumed: main gets the sort, no second run"
+                (list '(1 2) 1 'evaluated)
+                (list v runs (thunk-state th))))
+(clean! "safe call, resumed")
 
 ;;; The end
 

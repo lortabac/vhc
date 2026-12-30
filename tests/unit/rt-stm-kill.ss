@@ -408,7 +408,7 @@
 ;; A wait whose resume just gives 0 (delay#): the kill must be
 ;; delivered at the wake, inside the transaction. If the wake let it
 ;; wait, the code after the delay would run and the transaction would
-;; commit (review probe P5 of T04b).
+;; commit (review probe P5 of S03.T04b).
 (let* ([tv (prim:newTVar^ 0)]
        [after? #f]
        [got #f]

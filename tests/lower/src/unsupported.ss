@@ -732,12 +732,13 @@
         (var (l "ds" 1))
         (var (l "s" 2)))))
 
-  ;; fdyn = \p ds s -> fcall dynamic p ds s. Unsupported in M2.
+  ;; fdynd = \p ds s -> fcall ccall dynamic p ds s, p a Double#: no address.
+  ;; Unsupported in M2.
   (nonrec
     (id
-      (e "main" "Foreign" "fdyn")
+      (e "main" "Foreign" "fdynd")
       (arrow tt many
-        (tcon (e "ghc-internal" "GHC.Internal.Prim" "Addr#"))
+        (tcon (e "ghc-internal" "GHC.Internal.Prim" "Double#"))
         (arrow tt many
           (tcon (e "ghc-internal" "GHC.Internal.Prim" "Double#"))
           (arrow tt many
@@ -759,7 +760,7 @@
       lifted
       #f)
     (lam
-      ((id (l "p" 0) (tcon (e "ghc-internal" "GHC.Internal.Prim" "Addr#")) addr #f)
+      ((id (l "p" 0) (tcon (e "ghc-internal" "GHC.Internal.Prim" "Double#")) double #f)
        (id (l "ds" 1) (tcon (e "ghc-internal" "GHC.Internal.Prim" "Double#")) double #f)
        (id
          (l "s" 2)
@@ -771,7 +772,7 @@
       (app
         (fcall ccall safe dynamic #f
           (arrow tt many
-            (tcon (e "ghc-internal" "GHC.Internal.Prim" "Addr#"))
+            (tcon (e "ghc-internal" "GHC.Internal.Prim" "Double#"))
             (arrow tt many
               (tcon (e "ghc-internal" "GHC.Internal.Prim" "Double#"))
               (arrow tt many
@@ -846,10 +847,11 @@
               (tcon (e "ghc-internal" "GHC.Internal.Prim" "Int#")))))
         (var (l "s" 0)))))
 
-  ;; fwrp = \g -> g &<wrapper>: a foreign import wrapper label. Unsupported in M2.
+  ;; fwtv = \g -> g &<wrapper>, of TYPE forall a. a -> Int: a type var has
+  ;; no C type. Unsupported in M2.
   (nonrec
     (id
-      (e "main" "Foreign" "fwrp")
+      (e "main" "Foreign" "fwtv")
       (arrow tt many
         (arrow tt many
           (tcon (e "ghc-internal" "GHC.Internal.Prim" "Addr#"))
@@ -865,9 +867,149 @@
            (tcon (e "ghc-internal" "GHC.Internal.Types" "Int")))
          lifted
          #f))
-      (app (var (l "g" 0)) (lit (label "zdmainzdForeignzdForeignzumkCb" isfunction)))))
-  (fwrapper "zdmainzdForeignzdForeignzumkCb"
+      (app (var (l "g" 0)) (lit (label "zdmainzdForeignzdForeignzuwTv" isfunction)))))
+
+  ;; fwlev: the same, of TYPE Levity -> Int: two cons, no box.
+  (nonrec
+    (id
+      (e "main" "Foreign" "fwlev")
+      (arrow tt many
+        (arrow tt many
+          (tcon (e "ghc-internal" "GHC.Internal.Prim" "Addr#"))
+          (tcon (e "ghc-internal" "GHC.Internal.Types" "Int")))
+        (tcon (e "ghc-internal" "GHC.Internal.Types" "Int")))
+      lifted
+      #f)
+    (lam
+      ((id
+         (l "g" 0)
+         (arrow tt many
+           (tcon (e "ghc-internal" "GHC.Internal.Prim" "Addr#"))
+           (tcon (e "ghc-internal" "GHC.Internal.Types" "Int")))
+         lifted
+         #f))
+      (app (var (l "g" 0)) (lit (label "zdmainzdForeignzdForeignzuwLev" isfunction)))))
+
+  ;; fwprm: the same, of TYPE Int# -> Int: a prim, no box.
+  (nonrec
+    (id
+      (e "main" "Foreign" "fwprm")
+      (arrow tt many
+        (arrow tt many
+          (tcon (e "ghc-internal" "GHC.Internal.Prim" "Addr#"))
+          (tcon (e "ghc-internal" "GHC.Internal.Types" "Int")))
+        (tcon (e "ghc-internal" "GHC.Internal.Types" "Int")))
+      lifted
+      #f)
+    (lam
+      ((id
+         (l "g" 0)
+         (arrow tt many
+           (tcon (e "ghc-internal" "GHC.Internal.Prim" "Addr#"))
+           (tcon (e "ghc-internal" "GHC.Internal.Types" "Int")))
+         lifted
+         #f))
+      (app (var (l "g" 0)) (lit (label "zdmainzdForeignzdForeignzuwPrm" isfunction)))))
+
+  ;; fwres: the same, of TYPE Int -> [Int]: the result has no C type.
+  (nonrec
+    (id
+      (e "main" "Foreign" "fwres")
+      (arrow tt many
+        (arrow tt many
+          (tcon (e "ghc-internal" "GHC.Internal.Prim" "Addr#"))
+          (tcon (e "ghc-internal" "GHC.Internal.Types" "Int")))
+        (tcon (e "ghc-internal" "GHC.Internal.Types" "Int")))
+      lifted
+      #f)
+    (lam
+      ((id
+         (l "g" 0)
+         (arrow tt many
+           (tcon (e "ghc-internal" "GHC.Internal.Prim" "Addr#"))
+           (tcon (e "ghc-internal" "GHC.Internal.Types" "Int")))
+         lifted
+         #f))
+      (app (var (l "g" 0)) (lit (label "zdmainzdForeignzdForeignzuwRes" isfunction)))))
+  ;; xarg, xres and xname = \x -> x, of Int -> Int: the binders of the
+  ;; three fexports below. Each diag goes at its binder's line.
+  (nonrec
+    (id
+      (e "main" "Foreign" "xarg")
+      (arrow tt many
+        (tcon (e "ghc-internal" "GHC.Internal.Types" "Int"))
+        (tcon (e "ghc-internal" "GHC.Internal.Types" "Int")))
+      lifted
+      #f)
+    (lam
+      ((id (l "x" 0) (tcon (e "ghc-internal" "GHC.Internal.Types" "Int")) lifted #f))
+      (var (l "x" 0))))
+  (nonrec
+    (id
+      (e "main" "Foreign" "xres")
+      (arrow tt many
+        (tcon (e "ghc-internal" "GHC.Internal.Types" "Int"))
+        (tcon (e "ghc-internal" "GHC.Internal.Types" "Int")))
+      lifted
+      #f)
+    (lam
+      ((id (l "x" 0) (tcon (e "ghc-internal" "GHC.Internal.Types" "Int")) lifted #f))
+      (var (l "x" 0))))
+  (nonrec
+    (id
+      (e "main" "Foreign" "xname")
+      (arrow tt many
+        (tcon (e "ghc-internal" "GHC.Internal.Types" "Int"))
+        (tcon (e "ghc-internal" "GHC.Internal.Types" "Int")))
+      lifted
+      #f)
+    (lam
+      ((id (l "x" 0) (tcon (e "ghc-internal" "GHC.Internal.Types" "Int")) lifted #f))
+      (var (l "x" 0))))
+  ;; xarg: TYPE Levity -> Int, the arg has no C type. Unsupported in M2.
+  (fexport (e "main" "Foreign" "xarg")
+    (arrow tt many
+      (tcon (e "ghc-internal" "GHC.Internal.Types" "Levity"))
+      (tcon (e "ghc-internal" "GHC.Internal.Types" "Int")))
+    "x_arg"
+    ccall)
+  ;; xres: TYPE Int -> [Int], the result has no C type. Unsupported in M2.
+  (fexport (e "main" "Foreign" "xres")
+    (arrow tt many
+      (tcon (e "ghc-internal" "GHC.Internal.Types" "Int"))
+      (tcon (e "ghc-internal" "GHC.Internal.Types" "List")
+        (tcon (e "ghc-internal" "GHC.Internal.Types" "Int"))))
+    "x_res"
+    ccall)
+  ;; xname: the C name a.b is no C identifier. Unsupported in M2.
+  (fexport (e "main" "Foreign" "xname")
     (arrow tt many
       (tcon (e "ghc-internal" "GHC.Internal.Types" "Int"))
       (tcon (e "ghc-internal" "GHC.Internal.Types" "Int")))
+    "a.b"
+    capi)
+  (fwrapper "zdmainzdForeignzdForeignzuwTv"
+    (forall (tybndr (l "a" 0)
+              (tcon (e "ghc-internal" "GHC.Internal.Prim" "TYPE")
+                (tprom (e "ghc-internal" "GHC.Internal.Types" "BoxedRep")
+                  (tprom (e "ghc-internal" "GHC.Internal.Types" "Lifted")))))
+      specified
+      (arrow tt many (tv (l "a" 0))
+        (tcon (e "ghc-internal" "GHC.Internal.Types" "Int"))))
+    ccall)
+  (fwrapper "zdmainzdForeignzdForeignzuwLev"
+    (arrow tt many
+      (tcon (e "ghc-internal" "GHC.Internal.Types" "Levity"))
+      (tcon (e "ghc-internal" "GHC.Internal.Types" "Int")))
+    ccall)
+  (fwrapper "zdmainzdForeignzdForeignzuwPrm"
+    (arrow tt many
+      (tcon (e "ghc-internal" "GHC.Internal.Prim" "Int#"))
+      (tcon (e "ghc-internal" "GHC.Internal.Types" "Int")))
+    ccall)
+  (fwrapper "zdmainzdForeignzdForeignzuwRes"
+    (arrow tt many
+      (tcon (e "ghc-internal" "GHC.Internal.Types" "Int"))
+      (tcon (e "ghc-internal" "GHC.Internal.Types" "List")
+        (tcon (e "ghc-internal" "GHC.Internal.Types" "Int"))))
     ccall))

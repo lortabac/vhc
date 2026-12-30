@@ -19,7 +19,9 @@ LC_ALL=C.UTF-8 EXE ARGS... [</dev/null]`, in a fresh working dir. The
 executable is named `P` (`getProgName` prints it). Stdout, the exit
 status and stderr must match exactly, byte for byte. Each program runs
 at `-O0` and at `-O1` (rules on); one set of files serves both levels.
-The runs need the C.UTF-8 locale and assume a 64-bit `Int`.
+The runs need the C.UTF-8 locale and assume a 64-bit `Int`. A
+program with a capi import or a foreign export needs cc: trunk-check
+builds its C stubs into a library (D310).
 
 `make test` exports each program at both levels with the installed GHC
 and the plugin (no boot store) and checks that one `Main.vcore` comes
@@ -98,3 +100,5 @@ Rules:
 | `setEnv`, `lookupEnv`, `unsetEnv` | Env |
 | `unsafePerformIO` sharing (`NOINLINE`), `unsafeInterleaveIO` | Unsafe |
 | two modules (`Modules/Lib.hs`) | Modules |
+| `foreign import capi` (libc functions, a `value`, ghc-internal's `fdReady` through `HsBase.h`), `foreign export` called back through a safe import and a `FunPtr` (the program's C stubs, D310) | CStubs |
+| callbacks: `wrapper` and `dynamic` imports, a `Bool` result, libc `qsort` with a Haskell comparator, a GC inside a callback, 300 nested levels, `freeHaskellFunPtr`, `&malloc` and `&write` called through dynamic imports (D311) | Callbacks |
