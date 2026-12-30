@@ -60,6 +60,47 @@ trunk_check() {
   [ $? = 0 ] || die "TRUNK_OBJ $trunk_obj is not ready (see above)"
 }
 
+# trunk_stubs OBJ LIBDIR WORK: when vhc-backend wrote C stubs
+# (OBJ/<unit>/*.capi.c), builds them into LIBDIR/libvhc-main.so, linked
+# against trunk_libs, with the cc flags of trunk_cflags (one per line,
+# maybe unset) (tools/trunk-native.ss --stubs), and puts it first in
+# trunk_libs. WORK (absolute) holds the capture files. Call it after
+# trunk_check and trunk_compile. A problem: the helper says it, exit 2.
+trunk_stubs() {
+  tst_obj=$1
+  tst_dir=$2
+  tst_work=$3
+  tst_any=
+  for tst_f in "$tst_obj"/*/*.capi.c; do
+    if [ -f "$tst_f" ]; then
+      tst_any=1
+      break
+    fi
+  done
+  [ -n "$tst_any" ] || return 0
+  mkdir -p "$tst_dir" || exit 2
+  # The boot libraries, --, then the cc flags as arguments, one per
+  # line; no globbing.
+  tst_ifs=$IFS
+  IFS='
+'
+  set -f
+  set -- $trunk_libs -- ${trunk_cflags:-}
+  set +f
+  IFS=$tst_ifs
+  tst_lib=$(cd "$root" && "$trunk_scheme" --libdirs "$trunk_libdirs" --libexts .sls \
+    --program tools/trunk-native.ss --stubs "$trunk_boot/core" "$trunk_obj" "$tst_work" \
+    "$tst_obj" "$tst_dir/libvhc-main.so" "$@")
+  [ $? = 0 ] || die "the program's C stubs did not build (see above)"
+  [ -n "$tst_lib" ] || return 0
+  if [ -n "$trunk_libs" ]; then
+    trunk_libs=$tst_lib'
+'$trunk_libs
+  else
+    trunk_libs=$tst_lib
+  fi
+}
+
 # trunk_ghc_run OUTDIR ARG...: GHC with the plugin and the boot db
 # alone, -no-link. The .vcore files go to OUTDIR/<unit>/. Our flags
 # come first: a user -package-db stacks on top, and a user +RTS with

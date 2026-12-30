@@ -8,9 +8,10 @@
 ;;; shapes in the Core: derived Eq on a sum with fields calls patError
 ;;; (spec §14 item 29), at -O1 rules give build (item 30), and in
 ;;; Heads a case-headed app is an arg of another (D255). Then an export
-;;; into a path with a space; trunk-units, stamp-problem and
-;;; native-libs on a fake store; and tools/trunk-check.ss exits 2 on a
-;;; problem before any work.
+;;; into a path with a space; trunk-units, stamp-problem,
+;;; native-libs, main-stubs and build-main-stubs! (with cc) on a fake
+;;; store; and tools/trunk-check.ss exits 2 on a problem before any
+;;; work.
 (import (chezscheme) (tests harness) (tests unit-util)
         (only (tests core-util) read-bytes)
         (only (vhc core read) read-core-file)
@@ -642,6 +643,132 @@
 (check! "native-libs: cbits and no library"
         (contains? (libs-or-problem) "libvhc-base-1.so, but base-1 has C"))
 (system (string-append "rm -rf " boot "/pkg"))
+
+;;; The program's C stubs: main-stubs and build-main-stubs! on the fake
+;;; store, with a real seed in its own obj dir.
+
+(define prog-obj (string-append work "/prog/obj"))
+(define (in-prog f) (string-append prog-obj "/" f))
+(define (abs-path f) (string-append (current-directory) "/" f))
+
+(check-equal! "main-stubs: no obj dir" '() (main-stubs (string-append work "/none")))
+(system (string-append "mkdir -p " prog-obj "/main " prog-obj "/lib-1"))
+(write-file! (in-prog "main/Main.so") "so")
+(check-equal! "main-stubs: none" '() (main-stubs prog-obj))
+(for-each (lambda (f) (write-file! (in-prog f) "int x;\n"))
+          '("main/Main.capi.c" "main/A.capi.c" "lib-1/L.capi.c" "main/B.c"))
+(check-equal! "main-stubs: by unit, then name, absolute"
+              (map (lambda (f) (abs-path (in-prog f)))
+                   '("lib-1/L.capi.c" "main/A.capi.c" "main/Main.capi.c"))
+              (main-stubs prog-obj))
+(system (string-append "rm -rf " prog-obj))
+
+(define stub-lib (string-append work "/prog/cstub/libvhc-main.so"))
+
+;; build-main-stubs! with obj, libs and cflags: the library or the
+;; problem.
+(define (stubs-with-flags obj libs cflags)
+  (let-values ([(lib problem)
+                (build-main-stubs! core obj work prog-obj stub-lib libs cflags 60)])
+    (or problem lib)))
+
+(define (stubs-with obj libs)
+  (stubs-with-flags obj libs '()))
+
+(system (string-append "mkdir -p " prog-obj "/main"))
+(check-equal! "build-main-stubs!: no stubs"
+              '(#f #f #f)
+              (let-values ([(lib problem)
+                            (build-main-stubs! core obj work prog-obj stub-lib '() '()
+                                               60)])
+                (list lib problem (file-exists? stub-lib))))
+
+(define cc? (zero? (system "command -v cc >/dev/null 2>&1")))
+
+;; A real seed with its stamp in sobj, and a boot library with
+;; stubs_seven, linked to it.
+(define sobj (string-append work "/stub-obj"))
+(define seven-lib (string-append sobj "/boot/libvhc-boot.so"))
+
+(define (stubs-part!)
+  (system (string-append "mkdir -p " sobj "/boot"))
+  (write-file! (in-prog "main/Main.capi.c")
+               "int cstubs_fake(void);\nint cstubs_fake(void) { return 7; }\n")
+  (check! "build-main-stubs!: no seed"
+          (contains? (stubs-with sobj '()) "libvhcrts.so: run make trunk-build"))
+  (check-equal! "build-main-stubs!: the seed builds" 0
+                (system (string-append "sh tools/native-lib.sh seed -o " sobj
+                                       "/libvhcrts.so")))
+  (write-file! (string-append sobj "/libvhcrts.stamp")
+               (string-append (seed-key work (c-compiler))
+                              (file-output-lines sobj '("libvhcrts.so"))))
+  (check-equal! "build-main-stubs!: built, the given path made absolute"
+                (abs-path stub-lib) (stubs-with sobj '()))
+  (check! "build-main-stubs!: the library is there" (file-exists? stub-lib))
+  ;; A stub that calls a boot library needs it as a --lib.
+  (write-file! (string-append sobj "/boot/seven.c")
+               "int stubs_seven(void);\nint stubs_seven(void) { return 7; }\n")
+  (check-equal! "build-main-stubs!: the boot library builds" 0
+                (system (string-append "sh tools/native-lib.sh lib --seed " sobj
+                                       "/libvhcrts.so -o " seven-lib " " sobj
+                                       "/boot/seven.c")))
+  (write-file! (in-prog "main/Main.capi.c")
+               (string-append "int stubs_seven(void);\nint cstubs_eight(void);\n"
+                              "int cstubs_eight(void) { return stubs_seven() + 1; }\n"))
+  (check! "build-main-stubs!: a boot call, no libs"
+          (starts-with? (stubs-with sobj '()) "the C stubs: native-lib.sh status 1: "))
+  (check-equal! "build-main-stubs!: a boot call, the boot library in libs"
+                (abs-path stub-lib) (stubs-with sobj (list seven-lib)))
+  (write-file! (in-prog "main/Main.capi.c") "int broken(void) { return }\n")
+  (check! "build-main-stubs!: a bad stub"
+          (starts-with? (stubs-with sobj '()) "the C stubs: native-lib.sh status 1: "))
+  (check-equal! "build-main-stubs!: a bad stub leaves no library" #f
+                (file-exists? stub-lib))
+  (include-part!))
+
+;; The include dirs: the db's rts dir (its ghcversion.h comes in),
+;; the include closure deps first (which.h is in gi-1's dir and in
+;; base-1's: gi-1's wins), and a -iquote cflag for a header next to
+;; the program. The db's confs are put back after.
+(define (include-part!)
+  (let* ([inc (string-append (current-directory) "/" work "/inc")]
+         [confs (map (lambda (f) (string-append boot "/db/" f))
+                     '("rts.conf" "gi.conf" "base.conf"))]
+         [saved (map slurp confs)]
+         [src (string-append work "/prog/src")])
+    (define (header! file lines)
+      (write-file! file (apply string-append (map (lambda (l) (string-append l "\n"))
+                                                  lines))))
+    (system (string-append "mkdir -p " inc "/rts " inc "/gi " inc "/base " src))
+    (header! (string-append inc "/rts/ghcversion.h") '("#define FAKE_RTS 1"))
+    (header! (string-append inc "/gi/which.h") '("#define WHICH 1"))
+    (header! (string-append inc "/base/which.h") '("#define WHICH 2"))
+    (header! (string-append inc "/base/base_only.h") '("#define BASE_ONLY 1"))
+    (header! (string-append src "/Local.h") '("#define LOCAL 1"))
+    (header! (in-prog "main/Main.capi.c")
+             '("#include \"which.h\"" "#include \"base_only.h\"" "#include \"Local.h\""
+               "#if !FAKE_RTS || WHICH != 1 || !BASE_ONLY || !LOCAL"
+               "#error the wrong headers"
+               "#endif"
+               "int cstubs_inc(void);" "int cstubs_inc(void) { return 0; }"))
+    (write-file! (car confs)
+                 (string-append "name: rts\nid: rts-1\ninclude-dirs: " inc "/rts\n"))
+    (write-file! (cadr confs)
+                 (string-append "name: ghc-internal\nid: gi-1\nexposed-modules: A\n"
+                                "depends: rts-1\ninclude-dirs: " inc "/gi\n"))
+    (write-file! (caddr confs)
+                 (string-append "name: base\nid: base-1\nexposed-modules: B\n"
+                                "depends: gi-1\ninclude-dirs: " inc "/base\n"))
+    (check! "build-main-stubs!: no -iquote, no Local.h"
+            (starts-with? (stubs-with sobj '()) "the C stubs: native-lib.sh status 1: "))
+    (check-equal! "build-main-stubs!: the rts dir, the closure, -iquote"
+                  (abs-path stub-lib)
+                  (stubs-with-flags sobj '() (list (string-append "-iquote" src))))
+    (for-each write-file! confs saved)))
+
+(if cc?
+    (stubs-part!)
+    (printf "run-main: no cc on PATH, the stub library checks skipped\n"))
 
 (write-file! (string-append boot "/db/odd.conf")
              "name: odd\nid: odd-1\nexposed-modules: O\n")

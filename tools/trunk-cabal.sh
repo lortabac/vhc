@@ -30,14 +30,18 @@
 #    to WORK-DIR/vhc/core/<unit>/.
 # 5. Find the root: the one .vcore that defines :Main.main.
 # 6. vhc-backend compile of every .vcore into WORK-DIR/vhc/obj.
-# 7. vhc-link into WORK-DIR/EXE-NAME, with WORK-DIR/vhc/obj first,
-#    then TRUNK_OBJ, and the --native libraries.
+# 7. Build the C stubs vhc-backend wrote (WORK-DIR/vhc/obj/<unit>/
+#    *.capi.c, if any) into WORK-DIR/vhc/lib/libvhc-main.so, then
+#    vhc-link into WORK-DIR/EXE-NAME, with WORK-DIR/vhc/obj first,
+#    then TRUNK_OBJ, and the --native libraries: the stub library
+#    first. The exe needs WORK-DIR/vhc/lib and TRUNK_OBJ at run time.
 #
 # Limits: dependencies are the boot packages only (a Hackage package
 # would not get the plugin); one exe per run; no c-sources or other C
-# (no C library of the project's own); no Template Haskell; no shared
-# libraries. Each run builds all from scratch, and cabal's compile
-# and link calls each export the exe's modules.
+# of the project's own (the generated stubs are fine, but they get no
+# include-dirs or cc-options); no Template Haskell; no shared
+# libraries. Each run builds all from scratch, and cabal's compile and
+# link calls each export the exe's modules.
 #
 # stdout is cabal's. Our messages and those of the VHC tools go to
 # stderr. Exit status: 0 done; 1 cabal failed or a vhc-backend diag; 2
@@ -168,5 +172,6 @@ case $trunk_roots in
   *) die "$trunk_roots modules define :Main.main under $work/vhc/core" ;;
 esac
 trunk_compile "$work/vhc/core" "$work/vhc/obj"
+trunk_stubs "$work/vhc/obj" "$work/vhc/lib" "$work/vhc/work"
 trunk_link "$work/vhc/obj" "$work/$name" "$trunk_main"
 exit 0

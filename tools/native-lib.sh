@@ -5,19 +5,24 @@
 # Usage:
 #   native-lib.sh seed -o OUT.so
 #   native-lib.sh lib --seed SEED.so [--pkg PKGDIR] [-I DIR]...
-#                 [--rts-include DIR] -o OUT.so [--] [FILE.c]...
+#                 [--rts-include DIR] [--lib LIB.so]... [--cflag FLAG]...
+#                 -o OUT.so [--] [FILE.c]...
 #   native-lib.sh sources --pkg PKGDIR
 #
 # seed: compiles the C seed vhc/runtime/c/vhcrts.c to OUT, which must
 #   be named libvhcrts.so (it is the SONAME).
-# lib: builds a package's libvhc-<unit>.so from PKGDIR/cbits/*.c (minus
-#   the skip list below) and the FILE.c given (the unit's .capi.c
-#   stubs). It links against SEED (DT_NEEDED, with a RUNPATH to SEED's
-#   dir), since Chez's load-shared-object is RTLD_LOCAL.
+# lib: builds a C library from PKGDIR/cbits/*.c (minus the skip list
+#   below) and the FILE.c given: a package's libvhc-<unit>.so (its
+#   .capi.c stubs), or a program's libvhc-main.so (its stubs). It
+#   links against SEED (DT_NEEDED, with a RUNPATH to SEED's dir),
+#   since Chez's load-shared-object is RTLD_LOCAL. Each --lib is
+#   linked the same way, so OUT can call into it: a program's stubs
+#   need the boot libraries.
 #   Include dirs, in order: PKGDIR/include, each -I, then GHC's rts
 #   include dir (--rts-include, else `${GHC_PKG:-ghc-pkg} field rts
 #   include-dirs`). Each file also gets -fno-strict-aliasing and
-#   -include ghcversion.h, as GHC compiles C.
+#   -include ghcversion.h, as GHC compiles C, and each --cflag, in
+#   order, before the include dirs.
 # sources: prints the PKGDIR/cbits files that lib compiles, one per
 #   line, in order (tools/trunk-build.ss uses it). Nothing when there
 #   are none.
@@ -37,7 +42,8 @@ nl='
 usage() {
   echo "usage: $prog seed -o OUT.so" >&2
   echo "       $prog lib --seed SEED.so [--pkg PKGDIR] [-I DIR]..." >&2
-  echo "           [--rts-include DIR] -o OUT.so [--] [FILE.c]..." >&2
+  echo "           [--rts-include DIR] [--lib LIB.so]... [--cflag FLAG]..." >&2
+  echo "           -o OUT.so [--] [FILE.c]..." >&2
   echo "       $prog sources --pkg PKGDIR" >&2
   exit 2
 }
@@ -62,6 +68,25 @@ seed_link_setup() {
   esac
   seed_arg=$seed_dir_abs/$seed_name
   seed_rpath=-Wl,-rpath,$seed_dir_abs
+}
+
+# Adds the --lib $1 to libs (one per line, absolute) and its RUNPATH
+# flag to lib_rpaths (one per line), as seed_link_setup does.
+add_lib() {
+  case $1 in
+    *.so) ;;
+    *) usage_error "--lib must end in .so: $1";;
+  esac
+  [ -f "$1" ] || usage_error "no library: $1"
+  al_dir=$(CDPATH= cd -- "$(dirname "$1")" && pwd) || exit 1
+  case $al_dir in
+    *[,:\$]*|*"$nl"*) usage_error "a --lib dir must not have , : or \$: $al_dir";;
+  esac
+  case $(basename "$1") in
+    *"$nl"*) usage_error "no newlines in file names: $1";;
+  esac
+  libs=$libs$al_dir/$(basename "$1")$nl
+  lib_rpaths=$lib_rpaths-Wl,-rpath,$al_dir$nl
 }
 
 # Skip list, by basename. GHC-specific; revisit for Hackage cbits (M5).
@@ -154,6 +179,9 @@ pkg=
 rts_inc=
 out=
 incs=   # -I dirs, one per line
+libs=   # --lib files, one per line
+cflags= # --cflag flags, one per line
+lib_rpaths=
 srcs=   # sources, one per line
 add_src() {
   case $1 in
@@ -175,6 +203,12 @@ while [ $# -gt 0 ]; do
       [ -d "$2" ] || usage_error "no include dir: $2"
       case $2 in *"$nl"*) usage_error "no newlines in dir names: $2";; esac
       incs=$incs$2$nl
+      shift 2;;
+    --lib) [ $# -ge 2 ] || usage; add_lib "$2"; shift 2;;
+    --cflag)
+      [ $# -ge 2 ] || usage
+      case $2 in *"$nl"*) usage_error "no newlines in flags: $2";; esac
+      cflags=$cflags$2$nl
       shift 2;;
     -o) [ $# -ge 2 ] || usage; out=$2; shift 2;;
     --) shift; for f in "$@"; do add_src "$f"; done; break;;
@@ -207,14 +241,20 @@ if [ -z "$rts_inc" ]; then
   [ -d "$rts_inc" ] || fail "no rts include dir: $rts_inc"
 fi
 
-# The include flags, in "$@": the package, the -I dirs, the rts. set -f:
-# the unquoted lists below must not be globbed.
+# The flags, in "$@": the --cflag ones, then the include dirs (the
+# package, the -I dirs, the rts). set -f: the unquoted lists below
+# must not be globbed.
 set --
+old_ifs=$IFS
+set -f
+IFS=$nl
+for f in $cflags; do
+  set -- "$@" "$f"
+done
+IFS=$old_ifs
 if [ -n "$pkg" ] && [ -d "$pkg/include" ]; then
   set -- "$@" -I "$pkg/include"
 fi
-old_ifs=$IFS
-set -f
 IFS=$nl
 for d in $incs; do
   set -- "$@" -I "$d"
@@ -235,10 +275,20 @@ done
 IFS=$old_ifs
 set +f
 
-# The objects, then the seed. -lm: ghc-internal's extra-libraries.
-# --enable-new-dtags: RUNPATH, not the old RPATH.
+# The --lib files and their RUNPATH flags, in "$@".
+set --
+set -f
+IFS=$nl
+for l in $libs $lib_rpaths; do
+  set -- "$@" "$l"
+done
+IFS=$old_ifs
+set +f
+
+# The objects, then the --lib files, then the seed. -lm: ghc-internal's
+# extra-libraries. --enable-new-dtags: RUNPATH, not the old RPATH.
 "$cc" -shared -Wl,--no-undefined "-Wl,-soname,$(basename "$out")" \
   -Wl,--enable-new-dtags \
-  -o "$tmp/out.so" "$tmp"/*.o "$seed_arg" "$seed_rpath" -lm ||
+  -o "$tmp/out.so" "$tmp"/*.o "$@" "$seed_arg" "$seed_rpath" -lm ||
   fail "link failed: $out"
 mv -f "$tmp/out.so" "$out" || exit 1

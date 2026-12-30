@@ -11,9 +11,12 @@
 ;;;    the boot db (CORE-DIR/../db, alone) into WORK-DIR/<lvl>/<P>/out;
 ;;; 2. vhc-backend compile its .vcore into WORK-DIR/<lvl>/<P>/obj, with
 ;;;    --iface-dir OBJ-DIR;
-;;; 3. vhc-link it into WORK-DIR/<lvl>/<P>/<P>, with its obj dir first,
-;;;    then OBJ-DIR, and the --native libraries of the db's units
-;;;    (native-libs in (tests run-main));
+;;; 3. build its C stubs (obj/<unit>/*.capi.c, if any) into
+;;;    WORK-DIR/<lvl>/<P>/cstub/libvhc-main.so (build-main-stubs! in
+;;;    (tests run-main)), then vhc-link it into WORK-DIR/<lvl>/<P>/<P>,
+;;;    with its obj dir first, then OBJ-DIR, and the --native
+;;;    libraries: the stub library first, then those of the db's units
+;;;    (native-libs);
 ;;; 4. run it as (tests run-main) run-command says, in a fresh
 ;;;    WORK-DIR/<lvl>/<P>/cwd, and compare stdout (not with
 ;;;    P.ignore-stdout), the exit status and stderr with the program's
@@ -35,8 +38,9 @@
 ;;; "timeout -k 10"), TRUNK_CHECK_KEEP, CC (in the library key),
 ;;; VHC_OVERLAY_DIR (which modules have an overlay, in the stamp check),
 ;;; VHC_PLUGIN (default build/plugin/libvhc-export.so), the last two as
-;;; trunk-build's. Caps: an export 120 s, a compile 120 s, a link 60 s,
-;;; a run 60 s.
+;;; trunk-build's. Caps: an export 120 s, a compile 120 s, a link 60 s
+;;; (the stub library gets up to 59 s of it, vhc-link the rest, at
+;;; least 1 s), a run 60 s.
 ;;;
 ;;; stdout: the table, a row as it is done, then the summed
 ;;; timing-total phases (CPU ms) and the peak RSS of the vhc-backend
@@ -46,8 +50,9 @@
 ;;;   ms (CPU, the timing-total sum), link ms (wall), run ms (wall),
 ;;;   executable size in bytes, status. A line per row, as it is done.
 ;;; Status: ok, export (GHC failed, not one Main.vcore, a .vcore not in
-;;; unit main, or a .error), compile, link, diff (stdout), run (the
-;;; exit status or stderr). A timeout is noted as such.
+;;; unit main, or a .error), compile, link (the stub library or
+;;; vhc-link), diff (stdout), run (the exit status or stderr). A
+;;; timeout is noted as such.
 ;;; Exit status: 0 all ok, 1 a failed row, 2 a tool problem (usage, a
 ;;; bad WORK-DIR, no db or a bad one, a failed store export, a missing
 ;;; or stale stamp or C library, no plugin, no GHC 9.14.1, a problem
@@ -204,12 +209,12 @@
 
 ;;; One program
 
-;; What every row shares: CORE-DIR's db, OBJ-DIR, WORK-DIR, the
+;; What every row shares: CORE-DIR, its db, OBJ-DIR, WORK-DIR, the
 ;; --native libraries, the plugin's path, and the callbacks note!
 ;; (stderr text), rss! (a max RSS in kB, or #f) and add-totals! (a
 ;; compile's timing-total phases).
 (define-record-type ctx
-  (fields db obj work libs plugin note! rss! add-totals!)
+  (fields core db obj work libs plugin note! rss! add-totals!)
   (sealed #t))
 
 ;; One program at one level: its name, its level (an entry of
@@ -285,23 +290,49 @@
        (prog-row g ex-ms co-ms #f #f #f "compile")]
       [else (link-row c g ex-ms co-ms out main)])))
 
-;; compile-row after the compile: the link.
+;; compile-row after the compile: the stub library, then the link.
+;; Both share the link cap: the stubs get up to link-secs - 1, vhc-link
+;; what they left (at least 1 s). The link column is the sum.
 (define (link-row c g ex-ms co-ms out main)
-  (let* ([exe (string-append (prog-dir g) "/" (prog-name g))]
-         [r (run-bin (prog-dir g) link-secs "vhc-link"
-                     (string-append "--obj " (sh-quote out)
-                                    " --obj " (sh-quote (ctx-obj c))
-                                    (words-text " --native " (ctx-libs c))
-                                    " --out " (sh-quote exe) " " (sh-quote main)))])
-    ((ctx-rss! c) (bin-run-kb r))
+  (let*-values ([(t0) (current-time 'time-monotonic)]
+                [(stub-lib problem)
+                 (build-main-stubs! (ctx-core c) (ctx-obj c) (prog-dir g) out
+                                    (string-append (prog-dir g) "/cstub/libvhc-main.so")
+                                    (ctx-libs c) (stub-cflags (prog-name g))
+                                    (- link-secs 1))]
+                [(stub-ms) (ms-since t0)])
     (cond
-      [(not (and (= (bin-run-status r) 0) (file-exists? exe)))
-       ((ctx-note! c)
-        (string-append (prog-label g) ": link status " (number->string (bin-run-status r))
-                       (timeout-note (bin-run-status r) link-secs) "\n"
-                       (head-lines (string-append (bin-run-out r) (bin-run-err r)) 20)))
-       (prog-row g ex-ms co-ms (bin-run-ms r) #f #f "link")]
-      [else (run-row c g ex-ms co-ms (bin-run-ms r) exe)])))
+      [problem
+       ((ctx-note! c) (string-append (prog-label g) ": " problem "\n"))
+       (prog-row g ex-ms co-ms stub-ms #f #f "link")]
+      [else
+       (let* ([secs (max 1 (- link-secs (quotient (+ stub-ms 999) 1000)))]
+              [exe (string-append (prog-dir g) "/" (prog-name g))]
+              [libs (if stub-lib (cons stub-lib (ctx-libs c)) (ctx-libs c))]
+              [r (run-bin (prog-dir g) secs "vhc-link"
+                          (string-append "--obj " (sh-quote out)
+                                         " --obj " (sh-quote (ctx-obj c))
+                                         (words-text " --native " libs)
+                                         " --out " (sh-quote exe) " " (sh-quote main)))]
+              [li-ms (+ stub-ms (bin-run-ms r))])
+         ((ctx-rss! c) (bin-run-kb r))
+         (cond
+           [(not (and (= (bin-run-status r) 0) (file-exists? exe)))
+            ((ctx-note! c)
+             (string-append (prog-label g) ": link status "
+                            (number->string (bin-run-status r))
+                            (timeout-note (bin-run-status r) secs) "\n"
+                            (head-lines (string-append (bin-run-out r) (bin-run-err r))
+                                        20)))
+            (prog-row g ex-ms co-ms li-ms #f #f "link")]
+           [else (run-row c g ex-ms co-ms li-ms exe)]))])))
+
+;; The cc flags of p's stubs: as GHC, -iquote for the dirs of p's
+;; modules (the program's dir, and its P/ dir when there is one).
+(define (stub-cflags p)
+  (let ([own (string-append (program-dir p) "/" p)])
+    (cons (string-append "-iquote" (program-dir p))
+          (if (file-directory? own) (list (string-append "-iquote" own)) '()))))
 
 ;; link-row after the link: the run and the compare.
 (define (run-row c g ex-ms co-ms li-ms exe)
@@ -362,7 +393,7 @@
     (define (note! s)
       (display s (current-error-port))
       (flush-output-port (current-error-port)))
-    (let ([c (make-ctx (string-append core "/../db") obj work libs plugin note!
+    (let ([c (make-ctx core (string-append core "/../db") obj work libs plugin note!
                        (lambda (kb) (when kb (set! peak-kb (max peak-kb kb))))
                        (lambda (t) (set! sums (add-totals sums t))))])
       (call-with-output-file tsv (lambda (port) (put-string port "")) 'replace)
