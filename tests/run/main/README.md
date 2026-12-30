@@ -101,3 +101,4 @@ Rules:
 | `unsafePerformIO` sharing (`NOINLINE`), `unsafeInterleaveIO` | Unsafe |
 | two modules (`Modules/Lib.hs`) | Modules |
 | `foreign import capi` (libc functions, a `value`, ghc-internal's `fdReady` through `HsBase.h`), `foreign export` called back through a safe import and a `FunPtr` (the program's C stubs, D310) | CStubs |
+| callbacks: `wrapper` and `dynamic` imports, a `Bool` result, libc `qsort` with a Haskell comparator, a GC inside a callback, 300 nested levels, `freeHaskellFunPtr`, `&malloc` and `&write` called through dynamic imports (D311) | Callbacks |

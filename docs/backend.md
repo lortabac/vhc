@@ -746,9 +746,9 @@ Caps: an export 120 s, a compile 120 s, a link 60 s, a run 60 s. The
 stub library and vhc-link share the link's 60 s: the stubs get up to
 59 s, vhc-link what they left (at least 1 s), and the link column is
 the sum. On the store each takes under 1 s. `TRUNK_CHECK_TIMEOUT`
-(86760 s) caps the whole run: enough for 241 rows (main's 68, batch
-1's 38, batch 2's 85, batch 3's 18, batch 4's 20 and batch 5's 12)
-where each step takes up to its cap.
+(91080 s) caps the whole run: enough for 253 rows (main's 70, batch
+1's 38, batch 2's 85, batch 3's 18, batch 4's 20, batch 5's 12 and
+batch 6's 10) where each step takes up to its cap.
 
 It prints a table, a row as soon as it is done, then the summed
 `timing-total` phases (CPU ms) and the peak RSS of the vhc-backend

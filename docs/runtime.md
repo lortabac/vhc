@@ -4005,6 +4005,15 @@ export's callback is its C name. The reset keeps the exports.
   `.capi.c` into a library and run with it, through `vhc-run` and
   linked.
 
+Whole programs: batch 6 of `tests/run/ghc` (D311): T5611 and T5611a
+(a `throwTo` to a thread in a safe and an unsafe `sleep`), conc040
+(a `wrapper` and a `dynamic` import, an exception thrown to the
+caller), conc021 and conc039 (`foreign export`s called through safe
+imports; conc039 is main's wait). And `tests/run/main/Callbacks`:
+`wrapper` and `dynamic` imports, a `Bool` result, libc `qsort`, a
+GC in a callback, 300 nested levels, `freeHaskellFunPtr`, and
+`&malloc` and `&write` called through `dynamic` imports.
+
 ## (vhc runtime async)
 
 `vhc/runtime/async.sls` holds `killThread#` (spec §8.6, D279,
@@ -5718,12 +5727,12 @@ Index only. Each line points to the section that has the detail.
   frames inside forced thunks (D303).
 - `errno` on a context switch: "(vhc runtime ffi): errno".
 - Signal delivery is done (D296): "(vhc runtime rts)", "Signals".
-- Safe and interruptible calls are in (D306): "(vhc runtime ffi):
-  foreign calls" and "(vhc runtime sched)", "Safe calls". With one
-  capability they are plain calls between the hooks;
-  `__collect_safe` is M12's.
-- `"wrapper"` imports and `freeHaskellFunctionPtr`: runtime side:
-  "(vhc runtime callback)" (D307). Codegen doesn't emit them yet.
+- Safe and interruptible calls are done (D306): "(vhc runtime ffi):
+  foreign calls" and "(vhc runtime sched)", "Safe calls". Callbacks,
+  `"wrapper"` and `"dynamic"` imports, `freeHaskellFunctionPtr` and
+  `foreign export` are done (D307-D310): "(vhc runtime callback)",
+  "(vhc runtime ffi): foreign calls". Batch 6 of `tests/run/ghc` and
+  the Callbacks program run them as whole programs (D311).
 - `-K` is done (D282): "(vhc runtime sched)", "The stack limit",
   and "(vhc runtime rtsflags)".
 - The interrupt windows of the runtime tables are done (D275). Async
@@ -5733,8 +5742,6 @@ Index only. Each line points to the section that has the detail.
 - `re-raise-update!` in `vhc-run`: "(vhc runtime control)",
   "Printing an uncaught exception".
 - `$continuation-link`: "(vhc runtime prims)".
-- The rest of sched (the status codes 10, 11): "(vhc runtime
-  sched)", the hooks and the Differences from GHC.
 - Others: grep M4 in this file.
 
 ## Variants
