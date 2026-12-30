@@ -657,6 +657,8 @@
 
   ;; For hs-main, when main returns: waits until no level is left
   ;; (Note [Incall levels]). main is finished once, at the first wait.
+  ;; After the wait hs-main runs the exit flush in main, still
+  ;; finished (16). GHC runs its flush in a fresh thread (rts_evalIO).
   ;; Count 0 at entry and at the return.
   (define (wait-for-incalls!)
     (disable-interrupts)

@@ -10,7 +10,8 @@
           (vhc backend names)
           (vhc backend literal)
           (only (vhc backend primops) lookup-primop prep-rep)
-          (only (vhc backend rep) flat-reps strict-leaves? leaf-slots rep-token)
+          (only (vhc backend rep) flat-reps strict-leaves? leaf-slots ctype-token
+                signature-string)
           (only (vhc backend core-iface) named-tycons e-occ)
           (only (vhc backend imports) imports-tycons imports-fun-arity)
           (only (vhc backend statics) static-entries)
@@ -660,22 +661,10 @@
   ;; The signature string of the foreign export x (Note [Module forms],
   ;; step 8).
   (define (export-signature x)
-    (call-with-string-output-port
-     (lambda (out)
-       (put-string out (if (ir:fexport_entry-io x) "io" "pure"))
-       (for-each (lambda (t) (put-string out " ") (put-string out (ctype-token t)))
-                 (ir:fexport_entry-args x))
-       (put-string out " > ")
-       (let ([r (ir:fexport_entry-res x)])
-         (put-string out (if r (ctype-token r) "void"))))))
-
-  ;; The signature token of the C type t. A rep with no token is an
-  ;; internal error (IR-M2 rejects it).
-  (define (ctype-token t)
-    (match t
-      [(ir:c_bool) "bool"]
-      [(ir:c_rep r)
-       (or (rep-token r) (error 'ctype-token "export rep with no token" r))]))
+    (let ([r (ir:fexport_entry-res x)])
+      (signature-string (ir:fexport_entry-io x)
+                        (map ctype-token (ir:fexport_entry-args x))
+                        (if r (ctype-token r) "void"))))
 
   ;; The define of the top t, not a con.
   (define (top->datum g t)

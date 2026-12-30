@@ -100,8 +100,9 @@
 % of the fcall's TYPE, since it has no table entry. effect and
 % out_of_line are on the node, as §7.3 and D33 say. A foreign call
 % has read_write_effect and out_of_line #t. The rep unlifted can't
-% tell ByteArray# from other unlifted args (UnliftedFFITypes). Fine
-% for M2; to revisit before M4.
+% tell ByteArray# from other unlifted args (UnliftedFFITypes). No
+% need: the pinned rule for safe calls is checked at run time
+% (pinned-checks in (vhc runtime ffi)).
 %
 % Note [Join scope]
 % join and joinrec come from the join-point pass: Note [Join points]

@@ -365,7 +365,7 @@
   (- (foreign-ref 'integer-32 a 0) (foreign-ref 'integer-32 b 0)))
 
 ;; compare as a C function pointer: a plain callable, and one with
-;; __disable_interrupts (T03a's). Locked for good.
+;; __disable_interrupts (as (vhc runtime callback)'s). Locked for good.
 (define plain-compare
   (let ([c (foreign-callable compare (uptr uptr) int)])
     (lock-object c)
@@ -391,8 +391,8 @@
               (list 1 2 (list status-blocked-on-foreign-call 'foreign 1))
               (sort-two! (qsort-of 'safe) plain-compare))
 (check! "safe qsort: after" (after-call-ok?))
-;; T03a's entry rule: a __disable_interrupts callable from a safe
-;; call starts at count 2 (D306).
+;; (vhc runtime callback)'s entry rule: a __disable_interrupts
+;; callable from a safe call starts at count 2 (D306).
 (check-equal! "safe qsort, __disable_interrupts: count 2"
               (list 1 2 (list status-blocked-on-foreign-call 'foreign 2))
               (sort-two! (qsort-of 'safe) disabling-compare))

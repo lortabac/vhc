@@ -909,9 +909,10 @@
 ;;;
 ;;; Child T runs, under a catch#, a safe qsort whose comparator takes
 ;;; T off the CPU at its first call, inside C: a minimal copy of
-;;; T03a's switch. Main throws to T and blocks with 12. Helper H
-;;; checks the statuses, queues itself and switches T back in. When
-;;; qsort returns, T's leave hook delivers (or, masked, does not).
+;;; a callback's switch (Note [Incall levels]). Main throws to T and
+;;; blocks with 12. Helper H checks the statuses, queues itself and
+;;; switches T back in. When qsort returns, T's leave hook delivers
+;;; (or, masked, does not).
 ;;; Every wait is bounded: if nothing delivers, T's exit wakes main.
 
 (define c-qsort (foreign-call "qsort" '(unlifted word word addr) 'void 'safe))

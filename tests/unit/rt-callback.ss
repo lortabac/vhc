@@ -22,7 +22,7 @@
         (vhc runtime thunk)
         (only (vhc runtime sched) prim:fork^ prim:yield^ safe-call-enter!
               safe-call-leave! set-scheduler-quantum! timer-counts set-deadlock-hooks!
-              raise-in! live-thread-count)
+              raise-in! live-thread-count finish-thread!)
         (only (vhc runtime ffi) foreign-call foreign-call-dynamic set-safe-call-hooks!
               current-errno set-current-errno!
               call-c-finalizer c-finalizer-running? make-string-literal
@@ -885,7 +885,13 @@
     (check-equal! "main's wait, two calls: no level after it" 0 d)
     (check-equal! "main's wait, two calls: the values" '(2 3) r)
     (check-equal! "main's wait, two calls: main finished once" (- live0 1)
-                  (live-thread-count)))
+                  (live-thread-count))
+    ;; As when the exit flush, run in main after the wait, ends main.
+    (disable-interrupts)
+    (finish-thread! me status-finished)
+    (enable-interrupts)
+    (check-equal! "main's wait, two calls: a second finish counts nothing"
+                  (- live0 1) (live-thread-count)))
   (reset!)
   (clean! "main's wait, two calls"))
 

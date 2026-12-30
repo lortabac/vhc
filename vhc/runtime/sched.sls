@@ -744,8 +744,8 @@
   atomically# landing is the one frame code that runs again, in a
   resumer of run 2: it tests stm-rerun-mark first and reads none of
   its closed-over state (Note [STM frames] in (vhc runtime stm)). So
-  T04a's question (a frame pushed inside a forced thunk, Note
-  [In-flight validation]) does not come up here: a catch# inside
+  the question in Note [In-flight validation] (a frame pushed
+  inside a forced thunk) does not come up here: a catch# inside
   such a thunk is f itself and is not frozen. A frame inside a
   thunk under evaluation that calls STM primops (catchSTM# from
   unsafePerformIO code) stays unsupported: the level count could be
@@ -2193,11 +2193,14 @@
   ;; thread less. The throwers blocked on its entries wake with 0, and
   ;; pending is emptied (GHC's awakenBlockedExceptionQueue, called for
   ;; every thread that ends). A death goes to thread-died-hook last.
-  ;; Interrupts off.
+  ;; A t that is done already is not counted again: main finishes in
+  ;; wait-for-incalls! and then runs the exit flush ((vhc runtime
+  ;; callback)). Interrupts off.
   (define (finish-thread! t status)
+    (unless (>= (thread-status t) status-finished)
+      (set! live-threads (- live-threads 1)))
     (thread-status-set! t status)
     (thread-cont-set! t #f)
-    (set! live-threads (- live-threads 1))
     (for-each (lambda (entry)
                 (let ([source (throwto-msg-source entry)])
                   (when (and source (eq? (thread-blocked-on source) entry))

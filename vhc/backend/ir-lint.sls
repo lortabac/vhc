@@ -17,7 +17,7 @@
           (only (vhc backend capi) capi-header-ok? c-identifier? reserved-c-name?
                 same-capi? c-leaves)
           (only (vhc backend rep) flat-reps rep-width box-con? erased-decl? rep=?
-                strict-leaves?)
+                strict-leaves? rep-token)
           (only (vhc backend primops) lookup-primop prep-rep one-value-primop?)
           (only (vhc backend imports) imports-fun-arity imports-evaluated?)
           (prefix (ychr ground-types core) core:)
@@ -480,27 +480,9 @@
       [(ir:c_rep r) (fexport-rep? r)]))
 
   ;; Is r int … word64, addr, float or double: a leaf with a C type
-  ;; that is no heap object?
+  ;; that is no heap object? Those are the reps with a signature token.
   (define (fexport-rep? r)
-    (match r
-      [(core:int) #t]
-      [(core:int8) #t]
-      [(core:int16) #t]
-      [(core:int32) #t]
-      [(core:int64) #t]
-      [(core:word) #t]
-      [(core:word8) #t]
-      [(core:word16) #t]
-      [(core:word32) #t]
-      [(core:word64) #t]
-      [(core:addr) #t]
-      [(core:float) #t]
-      [(core:double) #t]
-      [(core:unlifted) #f]
-      [(core:lifted) #f]
-      [(core:zero) #f]
-      [(core:tuple _) #f]
-      [(core:sum _) #f]))
+    (some? (rep-token r)))
 
   ;; Is x a lifted own top of the module, as at its binding?
   (define (fexport-binder? l x)

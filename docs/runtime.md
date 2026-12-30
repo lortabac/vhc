@@ -1515,7 +1515,7 @@ The RTS entry table:
 | `getRTSStatsEnabled` | `int (void)` (RtsAPI.h) | Stats.hsc | 0: no `+RTS -T`, also under `-s` (§11) |
 | `rts_setMainThread` | `void (StgWeak*)` (TopHandler.h) | TopHandler.hs | keeps the Weak# (an object), as GHC's `topHandlerPtr`. GHC reads it to throw HeapOverflow to main (`-M`); nothing reads it yet, and the deadlock step doesn't (D297) |
 | `setAllocLimitKill` | `void (bool, bool)` (rts/storage/GC.h) | AllocationLimitHandler.hs | sets sched's two flags, GHC's `allocLimitKill` (on by default) and `allocLimitRunHook` (`set-alloc-limit-flags!`). The hook flag is not read |
-| `forkOS_createThread` | `int (HsStablePtr)` (rts/OSThreads.h) | Conc/Bound.hs | -1, as GHC's non-threaded RTS. Unreachable: `forkOS` checks `rtsSupportsBoundThreads` first. So `forkOS_entry` (Conc/Sync.hs, the ccall re-import of a `foreign export`) has no entry: it is unreachable too |
+| `forkOS_createThread` | `int (HsStablePtr)` (rts/OSThreads.h) | Conc/Bound.hs | -1, as GHC's non-threaded RTS. Unreachable: `forkOS` checks `rtsSupportsBoundThreads` first. `forkOS_entry` (Conc/Sync.hs, the ccall re-import of a `foreign export`) is a foreign export: its slot is filled at start (Note [Foreign exports]), but with one capability nothing calls it, since `forkOS` fails |
 | `getMonotonicNSec` | `StgWord64 (void)` (rts/GetTime.h) | Clock.hsc | stats's `monotonic-ns`: `(current-time 'time-monotonic)` in ns. GHC uses `CLOCK_MONOTONIC`; `delay#` uses the same procedure |
 | `performGC` | `void (void)` (rts/storage/GC.h) | System/Mem.hs (`performMinorGC`) | gc's `gc-collect!` with generation 0, in a window (in (vhc runtime gc)) |
 | `performMajorGC`, `performBlockingMajorGC` | `void (void)` (rts/storage/GC.h) | System/Mem.hs | gc's `gc-collect!` with `(collect-maximum-generation)`, in a window (in (vhc runtime gc)) |
@@ -3926,6 +3926,11 @@ export's callback is its C name. The reset keeps the exports.
   A pending exception of such a caller is delivered at its next safe
   point after the return. GHC's non-threaded RTS exits 1 (programs do
   too).
+- The deadlock step also runs while a level is parked or main waits.
+  A callback thread blocked for good gets `BlockedIndefinitelyOnMVar`
+  (or its kin): `runIO`'s top handler prints it, exit 1. GHC's
+  non-threaded RTS keeps re-queueing the finished bound thread, so
+  its deadlock check never fires and the program hangs.
 - A wrapper's death message says `foreign callback`. GHC names the
   wrapper's stub label there (an export's C name is the same as
   GHC's).

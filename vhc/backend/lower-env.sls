@@ -44,9 +44,9 @@
           (only (vhc backend names) top-symbol capi-c-name)
           (only (vhc backend capi) same-capi? c-identifier? reserved-c-name?)
           (only (vhc backend rep) box-con? ex-co-count no-atom-var? nospec-name?
-                rep-token token-rep erased-decl? flat-reps rep-width
-                sum-slot-reps make-top-facts value-kind? new-kind-memo memo-kind!
-                memo-own-kind! param-reps alias-var)
+                rep-token token-ctype signature-string erased-decl? flat-reps
+                rep-width sum-slot-reps make-top-facts value-kind? new-kind-memo
+                memo-kind! memo-own-kind! param-reps alias-var)
           (only (vhc backend primops) lookup-primop lookup-pseudoop)
           (only (vhc backend imports) imports-fun-arity
                 imports-evaluated?)
@@ -745,14 +745,6 @@
       (make-wsig none (some (string-append "foreign import wrapper " label
                                            ": no C type for "
                                            (print-fragment print-ty t)))))
-    ;; RUN ARG* > RES, tokens one space apart.
-    (define (sig-text io? toks res-tok)
-      (call-with-string-output-port
-       (lambda (out)
-         (put-string out (if io? "io" "pure"))
-         (for-each (lambda (tok) (put-string out " ") (put-string out tok)) toks)
-         (put-string out " > ")
-         (put-string out res-tok))))
     (let* ([ft (split-foreign-type ty)]
            [args (map (lambda (t) (pair t (c-arg-token env t))) (foreign-type-args ft))]
            [res (foreign-type-res ft)]
@@ -764,9 +756,9 @@
          ;; No arg token is missing here (bad is none): the "" is never
          ;; used.
          (make-wsig (some (string->utf8
-                           (sig-text (foreign-type-io? ft)
-                                     (map (lambda (a) (or (snd a) "")) args)
-                                     res-token)))
+                           (signature-string (foreign-type-io? ft)
+                                             (map (lambda (a) (or (snd a) "")) args)
+                                             res-token)))
                     none)]
         [else (no-c res)])))
 
@@ -895,13 +887,6 @@
               [t (or (lookup-top env name)
                      (error 'fexport-entry "fexport of no own top" name))])
          (ir:make-fexport_entry cname args res (foreign-type-io? ft) (topinfo-var t)))]))
-
-  ;; The C type of the signature token tok (not void).
-  (define (token-ctype tok)
-    (if (string=? tok "bool")
-        ir:c_bool
-        (ir:make-c_rep (token-rep tok))))
-
 
   ;; The token of a box decl d: its field's rep. none when d is no box.
   (define (box-token d)

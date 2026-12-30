@@ -336,7 +336,7 @@
 ;; transaction (the nest is invalid) and freeze thunks that have the
 ;; raise code already: a Chez error in freeze-update-list!. The walk
 ;; and the head cut are one window, so that can't happen. (Review
-;; probe of T04a, rt-probe-walk.ss.)
+;; probe of S03.T04a, rt-probe-walk.ss.)
 (define (make-chain n m1 m2)
   (let loop ([i 0]
              [inner (make-thunk1 (lambda (self fv)
@@ -426,7 +426,7 @@
 ;; atomically frame's head). The restart keeps it in the frozen
 ;; record and the resume in run 2 puts a copy back (D303). The copy's
 ;; landing pops to the resumer's list, so the raise in run 2 lands at
-;; the new atomically frame. (Review probe of T04a, round 2,
+;; the new atomically frame. (Review probe of S03.T04a, round 2,
 ;; rt-probe-frame.ss.)
 (let* ([tv (prim:newTVar^ 0)]
        [runs 0]
