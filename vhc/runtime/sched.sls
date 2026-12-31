@@ -130,11 +130,13 @@
   #| Note [The switch]
 
   A thread that is not running keeps in its cont field what resumes
-  it: the call/1cc continuation taken by suspend!, or, for a thread
-  that never ran, its start procedure. Both take the wake value.
+  it: the call/1cc continuation taken by switch-away!, or, for a
+  thread that never ran, its start procedure. Both take the wake
+  value.
 
-  suspend! is the one capture point. It stores k, switch-out!s the
-  thread and runs run-next!. yield# queues the thread first, block!
+  switch-away! is the one capture point, through suspend! and
+  suspend-runnable! (which also runs the switch-in hook). It stores
+  k, switch-out!s the thread and runs run-next!. yield# queues the thread first, block!
   does not. run-next! pops the next thread and switch-in!s it: the
   live state comes back from its fields, cont is cleared (a second
   resume is then a named error, and the stack can go), and cont is
@@ -152,7 +154,7 @@
 
   call/1cc for the switch. deliver-pending!'s call/cc promotes the
   thread's active one-shot continuations to multi-shot ones (csug,
-  call/1cc): its suspend! one and its frame escapes still work, they
+  call/1cc): its switch-away! one and its frame escapes still work, they
   just cost a copy (D278 (4), Note [Delivery]).
 
   A thread woken by its op keeps the value: wake! with a value that is
@@ -160,8 +162,9 @@
   marker over such a value: it writes it only on a thread still
   blocked, after the hook took it off its queue (Note [Delivery]).
 
-  The timer handler is a capture point too, through suspend!: it
-  queues the thread first, as yield# (Note [The timer]).
+  The timer handler is a capture point too, through
+  suspend-runnable!: it queues the thread first, as yield# (Note [The
+  timer]).
   |#
 
   #| Note [Windows in sched]
@@ -271,9 +274,10 @@
     next thread's switch-in! arms.
   - Else: arm again and return, no capture.
   - A switch inside a transaction is fine (the log, D286). When the
-    thread runs again, end-slice! calls the switch-in hook, which
-    validates the transaction (Note [In-flight validation]). A
-    check-only expiry makes no switch, so no hook.
+    thread runs again, suspend-runnable!'s return calls the switch-in
+    hook before the slice starts. It validates the transaction (Note
+    [In-flight validation]). A check-only expiry makes no switch, so
+    no hook.
   Signals need no check here: the Chez signal handler starts the
   handler thread itself, at the back of the queue (D296, Note
   [Signals] in (vhc runtime rts)). It runs at the next switch.
@@ -854,16 +858,19 @@
   forever (Note [STM Validation]'s [a,b] with a /= b), so it must be
   stopped before its commit.
 
-  - When. Right after suspend! returns in yield# and at a slice's end
-    (end-slice!), prim:yield^ and end-slice! call stm-switch-in-hook,
-    count 0. Not after a block (GHC validates only when why_blocked
-    is NotBlocked), and not after a check-only expiry (no switch).
+  - When. In suspend!'s return window after yield# and a slice's end
+    (suspend-runnable!), count 1, before the enable that starts the
+    slice. The Chez timer is stopped while interrupts are off, so the
+    check uses no tick of the slice (D313). Not after a block (GHC
+    validates only when why_blocked is NotBlocked), and not after a
+    check-only expiry (no switch).
     GHC validates at every return to its scheduler; VHC at these two
     points only, so a zombie runs up to one more slice. A zombie
     after a block is stopped at its next yield#, slice end or commit
     (§11).
-  - What. stm's validate-in-flight!: in one window, with a trec set,
-    check the whole nest (valid-nest?, stmValidateNestOfTransactions).
+  - What. stm's validate-in-flight!: in sched's window, with a trec
+    set, check the whole nest (valid-nest?,
+    stmValidateNestOfTransactions).
     Invalid: restart-transaction!. Nothing is kept across a switch.
   - The restart (restart-transaction!, count 1). Find the atomically
     frame af. With call/cc take K, and freeze the update list from
@@ -887,14 +894,16 @@
     prim:atomically^ again, reading nothing it closed over (Note [STM
     frames] in (vhc runtime stm)).
   - A resumer of the frozen thunks continues K: restart-transaction!
-    gives 'resume, validate-in-flight! enables, and the old thunk's
-    code runs on to its update. The stm code below is never re-run.
+    gives 'resume, switch-away! enables, and the old thunk's code
+    runs on to its update. The stm code below is never re-run.
   - The hook reads (current-thread). In a resumer of a thunk frozen
-    at a delivery in yield# (K holds suspend!'s return, before the
-    hook), the hook runs in the resumer and checks the resumer's own
-    transaction. That is right: it is the resumer's.
+    at a delivery in yield# (K holds deliver-pending!'s return in
+    switch-away!, before the hook), the hook runs in the resumer and
+    checks the resumer's own transaction. That is right: it is the
+    resumer's.
   - Fairness (D282): the switch has happened already and switch-in!
-    armed the slice. The restart arms nothing.
+    armed the slice, but it starts only at the enable. The restart
+    arms nothing, and the re-run has the whole slice.
 
   GHC condemns the trec and returns a dummy result into the
   ATOMICALLY_FRAME, whose commit fails and re-runs. VHC escapes to
@@ -945,7 +954,8 @@
   (define stm-remove-hook (lambda (t) #f))
 
   ;; stm's validate-in-flight!, set by stm at load. Called with no
-  ;; argument and the count at 0 (Note [In-flight validation]).
+  ;; argument at count 1, and returns at count 1 (Note [In-flight
+  ;; validation]).
   (define stm-switch-in-hook (lambda () (void)))
 
   ;; stm's abort-transaction!, set by stm at load. Called by
@@ -1130,10 +1140,9 @@
     (not (and (null? run-head) (not (waiters?)))))
 
   ;; The end of t's slice, from timer-expired!'s window: switch to the
-  ;; next thread, or arm again (Note [The timer]). After the switch,
-  ;; the switch-in hook (Note [In-flight validation]): so suspend! is
-  ;; not a tail call, and the handler's frame stays until the hook
-  ;; returns.
+  ;; next thread, or arm again (Note [The timer]). The switch runs the
+  ;; switch-in hook before the slice starts (suspend-runnable!, Note
+  ;; [In-flight validation]).
   (define (end-slice! t)
     (cond
       [(not (switch-due? t))
@@ -1142,8 +1151,7 @@
       [else
        (set! timer-switches (+ timer-switches 1))
        (enqueue! t)
-       (suspend! return-0)
-       (stm-switch-in-hook)]))
+       (suspend-runnable!)]))
 
   ;; fork#: the parent keeps at most quick-switch-ticks of its slice.
   ;; Interrupts off.
@@ -1516,7 +1524,16 @@
   ;; when an async exception took the thread off the queue it waited
   ;; in (GHC's stg_block_* return frames). An MVar op runs again; the
   ;; others give 0 (return-0). Called only in a resumer (D278 (1)).
-  (define (suspend! resume)
+  (define (suspend! resume) (switch-away! resume #f))
+
+  ;; suspend! for a thread that stays runnable (yield#, a slice's
+  ;; end): the return also runs the switch-in hook, at count 1,
+  ;; before the enable that starts the slice (Note [In-flight
+  ;; validation]).
+  (define (suspend-runnable!) (switch-away! return-0 #t))
+
+  ;; suspend!'s body. validate?: run the switch-in hook at the return.
+  (define (switch-away! resume validate?)
     (let* ([t (current-thread)]
            [v (call/1cc
                (lambda (k)
@@ -1524,19 +1541,26 @@
                  (switch-out! t)
                  (run-next!)))])
       ;; Count 1. Read the current thread again: in a resumer this code
-      ;; runs in another thread than the one that blocked.
+      ;; runs in another thread than the one that blocked. The hook
+      ;; goes after a delivery: deliver-pending! returns only in a
+      ;; resumer, and the hook then checks the resumer's transaction.
       (let ([me (current-thread)])
         (cond
           [(eq? v async-marker)
            (when (pair? (thread-pending me))
              (deliver-pending!))
+           (when validate? (stm-switch-in-hook))
            (enable-interrupts)
            (resume)]
           [(deliverable? me)
            (deliver-pending!)
+           (when validate? (stm-switch-in-hook))
            (enable-interrupts)
            v]
-          [else (enable-interrupts) v]))))
+          [else
+           (when validate? (stm-switch-in-hook))
+           (enable-interrupts)
+           v]))))
 
   ;; Blocks the current thread on reason (thread-blocked-on says what
   ;; it can be) until wake!. status is the code threadStatus# gives
@@ -2234,15 +2258,14 @@
   ;; forkOn# cap action s: cap is ignored (one capability).
   (define (prim:forkOn^ cap action) (fork-on! action))
 
-  ;; yield# s: to the back of the run queue. Queued before suspend!
-  ;; stores its cont: nothing runs in between, interrupts are off.
-  ;; Then the switch-in hook (Note [In-flight validation]).
+  ;; yield# s: to the back of the run queue. Queued before
+  ;; suspend-runnable! stores its cont: nothing runs in between,
+  ;; interrupts are off. Its return runs the switch-in hook (Note
+  ;; [In-flight validation]).
   (define (prim:yield^)
     (disable-interrupts)
     (enqueue! (current-thread))
-    (let ([v (suspend! return-0)])
-      (stm-switch-in-hook)
-      v))
+    (suspend-runnable!))
 
   ;; delay# us s: sleeps at least us microseconds (Note [Timers and
   ;; IO]).
