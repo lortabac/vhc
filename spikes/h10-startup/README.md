@@ -18,7 +18,7 @@ Not part of `make build` or `make ci`. Linux with GNU tools (`cp -s`,
   of the store"), `GHC` (default `ghc`, must be 9.14.1), `BENCH_CPU`
   (see "What is pinned"), `H10_GROUPA` (see "Group A").
 - `--quick`: 5 runs, 1 build, vfasl on the closure only, about 50 s
-  (about 2 minutes with group A). The full run: 20 runs, 5 builds,
+  (about 2.5 minutes with group A). The full run: 20 runs, 5 builds,
   vfasl on all the modules of `TRUNK_OBJ` (and the uncompressed
   variant), about 6 to 10 minutes. Agents run only `--quick`; the
   coordinator runs the full one.
@@ -81,6 +81,7 @@ setup (its result is not a row). Without `BENCH_CPU` nothing is pinned
 | `run.sh` | the whole run; sources `spikes/m2-bench/common.sh` (checks, pin, H rows, the no-new-files guard) |
 | `Hello.hs` | `main = putStrLn "Hello, world!"` |
 | `Heavy.hs` | `printf`, `read` at Int and Double, `show` of a list |
+| `ConcHello.hs` | one `forkIO` and an `MVar` handoff, then a line; it also names `forkOS`, so the closure has `GHC.Internal.Conc.Bound` (M4/S07) |
 | `empty.ss` | an empty script: the Chez floor |
 | `walk.ss EXE MODLIST [--check]` | loads the fasl objects of an exe one entry at a time, as `load` does; times `fasl-read` and the run of each entry (on a vfasl exe an entry is a whole module: read maps and relocates it, run is its top-level init); segments: runtime, each module |
 | `plan.ss WRITE ROOT.vcore DIR...` | what vhc-link does before it writes: `static-modules`, `plan-program`, `load-program!` (the trial load), a copy of the closure; the closure in load order; ref chains for the biggest modules |
@@ -95,11 +96,11 @@ checked.
 ## What run.sh does
 
 1. Setup: the checks, the sources, the expected outputs, the H rows.
-2. Builds under `R/build`: `Hello` and `Heavy` with `tools/trunk-hc.sh
+2. Builds under `R/build`: `Hello`, `Heavy` and `ConcHello` with `tools/trunk-hc.sh
    -O1 -rtsopts` and with `ghc -package-env - -O1 -rtsopts`; `rtonly`,
    an exe of the runtime objects and a tiny `main` (the core fixtures
    of `tests/run/core`, no store).
-3. `plan.ss` on Hello and Heavy (and the group A program) against
+3. `plan.ss` on Hello, Heavy and ConcHello (and the group A program) against
    `V/obj` and `TRUNK_OBJ`: the closure (D99) per unit against the
    `.vbi` count, the static scan, the plan, the trial load, the write.
 4. vfasl (only on a `fasl` store): `vfasl.ss` on the closures (quick) or on every module (full)
@@ -143,11 +144,12 @@ budget. Tested on `bench/a/rewrite` (a `Main.lhs`) in the sandbox.
 
 | tag | unit | what |
 |---|---|---|
-| `h10.NAME.wall`, `.init`, `.outside-init` | s | wall, `INIT` elapsed, and (wall of the `-s` run) minus `Total` elapsed. NAME: `hello.vhc`, `hello.ghc`, `heavy.vhc`, `heavy.ghc`, `rtonly`, `hello.vfasl`, `heavy.vfasl` (full: `hello.vfasl-nc`), `groupa.vhc`, `groupa.ghc`, `groupa.vfasl` |
+| `h10.NAME.wall`, `.init`, `.outside-init` | s | wall, `INIT` elapsed, and (wall of the `-s` run) minus `Total` elapsed. NAME: `hello.vhc`, `hello.ghc`, `heavy.vhc`, `heavy.ghc`, `conchello.vhc`, `conchello.ghc`, `rtonly`, `hello.vfasl`, `heavy.vfasl` (full: `hello.vfasl-nc`), `groupa.vhc`, `groupa.ghc`, `groupa.vfasl` |
 | `h10.NAME.exe-bytes`, `.rss` | bytes, KiB | size, max RSS of one run |
 | `h10.floor.true.wall`, `h10.floor.chez.wall` | s | exec of `true`; Chez with an empty script |
 | `h10.hello.vhc.cat` | s | `cat` of the exe, page cache (83 MB on a fasl store, 26 MB on a vfasl one) |
 | `h10.PROG.closure-modules`, `.closure-bytes`, `.closure.UNIT` | count, bytes | the closure (D99) per unit; the note has the unit's `.vbi` count |
+| `h10.hello.closure-conc-bound`, `h10.conchello.closure-conc-bound` | count | 1 if `GHC.Internal.Conc.Bound` is in the closure, else 0 (M4/S07) |
 | `h10.store.vbi` | count | `.vbi` files in the dirs (508 in the store, plus `Main`) |
 | `h10.scan.*` | ms | `static-all` (`static-modules` over `V/obj` and `TRUNK_OBJ`), `static-store`, `plan`, `trial-load`, `trial-load-vfasl`, `write` |
 | `h10.walk.NAME.*` | ms, count | `runtime` (read + run), `read`, `run`, `entries`, `bytes`, `gc-count`, `total` of the walk; `h10.walk.hello.top.MODULE-{ms,bytes,entries}` for the 10 biggest modules |
@@ -383,3 +385,57 @@ D117, Hello from clean (5 builds, median, s):
 
 The estimate is under 2 in every build here (the sandbox's range,
 1.65 to 2.02, crossed 2). D117 is still not met; carried to M5/M8.
+
+## M4 (S07)
+
+What changed since the reference run:
+
+- The store is the post-S06 one (vfasl, `store-kind vfasl`).
+- `rtonly` now links the runtime roots `runIO`/`runNonIO`;
+  `tophandler.vcore` is in `order`.
+- `trunk-native.ss` also lists ghc-internal's stub library (for
+  `forkOS_entry`, D309).
+
+**ConcHello.** `ConcHello.hs` forks one thread with `forkIO`, hands a
+string back in an `MVar`, and prints it. Built by trunk-hc and by
+`ghc -O1`, as Hello. Rows `h10.conchello.*`. Why: a program whose
+closure has `GHC.Internal.Conc.Bound` pays the `forkOS_entry` fill at
+start (about 0.3 ms; Q5). Hello does not.
+
+What decides is not the import of `Control.Concurrent`. It is a
+reference that reaches a binding of `GHC.Internal.Conc.Bound`:
+`forkOS`, `forkOSWithUnmask`, `isCurrentThreadBound`,
+`runInBoundThread`, `runInUnboundThread` or `rtsSupportsBoundThreads`
+(the closure is by module reachability, D99). So plain `forkIO` and
+`MVar` users don't pay the fill, and `System.Timeout.timeout` users do
+(it uses `rtsSupportsBoundThreads`). D309 (18) says "imports
+Control.Concurrent"; D314 (T04) corrects it.
+
+The planned program (`forkIO` alone) imports `Control.Concurrent` but
+reaches no such binding: its closure was Hello's, 166 modules. So
+ConcHello also names `forkOS`, in a branch on
+`rtsSupportsBoundThreads`. That is `False` on VHC and on `ghc` without
+`-threaded`, so `forkIO` runs and the output is the same. Now the
+closure has the module (167 modules).
+
+**The closure check.** `h10.PROG.closure-conc-bound` is 1 if the
+closure has `GHC.Internal.Conc.Bound`. ConcHello must have it, else
+exit 2: it would not test the fill. Hello's value is only a row (0).
+
+**Budget.** Hello and ConcHello medians under 0.5 s (D100, D257). Over
+0.5 s is a stop-and-ask. The fill itself is too small to see in wall
+time; T03's micro measures it.
+
+**Who runs what.** Agents run `--quick` (with `H10_GROUPA`). The
+coordinator and the human run the full one (the human through
+`spikes/m4-reference.sh`, T03).
+
+**A note.** The D117 "parts" (step 5) don't call `trunk_stubs`. That
+is a no-op for Hello, which has no C stubs.
+
+**Sandbox quick (2026-12-31, not a result).** `--quick` with
+`H10_GROUPA=bench/a/rewrite`, pinned to CPU 0, load about 5 (other
+work on the machine). Medians: Hello wall 0.353 s (INIT 0.336 s),
+ConcHello wall 0.333 s (INIT 0.299 s), Heavy wall 0.347 s, rtonly
+0.053 s, rewrite INIT 0.295 s. All under 0.5 s. `closure-conc-bound`
+0 for Hello, 1 for ConcHello. D117 ratio 0.84.

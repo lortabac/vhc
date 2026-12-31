@@ -1,6 +1,8 @@
 #!/bin/sh
 # H10: start-up of a hello-world executable (S07.T05, spec §14 item 1,
 # D99, D100, D117). Not in the build, not in ci. See README.md.
+# M4/S07 added ConcHello (one forkIO and an MVar) and the
+# closure-conc-bound rows.
 #
 # Usage: run.sh [--quick] SCHEME R
 #   SCHEME  the Chez binary (absolute)
@@ -172,8 +174,9 @@ secs() {
 
 # --- the sources and the expected output -----------------------------
 
-cp "$H10/Hello.hs" "$H10/Heavy.hs" "$SRC/" || m2_die "cannot copy the sources"
+cp "$H10/Hello.hs" "$H10/Heavy.hs" "$H10/ConcHello.hs" "$SRC/" || m2_die "cannot copy the sources"
 printf 'Hello, world!\n' > "$O/exp.hello"
+printf 'Hello from a thread!\n' > "$O/exp.conchello"
 printf '42 2.500 [42,43,44]\n' > "$O/exp.heavy"
 cp "$M2_ROOT/tests/run/core/main/normal/stdout" "$O/exp.rtonly" || m2_die "no rtonly expected"
 
@@ -198,8 +201,10 @@ ghc_build() {
 
 trunk_build hello.vhc "$SRC/Hello.hs"
 trunk_build heavy.vhc "$SRC/Heavy.hs"
+trunk_build conchello.vhc "$SRC/ConcHello.hs"
 ghc_build hello.ghc "$SRC/Hello.hs"
 ghc_build heavy.ghc "$SRC/Heavy.hs"
+ghc_build conchello.ghc "$SRC/ConcHello.hs"
 
 # The runtime-only exe: the small ghc-internal of tests/run/core and
 # its main, no store.
@@ -231,8 +236,10 @@ root_vcore() {
 }
 V_hello=$B/hello.vhc.o/vhc-trunk
 V_heavy=$B/heavy.vhc.o/vhc-trunk
+V_conchello=$B/conchello.vhc.o/vhc-trunk
 ROOT_hello=$(root_vcore "$V_hello") || exit 2
 ROOT_heavy=$(root_vcore "$V_heavy") || exit 2
+ROOT_conchello=$(root_vcore "$V_conchello") || exit 2
 
 # The C libraries of the store, one per line.
 NATIVES=$(cd "$M2_ROOT" && "$SCHEME" --libdirs "$LIBDIRS" --libexts .sls \
@@ -266,7 +273,21 @@ run_plan() {
 
 run_plan "$O/closure.hello.bin" "$ROOT_hello" "$O/plan.hello.tsv" "$V_hello/obj" "$TRUNK_OBJ"
 run_plan "$O/closure.heavy.bin" "$ROOT_heavy" "$O/plan.heavy.tsv" "$V_heavy/obj" "$TRUNK_OBJ"
-rm -f "$O/closure.hello.bin" "$O/closure.heavy.bin"
+run_plan "$O/closure.conchello.bin" "$ROOT_conchello" "$O/plan.conchello.tsv" \
+  "$V_conchello/obj" "$TRUNK_OBJ"
+rm -f "$O/closure.hello.bin" "$O/closure.heavy.bin" "$O/closure.conchello.bin"
+
+# conc_bound NAME: 1 if the closure of NAME has GHC.Internal.Conc.Bound
+# (the module of forkOS_entry, D309), else 0. A row. ConcHello must
+# have it, else it does not test the forkOS_entry fill: exit 2.
+conc_bound() {
+  awk -F'\t' '$1 == "mod" && $2 ~ /:GHC\.Internal\.Conc\.Bound$/ { f = 1 }
+    END { print f + 0 }' "$O/plan.$1.tsv"
+}
+cb_hello=$(conc_bound hello)
+cb_conchello=$(conc_bound conchello)
+[ "$cb_conchello" = 1 ] ||
+  m2_die "ConcHello's closure has no GHC.Internal.Conc.Bound: it does not test the forkOS_entry fill"
 
 # --- group A, the build and the closure -------------------------------
 # As tools/bench-suite.sh does: the main file (Main.hs or Main.lhs) and
@@ -488,7 +509,8 @@ fi
 
 # --- 4. the runs ------------------------------------------------------
 
-NAMES="hello.vhc hello.ghc heavy.vhc heavy.ghc rtonly floor.true floor.chez"
+# No conchello.vfasl: on a fasl store ConcHello runs only as vhc and ghc.
+NAMES="hello.vhc hello.ghc heavy.vhc heavy.ghc conchello.vhc conchello.ghc rtonly floor.true floor.chez"
 if [ $VF -eq 1 ]; then
   NAMES="$NAMES hello.vfasl heavy.vfasl"
   [ $M2_QUICK -eq 1 ] || NAMES="$NAMES hello.vfasl-nc"
@@ -526,6 +548,7 @@ expect_of() {
   case $1 in
     hello.*) echo "$O/exp.hello" ;;
     heavy.*) echo "$O/exp.heavy" ;;
+    conchello.*) echo "$O/exp.conchello" ;;
     rtonly) echo "$O/exp.rtonly" ;;
     groupa.*) echo "$ga/expected/norm/stdout" ;;
     *) echo - ;;
@@ -756,6 +779,12 @@ plan_rows() {
 }
 plan_rows hello "$O/plan.hello.tsv"
 plan_rows heavy "$O/plan.heavy.tsv"
+plan_rows conchello "$O/plan.conchello.tsv"
+
+one_row h10.hello.closure-conc-bound "$cb_hello" count \
+  "1 if GHC.Internal.Conc.Bound is in the closure"
+one_row h10.conchello.closure-conc-bound "$cb_conchello" count \
+  "1 if GHC.Internal.Conc.Bound is in the closure; must be 1"
 if [ $GA -eq 1 ]; then
   plan_rows groupa "$O/plan.groupa.tsv"
 fi
