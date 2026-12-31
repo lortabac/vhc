@@ -12,9 +12,10 @@
 ;;;
 ;;; A second section (D312) does it under the real scheduler, in a
 ;;; child process: the runtime libraries it imports (15), from source,
-;;; with the flag on and quick-switch-ticks 1. Its handler calls timer-expired! at -C0, so
-;;; threads switch at almost every check while they force shared
-;;; thunks, pass MVars and run STM transfers. Copy A trips there too.
+;;; with the flag on and quick-switch-ticks 1. Its handler calls
+;;; timer-expired! at -C0, so threads switch at almost every check
+;;; while they force shared thunks, pass MVars and run STM transfers.
+;;; Copy A trips there too.
 ;;; See Note [No interrupt check in the windows] in thunk.sls.
 (import (chezscheme) (tests harness) (tests rt-util) (vhc runtime thunk))
 
@@ -296,12 +297,13 @@
 ;;; Under the real scheduler (D312)
 
 ;; The child: args MODE N NOOBJ, MODE clean or broken. It loads the
-;; runtime libraries it imports from source, in memory, with two edits: the flag on
-;; in thunk.sls, and quick-switch-ticks 1 in sched.sls. broken adds
-;; copy A's call after the claim. Every library compiles from source:
-;; each source root gets the empty object dir NOOBJ. Its handler calls
-;; the real timer-expired! at -C0. It prints one "key value" line per
-;; result. A hit count that is not 1 exits 2.
+;; runtime libraries it imports from source, in memory, with two
+;; edits: the flag on in thunk.sls, and quick-switch-ticks 1 in
+;; sched.sls. broken adds copy A's call after the claim. Every
+;; library compiles from source: each source root gets the empty
+;; object dir NOOBJ. Its handler calls the real timer-expired! at -C0.
+;; It prints one "key value" line per result. A hit count that is not
+;; 1 exits 2.
 (define window-child
   '((import (chezscheme))
     (define args (command-line-arguments))
@@ -369,31 +371,21 @@
                   '(thunk sched stm mvar)))
     (say 'objfiles (length (filter library-object-filename runtime-libs)))
 
-    ;; The handler. A fire in a window only re-arms: it is bad. Since
-    ;; D288 a switch returns through the switch-in hook, a call, so its
-    ;; check fires on the new thread's 1-tick slice. Calling
-    ;; timer-expired! there would switch forever. So a fire while the
-    ;; thread is in timer-expired! only re-arms too (nested). The hook
-    ;; can leave timer-expired! by a jump: an in-flight transaction
-    ;; that fails validation restarts. So atomically! clears the slot
-    ;; at the start of each transaction body.
+    ;; The handler. A fire in a window only re-arms: it is bad. Else
+    ;; it calls the real timer-expired!. No guard is needed: the
+    ;; switch-in hook runs before the new slice starts (D313), so the
+    ;; hook takes no tick. A few fires still land in a switch's return
+    ;; (collect requests); they switch again, as in production. Before
+    ;; D313 the hook's check used the 1-tick slice and this handler
+    ;; livelocked.
     (define fires 0)
     (define bad 0)
-    (define nested 0)
-    (define in-switch (make-fxvector 4096 0))
     (define (handler)
       (set! fires (+ fires 1))
-      (let ([t (current-thread)])
-        (cond
-          [(not t) (timer-expired!)]
-          [(window-open?) (set! bad (+ bad 1)) (set-timer 1)]
-          [(fx= 1 (fxvector-ref in-switch (thread-id t)))
-           (set! nested (+ nested 1))
-           (set-timer 1)]
-          [else
-           (fxvector-set! in-switch (thread-id t) 1)
-           (timer-expired!)
-           (fxvector-set! in-switch (thread-id t) 0)])))
+      (cond
+        [(not (current-thread)) (timer-expired!)]
+        [(window-open?) (set! bad (+ bad 1)) (set-timer 1)]
+        [else (timer-expired!)]))
 
     ;; A Chez error in a forked thread is counted and ends it.
     (define errors 0)
@@ -407,13 +399,6 @@
                (handle-uncaught! c (lambda (c) (thread-exit! status-died))))
              (old-handler c)))))
     (define (spawn f) (prim:fork^ (lambda (s) (f) 0)))
-    ;; atomically#, with the thread's in-switch slot cleared at the
-    ;; start of each run of the body (see the handler).
-    (define (atomically! body)
-      (prim:atomically^
-       (lambda (s)
-         (fxvector-set! in-switch (thread-id (current-thread)) 0)
-         (body s))))
     (define (done? t)
       (let ([s (thread-status t)]) (or (= s status-finished) (= s status-died))))
     (define (wait-until secs pred)
@@ -505,7 +490,7 @@
     (define retries 0)
     (define gate-takes (* workers (quotient (+ n 7) 8)))
     (define (transfer! a b)
-      (atomically!
+      (prim:atomically^
        (lambda (s)
          (let ([x (prim:readTVar^ (vector-ref tvs a))])
            (prim:writeTVar^ (vector-ref tvs a) (- x 1))
@@ -517,11 +502,11 @@
         (shape! (+ (* w n) i))
         (transfer! (fxmod (+ i w) ntv) (fxmod (+ i w w 1) ntv))
         (when (fx= 0 (fxmod i 8))
-          (atomically!
+          (prim:atomically^
            (lambda (s) (prim:writeTVar^ gate (+ 1 (prim:readTVar^ gate))))))))
     (define (gatekeeper)
       (do ([k 0 (+ k 1)]) ((= k gate-takes))
-        (atomically!
+        (prim:atomically^
          (lambda (s)
            (let ([g (prim:readTVar^ gate)])
              (if (eqv? g 0)
@@ -555,13 +540,10 @@
     (define (count-not-1 v k)
       (let loop ([j 0] [b 0])
         (if (= j k) b (loop (+ j 1) (if (= 1 (fxvector-ref v j)) b (+ b 1))))))
-    (say 'ids-ok (for-all (lambda (t) (< (thread-id t) 4096))
-                          (cons (current-thread) all)))
     (say 'finished finished?)
     (say 'fires fires)
     (say 'forces forces)
     (say 'bad bad)
-    (say 'nested nested)
     (say 'polls polls)
     (say 'wrong wrong)
     (say 'errors errors)
@@ -573,9 +555,6 @@
     (say 'waits-seen waits-seen)
     (say 'got-not-1 (count-not-1 got (* workers n)))
     (say 'retries retries)
-    (say 'slots-set
-         (let loop ([j 0] [k 0])
-           (if (= j 4096) k (loop (+ j 1) (+ k (fxvector-ref in-switch j))))))
     (say 'tv-sum
          (let loop ([j 0] [s 0])
            (if (= j ntv) s (loop (+ j 1) (+ s (prim:readTVarIO^ (vector-ref tvs j)))))))
@@ -624,7 +603,6 @@
             (and (fixnum? (get 'libs)) (> (get 'libs) 10)))
     (is "thunk, sched, stm and mvar are among them" #t 'core-libs)
     (is "no object file" 0 'objfiles)
-    (is "thread ids fit" #t 'ids-ok)
     (is "all threads finished" #t 'finished)
     (check-bad (get 'bad) (get 'polls))
     (is "all results right" 0 'wrong)
@@ -643,7 +621,11 @@
     (check! (string-append label ": fires >= forces")
             (and (fixnum? (get 'fires)) (fixnum? (get 'forces))
                  (>= (get 'fires) (get 'forces))))
-    (is "0 slots set at the end" 0 'slots-set)
+    ;; Every fire outside a window reached timer-expired!.
+    (check! (string-append label ": fires = expiries + bad")
+            (and (fixnum? (get 'fires)) (fixnum? (get 'expiries))
+                 (fixnum? (get 'bad))
+                 (= (get 'fires) (+ (get 'expiries) (get 'bad)))))
     (is "interrupts on after" #t 'ints-on)
     (is "head is #f after" #f 'head)))
 
