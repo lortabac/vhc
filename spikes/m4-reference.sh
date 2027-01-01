@@ -73,8 +73,10 @@
 # summary block).
 # Exit 0 ok; 2 a usage or setup problem; else the failed step's exit.
 set -u
-LC_ALL=C
-export LC_ALL
+# No global LC_ALL: make, ghc and ychr need the caller's locale (ychr
+# writes UTF-8). Only our own awk runs with LC_ALL=C, so it reads
+# 6.349 as a number under any locale. The spikes set their own.
+awk() { LC_ALL=C command awk "$@"; }
 
 die() { echo "m4-reference: $*" >&2; exit 2; }
 warn() { echo "m4-reference: warning: $*" >&2; }
@@ -515,7 +517,7 @@ stub_time() {
 }
 stub() {
   echo "stub $1"
-  env | grep -E '^(CABAL_DIR|S4_|S2_|M4_|H10_)' | sed 's/^/stub env: /'
+  env | grep -E '^(CABAL_DIR|S4_|S2_|M4_|H10_|LC_ALL=|LANG=)' | sed 's/^/stub env: /'
   [ "$STUB" != "fail-$1" ] || { echo "stub $1: failing on purpose" >&2; return 1; }
   case $1 in
     setup) ;;
