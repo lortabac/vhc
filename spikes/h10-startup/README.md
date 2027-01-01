@@ -7,6 +7,8 @@ Not part of `make build` or `make ci`. Linux with GNU tools (`cp -s`,
 
     timeout 3000 spikes/h10-startup/run.sh [--quick] SCHEME R
 
+The M4 reference run (step `h10`) is `spikes/m4-reference.sh`.
+
 - `SCHEME`: the Chez binary (absolute).
 - `R`: an absolute dir outside the repo (and outside the main
   checkout), and fresh: exit 2 if `R/vobj*` exists. We write only

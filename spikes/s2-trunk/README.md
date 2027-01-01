@@ -16,6 +16,8 @@ the `case` dispatch of the generated code (`profile.sh --gen`, see
 
     timeout 3600 spikes/s2-trunk/run.sh [--quick] SCHEME R
 
+The M4 reference run (step `s2`) is `spikes/m4-reference.sh`.
+
 - `SCHEME`: the Chez binary (absolute).
 - `R`: an absolute dir outside the repo (and outside the main
   checkout), fresh: exit 2 if `R/ghc-out`, `R/vhc-out`, `R/ghc-build`

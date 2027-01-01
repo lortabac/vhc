@@ -47,6 +47,8 @@ sh spikes/m4-micro/run.sh --quick SCHEME R   # agents and reviewers: seconds
 sh spikes/m4-micro/run.sh SCHEME R           # the coordinator: full sizes, load < 1
 ```
 
+The reference run (step `micro`) is `spikes/m4-reference.sh`.
+
 - Run it after `make build`, with `env -u CABAL_DIR`.
 - SCHEME is the Chez binary. R is an absolute dir outside the repo.
 - Everything is written under R:

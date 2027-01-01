@@ -39,6 +39,8 @@ sh spikes/s4-timer/run.sh --quick SCHEME R       # rewrite, norm, 2 rounds
 sh spikes/s4-timer/run.sh SCHEME R               # the full run
 ```
 
+The M4 reference run (step `s4`) is `spikes/m4-reference.sh`.
+
 The S01 results are D270; the S07 results go in D314 (T04). The data
 of the two S01 full runs is in this dir: `sandbox.tsv`,
 `sandbox-table.md`, `reference.tsv`, `reference-table.md`,
