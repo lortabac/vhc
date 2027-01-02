@@ -455,4 +455,54 @@ rows.awk on hand-made rows:
   line; q2 = 8 under, with its line; leak; ns-per-event,
   pct-at-rate, us-per-expiry.
 
-Result and Decision: D314 (T04).
+## Result
+
+Data: `reference.tsv` and `sandbox.tsv` (the run's `m4.tsv`), with
+`reference-table.md` and `sandbox-table.md`. Commit 7b7a29d, full
+mode, pinned (`BENCH_CPU=0`), internal variant, from
+`spikes/m4-reference.sh` (step `micro`). Reference (sandbox):
+
+- **force (Q4).** Master against `force-on`, paired: A +0.62 ns (CI
+  0.43 to 0.76; sandbox +0.20), B -0.10 ns (-0.07). The limit in A
+  is S10's 0.4 ns plus the control's 0.0785 = 0.4785 ns; the lower CI
+  end, 0.434, is under it: `within`, close. Medians: master 8.67 (8.19) ns in A and 8.86 (8.58)
+  in B; `force-on` 7.96 (8.01) and 8.81 (8.65); `force-claim` 5.42 (5.48)
+  and 6.06 (6.09).
+- **ffi.** `getpid` unsafe 41.2 (41.7) ns. The shipped safe call
+  (`hooks`) +7.7 (+7.1). `__collect_safe` alone +33.9 (+33.6) over that.
+  `__collect_safe` + hooks +41.7 (+40.6) ns, 2.01x (1.97x): over both
+  10 ns and 2x, 16 bytes per call. Dynamic call +2.1 ns over an
+  unsafe one, 16 bytes per call. errno transfer `abs-vhc` 6.85
+  (6.76) ns, `abs-old` 3.39 (3.37).
+- **callback.** 1.30 (1.31) µs, 1778 bytes allocated per round trip.
+  retained(10^5) - retained(10^4) = -1408 bytes: no leak.
+- **export.** The fill, cold: 0.562 (0.561) ms; new signature 281 (278) µs;
+  cached 0.62 µs.
+- **mask** (shape minus the empty base, information). `mask_` 18.1
+  (18.3) ns, `bracket` 59.0 (58.6), nested `mask_` 35.2 (35.5),
+  handler entered at 0 46.0 (46.4).
+- **event.** One Chez event with a far-off timer set, against none:
+  1.31 (1.23) ns, which is 0.033% at 250k ticks/ms. Bound (the larger
+  upper end of the call and loop estimates) 0.090% (0.163%; the
+  sandbox's loop CI leaves out the call median: `differs`).
+- **expiry.** 0.45 (0.70) us per expiry at a 0.1 ms quantum (CI of the
+  median 0.14 to 0.95 us; the quartiles cross 0).
+
+D267's parts with s4-timer: 0.924% + 0.090% = 1.014% (sandbox
+0.157%), under 2%.
+
+## Decision
+
+- Q4: within. The absolute 8.7 and 8.9 ns replace the 7.8 ns of spec
+  §8.2 (D314).
+- Q2's rule: over, so D305 (b) stands (plain safe calls, M12 flips to
+  `__collect_safe`).
+- A bare expiry with a shallow stack costs about 0.45 µs. D270's
+  49 µs is not this: it is the `-K` check's share on deep stacks
+  (s4-timer README). No cheaper clock.
+- Export 0.56 ms, under 1 ms: a note for S08, no change.
+- The mask rows are the whole cost of each shape. S05's +12 and +25 ns
+  were before/after deltas, so they are not comparable; against S05's
+  "after" figures (about 18 and 60 ns) nothing changed.
+- The callback and the dynamic call: information (no leak; a dynamic
+  call needs no cache by address).

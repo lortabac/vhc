@@ -980,3 +980,41 @@ moved a lot between the two sessions (anna 9.4 to 5.7, prolog 2.8 to
 8.3, infer 3.4 to 0.4), more than the ranges inside one session, so
 disjoint ranges in one session do not prove a repeatable gain. The
 carry stands.
+
+## M4 (S07)
+
+`spikes/m4-reference.sh` runs `run.sh` (full) in its step `s2`, on the
+post-S06 store, in the same session as the timer run. Data:
+`reference-m4.tsv` and `sandbox-m4.tsv` (the run's `sandbox.tsv`), with
+`reference-m4-table.md` and `sandbox-m4-table.md`. Commit 7b7a29d,
+pinned, 1 warm-up and 5 runs, 3 builds, GHC `-O1` rows from the same
+session. Nothing in this spike changed.
+
+### Result (M4, D314)
+
+R, reference (sandbox), against D256's reference run:
+
+| Program | R | D256 reference |
+|---|---|---|
+| anna | 5.80 (5.76) | 5.71 |
+| infer | 6.86 (6.73) | 6.80 |
+| prolog | 10.61 (10.60) | 10.40 |
+| rewrite | 22.82 (21.88) | 23.49 |
+| veritas | 8.07 (8.03) | 7.87 |
+| geometric mean | 9.51 (9.37) | 9.43 |
+
+- The mean is +0.8% on M3's, about the timer's share (s4's `on`
+  against `off`: +0.9%).
+- `bench-report` gives the same numbers (the script's own check
+  passed).
+- VHC `run_minus_init`, s: anna 20.07, infer 15.17, prolog 18.68,
+  rewrite 80.32, veritas 15.90. GHC: 3.46, 2.21, 1.76, 3.52, 1.97.
+- INIT 0.266 to 0.284 s (0.272 to 0.283).
+- RSS, MiB: anna 254, infer 215, prolog 196, rewrite 456, veritas 203.
+  GHC 8 to 23 MiB. D256 had 195 to 484 MiB (`rewrite` 484).
+
+### Decision (M4, D314)
+
+Reported only: the human set no threshold for R against M3. D267's
+2% is about the timer delta only (`on` against `off`), and it is met
+(s4-timer README). R is M5's.

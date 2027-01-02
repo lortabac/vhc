@@ -1,0 +1,35 @@
+H	script	spikes/s2-trunk/run.sh
+H	chez	10.4.1
+H	date	2027-01-01T22:06:53Z
+H	commit	7b7a29d
+H	kernel	7.2.13-100.fc43.x86_64
+H	nproc	24
+H	load-start	0.62 0.93 0.97
+H	cpu	0
+H	binary	/home/lorenzo/.local/share/chez/10.4.1/bin/scheme
+H	rts-variant	internal
+H	quick	0
+H	boot-dir	/home/lorenzo/Development/vhc/build/boot
+H	trunk-obj	/tmp/s07-out-dir/trunk-obj
+H	progs	anna infer prolog rewrite veritas
+H	mode	measured
+H	bench-runs	5
+H	build-runs	3
+H	build-cpus	0-3
+RH	ghc	a	anna	slow	3.630	3.460	0.000	3.460	15148	5
+RH	vhc	a	anna	slow	6.220	20.350	0.284	20.066	259780	5
+RH	ghc	a	infer	slow	0.830	2.210	0.000	2.210	23972	5
+RH	vhc	a	infer	slow	1.440	15.440	0.273	15.170	219676	5
+RH	ghc	a	prolog	slow	0.650	1.760	0.000	1.760	13132	5
+RH	vhc	a	prolog	slow	1.260	18.950	0.266	18.679	200460	5
+RH	ghc	a	rewrite	slow	0.670	3.520	0.000	3.520	8220	5
+RH	vhc	a	rewrite	slow	1.360	80.580	0.269	80.315	467260	5
+RH	ghc	a	veritas	slow	3.570	1.970	0.000	1.970	9208	5
+RH	vhc	a	veritas	slow	6.000	16.170	0.277	15.895	207456	5
+RATIO	anna	5.799
+RATIO	infer	6.864
+RATIO	prolog	10.613
+RATIO	rewrite	22.817
+RATIO	veritas	8.069
+GEOMEAN	9.510
+H	load-end	1.02 1.05 1.00

@@ -1,0 +1,42 @@
+date 2027-01-01T09:38:15+01:00
+host fedora2.home 7.2.13-100.fc43.x86_64
+git 0dee4da m4/s07-measure
+scheme /home/lorenzo/.local/share/chez/10.4.1/bin/scheme
+boot_dir /home/lorenzo/Development/vhc/build/boot
+nofib_dir /home/lorenzo/Development/vhc/deps/nofib
+trunk_obj /tmp/claude-1000/-home-lorenzo-Development-vhc/08a45d28-446b-4b9b-981d-a2e120c0d59b/scratchpad/s07/sandbox-ref/trunk-obj (OUT/trunk-obj)
+pins BENCH_CPU=0 S2_BUILD_CPUS=0-3 BENCH_JOBS=4
+ghc The Glorious Glasgow Haskell Compilation System, version 9.14.1
+cc cc (GCC) 15.3.1 20260722 (Red Hat 15.3.1-1)
+steps setup s4 s2 micro h10 tc
+stub 0
+step setup start 2027-01-01T09:38:15+01:00 load 1.78
+step setup end 2027-01-01T09:38:28+01:00 exit 2 load 1.83
+date 2027-01-01T09:40:24+01:00
+host fedora2.home 7.2.13-100.fc43.x86_64
+git 7b7a29d m4/s07-measure
+scheme /home/lorenzo/.local/share/chez/10.4.1/bin/scheme
+boot_dir /home/lorenzo/Development/vhc/build/boot
+nofib_dir /home/lorenzo/Development/vhc/deps/nofib
+trunk_obj /tmp/claude-1000/-home-lorenzo-Development-vhc/08a45d28-446b-4b9b-981d-a2e120c0d59b/scratchpad/s07/sandbox-ref/trunk-obj (OUT/trunk-obj)
+pins BENCH_CPU=0 S2_BUILD_CPUS=0-3 BENCH_JOBS=4
+ghc The Glorious Glasgow Haskell Compilation System, version 9.14.1
+cc cc (GCC) 15.3.1 20260722 (Red Hat 15.3.1-1)
+steps setup s4 s2 micro h10 tc
+stub 0
+step setup start 2027-01-01T09:40:24+01:00 load 0.69
+step setup end 2027-01-01T09:41:23+01:00 ok load 0.93
+wait-quiet 2027-01-01T09:41:23+01:00 load 0.93 waited 0 s
+step s4 start 2027-01-01T09:41:23+01:00 load 0.93
+step s4 end 2027-01-01T11:34:53+01:00 ok load 2.25
+wait-quiet 2027-01-01T11:44:54+01:00 load 0.82 waited 600 s
+step s2 start 2027-01-01T11:44:54+01:00 load 0.82
+step s2 end 2027-01-01T12:03:34+01:00 ok load 1.00
+wait-quiet 2027-01-01T12:04:04+01:00 load 0.61 waited 30 s
+step micro start 2027-01-01T12:04:04+01:00 load 0.61
+step micro end 2027-01-01T12:14:57+01:00 ok load 2.00
+wait-quiet 2027-01-01T12:16:27+01:00 load 0.83 waited 90 s
+step h10 start 2027-01-01T12:16:27+01:00 load 0.83
+step h10 end 2027-01-01T12:19:01+01:00 ok load 1.02
+step tc start 2027-01-01T12:19:01+01:00 load 1.02
+step tc end 2027-01-01T12:23:19+01:00 ok load 1.06

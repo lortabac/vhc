@@ -1,0 +1,78 @@
+== m4-reference summary: copy from here ==
+head 7b7a29d234e0ed95ac4f4ae962557339021cd622
+out /tmp/s07-out-dir
+done: setup s4 s2 micro h10 tc; not done: none (the rows of a step not done are old, partial or missing)
+failed: none
+load setup: start load 0.15
+load s4: start load 0.63; wait-quiet load 0.63 waited 0 s
+load s2: start load 0.62; wait-quiet load 0.62 waited 30 s
+load micro: start load 0.62; wait-quiet load 0.62 waited 30 s
+load h10: start load 0.61; wait-quiet load 0.61 waited 30 s
+load tc: start load 0.97
+setup trunk_obj /tmp/s07-out-dir/trunk-obj (OUT/trunk-obj)
+setup trunk-build from empty (OUT/trunk-obj): wall 43.4 s cpu 43.2 s peak-rss 2556060 KiB (2.44 GiB)
+setup trunk-build: status 0
+s4 H load-rounds 0.70 waited 30 s
+s4 E on 0.924 0.773 reliable below decides -0.492 0.325 -0.002 3.208
+s4 U all on 1.309 0.235 1.701 7021 186.4
+s4 us-per-expiry all on 186.4
+s4 U all nok -0.183 -0.988 0.048 6942 -26.4
+s4 W all 1.405 0.957 1.998 n/a n/a n/a
+s4 stderr: none
+s2 RATIO anna 5.799
+s2 RATIO infer 6.864
+s2 RATIO prolog 10.613
+s2 RATIO rewrite 22.817
+s2 RATIO veritas 8.069
+s2 GEOMEAN 9.510
+micro H load-bench 0.62 waited 0 s
+micro Q internal q4-A 0.6166 0.3655 0.9065 0.4342 0.7614 1.0766 paired:ctrl=0.0785 within
+micro Q internal q4-B -0.1001 -2.3724 0.3253 -2.1116 0.1133 0.9885 paired:ctrl=0.1044 within
+micro Q internal q4 0.6166 0.3655 0.9065 0.4342 0.7614 1.0766 paired:A within
+micro Q internal ctrl-force-A 0.0301 -0.1683 0.1551 -0.0278 0.0785 - paired -
+micro Q internal ctrl-force-B 0.0282 -0.1753 0.1251 -0.1044 0.0790 - paired -
+micro Q internal abs-A 8.6702 8.3852 8.8917 8.5376 8.7561 1.1116 abs above
+micro Q internal abs-B 8.8618 8.6967 9.0581 8.8279 8.9308 1.1361 abs above
+micro Q internal whnf-B -0.3337 -0.5552 -0.1732 -0.4262 -0.2550 - paired -
+micro Q internal on-claim-A 2.5557 2.5293 2.6017 2.5402 2.5631 - paired -
+micro Q internal on-claim-B 2.7438 2.6166 5.1819 2.6625 5.0561 - paired -
+micro Q internal q2 41.6859 41.3586 42.1363 41.3957 42.1268 2.0134 paired over
+micro Q internal hooks 7.6691 7.5381 7.8484 7.5394 7.8441 - paired -
+micro Q internal copy -0.5870 -0.6611 -0.5034 -0.6576 -0.5132 - paired same
+micro Q internal collect-safe 33.9203 33.6710 34.3044 33.6767 34.1229 - paired -
+micro Q internal vhc-old 3.4470 3.4085 3.4947 3.4095 3.4904 - paired -
+micro Q internal dyn 2.4066 1.6165 3.4150 1.6322 3.3877 1.0561 paired -
+micro Q internal callback 1304.0782 1294.7300 1310.8270 1297.4305 1307.1035 1.0188 abs -
+micro Q internal leak -1408 - - - - - bytes ok
+micro Q internal q5 0.5625 0.5583 0.5670 0.5590 0.5670 0.5625 abs under
+micro Q internal mask-mask 18.0750 17.7715 18.1990 17.6503 18.2010 - paired info
+micro Q internal mask-bracket 59.0161 58.8838 59.1849 58.8170 59.1909 - paired info
+micro Q internal mask-same 35.2328 35.1376 35.5196 35.1248 35.6545 - paired info
+micro Q internal mask-handler 46.0377 45.9740 46.1525 45.9720 46.1541 - paired info
+micro Q internal event-bound 0.0896 - - 0.0332 0.0896 - max-hi agrees
+micro Q internal ns-per-event-call 1.3106 1.2277 1.3683 1.2980 1.3298 - paired -
+micro Q internal ns-per-event-loop 1.1792 -7.5005 7.1779 -1.1015 3.5855 - paired -
+micro Q internal pct-at-rate-call 0.0328 0.0307 0.0342 0.0325 0.0332 - tpm=250000 -
+micro Q internal pct-at-rate-loop 0.0295 -0.1875 0.1794 -0.0275 0.0896 - tpm=250000 -
+micro Q internal us-per-expiry 0.4495 -0.6809 1.8795 0.1439 0.9499 - paired:180 -
+micro Q internal runtime-vs-bare-call 0.0217 - - - - - medians -
+micro Q internal runtime-vs-bare-loop -3.3885 - - - - - medians -
+micro S internal export cold - 0.562 0.552 0.581
+micro stderr: none
+D267 parts: s4 E on 0.924 % + micro event-bound 0.0896 % = 1.014 % (2% rule)
+h10 h10.hello.vhc.wall 0.27295 (0.2694 to 0.2789) s n=20 near
+h10 h10.hello.vhc.init 0.259 (0.253 to 0.264) s n=20 near
+h10 h10.conchello.vhc.wall 0.2758 (0.2705 to 0.2815) s n=20 near
+h10 h10.conchello.vhc.init 0.26 (0.253 to 0.264) s n=20 near
+h10 h10.heavy.vhc.wall 0.27605 (0.2730 to 0.2854) s n=20 near
+h10 h10.heavy.vhc.init 0.265 (0.260 to 0.271) s n=20 near
+h10 h10.rtonly.wall 0.0445 (0.0439 to 0.0463) s n=20
+h10 h10.rtonly.init 0.039 (0.038 to 0.040) s n=20
+h10 h10.groupa.vhc.wall 6.9422 (6.8714 to 7.0023) s n=5
+h10 h10.groupa.vhc.init 0.269 (0.262 to 0.270) s n=5 near
+h10 h10.hello.closure-conc-bound 0 (0 to 0) count n=1
+h10 h10.conchello.closure-conc-bound 1 (1 to 1) count n=1
+tc trunk-check: status 0
+tc rows 253 (253 expected) ok 253
+tc wall 260.2 s cpu 250.6 s peak-rss 619104 KiB (0.59 GiB)
+== end of the summary ==

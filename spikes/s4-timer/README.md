@@ -190,7 +190,9 @@ Every config must also say `prims-variant internal`. The portable
 variant has no `-K` walk (`stack-walk` gives `#f`), so there `on`
 would be `nok` without a sign.
 
-Switches and walk hops are only reported: group A has one thread.
+Switches and walk hops are only reported: group A forks no
+thread of its own. The count copy shows a few switches (anna 100,
+prolog 1); not looked for.
 The detail plan asked "nok: no check-only expiries". That can't tell
 `nok` from `on`: the default `-K` is so big that `arm-chunk!` never
 splits a slice in `on` either. So the check that tells them apart is
@@ -244,12 +246,53 @@ precise number.
   copy has about 8 KB more bytes and the same code.
 - The sandbox gives only before/after numbers; the human's reference
   run decides (D267 (1)).
-- One thread: no switches, and the 1000 ticks of `fork#` are not
-  measured.
+- Group A forks no thread of its own, so the 1000 ticks of `fork#`
+  are not measured.
 - Rotation: 12 rounds over 3 configs puts each config in each slot 4
   times.
 
-**Results** go in D314 (T04).
+### Result (M4, D314)
+
+Data: `reference-m4.tsv` and `sandbox-m4.tsv` (the run's `timer.tsv`),
+their tables `reference-m4-table.md` and `sandbox-m4-table.md`, and
+`reference-m4-machine.txt`. Both runs: commit 7b7a29d, 12 rounds,
+from `spikes/m4-reference.sh` (step `s4`). Reference (sandbox):
+
+- `on` against `off`: E +0.924% (-0.006%), S 0.773% (2.729%).
+  Reference reliable, sandbox unreliable (its `off` spread is 14 to
+  30%, the reference's 0.9 to 3.7%). Verdict `below` in both.
+- `nok` against `off`: E +0.030% (+0.447%), S 0.457% (1.248%).
+- RSS of `on` -0.49% (-0.59%), GC time +0.33% (+2.14%).
+- Per program, `on` against `off`, paired median: anna +0.60%
+  (+0.91), infer -0.20% (-0.58), prolog +2.09% (+0.39), rewrite
+  +0.80% (-0.72), veritas +1.59% (+2.47).
+- Expiries (count copy), all programs: `on` 7021 (7054), `nok` 6942
+  (6986), `off` 0.
+- µs per expiry (U rows): `on` 186 (-159), `nok` -26 (-24). The
+  `on` delta is 1.31 s (q1 to q3 0.24 to 1.70 s) over 7021 expiries.
+  It is the `-K` check's share, not noise (see the next item).
+- `on` − `nok` (W rows, the `-K` check), same round: +1.41 s over the
+  five programs (q1 to q3 0.96 to 2.00 s; sandbox +0.05 s). Paired:
+  prolog +1.52%, rewrite +1.01%, veritas +1.23%, all with q1 above 0;
+  anna and infer about 0. That is about 200 to 320 µs per expiry on
+  the three. `walk_hops` is the last walk only (0), so what inside
+  the `-K` path costs is not known.
+- The micro's `expiry` rows: 0.45 (0.70) µs per expiry, with a shallow
+  stack.
+
+D267's parts: `on` 0.924% + the armed event path from
+`m4-micro` (0.090%) = 1.014% (sandbox 0.157%). Under 2%.
+
+### Decision (M4, D314)
+
+No stop-and-ask. Option A (D270) stands: one expiry per slice, armed
+in every program. D274's open item is answered: the cost on deep
+stacks is the `-K` check, not the clock. D270's 49 µs is the same
+share. The clock part (`nok` against `off`) is E +0.030% (+0.447%), a
+delta of -0.18 s (-0.17 s): no cheaper clock. The `fork#` 1000 ticks
+are not tuned (group A never forks): a note for S08. So is the `-K`
+check's cost, about 1% of R on prolog, rewrite and veritas: a §14
+item for M5.
 
 ## Rows (`R/timer.tsv`, tab separated)
 
