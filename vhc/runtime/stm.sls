@@ -843,18 +843,17 @@
 
   ;;; In-flight validation
 
-  ;; sched's switch-in hook, after yield# and a slice's end. Count 0.
-  ;; Inside a transaction, validates the whole nest in one window;
-  ;; invalid, the transaction runs again (restart-transaction!). Gives
-  ;; nothing. GHC's schedulePostRunThread (rts/Schedule.c). See Note
-  ;; [In-flight validation] in (vhc runtime sched).
+  ;; sched's switch-in hook, after yield# and a slice's end. Count 1,
+  ;; in sched's window, before the slice starts; returns at count 1.
+  ;; Inside a transaction, validates the whole nest; invalid, the
+  ;; transaction runs again (restart-transaction!). Gives nothing.
+  ;; GHC's schedulePostRunThread (rts/Schedule.c). See Note [In-flight
+  ;; validation] in (vhc runtime sched).
   (define (validate-in-flight!)
-    (disable-interrupts)
     (let ([tr (thread-trec (current-thread))])
       ;; restart-transaction! returns only in a resumer, count 1.
       (when (and tr (not (valid-nest? tr)))
-        (restart-transaction!))
-      (enable-interrupts)))
+        (restart-transaction!))))
 
   ;;; Async exceptions
 

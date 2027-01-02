@@ -18,6 +18,7 @@
         (vhc runtime thread)
         (vhc runtime sched)
         (only (vhc runtime mvar) prim:newMVar^ prim:takeMVar^ prim:putMVar^)
+        (only (vhc runtime async) prim:killThread^)
         (only (vhc runtime cont) prim:newPromptTag^ prim:prompt^ prim:control0^)
         (only (vhc runtime apply) apply2))
 
@@ -324,6 +325,53 @@
   (check-equal! "thunk elsewhere: y's code ran once" 1 y-runs)
   (check! "thunk elsewhere: join" (join!)))
 (check-clean! "thunk elsewhere")
+
+;; The hook in a resumer (D313). A forces y under catch#, and y's
+;; code yields. Main kills A while it is queued, so A's switch-in
+;; delivers and freezes y there: y's K holds the delivery branch of
+;; switch-away!, before the hook. Then main reads tv in a
+;; transaction and blocks on an MVar (no check after a block) while a
+;; child commits tv := 1. Main forces y: the resume comes back into
+;; that branch, and the hook checks main's transaction. It is
+;; invalid: a restart at the force, not at the commit.
+(let* ([tv (prim:newTVar^ 0)]
+       [m (prim:newMVar^)]
+       [y-runs 0]
+       [y (make-thunk1 (lambda (self fv1)
+                         (set! y-runs (+ y-runs 1))
+                         (prim:yield^)
+                         42)
+                       0)]
+       [a-result #f]
+       [a (spawn-quiet (lambda ()
+                         (set! a-result
+                               (catch (lambda (s) (whnf y))
+                                      (lambda (e s) (list 'caught e))))))])
+  (prim:yield^)
+  (check-equal! "resumer: y under evaluation by A" 'evaluating (thunk-state y))
+  (prim:killThread^ a 'boom)
+  (prim:yield^)
+  (check-equal! "resumer: A caught, y frozen" '((caught boom) frozen)
+                (list a-result (thunk-state y)))
+  (let* ([runs 0]
+         [before (restart-count)]
+         [at-force #f]
+         [r (atomically
+             (lambda (s)
+               (set! runs (+ runs 1))
+               (let ([x (read-tv tv)])
+                 (when (= runs 1)
+                   (spawn-quiet (lambda () (set-tv! tv 1) (prim:putMVar^ m 0)))
+                   (prim:takeMVar^ m)
+                   (set! at-force (restart-count)))
+                 (list x (whnf y)))))])
+    (check-equal! "resumer: two runs, run 2 saw 1 and 42" '(2 (1 42)) (list runs r))
+    (check-equal! "resumer: one restart, at the force" 1 (- (restart-count) before))
+    (check-equal! "resumer: none before the force" before at-force)
+    (check-equal! "resumer: y's code ran once, y evaluated" '(1 evaluated)
+                  (list y-runs (thunk-state y))))
+  (check! "resumer: join" (join!)))
+(check-clean! "resumer")
 
 ;;; A switch inside a re-raise walk
 

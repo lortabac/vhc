@@ -17,7 +17,7 @@
         (vhc runtime thunk)
         (vhc runtime thread)
         (only (vhc runtime stm) prim:atomically^ prim:retry^ prim:catchRetry^
-              prim:newTVar^ prim:writeTVar^ prim:readTVarIO^))
+              prim:newTVar^ prim:readTVar^ prim:writeTVar^ prim:readTVarIO^))
 
 ;;; Helpers
 
@@ -408,6 +408,75 @@
   (timer-expired!)
   (check-equal! "rate: a fork#-cut slice gives no sample" rate (scheduler-tick-rate))
   (check! "rate: fork-cut join" (join!)))
+
+;;; The slice after a switch-in (D313)
+
+;; The switch-in hook runs before the slice starts, so the thread's
+;; own code gets every tick of it. -C0 with a spinner that never
+;; allocates: each slice is quick-ticks.
+
+;; The ticks left are read inline, not with timer-left: a call would
+;; take a tick. disable-interrupts and set-timer take none.
+
+(define spinner-stop? #f)
+
+(quantum! 0)
+(prim:fork^ (act (lambda ()
+                   (let loop ([i 0])
+                     (unless (or spinner-stop? (fx= i 100000000))
+                       (loop (fx+ i 1)))))))
+(let* ([tvs (let loop ([i 0] [a '()])
+              (if (= i 2000) a (loop (+ i 1) (cons (prim:newTVar^ 1) a))))]
+       [whole (make-list 20 quick-ticks)])
+  ;; 20 yields, the ticks left right after each.
+  (define (yields)
+    (let loop ([i 0] [a '()])
+      (if (= i 20)
+          a
+          (begin
+            (prim:yield^)
+            (disable-interrupts)
+            (let ([n (set-timer 0)])
+              (set-timer n)
+              (enable-interrupts)
+              (loop (+ i 1) (cons n a)))))))
+  ;; A collection in a yield's window takes a few ticks: start with
+  ;; a fresh heap.
+  (collect)
+  (check-equal! "slice: whole after yield#" whole (yields))
+  (check-equal! "slice: whole after yield# in a transaction of 2000 reads"
+                whole
+                (prim:atomically^ (lambda (s)
+                                    (for-each prim:readTVar^ tvs)
+                                    (yields))))
+  ;; A timer switch inside a transaction: the handler samples the
+  ;; ticks left once timer-expired! returns.
+  (let ([old (timer-interrupt-handler)]
+        [samples '()])
+    (timer-interrupt-handler
+     (lambda ()
+       (timer-expired!)
+       (disable-interrupts)
+       (let ([n (set-timer 0)])
+         (set-timer n)
+         (enable-interrupts)
+         (set! samples (cons n samples)))))
+    (prim:atomically^ (lambda (s)
+                        (for-each prim:readTVar^ tvs)
+                        (spin! 200000)
+                        0))
+    (timer-interrupt-handler old)
+    (let* ([got samples]
+           [n (length got)]
+           [n-whole (length (filter (lambda (x) (= x quick-ticks)) got))])
+      (check! "slice: at least 100 samples after a timer switch" (>= n 100))
+      ;; One collection may take a few ticks.
+      (check! "slice: 90% whole after a timer switch in a transaction"
+              (>= (* n-whole 10) (* n 9)))))
+  (set! spinner-stop? #t)
+  (check! "slice: join" (join!)))
+(check-clean! "slice")
+(quantum! long-quantum)
 
 ;;; The tick rate
 

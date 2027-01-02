@@ -2979,7 +2979,7 @@ don't parameterize it: the empty continuation undoes a parameterize).
 | | `(remove-blocked! t)` | takes a blocked `t` off what it waits on: the five hooks in turn. `#t` if it was there. Interrupts off |
 | | `(set-mvar-remove-hook! p)` | mvar gives `remove-from-mvar-queue!` at load (sched can't import mvar) |
 | | `(set-stm-remove-hook! p)` | stm gives `remove-from-tvar-queues!` at load, as mvar |
-| Transactions | `(set-stm-switch-in-hook! p)` | stm gives `validate-in-flight!` at load: called with no argument, count 0, right after `suspend!` returns in `yield#` and at a slice's end (below, "In-flight validation") |
+| Transactions | `(set-stm-switch-in-hook! p)` | stm gives `validate-in-flight!` at load. sched calls it with no argument, at count 1, in `suspend!`'s return window after `yield#` and at a slice's end, before the slice starts. It returns at count 1 (below, "In-flight validation") |
 | | `(set-stm-abort-hook! p)` | stm gives `abort-transaction!` at load: `(p t whole? n)`, interrupts off, called by `deliver-pending!` when it passes STM frames: `whole?` (it passed the atomically frame) drops the trec; else the `n` levels of the `catchSTM#` and `catchRetry#` frames passed are aborted (below, "Async exceptions") |
 | | `(restart-transaction!)` | runs the current thread's transaction again, count exactly 1: freezes the thunks forced inside it, cuts the head, clears the trec, pops the handlers and writes the mask of the atomically frame, then escapes to it with `stm-rerun-mark`. The frames pushed inside the forced thunks go in the record (D303). Never returns but in a resumer (`'resume`, count 1). No atomically frame: a Chez error |
 | Hooks for later stages | `(remove-from-waiters! t)` | `throwTo` and `block!`'s entry on a sleeper or IO waiter (below). With mvar's `remove-from-mvar-queue!` and thunk's `remove-from-blackhole-queue!`, the five `blocked-on` cases of Note [Removing a blocked thread]: MVar waiter (status 1, 14) in mvar; blackhole waiter (2) in thunk; `'delay`, `'read`, `'write` (5, 3, 4) here; the thread's own `throwto-msg` (12) here, unexported (`remove-from-pending-queue!`, GHC's `doneWithMsgThrowTo`: the entry leaves its target's `pending`); the trec (6) in stm (`remove-from-tvar-queues!`: the thread leaves the watch queue of each TVar its trec read). Protocol: interrupts off, the hook, then `wake!` (or deliver). Never `wake!` a thread before removing it: a sleeper or IO waiter would be queued twice (`switch-in!`'s "no continuation" error). The async-exception check is in `suspend!`'s return and raises there, so it covers every `block!` caller, thunk's `wait!` too (not in tail position) |
@@ -3117,7 +3117,7 @@ would never be preempted again). Then the
 runnable, or a sleeper or IO waiter, it queues the current thread and
 `suspend!`s it, as `yield#`, inside a transaction too (D288). When
 the thread runs again, the switch-in hook validates its transaction
-(below, "In-flight validation"). Else it arms a new slice and
+before the slice starts (below, "In-flight validation"). Else it arms a new slice and
 returns, with no capture. `-C0`: slices of 1000 ticks while another thread is
 runnable or there are waiters, else 20 ms. `fork#` trims the parent's
 slice to 1000 ticks; that slice gives no rate sample. `forkOn#` keeps
@@ -3129,10 +3129,11 @@ Note [In-flight validation] (D288). A port of GHC 9.14.1's
 `schedulePostRunThread` (rts/Schedule.c) and Note [STM Validation]
 (B). The timer switches inside a transaction, so another thread can
 commit to a TVar it read: it then runs on values that never were
-consistent, and may loop forever. So right after `suspend!` returns
-in `yield#` and at a slice's end, sched calls stm's hook,
-`validate-in-flight!`: in one window, with a trec set, it checks the
-whole nest. Invalid: `restart-transaction!`. Not after a block (GHC's
+consistent, and may loop forever. So after `yield#` and at a slice's
+end, sched calls stm's hook, `validate-in-flight!`, in `suspend!`'s
+return window (count 1). That is before the enable that starts the
+slice, so the check uses no tick (D313). With a trec set, it checks
+the whole nest. Invalid: `restart-transaction!`. Not after a block (GHC's
 `NotBlocked` condition) and not after a check-only expiry (no
 switch).
 
@@ -4574,8 +4575,9 @@ See Note [The wait] in the source.
 
 **In-flight validation** (D288). The timer switches inside a
 transaction. sched calls `validate-in-flight!` (its switch-in hook)
-right after a switch-in from `yield#` or a slice's end: with a trec
-set, it validates the whole nest in one window (`valid-nest?`, GHC's
+right after a switch-in from `yield#` or a slice's end, in sched's
+window, before the slice starts: with a trec set, it validates the
+whole nest (`valid-nest?`, GHC's
 `stmValidateNestOfTransactions`), and an invalid transaction runs
 again through sched's `restart-transaction!` (above, "(vhc runtime
 sched)", "In-flight validation"). A blocking primop through
