@@ -503,8 +503,9 @@ switch at almost every check while they force shared thunks, pass
 `MVar`s and run STM transfers. It needs no guard: the switch-in hook
 runs before the new slice starts (D313), so the hook takes no tick. A
 few fires still land in a switch's return (collect requests); they
-switch again, as in production. Before D313 this handler livelocked. Main busy-yields while it waits,
-so the run queue is never empty and every slice stays 1 tick.
+switch again, as in production. Before D313 this handler livelocked.
+Main busy-yields while it waits, so the run queue is never empty and
+every slice stays 1 tick.
 
 To show the test can fail, it builds five broken copies from the
 same source: a call to a non-leaf procedure right after the claim, the

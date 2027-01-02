@@ -41,7 +41,7 @@ sh spikes/s4-timer/run.sh SCHEME R               # the full run
 
 The M4 reference run (step `s4`) is `spikes/m4-reference.sh`.
 
-The S01 results are D270; the S07 results go in D314 (T04). The data
+The S01 results are D270; the S07 results are in D314. The data
 of the two S01 full runs is in this dir: `sandbox.tsv`,
 `sandbox-table.md`, `reference.tsv`, `reference-table.md`,
 `reference-machine.txt`. The tables and the committed `.tsv` files
@@ -101,6 +101,7 @@ runs on every exit path.
 | `rows.awk` | T and N rows to S, E, Q, U and X rows, and `table.md` |
 | `sandbox.tsv`, `sandbox-table.md` | The S01 sandbox full run (2026-12-12, D270) |
 | `reference.tsv`, `reference-table.md`, `reference-machine.txt` | The S01 human's reference run (2026-12-14, D270) |
+| `reference-m4.tsv`, `reference-m4-table.md`, `reference-m4-machine.txt`, `sandbox-m4.tsv`, `sandbox-m4-table.md` | The S07 runs (2027-01-01, D314; "Result (M4)") |
 | `cont.ss` | Part 3: the walk, one-shot facts, the timer in place |
 | `gc.ss` | Part 4: the handler and guardian facts |
 | `reference.sh` | S01 only: the human's driver (from `spikes/s07-reference.sh`). For S07 use `spikes/m4-reference.sh` (T03) |
@@ -137,10 +138,11 @@ What each difference means:
   `current-time 'time-collector-real` allocates), the rate sample,
   the allocation-limit check, `deliverable?` and `switch-due?`.
 - `on` − `nok`: the `-K` walk at each expiry. The `W` rows pair the
-  two in the same round.
+  two in the same round. So `on`'s U row includes the `-K` share
+  (see W).
 
-The armed event path is not here. It comes from T03's `m4-micro` (ns
-per Chez event with a timer set and with none) and from S01's `arm` −
+The armed event path is not here. It comes from S07.T03a's `m4-micro`
+(ns per Chez event with a timer set and with none) and from S01's `arm` −
 `base` (reference −0.08%, sandbox +1.15%, D270). D314 adds the two
 parts for D267.
 
@@ -229,13 +231,14 @@ is `decides` for `on` (not D267's `link`, which no longer exists).
 `on` counts. The walk's share is the `W` rows. It is at best a bound
 here: at group A's depth the walk is 0 or 1 hops (walk-hops in the
 smoke runs), a few ns per hop over about 4000 expiries, far under the
-noise.
+noise. That was the guess before the run; the Result refutes it.
 
 **µs per expiry** (the 49 µs question of "Result"): U's delta over the
 count run's expiries. It is bound by noise per program: on `rewrite`
 about 3900 expiries against about ±0.8 s of noise is about ±200 µs. So
-read it as a bound, with its q1 and q3. The micro of T03 is the
-precise number.
+read it as a bound, with its q1 and q3. The micro of S07.T03a is the
+precise number. `on`'s U includes the `-K` share (see W); the bare
+expiry cost is `nok`'s U, or the micro's `us-per-expiry`.
 
 **Limits.**
 
@@ -255,8 +258,9 @@ precise number.
 
 Data: `reference-m4.tsv` and `sandbox-m4.tsv` (the run's `timer.tsv`),
 their tables `reference-m4-table.md` and `sandbox-m4-table.md`, and
-`reference-m4-machine.txt`. Both runs: commit 7b7a29d, 12 rounds,
-from `spikes/m4-reference.sh` (step `s4`). Reference (sandbox):
+`reference-m4-machine.txt`. Both runs: commit 7b7a29d (94d5df2 after
+the rebase onto master, the same code), 12 rounds, from
+`spikes/m4-reference.sh` (step `s4`). Reference (sandbox):
 
 - `on` against `off`: E +0.924% (-0.006%), S 0.773% (2.729%).
   Reference reliable, sandbox unreliable (its `off` spread is 14 to
@@ -270,29 +274,36 @@ from `spikes/m4-reference.sh` (step `s4`). Reference (sandbox):
   (6986), `off` 0.
 - µs per expiry (U rows): `on` 186 (-159), `nok` -26 (-24). The
   `on` delta is 1.31 s (q1 to q3 0.24 to 1.70 s) over 7021 expiries.
-  It is the `-K` check's share, not noise (see the next item).
+  It includes the `-K` check's share (see the next item).
 - `on` − `nok` (W rows, the `-K` check), same round: +1.41 s over the
   five programs (q1 to q3 0.96 to 2.00 s; sandbox +0.05 s). Paired:
   prolog +1.52%, rewrite +1.01%, veritas +1.23%, all with q1 above 0;
   anna and infer about 0. That is about 200 to 320 µs per expiry on
-  the three. `walk_hops` is the last walk only (0), so what inside
-  the `-K` path costs is not known.
+  the three. But against `off`, `on`'s cost shows only on prolog
+  (+2.09%, q1 1.43%) and veritas (+1.59%, q1 0.54%). Rewrite's W
+  is mostly `nok` below `off` (−0.98%, q3 −0.11%), a bias of the
+  base that is not explained. The sandbox doesn't show W. `walk_hops`
+  is the last walk only (0), so what inside the `-K` path costs is
+  not known, and "deep stacks" is a guess.
 - The micro's `expiry` rows: 0.45 (0.70) µs per expiry, with a shallow
   stack.
 
 D267's parts: `on` 0.924% + the armed event path from
-`m4-micro` (0.090%) = 1.014% (sandbox 0.157%). Under 2%.
+`m4-micro` (0.090%) = 1.014% (sandbox 0.157%). Under 2%. With
+`m4-micro`'s `alloc` shape (upper end 0.145%) it is at most about
+1.07%.
 
 ### Decision (M4, D314)
 
 No stop-and-ask. Option A (D270) stands: one expiry per slice, armed
-in every program. D274's open item is answered: the cost on deep
-stacks is the `-K` check, not the clock. D270's 49 µs is the same
-share. The clock part (`nok` against `off`) is E +0.030% (+0.447%), a
-delta of -0.18 s (-0.17 s): no cheaper clock. The `fork#` 1000 ticks
-are not tuned (group A never forks): a note for S08. So is the `-K`
-check's cost, about 1% of R on prolog, rewrite and veritas: a §14
-item for M5.
+in every program. D274's open item is answered: the cost is not the
+clock. The clock part (`nok` against `off`) is E +0.030% (+0.447%), a
+delta of -0.18 s (-0.17 s): no cheaper clock. Where a cost shows
+(prolog, veritas) it is the `-K` check's share. D270's 49 µs had a
+similar ordering, not the same size (S01: 49 µs on rewrite over
+61,894 expiries). The `fork#` 1000 ticks are not tuned (group A
+never forks): a note for S08. So is the `-K` check's cost: look at
+it in M5 (`on` against `off`: prolog +2.09%, veritas +1.59%).
 
 ## Rows (`R/timer.tsv`, tab separated)
 
@@ -529,7 +540,8 @@ about 49 us per expiry on `rewrite` (3.05 s over 61894 expiries), about
 micro measures 0.3 to 2 us. The gap (10 to 25 times) is not explained,
 and no config re-arms every N/10 ticks without the clock read, so the
 runs cannot tell the extra expiries from the clock read. It matters for
-`-C0` and for many threads, not for option A. T03 and S07 should look.
+`-C0` and for many threads, not for option A. T03 and S07 should look
+(answered in the M4 Result above).
 
 **Memory** (median over rounds; sandbox, reference): RSS `link` -0.12%,
 +0.05%; `walk` +2.9%, +3.4% (the capture's segments). GC time `link`

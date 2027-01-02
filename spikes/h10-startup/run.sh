@@ -1,8 +1,9 @@
 #!/bin/sh
 # H10: start-up of a hello-world executable (S07.T05, spec §14 item 1,
 # D99, D100, D117). Not in the build, not in ci. See README.md.
-# M4/S07 added ConcHello (one forkIO and an MVar) and the
-# closure-conc-bound rows.
+# M4/S07 added ConcHello (one forkIO and an MVar; it also names
+# forkOS, so the closure has Conc.Bound) and the closure-conc-bound
+# rows.
 #
 # Usage: run.sh [--quick] SCHEME R
 #   SCHEME  the Chez binary (absolute)

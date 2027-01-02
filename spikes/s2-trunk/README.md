@@ -986,9 +986,10 @@ carry stands.
 `spikes/m4-reference.sh` runs `run.sh` (full) in its step `s2`, on the
 post-S06 store, in the same session as the timer run. Data:
 `reference-m4.tsv` and `sandbox-m4.tsv` (the run's `sandbox.tsv`), with
-`reference-m4-table.md` and `sandbox-m4-table.md`. Commit 7b7a29d,
-pinned, 1 warm-up and 5 runs, 3 builds, GHC `-O1` rows from the same
-session. Nothing in this spike changed.
+`reference-m4-table.md` and `sandbox-m4-table.md`. Commit 7b7a29d
+(94d5df2 after the rebase onto master, the same code), pinned, 1
+warm-up and 5 runs, 3 builds, GHC `-O1` rows from the same session.
+Nothing in this spike changed.
 
 ### Result (M4, D314)
 

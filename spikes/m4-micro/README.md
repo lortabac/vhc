@@ -3,7 +3,7 @@
 M4/S07.T03a. Not in the build, not in ci. Plan:
 `goals/m4/plans/s07-t03-plan.md` (vhc-dev). The coordinator's calls
 are in `goals/m4/s07.md` (T03a), and the review fixes in
-`plans/s07-t03a-fixes.md`. Results and decisions go in D314 (T04),
+`plans/s07-t03a-fixes.md`. Results and decisions are in D314,
 from the coordinator's full run and the human's reference run
 (`spikes/m4-reference.sh`, step `micro`).
 
@@ -133,6 +133,8 @@ These lines go to stderr and are not failures:
 - `m4.c`: the C helper (`m4_call1` and the `m4_slot` export slot). From
   `spikes/s11-callbacks/s11.c`. run.sh builds it into `R/c` with
   `cc -O2 -fPIC -shared -pthread`.
+- `reference.tsv`, `sandbox.tsv`, `reference-table.md`,
+  `sandbox-table.md`: the S07.T04 runs (D314, "Result").
 
 ## Rows (`R/m4.tsv`, tab separated)
 
@@ -201,7 +203,7 @@ The Q rows:
 | `ns-per-event-call` | per round t_armed − t_none, ns per explicit event: **the measure** | - |
 | `ns-per-event-loop`, `-alloc` | per round (t_armed − t_none) × ops / events, events = ticks/1000: the cross-check | - |
 | `pct-at-rate-SHAPE` | ns-per-event × tpm/1000 events per ms, as % of 1 ms. q1, q3, lo, hi are scaled the same way | - |
-| `event-bound` | the D267 bound, %: max(hi of `pct-at-rate-call`, hi of `pct-at-rate-loop`); lo and hi columns hold those two his | differs if the loop CI leaves out the call median (stderr line), else agrees |
+| `event-bound` | the D267 bound, %: max(hi of `pct-at-rate-call`, hi of `pct-at-rate-loop`); lo and hi columns hold those two his. Call and loop only: `alloc` is the cross-check, and its hi can be above the bound (see Result) | differs if the loop CI leaves out the call median (stderr line), else agrees |
 | `us-per-expiry` | per round (t_expiry − t_armed) × ops / expiries, µs (loop shape); only rounds with an expiry (how: `paired:N`) | `no expiry` if none |
 | `bare-ns-per-event-SHAPE` | as ns-per-event, in `bare.ss` | - |
 | `runtime-vs-bare-SHAPE` | ns-per-event − bare-ns-per-event, medians | - |
@@ -406,7 +408,7 @@ the re-arms: one per N/10 ≈ 400k ticks at 0.3-1.9 µs, about
 
 ## Quick run (sandbox, not a result)
 
-`run.sh --quick` on 4e0b49b plus this spike (2026-12-31, load 0.2,
+`run.sh --quick` on f7d785b plus this spike (2026-12-31, load 0.2,
 unpinned): exit 0 in 3.6 s, 10 processes, every library from
 `build/obj`/`build/gen`. Q rows (pair means), rounded:
 - force: q4-A +0.67 (lo 0.31, control c 0.63) and q4-B −0.28:
@@ -458,8 +460,9 @@ rows.awk on hand-made rows:
 ## Result
 
 Data: `reference.tsv` and `sandbox.tsv` (the run's `m4.tsv`), with
-`reference-table.md` and `sandbox-table.md`. Commit 7b7a29d, full
-mode, pinned (`BENCH_CPU=0`), internal variant, from
+`reference-table.md` and `sandbox-table.md`. Commit 7b7a29d
+(94d5df2 after the rebase onto master, the same code), full mode,
+pinned (`BENCH_CPU=0`), internal variant, from
 `spikes/m4-reference.sh` (step `micro`). Reference (sandbox):
 
 - **force (Q4).** Master against `force-on`, paired: A +0.62 ns (CI
@@ -471,9 +474,9 @@ mode, pinned (`BENCH_CPU=0`), internal variant, from
 - **ffi.** `getpid` unsafe 41.2 (41.7) ns. The shipped safe call
   (`hooks`) +7.7 (+7.1). `__collect_safe` alone +33.9 (+33.6) over that.
   `__collect_safe` + hooks +41.7 (+40.6) ns, 2.01x (1.97x): over both
-  10 ns and 2x, 16 bytes per call. Dynamic call +2.1 ns over an
-  unsafe one, 16 bytes per call. errno transfer `abs-vhc` 6.85
-  (6.76) ns, `abs-old` 3.39 (3.37).
+  10 ns and 2x, 16 bytes per call. Dynamic call +2.41 (+2.59) ns over
+  an unsafe one (the `dyn` Q row), 16 bytes per call. errno transfer
+  `abs-vhc` 6.85 (6.76) ns, `abs-old` 3.39 (3.37).
 - **callback.** 1.30 (1.31) µs, 1778 bytes allocated per round trip.
   retained(10^5) - retained(10^4) = -1408 bytes: no leak.
 - **export.** The fill, cold: 0.562 (0.561) ms; new signature 281 (278) µs;
@@ -484,12 +487,14 @@ mode, pinned (`BENCH_CPU=0`), internal variant, from
 - **event.** One Chez event with a far-off timer set, against none:
   1.31 (1.23) ns, which is 0.033% at 250k ticks/ms. Bound (the larger
   upper end of the call and loop estimates) 0.090% (0.163%; the
-  sandbox's loop CI leaves out the call median: `differs`).
+  sandbox's loop CI leaves out the call median: `differs`). The
+  bound leaves out `alloc`: 0.106% (0.091%), upper end 0.145%
+  (0.123%), above the bound on the reference.
 - **expiry.** 0.45 (0.70) us per expiry at a 0.1 ms quantum (CI of the
   median 0.14 to 0.95 us; the quartiles cross 0).
 
 D267's parts with s4-timer: 0.924% + 0.090% = 1.014% (sandbox
-0.157%), under 2%.
+0.157%), under 2%. With `alloc`'s upper end: at most about 1.07%.
 
 ## Decision
 
@@ -498,8 +503,9 @@ D267's parts with s4-timer: 0.924% + 0.090% = 1.014% (sandbox
 - Q2's rule: over, so D305 (b) stands (plain safe calls, M12 flips to
   `__collect_safe`).
 - A bare expiry with a shallow stack costs about 0.45 µs. D270's
-  49 µs is not this: it is the `-K` check's share on deep stacks
-  (s4-timer README). No cheaper clock.
+  49 µs is not this. On prolog and veritas `on`'s cost is the `-K`
+  check's share (about +1.5 to +2%; s4-timer README). No cheaper
+  clock.
 - Export 0.56 ms, under 1 ms: a note for S08, no change.
 - The mask rows are the whole cost of each shape. S05's +12 and +25 ns
   were before/after deltas, so they are not comparable; against S05's

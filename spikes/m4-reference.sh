@@ -33,16 +33,16 @@
 #            HEAD empties OUT/trunk-obj, so trunk-build.time is the
 #            cost of a build from empty (D261). Later setups are
 #            incremental (trunk-build-incr.time, not a cost number).
-#            A TRUNK_OBJ you set is never emptied.      (~5 min)
-#     s4     spikes/s4-timer/run.sh      OUT/s4  (~50 min, plus its
+#            A TRUNK_OBJ you set is never emptied.      (~1 min)
+#     s4     spikes/s4-timer/run.sh      OUT/s4  (~1 h 50 min, plus its
 #            own load wait of up to 20 min)
 #     s2     spikes/s2-trunk/run.sh      OUT/s2     (~20 min)
 #     micro  spikes/m4-micro/run.sh      OUT/micro  (~15 min)
 #     h10    spikes/h10-startup/run.sh   OUT/h10, rows in OUT/h10.tsv,
-#            H10_GROUPA=bench/a/rewrite             (~10 min)
+#            H10_GROUPA=bench/a/rewrite             (~3 min)
 #     tc     make trunk-check under /usr/bin/time -v, then a copy of
 #            build/trunk-check/programs.tsv (OUT/tc). Last: it writes
-#            in the checkout.                       (10-20 min)
+#            in the checkout.                       (~5 min)
 #   Before s4, s2, micro and h10 it waits up to 20 min (polling every
 #   30 s) for the 1-minute load to go under 1, then goes on anyway and
 #   logs it in machine.txt.

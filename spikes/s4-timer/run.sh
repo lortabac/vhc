@@ -39,7 +39,7 @@
 #                  --micro). A worktree passes its own.
 #   BENCH_CPU      pins every run (taskset -c N)
 #   S2_BUILD_CPUS  pins the build (a taskset list; s2-trunk's name, so
-#                  reference.sh's env carries over)
+#                  m4-reference.sh's env carries over)
 #   BENCH_JOBS     passed to bench-build if set
 #   S4_PROGS       the programs (default the five; quick rewrite)
 #   S4_LOAD_WAIT   before the rounds, wait up to this many seconds

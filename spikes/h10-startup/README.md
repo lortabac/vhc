@@ -85,6 +85,7 @@ setup (its result is not a row). Without `BENCH_CPU` nothing is pinned
 | `Heavy.hs` | `printf`, `read` at Int and Double, `show` of a list |
 | `ConcHello.hs` | one `forkIO` and an `MVar` handoff, then a line; it also names `forkOS`, so the closure has `GHC.Internal.Conc.Bound` (M4/S07) |
 | `empty.ss` | an empty script: the Chez floor |
+| `reference-m4.tsv`, `sandbox-m4.tsv` | the S07.T04 runs (D314, "Result (M4)") |
 | `walk.ss EXE MODLIST [--check]` | loads the fasl objects of an exe one entry at a time, as `load` does; times `fasl-read` and the run of each entry (on a vfasl exe an entry is a whole module: read maps and relocates it, run is its top-level init); segments: runtime, each module |
 | `plan.ss WRITE ROOT.vcore DIR...` | what vhc-link does before it writes: `static-modules`, `plan-program`, `load-program!` (the trial load), a copy of the closure; the closure in load order; ref chains for the biggest modules |
 | `store-kind.ss DIR` | `fasl` or `vfasl`: the kind of the module objects of an object tree |
@@ -446,8 +447,9 @@ ConcHello wall 0.333 s (INIT 0.299 s), Heavy wall 0.347 s, rtonly
 
 Data: `reference-m4.tsv` and `sandbox-m4.tsv`, from
 `spikes/m4-reference.sh` (step `h10`, `H10_GROUPA=bench/a/rewrite`),
-commit 7b7a29d, pinned to CPU 0, 20 runs, 5 builds, store kind
-`vfasl`. Reference (sandbox), medians:
+commit 7b7a29d (94d5df2 after the rebase onto master, the same code),
+pinned to CPU 0, 20 runs, 5 builds, store kind `vfasl`. Reference
+(sandbox), medians:
 
 | Program | Wall (s) | INIT (s) |
 |---|---|---|
