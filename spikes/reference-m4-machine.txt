@@ -1,0 +1,28 @@
+date 2027-01-01T21:17:57+01:00
+host fedora2.home 7.2.13-100.fc43.x86_64
+git 7b7a29d m4/s07-measure
+scheme /home/lorenzo/.local/share/chez/10.4.1/bin/scheme
+boot_dir /home/lorenzo/Development/vhc/build/boot
+nofib_dir /home/lorenzo/Development/vhc/deps/nofib
+trunk_obj /tmp/s07-out-dir/trunk-obj (OUT/trunk-obj)
+pins BENCH_CPU=0 S2_BUILD_CPUS=0-3 BENCH_JOBS=4
+ghc The Glorious Glasgow Haskell Compilation System, version 9.14.1
+cc cc (GCC) 15.3.1 20260722 (Red Hat 15.3.1-1)
+steps setup s4 s2 micro h10 tc
+stub 0
+step setup start 2027-01-01T21:17:57+01:00 load 0.15
+step setup end 2027-01-01T21:18:44+01:00 ok load 0.63
+wait-quiet 2027-01-01T21:18:44+01:00 load 0.63 waited 0 s
+step s4 start 2027-01-01T21:18:44+01:00 load 0.63
+step s4 end 2027-01-01T23:06:23+01:00 ok load 1.02
+wait-quiet 2027-01-01T23:06:53+01:00 load 0.62 waited 30 s
+step s2 start 2027-01-01T23:06:53+01:00 load 0.62
+step s2 end 2027-01-01T23:25:47+01:00 ok load 1.02
+wait-quiet 2027-01-01T23:26:17+01:00 load 0.62 waited 30 s
+step micro start 2027-01-01T23:26:17+01:00 load 0.62
+step micro end 2027-01-01T23:37:10+01:00 ok load 1.00
+wait-quiet 2027-01-01T23:37:40+01:00 load 0.61 waited 30 s
+step h10 start 2027-01-01T23:37:40+01:00 load 0.61
+step h10 end 2027-01-01T23:40:16+01:00 ok load 0.97
+step tc start 2027-01-01T23:40:16+01:00 load 0.97
+step tc end 2027-01-01T23:44:36+01:00 ok load 1.00

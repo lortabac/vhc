@@ -413,11 +413,12 @@
   under the constant, never calls. They sit outside the windows, so
   the test can only report too much, never miss a check on a path it
   runs. A path it never runs goes unseen: M12's CAS failure arm
-  will need the test to drive it, or a trace. Two such paths today,
-  as the test has one thread: the inner else arm of the entry
-  (another thread got it first) and the update's else arm (someone
-  changed code). The race test in tests/unit/rt-preempt.ss runs the
-  first.
+  will need the test to drive it, or a trace. The test's first
+  section has one thread, so it never runs the inner else arm of the
+  entry (another thread got it first) nor the update's else arm
+  (someone changed code). Its second section (D312) runs both, in
+  practice: its threads share thunks under the real scheduler. The
+  race test in tests/unit/rt-preempt.ss runs the first too.
   |#
 
   ;; #t only in the window test's copy. Keep it #f: cp0 folds the

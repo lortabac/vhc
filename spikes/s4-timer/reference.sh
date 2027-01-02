@@ -1,4 +1,5 @@
 #!/bin/sh
+# M4/S01 (99d9182); for M4/S07 use spikes/m4-reference.sh (T03).
 # Spike S4: the human's reference run (D267), from spikes/s07-reference.sh.
 # Run it on a quiet machine from a checkout of m4/s01-sched (a
 # worktree is fine). Not in the build, not in ci.

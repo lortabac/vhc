@@ -1,7 +1,13 @@
 # Spike S4: the armed timer, the stack-segment walk, collect in the handler
 
-M4/S01.T01. Not in the build, not in ci. Spec §13 S4; D93, D125, D126,
-D108; the decision rule is D267.
+M4/S01.T01, then M4/S07.T02. Not in the build, not in ci. Spec §13 S4;
+D93, D125, D126, D108; the decision rule is D267.
+
+Two lives. M4/S01 measured a hook that set its own timer, before the
+runtime had one (sections "Question" to "Result", kept as history).
+M4/S07 measures the shipped timer with RTS flags ("M4: the shipped
+timer (S07)"). `run.sh` now has only the S07 mode. The S01 mode is at
+99d9182 (`rows.awk`'s IQR at acff914).
 
 ## Question
 
@@ -31,38 +37,54 @@ D108; the decision rule is D267.
 sh spikes/s4-timer/run.sh --micro SCHEME R       # parts 3 and 4, seconds
 sh spikes/s4-timer/run.sh --quick SCHEME R       # rewrite, norm, 2 rounds
 sh spikes/s4-timer/run.sh SCHEME R               # the full run
-sh spikes/s4-timer/reference.sh OUT              # the human's reference run
 ```
 
-The results are D270. The data of the two full runs is in this dir:
-`sandbox.tsv`, `sandbox-table.md`, `reference.tsv`,
-`reference-table.md`, `reference-machine.txt`. The tables and the
-committed `.tsv` files (their `E` rows have 10 columns, S as a range)
-were made with the first `rows.awk`; the E and S in "Result" are
-recomputed with the IQR.
+The M4 reference run (step `s4`) is `spikes/m4-reference.sh`.
+
+The S01 results are D270; the S07 results are in D314. The data
+of the two S01 full runs is in this dir: `sandbox.tsv`,
+`sandbox-table.md`, `reference.tsv`, `reference-table.md`,
+`reference-machine.txt`. The tables and the committed `.tsv` files
+(their `E` rows have 10 columns, S as a range) were made with the
+first `rows.awk`; the E and S in "Result" are recomputed with the IQR.
+`awk -v what=rows -f rows.awk reference.tsv` still gives them: the
+defaults of `base` and `decides` are the S01 ones.
 
 SCHEME is the Chez binary (absolute). R is an absolute dir outside the
-repo, fresh or one `run.sh` used before. Configs go after R (`base arm
-clock link walk` by default; `base` always runs).
+repo, fresh or one `run.sh` used before. Configs go after R (`off on
+nok` by default; `off` always runs). The S01 configs (`base arm clock
+link walk`) are refused.
 
 - `--micro` needs no `BOOT_DIR`, `TRUNK_OBJ` or `bench/a`. Agents can
   always run it.
 - `--quick` builds `rewrite` with `make bench-build GROUP=a`: a check of
-  the script, run by the coordinator. Not a result.
-- The full run: five programs, `slow` mode, 1 warm-up and 10 rounds
-  (two rotations of the 5 configs), every config. About 2.5 h, plus up
-  to 20 min of waiting for the load before the rounds. Run it in the
-  background under `timeout -k 10 14400`.
+  the script, run by the coordinator. Not a result. About 3 min.
+- The full run: five programs, `slow` mode, 1 warm-up and 12 rounds
+  (four rotations of the 3 configs), every config. About 1.5 h, plus
+  up to 20 min of waiting for the load before the rounds. Run it in the
+  background under `timeout -k 10 10800`.
 
 Env: `BOOT_DIR`, `TRUNK_OBJ` (required, except for `--micro`),
 `BENCH_CPU` (pins the runs), `S2_BUILD_CPUS` (pins the build),
-`BENCH_JOBS`, `S4_PROGS`, `S4_TICKS` (N, in place of the calibrated
-one), `S4_CHECK_DIV` (clock, link and walk re-arm every N/div ticks,
-default 10, about 2 ms), `S4_LOAD_WAIT` (seconds to wait for the load
-to go under 1 before the rounds; default 1200, quick 0).
-`S4_TEST_NOHOOK=1` and `S4_TEST_NOARM=1` are only to test the
-took-effect check: the first runs plain exes, the second loads the hook
-but never arms. Both must exit 2.
+`BENCH_JOBS`, `S4_PROGS`, `S4_LOAD_WAIT` (seconds to wait for the load
+to go under 1 before the rounds; default 1200, quick 0). The S01 knobs
+`S4_TIMER`, `S4_TICKS`, `S4_CHECK_DIV` and `S4_TEST_NOARM` are refused
+when set, so an old call can't silently measure something else.
+
+Test knobs, only to test the took-effect check. Each must exit 2,
+with the program and config in the message:
+
+- `S4_TEST_NOHOOK=1`: the count runs use the plain exe, so there is
+  no count file.
+- `S4_TEST_BADLIB=1`: the hook asks for `(vhc runtime schedx)`, fails
+  at exit and exits 3: "hook error". It also shows the exit handler
+  does not loop (the run is under `timeout`).
+- `S4_TEST_WRONG=off`: off's count run gets on's flags (fails on the
+  quantum, the stack limit and the expiries).
+- `S4_TEST_WRONG=on`: on's count run gets off's flags (fails on the
+  quantum, the band and the stack limit).
+- `S4_TEST_WRONG=nok`: nok's count run gets on's flags (fails on
+  stack-limit 0).
 
 Exit: 0 ok; 1 wrong result (an output not as `expected/`, a rts_way
 not vhc, a cont.ss or gc.ss check); 2 anything else (setup, build,
@@ -73,21 +95,219 @@ runs on every exit path.
 
 | File | What |
 |---|---|
-| `run.sh` | The driver: micro, build, hook, calibration, took-effect check, rounds, stats |
-| `hook.ss` | Writes the hook object (see Method, "Hook"). `S4_TIMER` picks the config at run time, so every config runs the same bytes |
-| `rows.awk` | T rows to S, E and X rows, and `table.md` |
-| `sandbox.tsv`, `sandbox-table.md` | The sandbox full run (2026-12-12, D270) |
-| `reference.tsv`, `reference-table.md`, `reference-machine.txt` | The human's reference run (2026-12-14, D270) |
+| `run.sh` | The driver (S07 mode): micro, build, the count copies, took-effect check, rounds, stats |
+| `count.ss` | Writes the count hook object (S07; see "Bytes" below) |
+| `hook.ss` | S01 only (history): wrote the S01 hook object. `run.sh` no longer uses it |
+| `rows.awk` | T and N rows to S, E, Q, U and X rows, and `table.md` |
+| `sandbox.tsv`, `sandbox-table.md` | The S01 sandbox full run (2026-12-12, D270) |
+| `reference.tsv`, `reference-table.md`, `reference-machine.txt` | The S01 human's reference run (2026-12-14, D270) |
+| `reference-m4.tsv`, `reference-m4-table.md`, `reference-m4-machine.txt`, `sandbox-m4.tsv`, `sandbox-m4-table.md` | The S07 runs (2027-01-01, D314; "Result (M4)") |
 | `cont.ss` | Part 3: the walk, one-shot facts, the timer in place |
 | `gc.ss` | Part 4: the handler and guardian facts |
-| `reference.sh` | The human's driver (from `spikes/s07-reference.sh`): steps `setup micro timer` |
+| `reference.sh` | S01 only: the human's driver (from `spikes/s07-reference.sh`). For S07 use `spikes/m4-reference.sh` (T03) |
 
-`S4_TIMER` values (`hook.ss` has the details): empty (base),
-`arm:N`, `clock:N:MS`, `link:N:MS`, `walk:N:MS`, `cal:N:OUT` (calibration),
-`slices:N:OUT` (ms per slice at N, deepest stack). `S4_COUNT_OUT`:
-the expiries and the new slices of a run, for the took-effect check.
+## M4: the shipped timer (S07)
+
+**Why.** Since M4/S01 the runtime has its own timer: `(vhc runtime
+sched)` sets `timer-interrupt-handler` when it loads and `switch-in!`
+arms it (Note [The timer]). So the S01 hook configs now measure
+nothing they claim to. They are refused; the old code is at 99d9182.
+The configs are now RTS flags on the same exe.
+
+**The configs.** The flags go in the run's own `+RTS ... -RTS` block,
+next to `-s` (group A's `args` have no RTS flags; `run.sh` checks).
+Each run's `-s` file starts with its RTS args; `run.sh` checks that
+they are the config's flags, so the flags reached the exe.
+
+| config | flags | what |
+|---|---|---|
+| `off` | `-C1000000 -K0` | the base: a slice of 10^6 s, so no expiry in a run; no `-K` walk. The timer is still armed (see below) |
+| `on` | none | the shipped defaults: 20 ms slices, `-K` at 80% of memory (capped; 4294967295 words in the smoke test). Decides D267 |
+| `nok` | `-K0` | the timer as shipped, no `-K` walk. Information |
+
+What each difference means:
+
+- `on` − `off`: the expiry cost under option A (D270). Not the cost
+  of an armed timer: `off` is armed too. `switch-in!` arms a slice of
+  about 2×10^14 ticks, so every Chez event (each 1000 ticks) takes the
+  armed path in both (timer, signal, keyboard, collector,
+  restart-timer; Chez `s/library.ss`, `(event)`). No RTS flag turns
+  the timer off with one thread.
+- `nok` − `off`: each expiry without the walk: the handler, the clock
+  reads (two in the expiry and two in the re-arm;
+  `current-time 'time-collector-real` allocates), the rate sample,
+  the allocation-limit check, `deliverable?` and `switch-due?`.
+- `on` − `nok`: the `-K` walk at each expiry. The `W` rows pair the
+  two in the same round. So `on`'s U row includes the `-K` share
+  (see W).
+
+The armed event path is not here. It comes from S07.T03a's `m4-micro`
+(ns per Chez event with a timer set and with none) and from S01's `arm` −
+`base` (reference −0.08%, sandbox +1.15%, D270). D314 adds the two
+parts for D267.
+
+**Bytes.** The warm-up and the rounds run bench-build's exe as it is
+(`R/build/a/P/P`). The took-effect runs use a copy, `R/exe-count/P/P`:
+the `#!` line, then `count.so`, then the rest. `count.ss` writes
+`count.so` (one plain fasl object, level 2, imports only
+`(chezscheme)`). At load, if `S4_COUNT_OUT` is set, it wraps
+`exit-handler`; nothing else. At exit it reads `timer-counts`,
+`check-expiry-count`, `scheduler-quantum`, `stack-limit-words`,
+`scheduler-tick-rate` and `last-walk-hops` from `(vhc runtime sched)`
+and `prims-variant` from `(vhc runtime prims)`, with `eval` in an
+`environment`, and writes them to `S4_COUNT_OUT`. The libraries are
+loaded by then: the runtime objects register them when they load
+(Note [Executable] in `vhc/backend/link.sls`).
+
+It writes only at an exit from a Haskell thread (a normal end,
+`exitWith`, an uncaught exception). No count file after a death by a
+signal (SIGINT, SIGTERM), a Chez abort (a full heap), or an exit
+before `run-main-thread!` (bad RTS flags, `--info`). Those show up as
+"no count file" or an unexpected exit, never as wrong numbers.
+
+Two traps, both handled in `count.ss`:
+
+- `--script` loads the file inside a `parameterize` of `exit-handler`
+  (Chez `s/7.ss`, `$script`). The Haskell threads run in the null
+  continuation, outside it, so the runtime's `exit` calls the outer
+  handler. A handler set at load is never called. So the hook steps
+  out to the null continuation, wraps the handler there, and jumps
+  back into the load, as the scheduler does at each switch.
+- An `exit` inside the wrapper would call the wrapper again and loop.
+  So the wrapper first puts back the old handler. (The S01 `hook.ss`
+  has the same loop, latent, in `bad`: it only runs on a write
+  failure. It is frozen, so not fixed.)
+
+**Took effect.** One run per program and config on the count copy.
+Every config must write its count file and it must parse, else exit
+2. MUT is from that run's `-s`. Then:
+
+| config | quantum (ns) | stack-limit (words) | expiries | checks |
+|---|---|---|---|---|
+| `off` | at least 10^15 | 0 | at most 3 | 0 |
+| `on` | 20000000 | above 0 | 0.5× to 2× of MUT × 50, when 10 or more are expected | reported |
+| `nok` | 20000000 | 0 | the same band as `on` | 0 |
+
+Every config must also say `prims-variant internal`. The portable
+variant has no `-K` walk (`stack-walk` gives `#f`), so there `on`
+would be `nok` without a sign.
+
+Switches and walk hops are only reported: group A forks no
+thread of its own. The count copy shows a few switches (anna 100,
+prolog 1); not looked for.
+The detail plan asked "nok: no check-only expiries". That can't tell
+`nok` from `on`: the default `-K` is so big that `arm-chunk!` never
+splits a slice in `on` either. So the check that tells them apart is
+stack-limit 0 against above 0. `off` really has no expiry: 10^15 ns
+is about 10^14 ticks or more, and nothing else in group A sets the
+timer.
+
+**Rounds.** As in S01: 1 warm-up, then 12 rounds, the order rotated
+each round, so each config is first 4 times. `--quick`: 2 rounds, no
+warm-up. The load wait and `BENCH_CPU` as in S01.
+
+**Rows.** New, beside S01's S and E:
+
+- `N prog config expiries switches checks quantum stack_limit
+  tick_rate walk_hops mut prims_variant`: the count run.
+- `Q prog config effect_% q1_% q3_%`: the median over rounds of the
+  paired ratio t[p,c,r] / t[p,off,r], minus 1, and its quartiles.
+  (Not P: P is the micro's process rows.)
+- `U prog|all config delta_s q1_s q3_s expiries us_per_expiry`: the
+  median over rounds of the paired delta t[p,c,r] − t[p,off,r], its
+  quartiles, the count run's expiries, and µs per expiry. `all` is the
+  delta of the sums over programs, and the summed expiries.
+- `W prog|all delta_s q1_s q3_s effect_% q1_% q3_%`: only with both
+  `on` and `nok`. The median over rounds of t[p,on,r] − t[p,nok,r]
+  (same round), its quartiles, and the paired ratio minus 1 as in Q
+  (n/a for `all`). The `-K` walk.
+- H rows `mode-timer shipped`, `flags-CONFIG`, the test knobs, and
+  one `count-PROG-CONFIG` line per count run.
+
+`rows.awk` takes `-v base=off -v decides=on` from `run.sh`. E's role
+is `decides` for `on` (not D267's `link`, which no longer exists).
+
+**Verdict.** D267's rule and the IQR, as in S01 (see "Method"). Only
+`on` counts. The walk's share is the `W` rows. It is at best a bound
+here: at group A's depth the walk is 0 or 1 hops (walk-hops in the
+smoke runs), a few ns per hop over about 4000 expiries, far under the
+noise. That was the guess before the run; the Result refutes it.
+
+**µs per expiry** (the 49 µs question of "Result"): U's delta over the
+count run's expiries. It is bound by noise per program: on `rewrite`
+about 3900 expiries against about ±0.8 s of noise is about ±200 µs. So
+read it as a bound, with its q1 and q3. The micro of S07.T03a is the
+precise number. `on`'s U includes the `-K` share (see W); the bare
+expiry cost is `nok`'s U, or the micro's `us-per-expiry`.
+
+**Limits.**
+
+- `off` is not "no timer", only "no expiry". Chez counts ticks either
+  way; what `off` keeps is the armed event path (see "What each
+  difference means").
+- The counts come from the count copy, not from the timed runs. The
+  copy has about 8 KB more bytes and the same code.
+- The sandbox gives only before/after numbers; the human's reference
+  run decides (D267 (1)).
+- Group A forks no thread of its own, so the 1000 ticks of `fork#`
+  are not measured.
+- Rotation: 12 rounds over 3 configs puts each config in each slot 4
+  times.
+
+### Result (M4, D314)
+
+Data: `reference-m4.tsv` and `sandbox-m4.tsv` (the run's `timer.tsv`),
+their tables `reference-m4-table.md` and `sandbox-m4-table.md`, and
+`reference-m4-machine.txt`. Both runs: commit 7b7a29d (94d5df2 after
+the rebase onto master, the same code), 12 rounds, from
+`spikes/m4-reference.sh` (step `s4`). Reference (sandbox):
+
+- `on` against `off`: E +0.924% (-0.006%), S 0.773% (2.729%).
+  Reference reliable, sandbox unreliable (its `off` spread is 14 to
+  30%, the reference's 0.9 to 3.7%). Verdict `below` in both.
+- `nok` against `off`: E +0.030% (+0.447%), S 0.457% (1.248%).
+- RSS of `on` -0.49% (-0.59%), GC time +0.33% (+2.14%).
+- Per program, `on` against `off`, paired median: anna +0.60%
+  (+0.91), infer -0.20% (-0.58), prolog +2.09% (+0.39), rewrite
+  +0.80% (-0.72), veritas +1.59% (+2.47).
+- Expiries (count copy), all programs: `on` 7021 (7054), `nok` 6942
+  (6986), `off` 0.
+- µs per expiry (U rows): `on` 186 (-159), `nok` -26 (-24). The
+  `on` delta is 1.31 s (q1 to q3 0.24 to 1.70 s) over 7021 expiries.
+  It includes the `-K` check's share (see the next item).
+- `on` − `nok` (W rows, the `-K` check), same round: +1.41 s over the
+  five programs (q1 to q3 0.96 to 2.00 s; sandbox +0.05 s). Paired:
+  prolog +1.52%, rewrite +1.01%, veritas +1.23%, all with q1 above 0;
+  anna and infer about 0. That is about 200 to 320 µs per expiry on
+  the three. But against `off`, `on`'s cost shows only on prolog
+  (+2.09%, q1 1.43%) and veritas (+1.59%, q1 0.54%). Rewrite's W
+  is mostly `nok` below `off` (−0.98%, q3 −0.11%), a bias of the
+  base that is not explained. The sandbox doesn't show W. `walk_hops`
+  is the last walk only (0), so what inside the `-K` path costs is
+  not known, and "deep stacks" is a guess.
+- The micro's `expiry` rows: 0.45 (0.70) µs per expiry, with a shallow
+  stack.
+
+D267's parts: `on` 0.924% + the armed event path from
+`m4-micro` (0.090%) = 1.014% (sandbox 0.157%). Under 2%. With
+`m4-micro`'s `alloc` shape (upper end 0.145%) it is at most about
+1.07%.
+
+### Decision (M4, D314)
+
+No stop-and-ask. Option A (D270) stands: one expiry per slice, armed
+in every program. D274's open item is answered: the cost is not the
+clock. The clock part (`nok` against `off`) is E +0.030% (+0.447%), a
+delta of -0.18 s (-0.17 s): no cheaper clock. Where a cost shows
+(prolog, veritas) it is the `-K` check's share. D270's 49 µs had a
+similar ordering, not the same size (S01: 49 µs on rewrite over
+61,894 expiries). The `fork#` 1000 ticks are not tuned (group A
+never forks): a note for S08. So is the `-K` check's cost: look at
+it in M5 (`on` against `off`: prolog +2.09%, veritas +1.59%).
 
 ## Rows (`R/timer.tsv`, tab separated)
+
+S01 rows below. The S07 rows are in the section above.
 
 - `H key value`: the run (commit, load at start, before the rounds
   and at the end, N, check ticks, configs, each took-effect count with
@@ -110,7 +330,7 @@ the expiries and the new slices of a run, for the took-effect check.
 - `X ticks_ms min max max/min`: the tick rate's spread over the
   programs.
 
-## Method
+## Method (S01)
 
 - **Build.** `make bench-build GROUP=a BENCH_HC=tools/trunk-hc.sh`, as
   `spikes/s2-trunk/run.sh`. Every exe must say `rts_way = vhc`.
@@ -205,7 +425,7 @@ the expiries and the new slices of a run, for the took-effect check.
   again. "Their generation" in D108 is the object's generation after
   the first collect, not the one just collected.
 
-## Limits
+## Limits (S01)
 
 - The sandbox is noisy: D258 saw single programs move 3-4 points
   between sessions. A 2% call there will likely come out unreliable.
@@ -320,7 +540,8 @@ about 49 us per expiry on `rewrite` (3.05 s over 61894 expiries), about
 micro measures 0.3 to 2 us. The gap (10 to 25 times) is not explained,
 and no config re-arms every N/10 ticks without the clock read, so the
 runs cannot tell the extra expiries from the clock read. It matters for
-`-C0` and for many threads, not for option A. T03 and S07 should look.
+`-C0` and for many threads, not for option A. T03 and S07 should look
+(answered in the M4 Result above).
 
 **Memory** (median over rounds; sandbox, reference): RSS `link` -0.12%,
 +0.05%; `walk` +2.9%, +3.4% (the capture's segments). GC time `link`

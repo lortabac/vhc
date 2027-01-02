@@ -496,6 +496,17 @@ with `(set-timer 1)`: the handler runs at every check, counts the
 fires that see `(window-open?)`, and re-arms. It must count 0. The
 timer is reset in a `dynamic-wind`.
 
+A second section (D312) loads the runtime libraries it imports (15)
+from source in a child, with the flag on and `quick-switch-ticks` 1,
+and its handler calls the real `timer-expired!` at `-C0`, so threads
+switch at almost every check while they force shared thunks, pass
+`MVar`s and run STM transfers. It needs no guard: the switch-in hook
+runs before the new slice starts (D313), so the hook takes no tick. A
+few fires still land in a switch's return (collect requests); they
+switch again, as in production. Before D313 this handler livelocked.
+Main busy-yields while it waits, so the run queue is never empty and
+every slice stays 1 tick.
+
 To show the test can fail, it builds five broken copies from the
 same source: a call to a non-leaf procedure right after the claim, the
 same call right after the pop, the CAS-shaped `if` after the claim,
@@ -510,9 +521,11 @@ once and every value be right. A timing test: the old entry failed
 it, but it is not kept as a broken copy.
 
 The test sees a check only on a path it runs. M12's CAS failure arm
-will need the test to drive it, or a trace. It has one thread, so it
-never runs the entry's "another thread got it first" arm nor the
-update's `update-slow` arm. It also
+will need the test to drive it, or a trace. The first section has one
+thread, so it never runs the entry's "another thread got it first" arm
+nor the update's `update-slow` arm. The D312 section runs both in
+practice (its sharers wait on blackholes), but no check counts them.
+The test also
 checks that the production source has the flag `#f`, that cp0 drops
 the markers there, and that production `force-thunk` runs fine under
 the timer.
